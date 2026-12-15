@@ -1,0 +1,85 @@
+// Schema stub for M1. Tables and columns will change; see the M1 issues.
+// Docs: https://www.prisma.io/docs/orm/prisma-schema
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id          String       @id @default(cuid())
+  displayName String       @map("display_name")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  memberships RoomMember[]
+  messages    Message[]
+
+  @@map("users")
+}
+
+model Room {
+  id        String           @id @default(cuid())
+  name      String
+  createdAt DateTime         @default(now()) @map("created_at")
+  members   RoomMember[]
+  messages  Message[]
+  cards     DelegationCard[]
+
+  @@map("rooms")
+}
+
+model RoomMember {
+  roomId   String   @map("room_id")
+  userId   String   @map("user_id")
+  joinedAt DateTime @default(now()) @map("joined_at")
+  room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@map("room_members")
+}
+
+enum MessageAuthorKind {
+  human
+  proxy
+  agent
+  system
+}
+
+model Message {
+  id         String            @id @default(cuid())
+  roomId     String            @map("room_id")
+  /// The human owner the message is attributed to. Null for system messages.
+  userId     String?           @map("user_id")
+  /// Who actually spoke: the person, their proxy, their real agent, or the server.
+  authorKind MessageAuthorKind @map("author_kind")
+  text       String
+  createdAt  DateTime          @default(now()) @map("created_at")
+  room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, createdAt])
+  @@map("messages")
+}
+
+/// A delegation card after coarsening (see packages/privacy-guard). One per owner per room.
+model DelegationCard {
+  roomId      String   @map("room_id")
+  userId      String   @map("user_id")
+  /// What the proxy may say in the room.
+  publicPart  Json     @map("public_part")
+  /// Server-side computation only. Must never be output.
+  privatePart Json     @map("private_part")
+  validUntil  DateTime @map("valid_until")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  room        Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@index([validUntil])
+  @@map("delegation_cards")
+}
