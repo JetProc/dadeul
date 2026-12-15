@@ -18,7 +18,7 @@
 
 - [x] T004 [US2] US2.1 — packages/privacy-guard/src/detectors/{card,money}.test.ts 및 output-filter.test.ts — 정확한 금액, 정규화한 용어와 예외를 확인한다.
 
-- [ ] T005 [US2] US2.2 — packages/privacy-guard/src/output-filter.test.ts — 공개 단계 혼합 테스트에 더해 다른 방 내용과 전화번호가 함께 있는 사례를 추가한다.
+- [x] T005 [US2] US2.2 — packages/privacy-guard/src/output-filter.test.ts — 공개 단계 혼합 테스트에 더해 다른 방 내용과 전화번호가 함께 있는 사례를 추가한다.
 
 - [x] T006 [US2] US2.3 — packages/privacy-guard/src/detectors/shared-text.test.ts 및 output-filter.test.ts — 길이 설정과 겹치는 구간을 확인한다.
 
