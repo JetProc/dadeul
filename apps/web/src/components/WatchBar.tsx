@@ -1,0 +1,46 @@
+import type { Member } from '../api';
+import { serviceLabel } from '../api';
+import { Avatar } from './Avatar';
+
+export const PRIVACY_RULES_URL =
+  'https://github.com/JetProc/dadeul/tree/main/packages/privacy-guard';
+
+export interface WatchBarProps {
+  members: Member[];
+  /** Where "보호 규칙" points. Defaults to the open-source rules in the repo. */
+  rulesHref?: string;
+}
+
+/** "이 방을 보는 AI": every AI in the room, always visible, with a link to the protection rules. */
+export function WatchBar({ members, rulesHref = PRIVACY_RULES_URL }: WatchBarProps) {
+  const agents = members.filter((m) => m.service);
+  return (
+    <section
+      aria-label="이 방을 보는 AI"
+      className="flex items-center gap-1.5 border-b border-line bg-surface px-3.5 py-[7px] text-[11px] text-sub"
+    >
+      <span aria-hidden>이 방을 보는 AI</span>
+      <ul className="flex items-center gap-1.5">
+        {agents.map((m) => (
+          <li key={m.id}>
+            <Avatar
+              name={m.name}
+              tone={m.tone}
+              size="sm"
+              service={m.service}
+              label={`${m.name}의 AI (${m.service ? serviceLabel[m.service] : ''})`}
+            />
+          </li>
+        ))}
+      </ul>
+      <a
+        href={rulesHref}
+        target="_blank"
+        rel="noreferrer"
+        className="ml-auto font-semibold text-guard"
+      >
+        보호 규칙
+      </a>
+    </section>
+  );
+}

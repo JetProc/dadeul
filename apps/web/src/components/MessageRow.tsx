@@ -1,0 +1,86 @@
+import type { AgentMessage, Member, TextMessage } from '../api';
+import { serviceLabel } from '../api';
+import { Avatar } from './Avatar';
+import { Chip, ChipRow } from './Chip';
+import { MessageText } from './MessageText';
+import { ServiceBadge } from './ServiceBadge';
+
+const bubbleBase =
+  'max-w-[min(75vw,420px)] break-keep px-[11px] py-2 leading-[1.45] [overflow-wrap:anywhere]';
+
+/** A message typed by another person: avatar, name, white bubble. */
+export function PersonMessageRow({ message, sender }: { message: TextMessage; sender: Member }) {
+  return (
+    <article aria-label={`${sender.name}의 메시지`} className="flex items-start gap-2">
+      <Avatar name={sender.name} tone={sender.tone} decorative />
+      <div className="min-w-0">
+        <div className="mb-[3px] text-[11px] text-sub">{sender.name}</div>
+        <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] bg-surface`}>
+          <MessageText text={message.text} />
+        </p>
+      </div>
+    </article>
+  );
+}
+
+/** A message the current user sent: right-aligned brand bubble, no avatar. */
+export function MyMessageRow({ message }: { message: TextMessage }) {
+  return (
+    <article aria-label="내 메시지" className="flex justify-end">
+      <p className={`${bubbleBase} rounded-[14px_4px_14px_14px] bg-brand text-white`}>
+        <MessageText text={message.text} />
+      </p>
+    </article>
+  );
+}
+
+/**
+ * An AI speaking for its owner: avatar with service dot, "<owner>의 AI" and
+ * the service badge, a bordered bubble with chips, and an optional note that
+ * the real agent will follow up.
+ */
+export function AgentMessageRow({ message, owner }: { message: AgentMessage; owner: Member }) {
+  const speaker = `${owner.name}의 AI`;
+  return (
+    <article
+      aria-label={`${speaker}(${serviceLabel[message.service]})의 메시지`}
+      data-answered-by={message.answeredBy}
+      className="flex items-start gap-2"
+    >
+      <Avatar name={owner.name} tone={owner.tone} service={message.service} decorative />
+      <div className="min-w-0">
+        <div className="mb-[3px] text-[11px] text-sub">
+          {speaker}
+          <ServiceBadge service={message.service} />
+        </div>
+        <div className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
+          <p>
+            <MessageText text={message.text} />
+          </p>
+          {message.chips.length > 0 ? (
+            <ChipRow label="근거와 보호" className="mt-1.5">
+              {message.chips.map((chip) => (
+                <Chip key={`${chip.variant}:${chip.label}`} variant={chip.variant}>
+                  {chip.label}
+                </Chip>
+              ))}
+            </ChipRow>
+          ) : null}
+        </div>
+        {message.pendingNote ? (
+          <p className="mt-1 flex items-center gap-[5px] text-[10.5px] text-sub">
+            <span
+              aria-hidden
+              className={`size-1.5 flex-none rounded-full ${message.service === 'dots' ? 'bg-dots' : 'bg-duet'}`}
+            />
+            {message.pendingNote}
+          </p>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+export function SystemLine({ text }: { text: string }) {
+  return <p className="text-center text-[11px] text-sub">{text}</p>;
+}

@@ -27,6 +27,13 @@
   --color-fact-soft: #edf2ff;
   --color-guard: #2f7d57;
   --color-guard-soft: #eaf5ef;
+  /* Person avatar colors, assigned per room member. */
+  --color-person-1: #8c7ae6;
+  --color-person-2: #4c9aff;
+  --color-person-3: #36b37e;
+  --color-person-4: #f2994a;
+  /* Absent member in a vote card. */
+  --color-absent: #d1d5db;
 }
 
 html,
