@@ -52,13 +52,17 @@ export function updateDisplayName(displayName: string): Promise<Me> {
 }
 
 export async function signOut(): Promise<void> {
+  await endSession();
+  closeChatSocket();
+}
+
+async function endSession(): Promise<void> {
   try {
     await apiFetch('/auth/sign-out', { method: 'POST' });
   } catch (error) {
     // A retry after a lost response may find that the session is already gone.
     if (!(error instanceof ApiError && error.status === 401)) throw error;
   }
-  closeChatSocket();
   await setSessionToken(null);
 }
 

@@ -20,7 +20,6 @@ import type { z } from 'zod';
 import { SessionService } from '../auth/session.service.js';
 import { installSocketAuth, type SocketData } from '../auth/socket-auth.js';
 import { webOrigins } from '../env.js';
-import { chatRoom } from './chat-room.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
 import { RoomsService } from './rooms.service.js';
@@ -54,9 +53,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   async handleConnection(socket: Socket): Promise<void> {
     try {
       const { user } = socket.data as SocketData;
-      const roomIds = await this.rooms.roomIdsForUser(user.userId);
-      await socket.join(roomIds.map(chatRoom));
-      socket.emit(ChatEvent.Ready);
+      await this.realtime.subscribe(socket, user.userId, this.rooms.roomIdsForUser(user.userId));
+      if (socket.connected) socket.emit(ChatEvent.Ready);
     } catch {
       this.logger.error('could not join rooms on connect');
       socket.disconnect(true);

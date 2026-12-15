@@ -1,6 +1,7 @@
 import type { ChatAck, ChatMessage, MessageHistoryPage, RoomDetail } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import {
   collect,
   connectChat,
@@ -149,6 +150,45 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
       ok: false,
       error: { code: 'forbidden' },
     });
+  });
+
+  it('does not restore a stale subscription when another device leaves before ready', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const otherDevice = await signIn(t, junho.email);
+    const sender = await chat(minji.token);
+    const rooms = t.app.get(RoomsService);
+    const read = rooms.roomIdsForUser.bind(rooms);
+    let captured!: () => void;
+    let resume!: () => void;
+    const snapshot = new Promise<void>((resolve) => {
+      captured = resolve;
+    });
+    const delayed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const spy = vi.spyOn(rooms, 'roomIdsForUser').mockImplementationOnce(async (userId) => {
+      const ids = await read(userId);
+      captured();
+      await delayed;
+      return ids;
+    });
+    const connecting = chat(junho.token);
+    try {
+      await snapshot;
+      await as(otherDevice.token).post(`/rooms/${room.id}/leave`).expect(204);
+    } finally {
+      resume();
+      spy.mockRestore();
+    }
+    const device = await connecting;
+    const inbox = collect<ChatMessage>(device, 'message.new');
+    expect(await send(sender, room.id, 'after leave')).toMatchObject({ ok: true });
+    // The ack follows all earlier events on this connection.
+    expect(await send(device, room.id, 'forbidden')).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(inbox).toEqual([]);
   });
 
   it('stops delivery and posting after leaving', async () => {
