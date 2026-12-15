@@ -1,13 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
-import {
-  ApiError,
-  completeHandoff,
-  useMe,
-  useStartEmailSignIn,
-  useUpdateDisplayName,
-  useVerifyEmailCode,
-} from '../api';
+import { useMe, useStartEmailSignIn, useUpdateDisplayName, useVerifyEmailCode } from '../api/auth';
+import { ApiError } from '../api/http';
+import { completeHandoff } from '../api/native-handoff';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-[15px]';
 const button =
