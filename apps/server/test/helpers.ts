@@ -70,3 +70,38 @@ export function connectSocket(url: string, token?: string): Promise<Socket> {
     });
   });
 }
+
+/** Connect and wait until the server has joined the socket to all of the user's rooms. */
+export function connectChat(url: string, token: string): Promise<Socket> {
+  const socket = io(url, { transports: ['websocket'], auth: { token }, reconnection: false });
+  return new Promise((resolve, reject) => {
+    socket.once('ready', () => resolve(socket));
+    socket.once('connect_error', (error) => {
+      socket.close();
+      reject(error);
+    });
+  });
+}
+
+/** Emit with an acknowledgement and resolve with the ack payload. */
+export function emitAck<T>(socket: Socket, event: string, payload: unknown): Promise<T> {
+  return socket.timeout(5000).emitWithAck(event, payload) as Promise<T>;
+}
+
+/** Resolve with the next `event` payload, or reject after `ms`. */
+export function nextEvent<T>(socket: Socket, event: string, ms = 2000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no ${event} within ${ms}ms`)), ms);
+    socket.once(event, (payload: T) => {
+      clearTimeout(timer);
+      resolve(payload);
+    });
+  });
+}
+
+/** Collect every `event` payload while the returned array is alive. */
+export function collect<T>(socket: Socket, event: string): T[] {
+  const received: T[] = [];
+  socket.on(event, (payload: T) => received.push(payload));
+  return received;
+}
