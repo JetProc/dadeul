@@ -27,6 +27,13 @@
   --color-fact-soft: #edf2ff;
   --color-guard: #2f7d57;
   --color-guard-soft: #eaf5ef;
+  /*
+   * Chip text only: the shared --color-guard and --color-sub, darkened just enough
+   * to reach 4.5:1 on the chip backgrounds at 10.5px (spec 007 US3.1).
+   * #2f7c57 on --color-guard-soft is 4.54:1; #686f7d on --color-fill is 4.51:1.
+   */
+  --color-guard-chip: #2f7c57;
+  --color-sub-chip: #686f7d;
   /* Person avatar colors, assigned per room member. */
   --color-person-1: #8c7ae6;
   --color-person-2: #4c9aff;
