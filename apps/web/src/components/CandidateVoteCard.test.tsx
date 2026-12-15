@@ -46,6 +46,11 @@ describe('CandidateVoteCard', () => {
     expect(screen.getByRole('img', { name: '가능: 가람, 나래' })).toBeInTheDocument();
   });
 
+  it('holds the unanimous label until membership is known', () => {
+    render(<CandidateVoteCard message={message} members={[]} />);
+    expect(screen.queryByText('전원 가능')).not.toBeInTheDocument();
+  });
+
   it('falls back to a generic action label', () => {
     const plain = { ...message, options: [{ id: 'o1', label: 'x', availableMemberIds: ['a'] }] };
     render(<CandidateVoteCard message={plain} members={members} />);

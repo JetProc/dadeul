@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { createMockRoomApi, type Message } from '../api';
 import { renderAt } from '../test/render-chat';
 
 const room = '/rooms/r_classmates';
@@ -13,7 +14,7 @@ describe('ChatRoomPage', () => {
     expect(within(watch).getByRole('img', { name: '준호의 AI (Dots)' })).toBeInTheDocument();
     expect(within(watch).getByRole('link', { name: '보호 규칙' })).toHaveAttribute(
       'href',
-      expect.stringContaining('packages/privacy-guard'),
+      'https://github.com/JetProc/dadeul/tree/c00bd1cf2a3cb3d0c04afa765e243fd025233c46/packages/privacy-guard',
     );
     expect(screen.getByRole('link', { name: '채팅 목록으로' })).toHaveAttribute('href', '/');
   });
@@ -27,14 +28,16 @@ describe('ChatRoomPage', () => {
     expect(mine).toHaveClass('justify-end');
     expect(within(mine).getByText('@다들').tagName).toBe('STRONG');
 
-    const agent = screen.getByRole('article', { name: '준호의 AI(Dots)의 메시지' });
+    const agent = screen.getByRole('article', { name: '준호의 AI(Dots)의 메시지 · 실제 에이전트' });
     expect(agent).toHaveTextContent('준호의 AIDots');
+    expect(within(agent).getByText('실제 에이전트')).toBeVisible();
     const chips = within(agent).getByRole('group', { name: '근거와 보호' });
     expect(within(chips).getByText('준호 캘린더 기준')).toHaveClass('text-fact');
     expect(within(chips).getByText('일정 이름 비공개')).toHaveClass('text-guard');
     expect(agent.querySelector('[data-service="dots"]')).not.toBeNull();
 
-    const proxy = screen.getByRole('article', { name: '하은의 AI(Duet)의 메시지' });
+    const proxy = screen.getByRole('article', { name: '하은의 AI(Duet)의 메시지 · 대리인' });
+    expect(within(proxy).getByText('대리인')).toBeVisible();
     expect(proxy).toHaveAttribute('data-answered-by', 'proxy');
     expect(within(proxy).getByText('즉시 응답')).toHaveClass('text-sub');
     expect(proxy).toHaveTextContent('회사 일정은 Duet이 다음 확인 때 다시 볼게요');
@@ -80,6 +83,45 @@ describe('ChatRoomPage', () => {
     const bar = await screen.findByRole('complementary', { name: '제안' });
     fireEvent.click(within(bar).getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('complementary', { name: '제안' })).not.toBeInTheDocument();
+  });
+
+  it('merges early deliveries with the first snapshot once per message ID', async () => {
+    const api = createMockRoomApi();
+    let resolve!: (messages: Message[]) => void;
+    const snapshot = new Promise<Message[]>((done) => {
+      resolve = done;
+    });
+    api.listMessages = () => snapshot;
+    renderAt(room, api);
+    const early = {
+      kind: 'system',
+      id: 'early',
+      text: '먼저 수신',
+      sentAt: '2026-12-15T19:01:00+09:00',
+    } as const;
+    const overlap = { ...early, id: 'overlap', text: '중복 수신' };
+    act(() => {
+      api.deliver('r_classmates', overlap);
+      api.deliver('r_classmates', early);
+      api.deliver('r_classmates', early);
+    });
+    resolve([{ ...early, id: 'history', text: '이전 기록' }, overlap]);
+    await screen.findByText('이전 기록');
+    expect(screen.getAllByText('먼저 수신')).toHaveLength(1);
+    expect(screen.getAllByText('중복 수신')).toHaveLength(1);
+  });
+
+  it('does not carry a draft or dismissed suggestion into another room', async () => {
+    const api = createMockRoomApi();
+    const getRoom = api.getRoom;
+    api.getRoom = async (id) => ({ ...(await getRoom(id)), suggestion: '새 제안' });
+    const { router } = renderAt(room, api);
+    fireEvent.click(await screen.findByRole('button', { name: '닫기' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '첫 방의 초안' } });
+    await act(() => router.navigate('/rooms/r_club'));
+    await screen.findByRole('heading', { name: '등산 모임' });
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(await screen.findByText('새 제안')).toBeVisible();
   });
 
   it('shows messages that arrive from others in real time', async () => {

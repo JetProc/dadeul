@@ -3,7 +3,7 @@ import { serviceLabel } from '../api';
 import { Avatar } from './Avatar';
 
 export const PRIVACY_RULES_URL =
-  'https://github.com/JetProc/dadeul/tree/main/packages/privacy-guard';
+  'https://github.com/JetProc/dadeul/tree/c00bd1cf2a3cb3d0c04afa765e243fd025233c46/packages/privacy-guard';
 
 export interface WatchBarProps {
   members: Member[];

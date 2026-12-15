@@ -26,8 +26,7 @@ export function useRoom(roomId: string) {
   return useQuery({ queryKey: queryKeys.room(roomId), queryFn: () => api.getRoom(roomId) });
 }
 
-function appendMessage(list: Message[] | undefined, message: Message): Message[] | undefined {
-  if (!list) return list;
+function appendMessage(list: Message[] = [], message: Message): Message[] {
   return list.some((m) => m.id === message.id) ? list : [...list, message];
 }
 
@@ -50,6 +49,16 @@ export function useMessages(roomId: string) {
   return useQuery({
     queryKey: queryKeys.messages(roomId),
     queryFn: () => api.listMessages(roomId),
+    // A snapshot can finish after live messages or send acknowledgements reached the cache.
+    structuralSharing: (cached, snapshot) => {
+      if (cached === snapshot) return cached;
+      const messages = new Map<string, Message>();
+      for (const message of snapshot as Message[]) messages.set(message.id, message);
+      for (const message of (cached as Message[] | undefined) ?? []) {
+        if (!messages.has(message.id)) messages.set(message.id, message);
+      }
+      return [...messages.values()];
+    },
   });
 }
 

@@ -18,7 +18,8 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
       !top || option.availableMemberIds.length > top.availableMemberIds.length ? option : top,
     undefined,
   );
-  const everyone = (ids: string[]) => members.every((m) => ids.includes(m.id));
+  const everyone = (ids: string[]) =>
+    members.length > 0 && members.every((m) => ids.includes(m.id));
   const titleId = `${message.id}-title`;
 
   return (

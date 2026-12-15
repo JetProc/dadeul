@@ -40,10 +40,11 @@ export function MyMessageRow({ message }: { message: TextMessage }) {
  * the real agent will follow up.
  */
 export function AgentMessageRow({ message, owner }: { message: AgentMessage; owner: Member }) {
+  const responder = message.answeredBy === 'proxy' ? '대리인' : '실제 에이전트';
   const speaker = `${owner.name}의 AI`;
   return (
     <article
-      aria-label={`${speaker}(${serviceLabel[message.service]})의 메시지`}
+      aria-label={`${speaker}(${serviceLabel[message.service]})의 메시지 · ${responder}`}
       data-answered-by={message.answeredBy}
       className="flex items-start gap-2"
     >
@@ -52,6 +53,7 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
         <div className="mb-[3px] text-[11px] text-sub">
           {speaker}
           <ServiceBadge service={message.service} />
+          <span className="ml-1.5">{responder}</span>
         </div>
         <div className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
           <p>

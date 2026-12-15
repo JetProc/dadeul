@@ -32,6 +32,10 @@ export function roomSubtitle(room: Room): string {
 
 export function ChatRoomPage() {
   const { roomId = '' } = useParams();
+  return <ChatRoom key={roomId} roomId={roomId} />;
+}
+
+function ChatRoom({ roomId }: { roomId: string }) {
   const room = useRoom(roomId);
   const messages = useMessages(roomId);
   const me = useCurrentUser();
