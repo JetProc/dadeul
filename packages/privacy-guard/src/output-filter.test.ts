@@ -92,6 +92,33 @@ describe('checkOutput', () => {
     expect(decision.findings.map((f) => f.kind)).toEqual(['disclosure', 'phone']);
   });
 
+  describe('other-room content together with a phone number (US2.2)', () => {
+    it('holds for approval and still redacts a phone number outside the copied run', () => {
+      const text = '송년회는 12월 24일 저녁 일곱 시에 한대요, 010-0000-1234로 전화해요';
+      const decision = checkOutput(text, { otherRoomTexts });
+      expect(decision.action).toBe('needs_approval');
+      expect(decision.text).toBe(
+        '송년회는 12월 24일 저녁 일곱 시에 한대요, [전화번호 가림]로 전화해요',
+      );
+      expect(decision.findings.map((f) => f.kind)).toEqual(['other_room', 'phone']);
+    });
+
+    it('redacts a phone number inside the copied run in the text to post', () => {
+      const sources = ['송년회 문의는 총무 010-0000-1234로 연락 주시면 됩니다'];
+      const text = '총무 010-0000-1234로 연락 주시면 된대요';
+      const decision = checkOutput(text, { otherRoomTexts: sources });
+      expect(decision.action).toBe('needs_approval');
+      expect(decision.text).toBe('총무 [전화번호 가림]로 연락 주시면 된대요');
+      expect(decision.text).not.toContain('010-0000-1234');
+      const [copied, phone] = decision.findings;
+      expect(copied?.kind).toBe('other_room');
+      expect(phone?.kind).toBe('phone');
+      if (!copied || !phone) return;
+      expect(copied.start).toBeLessThanOrEqual(phone.start);
+      expect(copied.end).toBeGreaterThanOrEqual(phone.end);
+    });
+  });
+
   it('gives every finding a reason, a chip label and exact offsets', () => {
     const text = '야근이라 010-0000-1234, 테헤란로 123, 4만원';
     const { findings } = checkOutput(text, { card });
