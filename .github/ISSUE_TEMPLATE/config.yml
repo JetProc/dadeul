@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions and ideas
+  - name: 질문과 아이디어
     url: https://github.com/JetProc/dadeul/discussions
-    about: Ask questions and discuss ideas in GitHub Discussions.
-  - name: Report a security vulnerability
+    about: GitHub Discussions에서 질문하거나 아이디어를 나눠 주세요.
+  - name: 보안 취약점 제보
     url: https://github.com/JetProc/dadeul/security/advisories/new
-    about: Report security and privacy-bypass issues privately. Never in a public issue.
+    about: 보안 취약점과 개인정보 보호 우회 문제는 반드시 비공개로 제보해 주세요.

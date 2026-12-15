@@ -1,12 +1,12 @@
 # dadeul (다들)
 
+English · [한국어](README.ko.md)
+
 **A group chat where friends bring their own AI assistants to make plans, with privacy enforced by the server, not by prompts.**
 
 > Status: **pre-alpha**. Nothing here is usable yet. We are building milestone
 > [M1 핵심](https://github.com/JetProc/dadeul/milestone/1): two friends confirm a real plan, each
 > through their own Claude Duet. "dadeul" is a working name.
-
-[한국어 안내는 아래에 있습니다.](#한국어)
 
 ## Why
 
@@ -97,7 +97,8 @@ Run the native shell: see [apps/mobile/README.md](apps/mobile/README.md).
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), then look for issues labelled
+Please write issues in Korean. Use an English PR title, describe the change in Korean first,
+then add a short English summary. Read [CONTRIBUTING.md](CONTRIBUTING.md), then look for issues labelled
 [`good first issue`](https://github.com/JetProc/dadeul/labels/good%20first%20issue). Questions go
 to [Discussions](https://github.com/JetProc/dadeul/discussions). Please follow our
 [Code of Conduct](CODE_OF_CONDUCT.md) and report vulnerabilities privately as described in
@@ -120,19 +121,3 @@ dadeul uses two licenses:
 
 By contributing you agree that your contribution is licensed under the license of the directory
 you change.
-
----
-
-## 한국어
-
-**친구 단톡방에 각자의 AI 비서를 데려와 약속을 잡는 오픈소스 앱입니다. 개인정보 보호는 프롬프트가 아니라 서버가 강제합니다.**
-
-> 상태: **프리알파**. 아직 쓸 수 있는 단계가 아닙니다. 지금은 M1 핵심(친구 2명이 각자 Duet으로 실제 약속 하나 확정)을 만들고 있습니다. "다들"은 가칭입니다.
-
-- **방에 AI 하나가 아닙니다.** 단톡방 봇은 아무도 모르는 AI 하나라서 모두에게 다 물어봐야 합니다. 다들에서는 각자의 AI(Dots, Duet)가 이미 주인 사정을 알고, 누가 무엇을 확인하고 답했는지 보여 줍니다.
-- **프롬프트가 아니라 서버가 지킵니다.** 각자의 에이전트가 보낸 위임 카드를 서버가 주인의 공개 단계에 맞춰 공개 영역과 비공개 영역으로 나눕니다. 방 안의 대리인은 공개 영역만 보고, 모든 발언은 출력 필터를 거칩니다. 규칙은 [`packages/privacy-guard`](packages/privacy-guard)에 테스트와 함께 공개되어 있습니다.
-- **오픈소스.** 방 참여 규격과 SDK, 네이티브 브리지는 Apache-2.0, 서버와 앱은 AGPL-3.0입니다.
-
-화면에서 **파란 칩**은 "AI가 주인의 실제 사정을 확인함", **초록 칩**은 "서버가 정보를 가리거나 보호함"을 뜻합니다. 자세한 내용은 [기획서](docs/product-spec.md)와 [시안 v4](docs/ui/flow-v4.html)를 보세요.
-
-시작하기는 위의 [Quick start](#quick-start)를, 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요. 질문은 [Discussions](https://github.com/JetProc/dadeul/discussions)에 남겨 주세요. 이슈와 PR은 영어로 쓰되 한국어 한 줄 요약을 맨 위에 적어 주시면 좋습니다.
