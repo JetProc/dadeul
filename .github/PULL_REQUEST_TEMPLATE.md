@@ -1,6 +1,12 @@
 <!-- 제목은 영어로 작성하세요. 예: feat(server): add room history -->
 <!-- 본문은 한국어로 먼저 작성하고 마지막에 짧은 영어 요약을 덧붙여 주세요. -->
 
+## 명세 (Spec)
+
+<!-- 구현 PR은 병합한 명세 링크와 작업 번호를 적습니다(예: specs/007-vote-card/spec.md).
+명세 PR은 추가할 명세와 Part of #123을 적습니다. 생략 시 CONTRIBUTING.md의 예외 항목을 밝히고
+버그 수정이면 복원하는 명세 링크와 요구사항 번호를 적습니다. -->
+
 ## 변경 내용과 이유
 
 <!-- 무엇을 왜 바꿨나요? 이슈를 완료하면 Closes #123, 일부만 다루면 Part of #123을 사용하세요. -->
@@ -11,6 +17,7 @@
 
 ## 체크리스트
 
+- [ ] 명세 PR이거나 병합한 명세를 연결했거나 생략 사유를 적었습니다.
 - [ ] 영어 제목이 [Conventional Commits](https://www.conventionalcommits.org/) 형식을 따릅니다.
 - [ ] 로컬에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 통과했습니다.
 - [ ] 변경에 맞춰 테스트를 추가하거나 수정했습니다.

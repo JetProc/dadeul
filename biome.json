@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!docs/ui", "!CODE_OF_CONDUCT.md", "!**/pnpm-lock.yaml"]
+    "includes": [
+      "**",
+      "!docs/ui",
+      "!CODE_OF_CONDUCT.md",
+      "!**/pnpm-lock.yaml",
+      "!.specify",
+      "!.claude"
+    ]
   },
   "formatter": {
     "enabled": true,

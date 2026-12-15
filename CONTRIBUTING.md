@@ -7,7 +7,8 @@ changes get in.
 
 - **Small fixes** (typos, docs, obvious bugs): open a pull request directly.
 - **Anything bigger**: comment on an existing issue or open a new one first, so we can agree on the
-  approach before you spend time on it. Issues labelled
+  approach before you spend time on it. Feature work then goes through a spec pull request before
+  any code; see [Spec-driven development](#spec-driven-development). Issues labelled
   [`good first issue`](https://github.com/JetProc/dadeul/labels/good%20first%20issue) are scoped for
   newcomers; [`help wanted`](https://github.com/JetProc/dadeul/labels/help%20wanted) ones are open
   for anyone.
@@ -15,6 +16,102 @@ changes get in.
 - **Security issues**: never in public issues; see [SECURITY.md](SECURITY.md).
 - Write issues and pull requests in English. A one-line Korean summary at the top is welcome
   (한국어 한 줄 요약을 맨 위에 적어 주세요).
+
+## Spec-driven development
+
+dadeul uses [GitHub Spec Kit](https://github.com/github/spec-kit) (v1.5) for feature work. A
+feature is specified, planned and broken into tasks in Markdown, reviewed, and only then built. The
+rules every spec and pull request must follow are in the
+[constitution](.specify/memory/constitution.md).
+
+### Two pull requests per feature
+
+1. **Spec pull request.** Adds `specs/NNN-short-name/` with `spec.md` (what and why, no tech
+   choices), `plan.md` (how, including the Constitution Check), `tasks.md` (ordered, testable
+   tasks), and the answers to clarification questions recorded in the `## Clarifications` section of
+   `spec.md`. Optional files the commands create (`research.md`, `data-model.md`, `contracts/`,
+   `quickstart.md`, `checklists/`) go in the same directory. No product code. The maintainer reviews
+   and merges it.
+2. **Implementation pull request.** Opened after the spec is merged. Its description links the
+   merged spec in the **Spec** field of the template and implements the tasks in `tasks.md`, ticking
+   them off in the same pull request. If the implementation has to differ from the spec, update the
+   spec files in this pull request and say so in the description; anything bigger than a detail
+   goes back to a spec pull request first.
+
+Large features may be split into several implementation pull requests against one spec; each says
+which tasks it covers.
+
+### Naming
+
+- Spec directories: `specs/NNN-short-name`, where `NNN` is the next free three-digit number in
+  `specs/` (Spec Kit picks it) and `short-name` is two to four kebab-case words
+  (`specs/007-vote-card`). The number is not the issue number.
+- Spec pull request: branch `docs/spec-NNN-short-name`, title `docs(spec): NNN short name`
+  (for example `docs(spec): 007 vote card`).
+- Implementation pull request: the usual `<type>/<short-description>` branch and Conventional Commit
+  title (`feat/vote-card`, `feat(server): add vote card`).
+
+### Specs and GitHub issues
+
+The issue stays the place for the problem, discussion and status; the spec is the agreed answer.
+
+- Start from an issue. The spec's header links it (`**Issue**: #12`), and the spec pull request says
+  `Part of #12` so the issue stays open.
+- The implementation pull request says `Closes #12` and links the spec.
+- One issue usually maps to one spec. If a spec covers several issues, list them all; if work found
+  during implementation is out of scope, open a new issue rather than growing the spec.
+
+### Running the Spec Kit commands
+
+Install the Specify CLI once (requires Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
+
+```sh
+uv tool install specify-cli --from git+https://github.com/github/spec-kit.git@v1.5.0
+specify check
+```
+
+The repository already contains the shared Spec Kit files (`.specify/`) and the Claude Code commands
+(`.claude/skills/speckit-*`). In Claude Code, run the commands in the agent chat, in this order:
+
+| Command                          | Produces                                                   |
+| -------------------------------- | ---------------------------------------------------------- |
+| `/speckit-specify <description>` | `specs/NNN-short-name/spec.md`                             |
+| `/speckit-clarify`               | asks up to five questions and records the answers in spec  |
+| `/speckit-plan <tech notes>`     | `plan.md` plus research, data model, contracts, quickstart |
+| `/speckit-tasks`                 | `tasks.md`                                                 |
+| `/speckit-analyze` (optional)    | consistency report across spec, plan and tasks             |
+| `/speckit-implement`             | the code, in the implementation pull request only          |
+
+Run `/speckit-clarify` before planning whenever the spec contains `[NEEDS CLARIFICATION]` markers;
+a spec pull request must not contain unresolved markers. Commit the generated files and edit them by
+hand as needed; they are ordinary Markdown.
+
+**Other coding agents.** Spec Kit supports many agents (Copilot, Codex, Gemini, Cursor and more; see
+`specify integration list`). Install your agent's commands locally with
+`specify integration install <key>`, then run the same steps with your agent's command syntax. The
+templates, scripts and constitution under `.specify/` are shared by all agents. Do not commit the
+files this generates (your agent's command directory and the changes to `.specify/integration.json`
+and `.specify/integrations/`) unless your pull request is specifically about adding that agent for
+everyone. Without any agent, copy the templates from `.specify/templates/` and fill them in by hand.
+
+### When a spec can be skipped
+
+Open a normal pull request without a spec if **all** of these hold:
+
+- It does not change user-visible behavior, except to fix a bug so the code does what an existing
+  spec, the docs or the obvious intent already say.
+- It does not touch what an agent or member can see or say: no change to `packages/privacy-guard`
+  behavior, disclosure levels, visibility scope, the output filter or approval of external actions.
+  A privacy-guard bug fix that only makes a rule stricter (it now blocks something it should have
+  blocked) is allowed, with tests.
+- It does not change a public contract: `packages/room-protocol`, `packages/agent-sdk`,
+  `packages/native-bridge` wire format, REST or socket events, or the database schema.
+- It adds no runtime dependency, and it stays small (as a guide, under about 200 changed lines
+  outside lockfiles and tests).
+
+Typical examples: typos and docs, dependency bumps, CI and tooling, refactors and tests that keep
+behavior, and small bug fixes. If you are unsure, ask in the issue; the maintainer may ask for a spec
+during review.
 
 ## Fork and pull request flow
 
