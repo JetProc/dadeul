@@ -41,44 +41,73 @@ function contrast(a: string, b: string): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-describe('Chip contrast (US3.1)', () => {
-  // Build the app's real Tailwind CSS for the chips' classes and apply it to the rendered DOM.
-  beforeEach(async () => {
-    const variants = ['fact', 'guard', 'mute'] as const;
-    const { unmount } = render(
-      <>
-        {variants.map((variant) => (
-          <Chip key={variant} variant={variant}>
-            {variant}
-          </Chip>
-        ))}
-      </>,
-    );
-    const candidates = variants.flatMap((variant) =>
-      screen.getByText(variant).className.split(/\s+/),
-    );
-    unmount();
-    // Vitest does not load CSS, so read the app stylesheet and compile only its tokens and utilities.
-    const appCss = readFileSync(`${import.meta.dirname}/../index.css`, 'utf8');
-    const compiler = await compile(
-      appCss.replace('@import "tailwindcss";', '@tailwind utilities;'),
-    );
-    const style = document.createElement('style');
-    style.textContent = compiler.build(candidates);
-    document.head.append(style);
-    return () => style.remove();
-  });
+// Vitest does not load CSS, so compile the app stylesheet (with Tailwind's default theme for
+// spacing, weights and radii) for the rendered classes and apply it to the DOM.
+async function applyAppStyles(...elements: HTMLElement[]) {
+  const theme = readFileSync(
+    `${import.meta.dirname}/../../node_modules/tailwindcss/theme.css`,
+    'utf8',
+  );
+  const appCss = readFileSync(`${import.meta.dirname}/../index.css`, 'utf8');
+  const compiler = await compile(
+    theme + appCss.replace('@import "tailwindcss";', '@tailwind utilities;'),
+  );
+  const style = document.createElement('style');
+  style.textContent = compiler.build(elements.flatMap((element) => element.className.split(/\s+/)));
+  document.head.append(style);
+}
 
+afterEach(() => {
+  for (const style of document.head.querySelectorAll('style')) style.remove();
+});
+
+describe('Chip contrast (US3.1)', () => {
   it.each(['fact', 'guard', 'mute'] as const)(
     '%s chip text is at least 4.5:1 without rounding',
-    (variant) => {
+    async (variant) => {
       render(<Chip variant={variant}>설명</Chip>);
-      const { color, backgroundColor } = getComputedStyle(screen.getByText('설명'));
+      const chip = screen.getByText('설명');
+      await applyAppStyles(chip);
+      const { color, backgroundColor } = getComputedStyle(chip);
       expect(color).toMatch(/^rgb\(/);
       expect(backgroundColor).toMatch(/^rgb\(/);
       expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
     },
   );
+});
+
+describe('Chip computed size and wrapping (FR-002, US2.1)', () => {
+  it.each(['fact', 'guard', 'mute'] as const)(
+    '%s chip uses 10.5px medium text, 2px/7px padding, a 5px radius and no inner wrap',
+    async (variant) => {
+      render(<Chip variant={variant}>긴 레이블도 칩 안에서 줄바꿈하지 않는다</Chip>);
+      const chip = screen.getByText('긴 레이블도 칩 안에서 줄바꿈하지 않는다');
+      await applyAppStyles(chip);
+      const style = getComputedStyle(chip);
+      expect(style.fontSize).toBe('10.5px');
+      expect(style.fontWeight).toBe('500');
+      expect([style.paddingTop, style.paddingBottom]).toEqual(['2px', '2px']);
+      expect([style.paddingLeft, style.paddingRight]).toEqual(['7px', '7px']);
+      expect(style.borderTopLeftRadius).toBe('5px');
+      expect(style.borderBottomRightRadius).toBe('5px');
+      expect(style.whiteSpace).toBe('nowrap');
+    },
+  );
+
+  it('lays out a row as a wrapping flex group with a 4px gap', async () => {
+    render(
+      <ChipRow label="근거">
+        <Chip variant="fact">준호 캘린더 기준</Chip>
+        <Chip variant="mute">즉시 응답</Chip>
+      </ChipRow>,
+    );
+    const row = screen.getByRole('group', { name: '근거' });
+    await applyAppStyles(row);
+    const style = getComputedStyle(row);
+    expect(style.display).toBe('flex');
+    expect(style.flexWrap).toBe('wrap');
+    expect([style.rowGap, style.columnGap]).toEqual(['4px', '4px']);
+  });
 });
 
 describe('ChipRow', () => {
