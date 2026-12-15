@@ -5,7 +5,9 @@ and exposes native capabilities to it through [`@dadeul/native-bridge`](../../pa
 **Do not build product UI here**; build it in `apps/web`.
 
 ```sh
-cp .env.example .env          # point EXPO_PUBLIC_WEB_URL at your web dev server
+# From the repository root after pnpm install
+cp apps/mobile/.env.example apps/mobile/.env # set EXPO_PUBLIC_WEB_URL to your web dev server
+pnpm --filter @dadeul/native-bridge build
 pnpm --filter @dadeul/web dev # in another terminal
 pnpm --filter @dadeul/mobile dev
 ```
