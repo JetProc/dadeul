@@ -6,7 +6,8 @@ import { loadDotEnv, webOrigins } from './env.js';
 async function bootstrap() {
   loadDotEnv();
   const app = await NestFactory.create(AppModule);
-  app.enableCors({ origin: webOrigins() });
+  // Credentials so the web app can send its HttpOnly session cookie.
+  app.enableCors({ origin: webOrigins(), credentials: true });
   app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3000);
 }

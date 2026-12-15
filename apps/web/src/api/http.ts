@@ -1,0 +1,69 @@
+import { bridge } from '../lib/bridge';
+
+/** Room server base URL. Override with `VITE_API_URL`. */
+export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+
+/** Secure-storage key for the native shell's bearer token. */
+export const SESSION_TOKEN_KEY = 'dadeul.session';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly body?: unknown,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+let cachedToken: string | null | undefined;
+
+/**
+ * The native shell's bearer token, or null in a browser (which uses the HttpOnly cookie).
+ * Read once from secure storage, then cached.
+ */
+export async function getSessionToken(): Promise<string | null> {
+  if (!bridge.isNative) return null;
+  if (cachedToken === undefined) {
+    cachedToken = (await bridge.call('secureStorage.get', { key: SESSION_TOKEN_KEY })).value;
+  }
+  return cachedToken;
+}
+
+export async function setSessionToken(token: string | null): Promise<void> {
+  cachedToken = token;
+  if (bridge.isNative)
+    await bridge.call('secureStorage.set', { key: SESSION_TOKEN_KEY, value: token });
+}
+
+/**
+ * JSON request to the room server. Sends the session cookie in browsers and the bearer token in
+ * the native shell. Throws `ApiError` for non-2xx responses; returns undefined for 204.
+ */
+export async function apiFetch<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = await getSessionToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`${API_URL}${path}`, {
+    method: init.method ?? 'GET',
+    headers,
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    credentials: 'include',
+  });
+  if (res.status === 204) return undefined as T;
+  const data: unknown = await res.json().catch(() => undefined);
+  if (!res.ok) {
+    const message =
+      typeof data === 'object' && data && 'message' in data && typeof data.message === 'string'
+        ? data.message
+        : res.statusText;
+    throw new ApiError(res.status, message, data);
+  }
+  return data as T;
+}
