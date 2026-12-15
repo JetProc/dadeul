@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please write in English; a one-line Korean summary at the top is welcome.
+        **Security or privacy-bypass issues must not be reported here.** See SECURITY.md.
+        Do not paste real personal data (names, phone numbers, schedules) — use made-up examples.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. pnpm --filter @dadeul/web dev
+        2. Open http://localhost:5173
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - server
+        - web
+        - mobile shell
+        - room-protocol
+        - privacy-guard
+        - native-bridge
+        - MCP / agent connection
+        - docs
+        - not sure
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, browser or device, Node.js version, commit hash.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      render: shell
