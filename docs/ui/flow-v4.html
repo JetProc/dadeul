@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+  body{margin:0;background:var(--background,#fff);color:var(--foreground,#171717);font-family:var(--font-sans,system-ui)}
+  .intro{font-size:13px;color:var(--muted-foreground,#666);margin:0 0 14px;line-height:1.55}
+  .flow{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:24px 18px}
+  .step{display:flex;flex-direction:column;gap:8px}
+  .step h3{margin:0;font-size:13px;font-weight:600}
+  .step h3 b{display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:var(--primary,#171717);color:var(--primary-foreground,#fff);font-size:11px;margin-right:6px}
+  .step p.note{margin:0;font-size:12px;color:var(--muted-foreground,#666);line-height:1.55}
+
+  /* ---- mockup (scoped, fixed palette) ---- */
+  .phone{--bg:#F5F6F8;--surface:#FFFFFF;--ink:#191C21;--sub:#6B7280;--line:#E5E7EB;
+    --brand:#F2694A;--brand-soft:#FDEDE8;--brand-ink:#C2492D;
+    --dots:#10A37F;--duet:#D97757;--fact:#3B5BDB;--fact-soft:#EDF2FF;--guard:#2F7D57;--guard-soft:#EAF5EF;
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;background:#111316;border-radius:40px;padding:9px;box-shadow:0 8px 24px rgba(0,0,0,.14)}
+  .screen{background:var(--bg);border-radius:32px;overflow:hidden;height:600px;display:flex;flex-direction:column;color:var(--ink);font-size:13px;letter-spacing:-.1px}
+  .status{display:flex;justify-content:space-between;padding:11px 24px 4px;font-size:11px;font-weight:600}
+  .top{display:flex;align-items:center;gap:10px;padding:8px 14px 10px;background:var(--surface);border-bottom:1px solid var(--line)}
+  .top .t{font-weight:600;font-size:15px}
+  .top .s{font-size:11px;color:var(--sub);margin-top:1px}
+  .back{width:9px;height:9px;border-left:2px solid var(--ink);border-bottom:2px solid var(--ink);transform:rotate(45deg);margin:0 2px 0 4px}
+  .body{flex:1;overflow:hidden;padding:12px;display:flex;flex-direction:column;gap:9px}
+  .watch{display:flex;gap:6px;align-items:center;padding:7px 14px;background:var(--surface);border-bottom:1px solid var(--line);font-size:11px;color:var(--sub)}
+  .watch .lnk{margin-left:auto;color:var(--guard);font-weight:600}
+  .av{width:30px;height:30px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex:none;color:#fff;position:relative}
+  .av.s{width:20px;height:20px;border-radius:7px;font-size:9.5px}
+  .p1{background:#8C7AE6}.p2{background:#4C9AFF}.p3{background:#36B37E}.p4{background:#F2994A}
+  .ag::after{content:"";position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;border:2px solid var(--bg)}
+  .ag.dots::after{background:var(--dots)}.ag.duet::after{background:var(--duet)}
+  .row{display:flex;gap:8px;align-items:flex-start}
+  .row.me{justify-content:flex-end}
+  .name{font-size:11px;color:var(--sub);margin-bottom:3px}
+  .svc{font-weight:600;font-size:10px;margin-left:4px;padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--sub);background:var(--surface)}
+  .bub{background:var(--surface);border-radius:4px 14px 14px 14px;padding:8px 11px;max-width:205px;line-height:1.45}
+  .me .bub{background:var(--brand);color:#fff;border-radius:14px 4px 14px 14px}
+  .bub.agent{border:1px solid var(--line)}
+  .mention{font-weight:600}
+  .why{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+  .chip{font-size:10.5px;padding:2px 7px;border-radius:5px;background:var(--fact-soft);color:var(--fact);font-weight:500;white-space:nowrap}
+  .chip.guard{background:var(--guard-soft);color:var(--guard)}
+  .chip.mute{background:#F1F2F4;color:var(--sub)}
+  .card{background:var(--surface);border-radius:14px;padding:12px;border:1px solid var(--line)}
+  .card .ct{font-weight:600;font-size:13.5px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:baseline}
+  .card .ct small{font-weight:400;color:var(--sub);font-size:11px}
+  .opt{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:10px;border:1px solid var(--line);margin-top:6px;font-size:12.5px}
+  .opt.best{border-color:var(--brand);background:var(--brand-soft)}
+  .opt .tag{font-size:10px;color:var(--brand-ink);font-weight:600;margin-left:6px}
+  .ppl{display:flex;gap:3px}
+  .ppl i{width:16px;height:16px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:8.5px;color:#fff;font-weight:600}
+  .ppl i.x{background:#D1D5DB !important}
+  .btn{display:block;text-align:center;background:var(--brand);color:#fff;font-weight:600;border-radius:12px;padding:11px;margin-top:8px;font-size:13.5px}
+  .btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+  .suggest{margin:0 12px 8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 12px;display:flex;align-items:center;gap:6px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+  .suggest .go{margin-left:auto;background:var(--brand);color:#fff;border-radius:8px;padding:4px 10px;font-weight:600;font-size:11px}
+  .suggest .x{color:var(--sub);font-size:11px;margin-left:6px}
+  .input{display:flex;align-items:center;gap:8px;padding:8px 12px 16px;border-top:1px solid var(--line);background:var(--surface)}
+  .input .plus{width:28px;height:28px;border-radius:50%;background:#F1F2F4;position:relative}
+  .input .plus::before,.input .plus::after{content:"";position:absolute;left:50%;top:50%;background:var(--sub);transform:translate(-50%,-50%)}
+  .input .plus::before{width:12px;height:2px}.input .plus::after{width:2px;height:12px}
+  .input .field{flex:1;background:#F1F2F4;border-radius:16px;padding:7px 12px;color:var(--sub);font-size:12px}
+  .sys{text-align:center;font-size:11px;color:var(--sub)}
+  .state{font-size:10.5px;color:var(--sub);margin-top:4px;display:flex;align-items:center;gap:5px}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--duet);flex:none}
+  /* onboarding */
+  .hero h2{margin:6px 0 4px;font-size:20px;line-height:1.35;font-weight:700}
+  .hero p{margin:0;color:var(--sub);font-size:12.5px;line-height:1.5}
+  .conn{display:flex;flex-direction:column;gap:6px}
+  .conn .c{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13px;font-weight:600}
+  .conn .lg{width:24px;height:24px;border-radius:7px;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .conn .r{margin-left:auto;font-size:11.5px;font-weight:500;color:var(--sub)}
+  .conn .r.ok{color:var(--guard);font-weight:600}
+  .know{background:var(--surface);border-radius:14px;border:1px solid var(--line);padding:4px 12px}
+  .kn{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+  .kn:last-child{border-bottom:0}
+  .kn .lv{margin-left:auto;font-size:11px;color:var(--fact);font-weight:500;display:flex;align-items:center;gap:3px}
+  .kn .lv::after{content:"";width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:-3px 0 0 3px}
+  .kn .lv.off{color:var(--sub)}
+  .shield{background:var(--guard-soft);color:var(--guard);border-radius:10px;padding:8px 10px;font-size:11.5px;line-height:1.5}
+  .seg{display:flex;background:#ECEEF1;border-radius:10px;padding:3px;gap:3px;font-size:11.5px}
+  .seg span{flex:1;text-align:center;padding:6px 0;border-radius:8px;color:var(--sub)}
+  .seg span.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .label{font-size:11px;color:var(--sub);margin:2px 0 5px}
+  /* map */
+  .map{position:relative;height:140px;border-radius:10px;overflow:hidden;background:#EEF1EC}
+  .map .rd{position:absolute;background:#fff}
+  .map .pin{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center}
+  .map .pin .h{background:var(--brand);color:#fff;font-size:10px;font-weight:600;padding:3px 7px;border-radius:6px;white-space:nowrap}
+  .map .pin .h.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .map .pin .t{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--brand)}
+  .map .pin .t.alt{border-top-color:#fff}
+  .map .fr{position:absolute;transform:translate(-50%,-50%)}
+  .map .mid{position:absolute;width:64px;height:64px;border-radius:50%;border:1.5px solid var(--brand);background:rgba(242,105,74,.08);transform:translate(-50%,-50%)}
+  .place{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}
+  .place .th{width:40px;height:40px;border-radius:8px;flex:none;background:#E5E7EB}
+  .place .pn{font-weight:600;font-size:12.5px}
+  .place .pm{font-size:11px;color:var(--sub);margin-top:1px}
+  .confirm .k{font-size:11px;color:var(--sub)}
+  .confirm .v{font-size:17px;font-weight:700;margin:2px 0 8px}
+  .stats{display:flex;border-top:1px solid var(--line);padding-top:9px}
+  .stats div{flex:1;text-align:center}
+  .stats b{display:block;font-size:16px}
+  .stats span{font-size:10.5px;color:var(--sub)}
+  .eta{display:flex;align-items:center;gap:8px;font-size:11.5px;padding:5px 0}
+  .eta .bar{flex:1;height:5px;border-radius:3px;background:#ECEEF1;overflow:hidden}
+  .eta .bar i{display:block;height:100%;background:var(--guard)}
+</style>
+</head>
+<body>
+<p class="intro">시안 v4: 더 믿음직스럽게 바꿨어요. 시스템 폰트를 쓰고, 이모지와 장식은 모두 뺐어요. 색은 정보의 종류를 구분할 때만 써요. <b style="color:#3B5BDB">파란 칩</b>은 각자의 AI가 주인 사정을 확인한 근거, <b style="color:#2F7D57">초록 칩</b>은 서버가 개인정보를 가렸다는 표시예요. 아바타 옆 점은 서비스를 나타내요 (초록 = Dots, 주황 = Duet).</p>
+<div class="flow">
+
+<!-- 1 -->
+<div class="step">
+<h3><b>1</b>내 AI 연결하기</h3>
+<div class="phone"><div class="screen">
+  <div class="status"><span>9:41</span><span>5G</span></div>
+  <div class="body" style="gap:11px">
+    <div class="hero">
+      <h2>내 AI를 연결하세요</h2>
+      <p>친구들과의 약속을 내 AI가 대신 확인해요. 방에 어떤 정보를 말해도 될지는 직접 정할 수 있어요.</p>
+    </div>
+    <div class="conn">
+      <div class="c"><span class="lg" style="background:#10A37F">D</span>Dots<span class="r">로그인하여 연결</span></div>
+      <div class="c"><span class="lg" style="background:#D97757">Du</span>Duet<span class="r ok">연결됨</span></div>
+    </div>
+    <div>
+      <div class="label">방에서 공유할 정보</div>
+      <div class="know">
+        <div class="kn">가능한 시간<span class="lv">가능 여부만</span></div>
+        <div class="kn">음식 취향<span class="lv">공유</span></div>
+        <div class="kn">출발 위치<span class="lv">역 이름까지</span></div>
+        <div class="kn">예산<span class="lv off">공유 안 함</span></div>
+      </div>
+    </div>
+    <div class="shield">공유하지 않는 정보는 AI에게 부탁하는 방식이 아니라, 서버가 처음부터 전달하지 않아요.</div>
+    <span class="btn">계속</span>
+  </div>
+</div></div>
+<p class="note">연결은 로그인 버튼으로 끝나요. 공유 범위와 서버 차단 안내를 같은 화면에서 보여 줘요.</p>
+</div>
+
+<!-- 2 -->
+<div class="step">
+<h3><b>2</b>대화 중 약속 이야기가 나오면</h3>
+<div class="phone"><div class="screen">
+  <div class="status"><span>9:41</span><span>5G</span></div>
+  <div class="top"><span class="back"></span><div><div class="t">대학 동기</div><div class="s">멤버 4명 · AI 4개</div></div></div>
+  <div class="watch">이 방을 보는 AI
+    <span class="av s p1 ag duet">민</span><span class="av s p2 ag dots">준</span><span class="av s p3 ag dots">서</span><span class="av s p4 ag duet">하</span>
+    <span class="lnk">보호 규칙</span></div>
+  <div class="body">
+    <div class="sys">12월 15일 월요일</div>
+    <div class="row"><span class="av p2">준</span><div><div class="name">준호</div><div class="bub">연말에 한 번 보자</div></div></div>
+    <div class="row"><span class="av p3">서</span><div><div class="name">서연</div><div class="bub">다음 주 어때? 난 아무 때나</div></div></div>
+    <div class="row"><span class="av p4">하</span><div><div class="name">하은</div><div class="bub">나 다음 주 회사 일정을 아직 몰라</div></div></div>
+    <div class="row me"><div class="bub"><span class="mention">@다들</span> 다음 주 저녁 2시간 가능한 때 찾아 줘</div></div>
+  </div>
+  <div class="suggest">약속 잡기를 시작할까요?<span class="go">시작</span><span class="x">닫기</span></div>
+  <div class="input"><span class="plus"></span><span class="field">메시지 입력</span></div>
+</div></div>
+<p class="note">AI가 먼저 말하지 않아요. 입력창 위에 제안만 띄우고, 누르거나 @다들로 부르면 시작해요. 상단에는 이 방을 보는 AI와 보호 규칙 링크를 항상 보여 줘요. 보호 규칙은 오픈소스로 공개해요.</p>
+</div>
+
+<!-- 3 -->
+<div class="step">
+<h3><b>3</b>각자의 AI가 일정을 확인</h3>
+<div class="phone"><div class="screen">
+  <div class="status"><span>9:41</span><span>5G</span></div>
+  <div class="top"><span class="back"></span><div><div class="t">대학 동기</div><div class="s">약속 잡기 진행 중</div></div></div>
+  <div class="body">
+    <div class="row"><span class="av p2 ag dots">준</span><div><div class="name">준호의 AI<span class="svc">Dots</span></div>
+      <div class="bub agent">준호는 금요일이 어려워요. 화요일과 토요일 저녁은 가능해요.
+        <div class="why"><span class="chip">준호 캘린더 기준</span><span class="chip guard">일정 이름 비공개</span></div></div></div></div>
+    <div class="row"><span class="av p4 ag duet">하</span><div><div class="name">하은의 AI<span class="svc">Duet</span></div>
+      <div class="bub agent">하은은 토요일 6시 이후 가능해요.
+        <div class="why"><span class="chip">하은 캘린더 기준</span><span class="chip mute">즉시 응답</span></div></div>
+      <div class="state"><span class="dot"></span>회사 일정은 Duet이 다음 확인 때 다시 볼게요</div></div></div>
+    <div class="card">
+      <div class="ct">다음 주 저녁 후보<small>AI 4개가 확인</small></div>
+      <div class="opt best"><span><b>토 12/26 오후 6시</b><span class="tag">전원 가능</span></span><span class="ppl"><i class="p1">민</i><i class="p2">준</i><i class="p3">서</i><i class="p4">하</i></span></div>
+      <div class="opt"><span>화 12/22 오후 7시</span><span class="ppl"><i class="p1">민</i><i class="p2">준</i><i class="p3">서</i><i class="x">하</i></span></div>
+      <div class="opt"><span>금 12/25 오후 7시</span><span class="ppl"><i class="p1">민</i><i class="x">준</i><i class="p3">서</i><i class="p4">하</i></span></div>
+      <span class="btn">토요일 오후 6시로 정하기</span>
+    </div>
+  </div>
+</div></div>
+<p class="note">답마다 파란 칩으로 근거를, 초록 칩으로 가려진 정보를 보여 줘요. 대리인이 바로 답했는지, 진짜 에이전트가 나중에 다시 확인하는지도 표시해요.</p>
+</div>
+
+<!-- 4 -->
+<div class="step">
+<h3><b>4</b>장소와 맛집</h3>
+<div class="phone"><div class="screen">
+  <div class="status"><span>9:41</span><span>5G</span></div>
+  <div class="top"><span class="back"></span><div><div class="t">대학 동기</div><div class="s">장소 정하는 중 · 토 12/26 오후 6시</div></div></div>
+  <div class="body">
+    <div class="card" style="padding:10px">
+      <div class="ct">모두에게 가까운 곳<small>출발역 4곳 기준</small></div>
+      <div class="map">
+        <div class="rd" style="left:0;right:0;top:58px;height:7px"></div>
+        <div class="rd" style="top:0;bottom:0;left:120px;width:7px"></div>
+        <div class="rd" style="left:0;right:0;top:110px;height:4px;transform:rotate(-8deg)"></div>
+        <div class="mid" style="left:124px;top:62px"></div>
+        <span class="fr av s p1" style="left:30px;top:28px">민</span>
+        <span class="fr av s p2" style="left:225px;top:36px">준</span>
+        <span class="fr av s p3" style="left:60px;top:118px">서</span>
+        <span class="fr av s p4" style="left:215px;top:112px">하</span>
+        <div class="pin" style="left:134px;top:56px"><span class="h">을지로3가</span><span class="t"></span></div>
+        <div class="pin" style="left:92px;top:92px"><span class="h alt">종로3가</span><span class="t alt"></span></div>
+      </div>
+    </div>
+    <div class="row"><span class="av p1 ag duet">민</span><div><div class="name">민지의 AI<span class="svc">Duet</span></div>
+      <div class="bub agent">민지는 매운 음식을 못 먹어요. 매운 메뉴 위주의 식당은 빼 주세요.
+        <div class="why"><span class="chip">민지 취향 기준</span></div></div></div></div>
+    <div class="card" style="padding:10px 12px">
+      <div class="ct">추천 장소<small>4명 조건 반영</small></div>
+      <div class="place" style="border-top:0;padding-top:4px"><span class="th"></span>
+        <div><div class="pn">을지로 ○○ 이자카야</div><div class="pm">을지로3가역 도보 2분 · 1인 3만 원대 · 예약 가능</div>
+        <div class="why"><span class="chip">안 매운 메뉴 다수</span><span class="chip">준호 예산 범위</span><span class="chip guard">금액 비공개</span></div></div></div>
+      <div class="place"><span class="th"></span>
+        <div><div class="pn">종로 △△ 한식주점</div><div class="pm">종로3가역 도보 4분 · 1인 2만 원대</div></div></div>
+    </div>
+  </div>
+</div></div>
+<p class="note">중간 지점은 방 공용 도구가 계산하고, 취향과 예산 조건은 각자의 AI가 채워요. 예산 금액은 서버가 가리고 "범위 안"인지만 알려요.</p>
+</div>
+
+<!-- 5 -->
+<div class="step">
+<h3><b>5</b>확정과 당일</h3>
+<div class="phone"><div class="screen">
+  <div class="status"><span>9:41</span><span>5G</span></div>
+  <div class="top"><span class="back"></span><div><div class="t">대학 동기</div><div class="s">약속 확정됨</div></div></div>
+  <div class="body">
+    <div class="card confirm">
+      <div class="k">약속이 확정됐어요</div>
+      <div class="v">12월 26일 (토) 오후 6시<br><span style="font-size:13px;font-weight:500;color:#6B7280">을지로 ○○ 이자카야</span></div>
+      <div class="stats">
+        <div><b>3</b><span>보낸 메시지</span></div>
+        <div><b>11</b><span>AI가 확인한 일정</span></div>
+        <div><b>4/4</b><span>캘린더 등록</span></div>
+      </div>
+    </div>
+    <div class="sys">12월 26일 토요일</div>
+    <div class="card">
+      <div class="ct">도착 현황<small>모임 1시간 전부터 공유</small></div>
+      <div class="eta"><span class="av s p1">민</span><span style="width:38px">도착</span><span class="bar"><i style="width:100%"></i></span></div>
+      <div class="eta"><span class="av s p3">서</span><span style="width:38px">3분</span><span class="bar"><i style="width:85%"></i></span></div>
+      <div class="eta"><span class="av s p4">하</span><span style="width:38px">12분</span><span class="bar"><i style="width:55%"></i></span></div>
+      <div class="eta"><span class="av s p2">준</span><span style="width:38px;color:#6B7280">비공개</span><span class="bar"></span></div>
+    </div>
+    <div class="row"><span class="av p4 ag duet">하</span><div><div class="name">하은의 AI<span class="svc">Duet</span></div>
+      <div class="bub agent">하은이 지하철 지연으로 10분 정도 늦어요. 먼저 주문해 주세요.
+        <div class="why"><span class="chip">하은 이동 정보 기준</span><span class="chip guard">하은 승인 후 전송</span></div></div></div></div>
+  </div>
+  <div class="input"><span class="plus"></span><span class="field">메시지 입력</span></div>
+</div></div>
+<p class="note">확정 카드에 "사람이 한 일"과 "AI가 한 일"을 숫자로 보여 줘요. 위치는 모임 시간대에만, 허용한 사람만 공유해요.</p>
+</div>
+
+</div>
+</body>
+</html>

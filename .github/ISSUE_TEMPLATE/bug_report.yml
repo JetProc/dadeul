@@ -1,0 +1,52 @@
+name: 버그 제보
+description: 예상과 다르게 동작하는 부분을 알려 주세요.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        한국어로 작성해 주세요.
+        **보안 취약점이나 개인정보 보호 우회 문제는 [비공개로 제보](https://github.com/JetProc/dadeul/security/advisories/new)해 주세요.**
+        이름, 전화번호, 일정 등은 가상의 예시를 사용해 주세요.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 어떤 문제가 생겼나요?
+      description: 어떤 작업을 했는지, 기대한 결과와 실제 결과가 어떻게 달랐는지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 재현 순서
+      placeholder: |
+        1. pnpm --filter @dadeul/web dev
+        2. http://localhost:5173 접속
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 관련 영역
+      multiple: true
+      options:
+        - server
+        - web
+        - 모바일 셸
+        - room-protocol
+        - privacy-guard
+        - native-bridge
+        - MCP / 에이전트 연결
+        - 문서
+        - 잘 모르겠어요
+  - type: input
+    id: environment
+    attributes:
+      label: 실행 환경
+      description: 운영체제, 브라우저 또는 기기, Node.js 버전, 커밋 해시를 적어 주세요.
+  - type: textarea
+    id: logs
+    attributes:
+      label: 로그 또는 스크린샷
+      render: shell
