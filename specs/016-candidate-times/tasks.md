@@ -1,7 +1,3 @@
----
-
-## description: "공개 카드 기반 후보 시간 계산 작업 목록"
-
 # 작업 — 공개 카드 기반 후보 시간 계산
 
 **Input**: [명세](./spec.md)와 [헌법 점검을 통과한 계획](./plan.md)
@@ -25,10 +21,10 @@
 ### 자동 테스트
 
 - [ ] T005 [P] [US1] US1.1 — `apps/server/src/scheduling/candidates.spec.ts` — 세 명 모두 `free`인 저녁에서 가장 이른 시작부터 서로 겹치지 않는 3개와 사람별 상태를 기대값과 비교한다.
-- [ ] T006 [P] [US1] US1.2 — `apps/server/src/scheduling/candidates.spec.ts` — 겹침이 없는 카드에서 각 후보의 `free`가 한 명뿐이고 시작 시각 순이다.
+- [ ] T006 [P] [US1] US1.2 — `apps/server/src/scheduling/candidates.spec.ts` — A 월요일 18:00–20:00만, B 화요일 18:00–20:00만 `free`인 입력(창 18:00–23:00, 2시간)에서 두 후보가 월·화 순이고 각 후보의 `free`는 한 명, 나머지는 `unavailable`이다. 결과가 비어 있으면 실패다.
 - [ ] T007 [P] [US1] US1.3 — `apps/server/src/scheduling/candidates.spec.ts` — 부분 겹침에서 가능한 사람이 많은 자리가 먼저 오고 `unavailable` 구성원이 정확하다.
 - [ ] T008 [P] [US1] US1.4 — `apps/server/src/scheduling/candidates.spec.ts` — `free` 2명 자리가 `free` 1명·`tentative` 2명 자리보다 앞서고 `free`가 같으면 `tentative`, 그다음 시작 시각으로 정렬한다. `free`·`tentative`가 맞닿은 구간에 걸친 자리는 `tentative`다.
-- [ ] T009 [P] [US1] US1.5 — `apps/server/src/scheduling/candidates.spec.ts` — 공통 가능 시간이 없거나 구성원이 0명이면 빈 배열이고 예외가 없다.
+- [ ] T009 [P] [US1] US1.5 — `apps/server/src/scheduling/candidates.spec.ts` — 같은 창·길이에서 A와 B 모두 09:00–11:00만 `free`인 입력, 전원 `unknown`인 입력, 구성원 0명 입력이 각각 빈 배열이고 예외가 없다. US1.2 입력과 결과가 달라야 한다(모든 자리에서 `free`·`tentative` 0명일 때만 빈 배열).
 
 ### 구현
 
