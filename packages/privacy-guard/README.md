@@ -6,7 +6,12 @@ rule the server enforces can be read and tested in isolation. See
 
 Implemented so far:
 
-- Disclosure level and visibility scope types (rules 1–2).
+- Disclosure level and visibility scope types (rules 1–2), and per-owner, per-room settings:
+  `RoomPrivacySettings`, `parseRoomPrivacySettings(input)` (unknown values fall back to the
+  defaults, so a bad value can only narrow sharing), `changeScope(...)` (turning on `full_room`
+  needs consent, is refused while the room owner forbids it, and tells the server to notify every
+  member), `resolveScope(settings, policy)` (the room owner's ban always wins over consent) and
+  `filterForScope(messages, scope, owner)` for `room.read`.
 - `coarsenCard(card, levels)`: splits a delegation card into a public part (what the proxy may
   say) and a private part (server-side computation only).
 - `isCardExpired(card, now)`.
