@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bridge } from '../lib/bridge';
+import { closeChatSocket } from './chat-socket';
 import { ApiError, apiFetch, setSessionToken } from './http';
 
 /** The signed-in user (`GET /auth/me`). */
@@ -57,6 +58,7 @@ export async function signOut(): Promise<void> {
     // A retry after a lost response may find that the session is already gone.
     if (!(error instanceof ApiError && error.status === 401)) throw error;
   }
+  closeChatSocket();
   await setSessionToken(null);
 }
 

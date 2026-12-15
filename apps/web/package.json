@@ -14,10 +14,12 @@
   },
   "dependencies": {
     "@dadeul/native-bridge": "workspace:*",
+    "@dadeul/room-protocol": "workspace:*",
     "@tanstack/react-query": "^5.108.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-router": "^8.5.4",
+    "socket.io-client": "^4.8.4",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
