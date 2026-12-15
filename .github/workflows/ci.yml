@@ -59,3 +59,5 @@ jobs:
         run: pnpm --filter @dadeul/server exec prisma migrate deploy
       - name: Check schema matches migrations
         run: pnpm --filter @dadeul/server db:check
+      - name: Server tests against the database
+        run: pnpm turbo run test --filter=@dadeul/server
