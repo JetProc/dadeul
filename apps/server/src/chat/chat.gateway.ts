@@ -1,15 +1,20 @@
-import { type OnGatewayConnection, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
-import type { Socket } from 'socket.io';
+import { Inject } from '@nestjs/common';
+import { type OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
+import type { Server } from 'socket.io';
+import { SessionService } from '../auth/session.service.js';
+import { installSocketAuth } from '../auth/socket-auth.js';
 import { webOrigins } from '../env.js';
 
 /**
- * Real-time chat gateway (socket.io). Skeleton only: rooms, messages and auth come in the
- * "server rooms + chat over WebSocket" M1 issue.
+ * Real-time chat gateway (socket.io). Every connection is authenticated in the handshake.
+ * Rooms and messages come in the "rooms and real-time chat" M1 issue.
  */
-@WebSocketGateway({ cors: { origin: webOrigins() } })
-export class ChatGateway implements OnGatewayConnection {
-  handleConnection(_client: Socket): void {
-    // TODO(M1): authenticate the socket and join the user's rooms.
+@WebSocketGateway({ cors: { origin: webOrigins(), credentials: true } })
+export class ChatGateway implements OnGatewayInit {
+  constructor(@Inject(SessionService) private readonly sessions: SessionService) {}
+
+  afterInit(server: Server): void {
+    installSocketAuth(server, this.sessions);
   }
 
   /** Liveness check. The return value is sent back as the socket.io acknowledgement. */
