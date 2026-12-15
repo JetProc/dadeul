@@ -3,7 +3,7 @@ import type { CurrentUser, Message, Room, RoomSummary, SendMessageInput } from '
 /**
  * Everything the screens need from the room server. The app uses the mock in
  * `mock-api.ts` until the real client (HTTP + socket.io) implements this
- * interface; swap it in `App.tsx` via `<RoomApiProvider api={...}>`.
+ * interface; swap it in `RoomLayout.tsx` via `<RoomApiProvider api={...}>`.
  */
 export interface RoomApi {
   getCurrentUser(): Promise<CurrentUser>;

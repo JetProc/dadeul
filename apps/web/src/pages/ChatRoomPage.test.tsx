@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { renderAt } from '../test/render';
+import { renderAt } from '../test/render-chat';
 
 const room = '/rooms/r_classmates';
 

@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import { createMockRoomApi } from '../api';
-import { renderAt } from '../test/render';
+import { renderAt } from '../test/render-chat';
 
 describe('ChatListPage', () => {
   it('lists rooms with member counts, last message and a link into the room', async () => {
