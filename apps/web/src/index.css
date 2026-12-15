@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens from the approved mockup (docs/ui/flow-v4.html).
+ * UI rules: system fonts only, no emoji.
+ * fact (blue) chips = the AI checked its owner's real context.
+ * guard (green) chips = the server hid or protected information.
+ */
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto,
+    sans-serif;
+
+  --color-bg: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-ink: #191c21;
+  --color-sub: #6b7280;
+  --color-line: #e5e7eb;
+  --color-brand: #f2694a;
+  --color-brand-soft: #fdede8;
+  --color-brand-ink: #c2492d;
+  --color-dots: #10a37f;
+  --color-duet: #d97757;
+  --color-fact: #3b5bdb;
+  --color-fact-soft: #edf2ff;
+  --color-guard: #2f7d57;
+  --color-guard-soft: #eaf5ef;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg font-sans text-ink antialiased;
+}
