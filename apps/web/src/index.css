@@ -16,6 +16,8 @@
   --color-ink: #191c21;
   --color-sub: #6b7280;
   --color-line: #e5e7eb;
+  /* Neutral fill: mute chips, input field, round icon buttons. */
+  --color-fill: #f1f2f4;
   --color-brand: #f2694a;
   --color-brand-soft: #fdede8;
   --color-brand-ink: #c2492d;
