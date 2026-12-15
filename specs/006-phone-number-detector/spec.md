@@ -1,62 +1,64 @@
-# Feature Specification: Phone number detection
+# 기능 명세 — 전화번호 탐지
 
-**Feature**: `006-phone-number-detector`
-**Created**: 2026-12-16
-**Status**: Retrospective draft for [PR #21](https://github.com/JetProc/dadeul/pull/21) at `011a793`
-**Issue**: [#10](https://github.com/JetProc/dadeul/issues/10)
-**Input**: #10 is the standalone detector used by #9. Its test tables use synthetic equivalents of the example formats. This change makes no delivery decision.
+**기능** — `006-phone-number-detector`
+**작성일** — 2026-12-16
+**상태** — [PR #21](https://github.com/JetProc/dadeul/pull/21)의 `011a793` 기준 소급 작성 초안
+**이슈** — [#10](https://github.com/JetProc/dadeul/issues/10)
+**입력** — #10은 #9에서 사용하는 독립 탐지기다. 표 테스트는 예시 형식과 동등한 가상 값을 사용한다. 전달 여부는 결정하지 않는다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Locate personal numbers (Priority: P1)
+### 사용자 이야기 1 — 개인 번호 위치 찾기 (P1)
 
-**Independent Test**: packages/privacy-guard/src/detectors/phone.test.ts with isolated fixtures.
+**독립 검증** — packages/privacy-guard/src/detectors/phone.test.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US1.1** **Given** Korean mobile, landline, VoIP and safe numbers, **When** text is scanned, **Then** supported domestic and +82 formats yield exact spans.
-2. **US1.2** **Given** international numbers in a sentence, **When** text is scanned, **Then** supported plus-prefixed numbers appear in source order with exact offsets.
+1. **US1.1** **Given** 한국 휴대전화, 유선, 인터넷전화와 안심번호가 있는 **When** 문구를 검사하면 **Then** 지원하는 국내 및 +82 형식의 정확한 구간을 반환한다.
+2. **US1.2** **Given** 국제번호가 포함된 **When** 문장을 검사하면 **Then** 지원하는 + 접두 번호가 정확한 오프셋과 함께 원문 순서대로 나타난다.
 
-### User Story 2 - Avoid false alarms (Priority: P1)
+### 사용자 이야기 2 — 오탐 방지 (P1)
 
-**Independent Test**: packages/privacy-guard/src/detectors/phone.test.ts with isolated fixtures.
+**독립 검증** — packages/privacy-guard/src/detectors/phone.test.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US2.1** **Given** dates, times, prices, counts, durations and longer runs, **When** text is scanned, **Then** the negative fixtures return no spans.
+1. **US2.1** **Given** 날짜, 시간, 가격, 개수, 기간과 더 긴 숫자열이 있는 **When** 문구를 검사하면 **Then** 비탐지 픽스처는 구간을 반환하지 않는다.
 
-### Edge Cases
+### 예외 상황
 
-Spelled-out digits and short business numbers are outside scope. A plus-prefixed match must contain 8–15 digits. This is pattern recognition, not subscriber verification.
+문자로 풀어 쓴 숫자와 짧은 사업자 대표번호는 범위 밖이다. + 접두 번호는 숫자 8–15개여야 한다. 패턴만 인식하며 가입자 여부는 확인하지 않는다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: Return ordered non-overlapping matches with inclusive start, exclusive end and the original substring. Do not mutate or replace the input.
-- **FR-002**: Recognize Korean mobile, landline, 070 and 050x forms, optional separators, parenthesized area codes, +82 variants and supported international forms.
-- **FR-003**: Avoid embedded numeric fragments and the non-phone examples in #10.
+- **FR-001**: 겹치지 않는 일치 구간을 순서대로 반환한다. 시작 위치는 포함하고 끝 위치는 제외하며 원본 부분 문자열을 제공한다. 입력을 변경하거나 대체하지 않는다.
+- **FR-002**: 한국 휴대전화, 유선, 070, 050x 형식과 선택적 구분자, 괄호 안 지역번호, +82 변형, 지원하는 국제번호 형식을 인식한다.
+- **FR-003**: 긴 숫자열 안의 일부 숫자와 #10의 전화번호가 아닌 예시는 탐지하지 않는다.
 
-### Key Entities
+### 주요 개체
 
-- **Free text and exact number spans** from Filter caller.
+- **자유 형식 문구와 정확한 번호 구간**은 필터 호출자가 제공한다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                             | Source        | Disclosure level / visibility scope | Who can see it            | Hidden from                     | Stored? Retention            |
-| -------------------------------- | ------------- | ----------------------------------- | ------------------------- | ------------------------------- | ---------------------------- |
-| Free text and exact number spans | Filter caller | Server inspection only              | Calling detector pipeline | Room, model, logs and analytics | In memory for one invocation |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: `findPhoneNumbers` returns sensitive values. [005](../005-output-filter/spec.md) owns replacement.
-- **New stored fields**: None.
-- **Logged**: No logging added. Never log input, output or personal data.
-- **External actions**: None.
+| 데이터                            | 출처        | 공개 단계·열람 범위 | 열람 주체        | 숨길 대상                    | 저장 여부와 보관 기간         |
+| --------------------------------- | ----------- | ------------------- | ---------------- | ---------------------------- | ----------------------------- |
+| 자유 형식 문구와 정확한 번호 구간 | 필터 호출자 | 서버 검사 전용      | 호출한 탐지 절차 | 방, 모델, 로그와 분석 시스템 | 호출 한 번 동안 메모리에 유지 |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — `findPhoneNumbers`는 민감한 값을 반환한다. 대체는 [005](../005-output-filter/spec.md)가 담당한다.
+- **새 저장 필드** — 없음.
+- **로그** — 추가하지 않는다. 입력, 출력과 개인정보를 기록해서는 안 된다.
+- **외부 행동** — 없음.
 
-- **SC-001**: Each supported fixture returns its exact source slice. All 500 generated mobile samples match.
-- **SC-002**: The 500 generated non-phone samples and all negative table rows yield zero matches.
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 지원하는 각 픽스처가 정확한 원문 구간을 반환한다. 생성한 휴대전화 표본 500건이 모두 일치한다.
+- **SC-002**: 생성한 비전화번호 표본 500건과 표의 모든 비탐지 사례에서 일치 결과가 0건이다.
 
-This library is used by [005](../005-output-filter/spec.md). See [open work](./tasks.md).
+## 가정
+
+이 라이브러리는 [005](../005-output-filter/spec.md)에서 사용한다. [남은 작업](./tasks.md) 참조.

@@ -1,80 +1,82 @@
-# Feature Specification: Output filter for proxy and agent messages
+# 기능 명세 — 대리인·에이전트 메시지 출력 필터
 
-**Feature**: `005-output-filter`
-**Created**: 2026-12-16
-**Status**: Retrospective draft for [PR #24](https://github.com/JetProc/dadeul/pull/24) at `4d4357d`
-**Issue**: [#9](https://github.com/JetProc/dadeul/issues/9)
-**Input**: #9 originally names block. The agreed library result uses redact for replaceable spans and needs_approval for held messages. #24 includes #21. Only the additional detectors and decision logic belong here. Neither room.post nor chat delivery enforces it yet.
+**기능** — `005-output-filter`
+**작성일** — 2026-12-16
+**상태** — [PR #24](https://github.com/JetProc/dadeul/pull/24)의 `4d4357d` 기준 소급 작성 초안
+**이슈** — [#9](https://github.com/JetProc/dadeul/issues/9)
+**입력** — #9의 원래 명칭은 block이다. 합의한 라이브러리 결과는 대체 가능한 구간에 redact, 보류 메시지에 needs_approval을 쓴다. #24는 #21을 포함한다. 여기서는 추가 탐지기와 판정 로직만 다룬다. room.post와 채팅 전달에는 아직 적용되지 않았다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Protect personal details (Priority: P1)
+### 사용자 이야기 1 — 개인정보 보호 (P1)
 
-**Independent Test**: packages/privacy-guard/src/output-filter.test.ts with isolated fixtures.
+**독립 검증** — packages/privacy-guard/src/output-filter.test.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US1.1** **Given** a harmless time or price, **When** the filter runs without private context, **Then** it returns allow with unchanged text and no findings.
-2. **US1.2** **Given** a phone, street address or account number, **When** the filter runs, **Then** redact replaces the spans with Korean placeholders and reports offsets, reasons and labels.
+1. **US1.1** **Given** 문제없는 시간이나 가격에 **When** 비공개 맥락 없이 필터를 실행하면 **Then** 원문을 유지하고 탐지 결과 없이 allow를 반환한다.
+2. **US1.2** **Given** 전화번호, 도로명 주소나 계좌번호에 **When** 필터를 실행하면 **Then** redact가 해당 구간을 한국어 대체 문구로 바꾸고 오프셋, 사유와 레이블을 보고한다.
 
-### User Story 2 - Hold private disclosures (Priority: P1)
+### 사용자 이야기 2 — 비공개 값 노출 보류 (P1)
 
-**Independent Test**: packages/privacy-guard/src/detectors/{card,money}.test.ts and output-filter.test.ts with isolated fixtures.
+**독립 검증** — packages/privacy-guard/src/detectors/{card,money}.test.ts와 output-filter.test.ts에서 격리한 픽스처를 쓴다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US2.1** **Given** private card values, **When** the message repeats a protected value, **Then** needs_approval identifies the field while public exceptions remain eligible.
-2. **US2.2** **Given** copied text and a phone number, **When** both match, **Then** the hold wins and the candidate text still masks the phone.
-3. **US2.3** **Given** other-room material, **When** a normalized common run reaches the configured threshold, **Then** the filter reports a copy and ignores shorter fragments.
+1. **US2.1** **Given** 비공개 카드 값이 있고 **When** 메시지가 보호 값을 반복하면 **Then** needs_approval이 필드를 식별하며 공개 예외는 허용 대상에 남는다.
+2. **US2.2** **Given** 복사한 문구와 전화번호가 있고 **When** 둘 다 일치하면 **Then** 보류가 우선하고 후보 문구에서도 전화번호는 가린다.
+3. **US2.3** **Given** 다른 방 자료에서 **When** 정규화한 공통 연속 문구가 설정한 임계값에 도달하면 **Then** 필터가 복사를 보고하고 더 짧은 조각은 무시한다.
 
-### User Story 3 - Outstanding acceptance condition (Priority: P1)
+### 사용자 이야기 3 — 미충족 수용 조건 (P1)
 
-**Status**: Open under the constitution or original issue. The cited PR does not satisfy this condition.
+**상태** — 헌법 또는 원래 이슈에 따라 남은 요구사항이다. 인용한 PR은 이 조건을 충족하지 않는다.
 
-**Independent Test**: apps/server/test/chat.e2e-spec.ts — exercise chat and room.post, including denial and audit deletion.
+**독립 검증** — apps/server/test/chat.e2e-spec.ts에서 거부와 감사 기록 삭제를 포함해 채팅과 room.post를 검증한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US3.1** **Given** a held proposal through either posting path, **When** the room history and broadcasts are inspected, **Then** neither exposes it and only the owner can review the protected audit entry.
+1. **US3.1** **Given** 두 게시 경로 중 하나에서 제안이 보류되고 **When** 방 내역과 전송 내용을 검사하면 **Then** 어느 쪽에도 노출되지 않고 주인만 보호한 감사 항목을 검토할 수 있다.
 
-### Edge Cases
+### 예외 상황
 
-Missing context disables its corresponding checks. The detector skips liked foods and normalized terms shorter than two characters. A match can contain original text even after replacement. Terms in verified public context can be exempted from card matching.
+맥락이 없으면 해당 검사를 끈다. 선호 음식과 정규화 후 두 글자 미만인 용어는 건너뛴다. 대체 후에도 일치 결과에 원문이 남을 수 있다. 검증된 공개 맥락의 용어는 카드 대조에서 제외할 수 있다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: Classify a proposed post as allow, redact or needs_approval. Return text and ordered findings with source offsets, kind, reason, Korean label and field where applicable.
-- **FR-002**: Replace phone, address and account matches with [전화번호 가림], [주소 가림] and [계좌번호 가림]. Keep untouched text intact.
-- **FR-003**: Hold exact private budgets, busy titles, avoided foods, origins, standing rules and qualifying other-room copies. A hold takes precedence over replacements. Never treat the candidate text as publishing authorization.
+- **FR-001**: 게시 후보를 allow, redact 또는 needs_approval로 분류한다. 문구와 순서가 있는 탐지 결과를 반환한다. 결과에는 원문 오프셋, 종류, 사유, 한국어 레이블과 해당하는 경우 필드가 있다.
+- **FR-002**: 전화번호, 주소와 계좌번호 일치 구간을 [전화번호 가림], [주소 가림], [계좌번호 가림]으로 바꾼다. 다른 부분은 그대로 둔다.
+- **FR-003**: 비공개 예산과 정확히 일치하는 금액, 바쁜 일정 제목, 기피 음식, 출발지, 상시 규칙과 기준을 충족하는 다른 방 복사 문구는 보류한다. 보류가 대체보다 우선한다. 후보 문구를 게시 승인으로 간주해서는 안 된다.
 
-### Key Entities
+### 주요 개체
 
-- **Proposed text and matched values** from Proxy or agent.
-- **Private budget, titles, avoided foods, station and rules** from Speaker’s coarsened private card.
-- **Other-room sources and public exceptions** from Authorized server context.
-- **Replacement text and labels** from Decision.
+- **게시 후보 문구와 일치 값**은 대리인 또는 에이전트가 제공한다.
+- **비공개 예산, 제목, 기피 음식, 역과 규칙**은 발화자의 가공한 카드 중 비공개 부분에서 온다.
+- **다른 방 원문과 공개 예외**는 권한을 확인한 서버 맥락에서 온다.
+- **대체 문구와 레이블**은 판정 결과에서 온다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                                     | Source                           | Disclosure level / visibility scope | Who can see it                 | Hidden from                                           | Stored? Retention       |
-| -------------------------------------------------------- | -------------------------------- | ----------------------------------- | ------------------------------ | ----------------------------------------------------- | ----------------------- |
-| Proposed text and matched values                         | Proxy or agent                   | Server inspection                   | Filter caller only             | Room, models and logs must never receive raw findings | Transient               |
-| Private budget, titles, avoided foods, station and rules | Speaker’s coarsened private card | Server only                         | Deterministic comparison       | All recipients including proxy                        | No copy retained        |
-| Other-room sources and public exceptions                 | Authorized server context        | Comparison only                     | Server                         | Other rooms and model prompts                         | No persistence          |
-| Replacement text and labels                              | Decision                         | Only eligible output                | Future recipients after checks | Held text hidden from members                         | No visible storage here |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: `checkOutput`, `findPhoneNumbers`, `findAddresses`, `findAccountNumbers`, `findCardDisclosures`, `findMoneyAmounts`, `findSharedText`. Findings contain original values.
-- **New stored fields**: None. A future owner-only, deletable audit must not expose another room’s source text.
-- **Logged**: No logging added. Never log input, output or personal data.
-- **External actions**: None. A hold does not grant permission to publish a hidden value.
+| 데이터                                  | 출처                        | 공개 단계·열람 범위 | 열람 주체               | 숨길 대상                            | 저장 여부와 보관 기간            |
+| --------------------------------------- | --------------------------- | ------------------- | ----------------------- | ------------------------------------ | -------------------------------- |
+| 게시 후보 문구와 일치 값                | 대리인 또는 에이전트        | 서버 검사           | 필터 호출자만           | 방, 모델, 로그에 탐지 원문 전달 금지 | 일시적                           |
+| 비공개 예산, 제목, 기피 음식, 역과 규칙 | 발화자의 가공한 비공개 카드 | 서버 전용           | 결정론적 비교           | 대리인을 포함한 모든 수신자          | 사본을 남기지 않음               |
+| 다른 방 원문과 공개 예외                | 권한을 확인한 서버 맥락     | 비교 전용           | 서버                    | 다른 방과 모델 프롬프트              | 영속 저장 없음                   |
+| 대체 문구와 레이블                      | 판정 결과                   | 허용 대상 출력만    | 검사를 거친 후의 수신자 | 보류 문구는 구성원에게 숨김          | 여기서는 노출되는 저장 내역 없음 |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — `checkOutput`, `findPhoneNumbers`, `findAddresses`, `findAccountNumbers`, `findCardDisclosures`, `findMoneyAmounts`, `findSharedText`. 탐지 결과에 원본 값이 포함된다.
+- **새 저장 필드** — 없음. 향후 주인만 열람·삭제할 수 있는 감사 기록에 다른 방 원문을 노출해서는 안 된다.
+- **로그** — 추가하지 않는다. 입력, 출력과 개인정보를 기록해서는 안 된다.
+- **외부 행동** — 없음. 보류가 숨긴 값을 게시할 권한을 부여하지 않는다.
 
-- **SC-001**: Clean text is unchanged and no matched phone, address or account value remains in the tested replacements.
-- **SC-002**: A private or copied match always holds the tested message, including mixed cases. A hold never authorizes delivery.
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 문제없는 문구는 그대로이고 테스트한 대체 결과에 탐지한 전화번호, 주소와 계좌번호가 남지 않는다.
+- **SC-002**: 비공개 값이나 복사 문구와 일치하면 혼합 사례를 포함한 테스트 메시지를 항상 보류한다. 보류로 전달을 승인할 수 없다.
 
-The phone detector comes from [006](../006-phone-number-detector/spec.md). See [open work](./tasks.md).
+## 가정
+
+전화번호 탐지기는 [006](../006-phone-number-detector/spec.md)에서 제공한다. [남은 작업](./tasks.md) 참조.

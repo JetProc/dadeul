@@ -1,142 +1,111 @@
-# Feature Specification: Monorepo scaffold
+# 기능 명세 — 모노레포 기반 구축
 
-**Feature**: `001-monorepo-scaffold`
-**Created**: 2026-12-15
-**Status**: Retrospective draft for [PR #18](https://github.com/JetProc/dadeul/pull/18) at `c00bd1c`
-**Issue**: None (M1 scaffold)
-**Input**: Backfill. Describes what PR #18 built; it does not add behavior.
+**기능** — `001-monorepo-scaffold`
+**작성일** — 2026-12-15
+**상태** — [PR #18](https://github.com/JetProc/dadeul/pull/18)의 `c00bd1c` 기준 소급 작성 초안
+**이슈** — 없음(M1 기반 구축)
+**입력** — PR #18의 구현을 소급 기록한다. 새 동작을 추가하지 않는다.
 
-## Comparison with the original scope
+## 원래 범위와의 비교
 
-The baseline predates issue tracking for these features. #14–16 cover native work. No linked implementation issue was identified.
+이 기반 작업은 해당 기능의 이슈 추적 전에 진행했다. #14–16은 네이티브 작업이다. 연결된 구현 이슈는 확인되지 않았다.
 
-## Summary
+## 요약
 
-A runnable skeleton for every later M1 issue: a NestJS room server, a Vite React web app, an Expo
-native shell that hosts the web app, four shared packages, CI and the open-source project files.
-No live room is available yet; the shell and SDK have no standalone test suite.
+이후 모든 M1 이슈에서 실행할 수 있는 골격이다. NestJS 방 서버, Vite React 웹 앱, 웹 앱을 담는 Expo 네이티브 셸, 공용 패키지 4개, CI와 오픈 소스 프로젝트 파일을 포함한다. 실제 방은 아직 없으며 셸과 SDK에는 독립 테스트가 없다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - A contributor can set up and check the repo (Priority: P1)
+### 사용자 이야기 1 — 기여자의 저장소 설정과 검사 (P1)
 
-A new contributor clones the repo, installs once and runs the same checks CI runs.
+새 기여자가 저장소를 복제하고 한 번 설치한 뒤 CI와 같은 검사를 실행한다.
 
-**Why this priority**: every other issue depends on a working, checked baseline.
+**우선순위 근거** — 다른 모든 이슈에 실행과 검증이 가능한 기반이 필요하다.
 
-**Independent Test**: on a clean clone, `pnpm install && pnpm lint && pnpm typecheck && pnpm test`
-passes.
+**독립 검증** — 새 복제본에서 `pnpm install && pnpm lint && pnpm typecheck && pnpm test`가 통과한다.
 
-**Acceptance Scenarios**:
+**수용 시나리오**
 
-1. **US1.1** **Given** Node 22+ and pnpm via corepack, **When** the contributor runs `pnpm install` and the
-   three checks, **Then** all pass and all configured suites run.
-2. **US1.2** **Given** a pull request, **When** CI runs, **Then** lint, typecheck and test run, and a second
-   job applies the Prisma migrations to PostgreSQL 17 and fails if they drift from the schema.
+1. **US1.1** **Given** Node 22 이상과 corepack의 pnpm이 있고 **When** 기여자가 `pnpm install`와 세 검사를 실행하면 **Then** 모두 통과하고 설정한 모든 테스트 모음이 실행된다.
+2. **US1.2** **Given** PR에서 **When** CI가 실행되면 **Then** 린트, 타입 검사와 테스트를 수행한다. 별도 작업은 PostgreSQL 17에 Prisma 마이그레이션을 적용하고 스키마와 다르면 실패한다.
 
-### User Story 2 - The apps boot (Priority: P1)
+### 사용자 이야기 2 — 앱 시작 (P1)
 
-**Independent Test**: start each app and observe the stated result.
+**독립 검증** — 각 앱을 시작해 아래 결과를 확인한다.
 
-**Acceptance Scenarios**:
+**수용 시나리오**
 
-1. **US2.1** **Given** the web dev server, **When** a user opens it, **Then** an empty chat list renders with
-   system fonts and the mockup v4 tokens.
-2. **US2.2** **Given** a local PostgreSQL (`docker compose up -d`) and applied migrations, **When** the server
-   starts, **Then** `GET /health` answers and the socket.io gateway answers `ping`.
-3. **US2.3** **Given** the Expo shell, **When** it starts, **Then** it shows the web app full screen in a
-   WebView and only pages from the configured web origin may load or call the bridge.
+1. **US2.1** **Given** 웹 개발 서버를 **When** 사용자가 열면 **Then** 시스템 글꼴과 시안 v4 토큰을 적용한 빈 채팅 목록이 나타난다.
+2. **US2.2** **Given** 로컬 PostgreSQL(`docker compose up -d`)에 마이그레이션을 적용한 뒤 **When** 서버를 시작하면 **Then** `GET /health`가 응답하고 socket.io 게이트웨이가 `ping`에 응답한다.
+3. **US2.3** **Given** Expo 셸을 **When** 시작하면 **Then** 전체 화면 WebView에 웹 앱이 나타나고 설정된 웹 출처의 페이지만 로드하거나 브리지를 호출할 수 있다.
 
-### User Story 3 - Shared contracts exist before features (Priority: P2)
+### 사용자 이야기 3 — 기능보다 먼저 공용 계약 정의 (P2)
 
-Feature work imports shared types instead of inventing them.
+기능 구현 시 공용 타입을 가져다 쓴다.
 
-**Acceptance Scenarios**:
+**수용 시나리오**
 
-1. **US3.1** **Given** `@dadeul/room-protocol`, **When** imported, **Then** it exports zod schemas and types for the delegation
-   card (product spec §3), the MCP tool names and inputs (§4) and the events `room.mention`,
-   `request.created`, `request.updated`.
-2. **US3.2** **Given** `@dadeul/privacy-guard`, **When** imported, **Then** it exports the disclosure levels and visibility scopes
-   with their defaults, `coarsenCard()` that splits a card into public and private parts, and
-   `isCardExpired()`.
-3. **US3.3** **Given** `@dadeul/native-bridge`, **When** used, **Then** the web client calls native methods by a versioned,
-   typed protocol and falls back to browser APIs outside the shell.
+1. **US3.1** **Given** `@dadeul/room-protocol`를 **When** 가져오면 **Then** 위임 카드(제품 명세 §3), MCP 도구 이름과 입력(§4), 이벤트 `room.mention`, `request.created`, `request.updated`의 zod 스키마와 타입을 제공한다.
+2. **US3.2** **Given** `@dadeul/privacy-guard`를 **When** 가져오면 **Then** 공개 단계와 열람 범위 및 기본값, 카드를 공개·비공개 부분으로 나누는 `coarsenCard()`와 `isCardExpired()`를 제공한다.
+3. **US3.3** **Given** `@dadeul/native-bridge`를 **When** 사용하면 **Then** 웹 클라이언트는 버전과 타입을 명시한 프로토콜로 네이티브 메서드를 호출하며 셸 밖에서는 브라우저 API로 대체한다.
 
-### Edge Cases
+### 예외 상황
 
-- Web app outside the native shell: every bridge method has a browser fallback; secure storage falls
-  back to memory only, never `localStorage`.
-- Bridge message from a page outside the allowed origin: dropped.
-- Delegation card timestamps without a UTC offset: rejected by the schema.
-- Card past `valid_until`: `isCardExpired` returns true (the caller discards it).
+- 셸 밖에서는 모든 브리지 메서드에 브라우저 대체 동작이 있다. 보안 저장소는 메모리만 사용하고 `localStorage`는 사용하지 않는다.
+- 허용한 출처 밖의 페이지에서 온 브리지 메시지는 폐기한다.
+- UTC 오프셋 없는 위임 카드 시각은 스키마가 거부한다.
+- 카드가 `valid_until`을 지나면 `isCardExpired`가 true를 반환하고 호출자가 폐기한다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: The repo MUST be a pnpm workspace orchestrated by Turborepo with `apps/server`,
-  `apps/web`, `apps/mobile` and `packages/{room-protocol,privacy-guard,native-bridge,agent-sdk}`.
-- **FR-002**: `pnpm lint`, `pnpm typecheck` and `pnpm test` MUST run across every package, building
-  shared packages before their dependents.
-- **FR-003**: The server MUST expose `GET /health`, a socket.io gateway, a `ZodValidationPipe` for
-  room-protocol schemas, and a Prisma schema with an initial migration for `User`, `Room`,
-  `RoomMember`, `Message` (with `authorKind` = `human | proxy | agent | system`) and
-  `DelegationCard` (public and private parts stored separately).
-- **FR-004**: The web app MUST boot to an empty chat list using React Router, TanStack Query,
-  Zustand and Tailwind CSS v4 with the mockup v4 tokens and system fonts.
-- **FR-005**: The native shell MUST host the web app in a WebView and implement share, app
-  lifecycle and deep links; push, OAuth browser, secure storage and haptics MAY be stubs.
-- **FR-006**: `coarsenCard(card, levels)` MUST put each payload field in one part (room id and expiry accompany both), except busy
-  windows at time level `availability` (window public, title private); standing rules MUST always be
-  private; the input MUST NOT be mutated.
-- **FR-007**: Default disclosure levels MUST be time = `availability`, location = `station`,
-  budget = `none`, food = `none`; default visibility scope MUST be `schedule_signals`.
-- **FR-008**: Bridge wire changes MUST bump `BRIDGE_PROTOCOL_VERSION`.
-- **FR-009**: The repo MUST ship README (English then Korean), CONTRIBUTING, Code of Conduct,
-  SECURITY (private vulnerability reporting), issue forms, PR template, CODEOWNERS, Dependabot and
-  per-directory licenses (Apache-2.0 for room-protocol, agent-sdk, native-bridge; AGPL-3.0 for the
-  rest).
+- **FR-001**: 저장소는 Turborepo로 관리하는 pnpm 워크스페이스로 구성하고 `apps/server`, `apps/web`, `apps/mobile`와 `packages/{room-protocol,privacy-guard,native-bridge,agent-sdk}`를 포함해야 한다.
+- **FR-002**: `pnpm lint`, `pnpm typecheck`와 `pnpm test`를 전체 패키지에서 실행하고 공용 패키지를 이에 의존하는 패키지보다 먼저 빌드해야 한다.
+- **FR-003**: 서버는 `GET /health`, socket.io 게이트웨이, room-protocol 스키마용 `ZodValidationPipe`와 Prisma 스키마를 제공해야 한다. 초기 마이그레이션은 `User`, `Room`, `RoomMember`, `Message`(`authorKind` = `human | proxy | agent | system`), `DelegationCard`(공개·비공개 분리 저장)를 포함한다.
+- **FR-004**: 웹 앱은 React Router, TanStack Query, Zustand와 Tailwind CSS v4를 사용하고 시안 v4 토큰과 시스템 글꼴을 적용한 빈 채팅 목록으로 시작해야 한다.
+- **FR-005**: 네이티브 셸은 WebView에 웹 앱을 띄우고 공유, 앱 생명주기와 딥 링크를 구현해야 한다. 푸시, OAuth 브라우저, 보안 저장소와 햅틱은 스텁으로 둘 수 있다.
+- **FR-006**: `coarsenCard(card, levels)`는 방 ID와 만료 시각을 양쪽에 두고 각 데이터 필드를 한쪽에만 넣어야 한다. 단, 시간 단계가 `availability`이면 바쁜 시간대는 공개하고 제목은 숨긴다. 상시 규칙은 항상 숨기며 입력을 변경해서는 안 된다.
+- **FR-007**: 공개 기본값은 time = `availability`, location = `station`, budget = `none`, food = `none`이고 기본 열람 범위는 `schedule_signals`여야 한다.
+- **FR-008**: 브리지 전송 형식이 바뀌면 `BRIDGE_PROTOCOL_VERSION`을 올려야 한다.
+- **FR-009**: 저장소에 README(영어 다음 한국어), CONTRIBUTING, 행동 강령, SECURITY(비공개 취약점 신고), 이슈 양식, PR 템플릿, CODEOWNERS, Dependabot과 디렉터리별 라이선스(room-protocol, agent-sdk, native-bridge는 Apache-2.0, 나머지는 AGPL-3.0)를 제공해야 한다.
 
-### Key Entities
+### 주요 개체
 
-- **Delegation card**: room id, `valid_until`, availability slots (`free` or `tentative`), busy
-  reasons, food likes and avoids, origin station, budget per person (KRW), standing rules.
-- **Coarsened card**: `public` part (what the proxy may say) and `private` part (server computation
-  only, never output).
-- **Bridge message**: request, response or event, each with protocol version `v`.
+- **위임 카드** — 방 ID, `valid_until`, 가능 시간대(`free` 또는 `tentative`), 바쁜 사유, 선호·기피 음식, 출발역, 1인당 예산(KRW), 상시 규칙.
+- **가공한 카드** — `public`(대리인이 말할 수 있는 내용)와 `private`(서버 계산 전용, 출력 금지).
+- **브리지 메시지** — 요청, 응답 또는 이벤트로 각각 프로토콜 버전 `v`를 포함한다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                                      | Source                | Disclosure level / visibility scope | Who can see it                     | Hidden from                                                  | Stored? Retention                                                |
-| --------------------------------------------------------- | --------------------- | ----------------------------------- | ---------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| User ids, display names and creation dates                | Account schema        | Identity                            | Account and member-facing services | Unrelated rooms                                              | FR-003, account lifetime                                         |
-| Room id, name, creation time and membership ids/join time | Room schema           | Room only                           | Members                            | Non-members                                                  | FR-003, until room deletion or membership removal                |
-| Message id, room/user ids, author kind, body and time     | Sender                | Room only                           | Members                            | Outsiders                                                    | FR-003, room lifetime, user reference nulled on account deletion |
-| Card keys, split JSON, update and expiry times            | Owner                 | Availability and station by default | Room gets public fields only       | Titles, rules, budget and food withheld from room and models | FR-003/006, delete at expiry or room deletion                    |
-| Bridge arguments and events                               | Allowed page or shell | One origin                          | Calling app and native handler     | Foreign origins                                              | FR-005, transient, browser storage fallback in memory            |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: `coarsenCard`, `isCardExpired`. The schema alone neither ingests nor purges cards.
-- **New stored fields**: FR-003 covers all five tables in the privacy table. Room cascades exist. Expiry cleanup belongs to #4.
-- **Logged**: Nest defaults. No structured field allow-list established.
-- **External actions**: Only user-initiated sharing invokes the platform share sheet. No automatic action.
+| 데이터                                            | 출처                  | 공개 단계·열람 범위   | 열람 주체                 | 숨길 대상                                   | 저장 여부와 보관 기간                                        |
+| ------------------------------------------------- | --------------------- | --------------------- | ------------------------- | ------------------------------------------- | ------------------------------------------------------------ |
+| 사용자 ID, 표시 이름과 생성일                     | 계정 스키마           | 신원                  | 계정·구성원 대상 서비스   | 무관한 방                                   | FR-003, 계정 유지 기간                                       |
+| 방 ID, 이름, 생성 시각, 구성원 ID와 참여 시각     | 방 스키마             | 해당 방만             | 구성원                    | 비구성원                                    | FR-003, 방 삭제 또는 구성원 제거까지                         |
+| 메시지 ID, 방·사용자 ID, 작성자 유형, 본문과 시각 | 발신자                | 해당 방만             | 구성원                    | 외부인                                      | FR-003, 방 유지 기간, 계정 삭제 시 사용자 참조를 null로 변경 |
+| 카드 키, 분리한 JSON, 갱신·만료 시각              | 주인                  | 기본은 가능 여부와 역 | 방에는 공개 필드만 전달   | 방과 모델에는 제목, 규칙, 예산, 음식을 숨김 | FR-003/006, 만료 또는 방 삭제 시 삭제                        |
+| 브리지 인수와 이벤트                              | 허용한 페이지 또는 셸 | 단일 출처             | 호출 앱과 네이티브 처리기 | 다른 출처                                   | FR-005, 일시적, 브라우저 대체 저장은 메모리 사용             |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — `coarsenCard`, `isCardExpired`. 스키마만으로 카드를 수신하거나 정리하지 않는다.
+- **새 저장 필드** — FR-003이 개인정보 영향 표의 테이블 5개를 모두 다룬다. 방 삭제 시 연쇄 삭제한다. 만료 정리는 #4에서 다룬다.
+- **로그** — Nest 기본값이다. 구조화된 필드 허용 목록은 없다.
+- **외부 행동** — 사용자가 공유할 때만 시스템 공유 창을 연다. 자동 실행은 없다.
 
-- **SC-001**: A clean clone passes lint, typecheck and test (44 tests across 5 packages in the baseline).
-- **SC-002**: Migrations apply to an empty PostgreSQL 17 with no schema drift (CI job).
-- **SC-003**: `expo export --platform ios` bundles the shell.
+## 성공 기준
 
-## Decisions recorded in PR #18
+- **SC-001**: 새 복제본에서 린트, 타입 검사와 테스트를 통과한다(기준 커밋에서 패키지 5개, 테스트 44개).
+- **SC-002**: 빈 PostgreSQL 17에 스키마 차이 없이 마이그레이션을 적용한다(CI 작업).
+- **SC-003**: `expo export --platform ios`로 셸을 번들링한다.
 
-TypeScript ~6.0 repo-wide; Vitest everywhere including Nest; shared packages build to `dist` with
-`tsc`; Nest without third-party telemetry; Prisma 7 with `@prisma/adapter-pg`, generated client
-git-ignored; food disclosure defaults to private (food restrictions can reveal health or religion);
-event payloads carry ids only; package names `@dadeul/*`.
+## PR #18에서 기록한 결정
 
-## Follow-ups (not in scope; tracked elsewhere)
+저장소 전체에 TypeScript ~6.0, Nest를 포함한 모든 곳에 Vitest를 사용한다. 공용 패키지는 `dist`에 `tsc`로 빌드한다. Nest에는 제3자 텔레메트리를 넣지 않는다. Prisma 7과 `@prisma/adapter-pg`를 쓰고 생성된 클라이언트는 Git에서 제외한다. 음식 제한은 건강이나 종교를 드러낼 수 있어 기본 비공개다. 이벤트 데이터는 ID만 담고 패키지 이름은 `@dadeul/*`를 쓴다.
 
-- Native bridge capabilities (push, OAuth browser, secure storage): #14. Haptics: #15.
-- Native shell production URL, offline screen, back button, builds: #16.
-- `packages/agent-sdk` is an empty client stub until the MCP server (#3) exists.
-- The socket gateway stub and the hard-coded empty room list are replaced by
-  [003](../003-rooms-realtime-chat/spec.md) and [008](../008-web-chat-ui/spec.md).
+## 후속 작업(범위 밖에서 별도 추적)
+
+- 네이티브 브리지의 푸시, OAuth 브라우저와 보안 저장소는 #14, 햅틱은 #15에서 다룬다.
+- 네이티브 셸 운영 URL, 오프라인 화면, 뒤로 가기와 빌드는 #16에서 다룬다.
+- `packages/agent-sdk`는 MCP 서버(#3)가 생길 때까지 빈 클라이언트 스텁이다.
+- 소켓 게이트웨이 스텁과 하드코딩한 빈 방 목록은 각각 [003](../003-rooms-realtime-chat/spec.md)과 [008](../008-web-chat-ui/spec.md)에서 교체한다.

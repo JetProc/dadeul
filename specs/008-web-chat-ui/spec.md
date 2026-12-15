@@ -1,85 +1,87 @@
-# Feature Specification: Web chat list and room
+# 기능 명세 — 웹 채팅 목록과 채팅방
 
-**Feature**: `008-web-chat-ui`
-**Created**: 2026-12-16
-**Status**: Retrospective draft for [PR #22](https://github.com/JetProc/dadeul/pull/22) at `e0a188f`
-**Issue**: [#12](https://github.com/JetProc/dadeul/issues/12)
-**Input**: #12 requests live rooms and sockets. #22 builds screens on an in-memory RoomApi and includes #19. #26 supplies a separate server client. The UI still needs an adapter, real subscriptions, settings, approvals and voting.
+**기능** — `008-web-chat-ui`
+**작성일** — 2026-12-16
+**상태** — [PR #22](https://github.com/JetProc/dadeul/pull/22)의 `e0a188f` 기준 소급 작성 초안
+**이슈** — [#12](https://github.com/JetProc/dadeul/issues/12)
+**입력** — #12는 실제 방과 소켓을 요청한다. #22는 메모리 기반 RoomApi로 화면을 구성하며 #19를 포함한다. #26은 별도 서버 클라이언트를 제공한다. UI에는 어댑터, 실제 구독, 설정, 승인과 투표가 남았다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Find a room (Priority: P1)
+### 사용자 이야기 1 — 방 찾기 (P1)
 
-**Independent Test**: apps/web/src/pages/ChatListPage.test.tsx with isolated fixtures.
+**독립 검증** — apps/web/src/pages/ChatListPage.test.tsx에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US1.1** **Given** rooms or an empty list, **When** the list opens, **Then** entries show counts, preview and room links, or an empty state.
-2. **US1.2** **Given** a room link, **When** the user opens it, **Then** the title, status and watching AIs appear or a missing-room notice appears.
+1. **US1.1** **Given** 방이 있거나 목록이 비어 있고 **When** 목록을 열면 **Then** 각 항목에 인원수, 미리보기와 방 링크가 보이거나 빈 상태가 보인다.
+2. **US1.2** **Given** 방 링크를 **When** 사용자가 열면 **Then** 제목, 상태와 지켜보는 AI가 나타나거나 방이 없다는 안내가 나타난다.
 
-### User Story 2 - Follow chat (Priority: P2)
+### 사용자 이야기 2 — 채팅 따라가기 (P2)
 
-**Independent Test**: apps/web/src/pages/ChatRoomPage.test.tsx and apps/web/src/components/Avatar.test.tsx with isolated fixtures.
+**독립 검증** — apps/web/src/pages/ChatRoomPage.test.tsx와 apps/web/src/components/Avatar.test.tsx에서 격리한 픽스처를 쓴다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US2.1** **Given** people and AI messages, **When** the thread renders, **Then** own posts, other people, service badges and chips are distinguishable.
-2. **US2.2** **Given** the suggestion and composer, **When** the user starts or dismisses the suggestion and sends text, **Then** start inserts @다들, blank sends are ignored and local and incoming messages appear.
+1. **US2.1** **Given** 사람과 AI 메시지가 있고 **When** 대화를 표시하면 **Then** 내 글과 다른 사람의 글, 서비스 배지와 칩을 구분할 수 있다.
+2. **US2.2** **Given** 제안과 입력창에서 **When** 사용자가 제안을 시작하거나 닫고 문구를 전송하면 **Then** 시작 시 @다들이 입력되고 빈 전송은 무시되며 내 메시지와 받은 메시지가 나타난다.
 
-### User Story 3 - Review a plan (Priority: P2)
+### 사용자 이야기 3 — 약속 검토 (P2)
 
-**Independent Test**: apps/web/src/components/CandidateVoteCard.test.tsx and apps/web/src/pages/ChatRoomPage.test.tsx with isolated fixtures.
+**독립 검증** — apps/web/src/components/CandidateVoteCard.test.tsx와 apps/web/src/pages/ChatRoomPage.test.tsx에서 격리한 픽스처를 쓴다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US3.1** **Given** candidate availability or a confirmed plan, **When** the card renders, **Then** the best option and attendance or the confirmed details are shown.
+1. **US3.1** **Given** 후보별 가능 여부 또는 확정된 약속이 있고 **When** 카드를 표시하면 **Then** 최적 후보와 참석 여부 또는 확정 내역이 나타난다.
 
-### User Story 4 - Outstanding acceptance condition (Priority: P1)
+### 사용자 이야기 4 — 미충족 수용 조건 (P1)
 
-**Status**: Open under the constitution or original issue. The cited PR does not satisfy this condition.
+**상태** — 헌법 또는 원래 이슈에 따라 남은 요구사항이다. 인용한 PR은 이 조건을 충족하지 않는다.
 
-**Independent Test**: apps/web/src/pages/ChatRoomPage.test.tsx — assert visible labels and accessible names, independently of data attributes.
+**독립 검증** — apps/web/src/pages/ChatRoomPage.test.tsx에서 데이터 속성과 별개로 표시 문구와 접근성 이름을 검증한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US4.1** **Given** the same owner and service answering by proxy and by agent, **When** the messages appear without follow-up notes, **Then** each message visibly and accessibly identifies the actual answerer in Korean.
+1. **US4.1** **Given** 같은 주인과 서비스에서 대리인과 에이전트가 각각 답하고 **When** 후속 설명 없이 메시지를 표시하면 **Then** 각 메시지에 실제 답변자를 한국어로 표시하며 보조 기술로도 식별할 수 있다.
 
-### Edge Cases
+### 예외 상황
 
-Attachments are disabled. A service name, 즉시 응답 note or data-answered-by attribute cannot reliably distinguish a proxy from the actual agent. The rules link is not a settings screen.
+첨부는 비활성화한다. 서비스 이름, 즉시 응답 설명이나 data-answered-by 속성만으로 대리인과 실제 에이전트를 확실히 구분할 수 없다. 규칙 링크는 설정 화면을 제공하지 않는다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: List rooms at / with member and AI counts, time and latest message. Open /rooms/:roomId with back navigation and watching AIs.
-- **FR-002**: Render human, own, system and AI rows, service badges, explanation chips and optional follow-up notes. Preserve answeredBy metadata.
-- **FR-003**: Offer a dismissible suggestion, prefilling @다들, and send nonblank input on Enter. Reflect local sends and subscribed mock deliveries.
-- **FR-004**: Show candidate availability, best option and confirmation details. Expose a confirmation callback without implying a completed vote.
+- **FR-001**: /에서 구성원 수와 AI 수, 시각, 최신 메시지를 방별로 표시한다. /rooms/:roomId에서 뒤로 가기와 지켜보는 AI를 제공한다.
+- **FR-002**: 사람, 본인, 시스템과 AI의 메시지 행, 서비스 배지, 설명 칩과 선택적 후속 설명을 표시한다. answeredBy 메타데이터를 보존한다.
+- **FR-003**: 닫을 수 있는 제안으로 @다들을 미리 입력하고 Enter로 비어 있지 않은 입력을 보낸다. 로컬 전송과 구독한 모의 수신을 반영한다.
+- **FR-004**: 후보별 가능 여부와 최적 후보, 확정 내역을 표시한다. 확정 콜백을 제공하되 투표가 완료됐다고 간주하지 않는다.
 
-### Key Entities
+### 주요 개체
 
-- **Names, service, room status, preview and avatars** from Synthetic fixtures.
-- **Posts, composer input, attendance, confirmation and AI labels** from Local user and fixtures.
+- **이름, 서비스, 방 상태, 미리보기와 아바타**는 가상 픽스처에서 온다.
+- **게시물, 입력 문구, 참석 여부, 확정과 AI 레이블**은 로컬 사용자와 픽스처에서 온다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                                          | Source                  | Disclosure level / visibility scope | Who can see it           | Hidden from                            | Stored? Retention              |
-| ------------------------------------------------------------- | ----------------------- | ----------------------------------- | ------------------------ | -------------------------------------- | ------------------------------ |
-| Names, service, room status, preview and avatars              | Synthetic fixtures      | Mock room                           | Browser viewer           | No real identity or source account     | In-memory mock and query cache |
-| Posts, composer input, attendance, confirmation and AI labels | Local user and fixtures | Mock thread                         | Viewer of the local demo | No model or room server receives posts | In-memory only, lost on reload |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: None in the mock. Live data must arrive prefiltered. Labels and the watch bar cannot grant access.
-- **New stored fields**: None. Isolate and clear any future live cache on sign-out and membership removal.
-- **Logged**: No logging added. Never log input, output or personal data.
-- **External actions**: No booking, vote submission or approval. The rules link opens public documentation.
+| 데이터                                         | 출처                 | 공개 단계·열람 범위 | 열람 주체        | 숨길 대상                      | 저장 여부와 보관 기간                   |
+| ---------------------------------------------- | -------------------- | ------------------- | ---------------- | ------------------------------ | --------------------------------------- |
+| 이름, 서비스, 방 상태, 미리보기와 아바타       | 가상 픽스처          | 모의 방             | 브라우저 열람자  | 실제 신원이나 원본 계정 없음   | 메모리 내 모의 구현과 쿼리 캐시         |
+| 게시물, 입력 문구, 참석 여부, 확정과 AI 레이블 | 로컬 사용자와 픽스처 | 모의 대화           | 로컬 데모 열람자 | 모델과 방 서버에 게시물 미전달 | 메모리에만 유지하며 새로고침하면 사라짐 |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — 모의 구현에는 없다. 실제 데이터는 사전에 필터링해 받아야 한다. 레이블과 관찰 표시줄은 접근 권한을 부여할 수 없다.
+- **새 저장 필드** — 없음. 향후 실시간 캐시는 격리하고 로그아웃과 구성원 자격 해제 시 비운다.
+- **로그** — 추가하지 않는다. 입력, 출력과 개인정보를 기록해서는 안 된다.
+- **외부 행동** — 예약, 투표 제출과 승인은 없다. 규칙 링크는 공개 문서를 연다.
 
-- **SC-001**: The fixture list links each room by id. Missing rooms and empty lists show distinct states.
-- **SC-002**: Blank input produces zero posts. A valid send and a simulated arrival each appear in the thread.
-- **SC-003**: The best option identifies availability, and a confirmed room displays its date and attendance.
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 픽스처 목록은 ID로 각 방을 연결한다. 없는 방과 빈 목록을 다르게 표시한다.
+- **SC-002**: 빈 입력은 게시물을 만들지 않는다. 유효한 전송과 모의 수신이 각각 대화에 나타난다.
+- **SC-003**: 최적 후보에 가능 여부가 표시되고 확정한 방에는 날짜와 참석 여부가 나타난다.
 
-The demo uses [007](../007-chip-component/spec.md) with synthetic data. See [open work](./tasks.md).
+## 가정
+
+데모는 [007](../007-chip-component/spec.md)와 가상 데이터를 사용한다. [남은 작업](./tasks.md) 참조.

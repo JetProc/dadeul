@@ -1,56 +1,56 @@
-# Implementation Plan: Phone number detection
+# 구현 계획 — 전화번호 탐지
 
-**Feature**: `006-phone-number-detector` | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
+**기능** — `006-phone-number-detector` | **날짜** — 2026-12-16 | **명세** — [spec.md](./spec.md)
 
-## Summary
+## 요약
 
-#10 is the standalone detector used by #9. Its test tables use synthetic equivalents of the example formats. This change makes no delivery decision.
+#10은 #9가 사용하는 독립 탐지기다. 표 테스트에는 예시 형식과 동등한 가상 값을 쓴다. 전달 여부는 결정하지 않는다.
 
-## Technical Context
+## 기술 환경
 
-TypeScript 6 and Vitest. Pure TypeScript regular expressions in privacy-guard. No network or storage. One input string per synchronous call.
+TypeScript 6과 Vitest를 사용한다. privacy-guard에서 순수 TypeScript 정규식으로 동기 호출당 문자열 하나를 처리한다. 네트워크나 저장은 없다.
 
-**Retention**: None. See the [field inventory](./spec.md#privacy-impact).
+**보관** — 없음. [필드 목록](./spec.md#privacy-impact) 참조.
 
-## Constitution Check
+## 헌법 점검
 
-This is a retrospective review of [PR #21](https://github.com/JetProc/dadeul/pull/21) at `011a793` relative to `c00bd1c`. Fail marks a gap, not an approved exception. The task inventory records evidence and open work. It does not authorize implementation.
+[PR #21](https://github.com/JetProc/dadeul/pull/21)의 `011a793`를 이전 기준 `c00bd1c`와 비교한 소급 검토다. Fail은 미충족 항목이며 승인된 예외가 아니다. 작업 목록은 근거와 남은 일을 기록하며 구현 권한을 부여하지 않는다.
 
-| Principle                                                                           | Result | Evidence                                                                                                       |
-| ----------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
-| I. Server enforces privacy (NON-NEGOTIABLE)                                         | Pass   | Sensitive matches stay with the caller. No output transport.                                                   |
-| II. Disclosure defaults, hidden values, expiry (NON-NEGOTIABLE parts)               | N/A    | No cards.                                                                                                      |
-| III. External-action approval (NON-NEGOTIABLE)                                      | N/A    | No external operation.                                                                                         |
-| IV. Card scope and visible answer labels                                            | N/A    | No agent-authored message displayed or sent.                                                                   |
-| V. Room messages are data; per-room tool scope                                      | N/A    | No tool invocation or model prompt.                                                                            |
-| VI. Conversation order                                                              | N/A    | No automated conversation loop.                                                                                |
-| VII. Owner sees what their agent saw and said                                       | N/A    | No live model input or agent publication. Audit required before integration.                                   |
-| VIII. Data minimization and retention                                               | N/A    | No stored fields.                                                                                              |
-| IX. No third-party telemetry (NON-NEGOTIABLE)                                       | Pass   | No telemetry service introduced.                                                                               |
-| X. Redacted structured logging                                                      | N/A    | No new logging.                                                                                                |
-| XI. Security baseline                                                               | Fail   | The cited PR body lacks the security review section required by #27. Complete it before implementation review. |
-| XII. Privacy rules tested (NON-NEGOTIABLE)                                          | Pass   | phone.test.ts covers both matches and exclusions.                                                              |
-| XIII. Open source, agent-agnostic                                                   | Pass   | Existing directory licenses and provider-neutral interfaces retained.                                          |
-| XIV. Accessible, consistent UI                                                      | N/A    | No rendered screen.                                                                                            |
-| Technology constraints                                                              | Pass   | Uses the fixed stack described above.                                                                          |
-| Spec discipline (Privacy Impact present; every acceptance scenario has a test task) | Pass   | Privacy table and scenario tasks present. Historical work predates spec review.                                |
+| 원칙                                                   | 결과 | 근거                                                                                      |
+| ------------------------------------------------------ | ---- | ----------------------------------------------------------------------------------------- |
+| I. 서버의 개인정보 보호 강제(예외 불가)                | Pass | 민감한 일치 결과는 호출자에게만 남는다. 외부 출력 전송은 없다.                            |
+| II. 공개 기본값, 숨긴 값, 만료(일부 예외 불가)         | N/A  | 카드가 없다.                                                                              |
+| III. 외부 행동 승인(예외 불가)                         | N/A  | 외부 작업이 없다.                                                                         |
+| IV. 카드 범위와 답변자 표시                            | N/A  | 에이전트 메시지를 표시하거나 보내지 않는다.                                               |
+| V. 방 메시지의 데이터 처리와 방별 도구 권한            | N/A  | 도구 호출과 모델 프롬프트가 없다.                                                         |
+| VI. 대화 질서                                          | N/A  | 자동 대화 반복이 없다.                                                                    |
+| VII. 주인의 에이전트 입출력 확인                       | N/A  | 실제 모델 입력과 에이전트 게시가 없다. 통합 전에 감사 기록이 필요하다.                    |
+| VIII. 데이터 최소화와 보관                             | N/A  | 저장 필드가 없다.                                                                         |
+| IX. 제3자 텔레메트리 금지(예외 불가)                   | Pass | 텔레메트리 서비스를 추가하지 않았다.                                                      |
+| X. 민감 정보를 가린 구조화 로그                        | N/A  | 새 로그가 없다.                                                                           |
+| XI. 보안 기준                                          | Fail | 검토 당시 PR 본문에 #27에서 요구하는 보안 검토 절이 없었다. 구현 검토 전에 작성해야 한다. |
+| XII. 개인정보 규칙 테스트(예외 불가)                   | Pass | phone.test.ts에서 일치와 제외를 모두 검증한다.                                            |
+| XIII. 오픈 소스와 에이전트 독립성                      | Pass | 디렉터리별 라이선스와 공급자에 독립적인 인터페이스를 유지한다.                            |
+| XIV. 접근성과 일관성을 갖춘 UI                         | N/A  | 렌더링한 화면이 없다.                                                                     |
+| 기술 제약                                              | Pass | 위에서 정한 기술 스택을 사용한다.                                                         |
+| 명세 규칙(개인정보 영향과 수용 시나리오별 테스트 작업) | Pass | 개인정보 표와 시나리오 작업이 있다. 기존 구현은 명세 검토 도입 전 작업이다.               |
 
-Every network hop requires TLS. Only local development on a single machine is exempt. A phone reaching a development machine over a LAN requires TLS. No deployment verification is implied.
+모든 네트워크 구간에 TLS가 필요하다. 단일 기기 로컬 개발만 예외다. 휴대전화에서 LAN으로 개발 기기에 접속할 때도 TLS가 필요하다. 배포 검증 여부는 이 기록으로 판단할 수 없다.
 
-Every feature or behavior change requires a reviewed, merged spec first, followed by a separate implementation PR linking that spec. This backfill grants no exception.
+기능이나 동작을 변경하려면 명세를 먼저 검토·병합하고 별도 구현 PR에서 연결해야 한다. 소급 작성으로 예외를 허용하지 않는다.
 
-## Project Structure
+## 프로젝트 구조
 
-Source at [PR #21](https://github.com/JetProc/dadeul/pull/21) at `011a793`
+[PR #21](https://github.com/JetProc/dadeul/pull/21)의 `011a793` 기준 소스
 
 - `packages/privacy-guard/src/detectors/phone.ts`
 - `packages/privacy-guard/src/detectors/span.ts`
 - `packages/privacy-guard/src/index.ts`
 
-### Design
+### 설계
 
-Combine domestic, +82 and international alternatives. Check boundaries for adjacent digits and separator-linked runs. Return TextSpan offsets in JavaScript string units. Use only fabricated test data, including 500 generated mobile cases and 500 negative cases.
+국내, +82와 국제번호 패턴을 조합한다. 인접 숫자와 구분자로 연결된 숫자열의 경계를 검사한다. TextSpan 오프셋은 JavaScript 문자열 단위로 반환한다. 생성한 휴대전화 사례 500건과 비탐지 사례 500건 등 모두 가상 데이터만 쓴다.
 
-## Complexity Tracking
+## 복잡성 기록
 
-- **XI** — The cited PR body lacks the security review section required by #27. Complete it before implementation review. No waiver requested.
+- **XI** — 검토 당시 PR 본문에 #27이 요구한 보안 검토 절이 없었다. 구현 검토 전에 채워야 한다. 예외를 요청하지 않았다.

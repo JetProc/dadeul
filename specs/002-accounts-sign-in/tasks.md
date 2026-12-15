@@ -1,62 +1,58 @@
-# Tasks: Accounts and sign-in
+# 작업 — 계정과 로그인
 
-**Input**: [spec.md](./spec.md), [plan.md](./plan.md). Retrospective evidence and remaining work for [PR #23](https://github.com/JetProc/dadeul/pull/23) at `b26790b`.
+**입력** — [spec.md](./spec.md), [plan.md](./plan.md). [PR #23](https://github.com/JetProc/dadeul/pull/23)의 `b26790b`를 기준으로 구현 근거와 남은 작업을 기록한다.
 
-## Follow-up work
+## 후속 작업
 
-- [ ] T001 Add per-IP rate limiting to `POST /auth/email/start` and `POST /auth/email/verify` in
-      `apps/server/src/auth/` (today only per-address limits exist), with e2e tests in
-      `apps/server/test/auth.e2e-spec.ts`
-- [ ] T002 Decide whether a cookie-authenticated write without an `Origin` header should be
-      rejected in `apps/server/src/auth/auth.guard.ts`; if yes, implement and test it
-- [ ] T003 [P] Wire `signInWithSystemBrowser` in the native shell once bridge `auth.openBrowser`
-      (#14) and an OAuth provider (#20) exist; store the bearer token with bridge `secureStorage`
-- [ ] T004 [P] Track styling of `SignInPage` and `SignOutPage` separately from the mock screens in #12
+- [ ] T001 `POST /auth/email/start`와 `POST /auth/email/verify`에 IP별 요청 제한을 `apps/server/src/auth/`에서 추가한다(현재는 주소별 제한만 적용). `apps/server/test/auth.e2e-spec.ts`에 e2e 테스트를 작성한다.
+- [ ] T002 `Origin` 헤더가 없는 쿠키 인증 쓰기를 `apps/server/src/auth/auth.guard.ts`에서 거부할지 결정하고 거부한다면 구현하고 테스트한다.
+- [ ] T003 [P] `signInWithSystemBrowser`를 네이티브 셸에 연결한다. 브리지 `auth.openBrowser`(#14)와 OAuth 공급자(#20)가 준비된 뒤 진행하고 bearer 토큰은 브리지 `secureStorage`에 저장한다.
+- [ ] T004 [P] `SignInPage`와 `SignOutPage`의 스타일은 #12의 모의 화면과 별도로 추적한다.
 
-## Dependencies
+## 의존성
 
-- T003 depends on #14 and #20.
-- T004 is separate from the mock screens in [008-web-chat-ui](../008-web-chat-ui/tasks.md).
+- T003은 #14와 #20에 의존한다.
+- T004는 [008-web-chat-ui](../008-web-chat-ui/tasks.md)의 모의 화면과 별개다.
 
-## Implementation evidence
+## 구현 근거
 
-- [x] T005 Trace the implementation in `apps/server/src/auth/auth.guard.ts` to the scope in the plan. Checked items describe the cited head only.
+- [x] T005 `apps/server/src/auth/auth.guard.ts`의 구현을 계획 범위와 대조한다. 체크한 항목은 인용한 커밋에만 해당한다.
 
-## Acceptance tests
+## 수용 테스트
 
-### User Story 1
+### 사용자 이야기 1
 
-- [x] T006 [US1] US1.1 — apps/server/test/auth.e2e-spec.ts and apps/server/src/auth/crypto.spec.ts — request and six digits.
+- [x] T006 [US1] US1.1 — apps/server/test/auth.e2e-spec.ts 및 apps/server/src/auth/crypto.spec.ts — 요청과 여섯 자리 코드를 검증한다.
 
-- [ ] T007 [US1] US1.2 — apps/server/test/auth.e2e-spec.ts and apps/server/src/auth/crypto.spec.ts — first use and cookie. Add production Secure and clock-boundary tests.
+- [ ] T007 [US1] US1.2 — apps/server/test/auth.e2e-spec.ts 및 apps/server/src/auth/crypto.spec.ts — 최초 사용과 쿠키는 확인했다. 운영 환경 Secure 속성과 시간 경계 테스트를 추가한다.
 
-- [x] T008 [US1] US1.3 — apps/web/src/pages/SignInPage.test.tsx — prompt after first verification.
+- [x] T008 [US1] US1.3 — apps/web/src/pages/SignInPage.test.tsx — 최초 검증 후 안내를 확인한다.
 
-- [x] T009 [US1] US1.4 — apps/server/test/auth.e2e-spec.ts — revoke session and disconnect socket.
+- [x] T009 [US1] US1.4 — apps/server/test/auth.e2e-spec.ts — 세션 폐기와 소켓 연결 해제를 확인한다.
 
-### User Story 2
+### 사용자 이야기 2
 
-- [x] T010 [US2] US2.1 — apps/server/src/auth/auth.guard.spec.ts — public bypass, missing, invalid and valid credentials.
+- [x] T010 [US2] US2.1 — apps/server/src/auth/auth.guard.spec.ts — 공개 경로 우회와 인증 정보 누락·오류·유효 사례를 확인한다.
 
-- [x] T011 [US2] US2.2 — apps/server/test/app.e2e-spec.ts and apps/server/test/auth.e2e-spec.ts — refused handshake and cookie/token success.
+- [x] T011 [US2] US2.2 — apps/server/test/app.e2e-spec.ts 및 apps/server/test/auth.e2e-spec.ts — 핸드셰이크 거부와 쿠키·토큰 성공을 확인한다.
 
-- [x] T012 [US2] US2.3 — apps/server/src/auth/auth.guard.spec.ts — foreign origin denied.
+- [x] T012 [US2] US2.3 — apps/server/src/auth/auth.guard.spec.ts — 다른 출처를 거부한다.
 
-### User Story 3
+### 사용자 이야기 3
 
-- [ ] T013 [US3] US3.1 — apps/server/test/auth.e2e-spec.ts — bearer delivery covered. Add persistence and deletion tests against the real native bridge.
+- [ ] T013 [US3] US3.1 — apps/server/test/auth.e2e-spec.ts — bearer 전달은 확인했다. 실제 네이티브 브리지에서 저장 유지와 삭제를 테스트한다.
 
-- [x] T014 [US3] US3.2 — apps/server/test/auth.e2e-spec.ts and apps/web/src/api/native-handoff.test.ts — PKCE exchange and redirect.
+- [x] T014 [US3] US3.2 — apps/server/test/auth.e2e-spec.ts 및 apps/web/src/api/native-handoff.test.ts — PKCE 교환과 리디렉션을 확인한다.
 
-## Remaining work and dependencies
+## 남은 작업과 의존성
 
-- [ ] T015 Test a structured allow-list across SMTP errors, dev outbox URLs and auth failures in apps/server/test/auth.e2e-spec.ts. Verify TLS on SMTP, database and client connections.
-- [ ] T016 Define and test physical cleanup of expired credentials and development outbox entries in apps/server/src/auth/ while preserving hourly limits. Test production outbox exclusion, expiry and replay.
-- [ ] T017 Complete the security review in .github/PULL_REQUEST_TEMPLATE.md for auth, sessions or privacy-guard as applicable. Verify secrets, TLS and logging before integration.
-- [ ] T018 Automate accessibility checks for apps/web/src/pages/ and verify keyboard order, target sizes and contrast against WCAG 2.2 AA.
+- [ ] T015 apps/server/test/auth.e2e-spec.ts에서 SMTP 오류, 개발 발신함 URL과 인증 실패에 구조화된 허용 목록이 적용되는지 테스트한다. SMTP, 데이터베이스, 클라이언트 연결의 TLS를 확인한다.
+- [ ] T016 apps/server/src/auth/에서 시간당 제한을 지키며 만료 인증 정보와 개발 발신함 항목을 물리적으로 삭제하는 방식을 정의하고 테스트한다. 운영 발신함 제외, 만료와 재사용을 검증한다.
+- [ ] T017 인증, 세션 또는 privacy-guard 변경에 해당하면 .github/PULL_REQUEST_TEMPLATE.md의 보안 검토를 작성한다. 통합 전에 비밀 값과 TLS, 로그를 검증한다.
+- [ ] T018 apps/web/src/pages/의 접근성 검사를 자동화하고 WCAG 2.2 AA 기준으로 키보드 순서, 대상 크기와 대비를 확인한다.
 
-### User Story 4 - Outstanding acceptance condition
+### 사용자 이야기 4 — 미충족 수용 조건
 
-- [ ] T019 [US4] US4.1 — apps/server/test/auth.e2e-spec.ts — capture normal and failure logs.
+- [ ] T019 [US4] US4.1 — apps/server/test/auth.e2e-spec.ts — 정상·실패 로그를 수집한다.
 
-Run `pnpm lint`, `pnpm typecheck` and `pnpm test` at the cited head. Run server tests again with DATABASE_URL set to an isolated migrated PostgreSQL database. Otherwise database suites skip. Merge the relevant spec before any new implementation work.
+인용한 커밋에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행한다. 마이그레이션을 적용한 격리 PostgreSQL을 DATABASE_URL로 지정해 서버 테스트를 다시 실행한다. 지정하지 않으면 DB 테스트를 건너뛴다. 새 구현 전에 관련 명세를 병합한다.

@@ -1,56 +1,56 @@
-# Implementation Plan: Disclosure settings and visibility scope
+# 구현 계획 — 공개 설정과 열람 범위
 
-**Feature**: `004-disclosure-visibility` | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
+**기능** — `004-disclosure-visibility` | **날짜** — 2026-12-16 | **명세** — [spec.md](./spec.md)
 
-## Summary
+## 요약
 
-#8 covers settings, room.read and member notice. #25 supplies pure policy functions. The notification flag alone delivers no notice. Storage, server enforcement, owner controls and web explanations remain open.
+#8은 설정, room.read와 구성원 알림을 다룬다. #25는 순수 정책 함수를 제공한다. 알림 플래그만으로는 알림이 전달되지 않는다. 저장, 서버 강제 적용, 주인 제어와 웹 설명이 남았다.
 
-## Technical Context
+## 기술 환경
 
-TypeScript 6 and Vitest. Zod-free TypeScript policy helpers in privacy-guard. No database or network. One ordered pass over the supplied messages.
+TypeScript 6과 Vitest를 쓴다. privacy-guard의 TypeScript 정책 함수는 Zod를 쓰지 않는다. DB나 네트워크 없이 입력 메시지를 순서대로 한 번 순회한다.
 
-**Retention**: None. Future room settings must expire with membership or room deletion. Clear consent on narrowing. See the [field inventory](./spec.md#privacy-impact).
+**보관** — 없음. 향후 방 설정은 구성원 자격이 끝나거나 방이 삭제되면 만료해야 한다. 범위 축소 시 동의를 지운다. [필드 목록](./spec.md#privacy-impact) 참조.
 
-## Constitution Check
+## 헌법 점검
 
-This is a retrospective review of [PR #25](https://github.com/JetProc/dadeul/pull/25) at `51d70ea` relative to `c00bd1c`. Fail marks a gap, not an approved exception. The task inventory records evidence and open work. It does not authorize implementation.
+[PR #25](https://github.com/JetProc/dadeul/pull/25)의 `51d70ea`를 이전 기준 `c00bd1c`와 비교한 소급 검토다. Fail은 미충족 항목이며 승인된 예외가 아니다. 작업 목록은 근거와 남은 일을 기록하며 구현 권한을 부여하지 않는다.
 
-| Principle                                                                           | Result | Evidence                                                                                                       |
-| ----------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
-| I. Server enforces privacy (NON-NEGOTIABLE)                                         | Pass   | Server-side scope selection is deterministic. Integration remains open.                                        |
-| II. Disclosure defaults, hidden values, expiry (NON-NEGOTIABLE parts)               | Pass   | Availability, station, none, none. No card answers.                                                            |
-| III. External-action approval (NON-NEGOTIABLE)                                      | N/A    | No external operation.                                                                                         |
-| IV. Card scope and visible answer labels                                            | N/A    | No agent-authored message displayed or sent.                                                                   |
-| V. Room messages are data; per-room tool scope                                      | Pass   | Filter takes a single room. Caller must authorize before filtering.                                            |
-| VI. Conversation order                                                              | N/A    | No automated conversation loop.                                                                                |
-| VII. Owner sees what their agent saw and said                                       | N/A    | No live model input or agent publication. Audit required before integration.                                   |
-| VIII. Data minimization and retention                                               | Pass   | None. Future room settings must expire with membership or room deletion. Clear consent on narrowing.           |
-| IX. No third-party telemetry (NON-NEGOTIABLE)                                       | Pass   | No telemetry service introduced.                                                                               |
-| X. Redacted structured logging                                                      | N/A    | No new logging.                                                                                                |
-| XI. Security baseline                                                               | Fail   | The cited PR body lacks the security review section required by #27. Complete it before implementation review. |
-| XII. Privacy rules tested (NON-NEGOTIABLE)                                          | Pass   | scope.test.ts covers all scopes, consent and bans.                                                             |
-| XIII. Open source, agent-agnostic                                                   | Pass   | Existing directory licenses and provider-neutral interfaces retained.                                          |
-| XIV. Accessible, consistent UI                                                      | N/A    | No rendered screen.                                                                                            |
-| Technology constraints                                                              | Pass   | Uses the fixed stack described above.                                                                          |
-| Spec discipline (Privacy Impact present; every acceptance scenario has a test task) | Pass   | Privacy table and scenario tasks present. Historical work predates spec review.                                |
+| 원칙                                                   | 결과 | 근거                                                                                                 |
+| ------------------------------------------------------ | ---- | ---------------------------------------------------------------------------------------------------- |
+| I. 서버의 개인정보 보호 강제(예외 불가)                | Pass | 서버의 열람 범위 선택은 결정론적이다. 통합이 남았다.                                                 |
+| II. 공개 기본값, 숨긴 값, 만료(일부 예외 불가)         | Pass | 가능 여부, 역, 비공개, 비공개가 기본값이다. 카드로 답하지 않는다.                                    |
+| III. 외부 행동 승인(예외 불가)                         | N/A  | 외부 작업이 없다.                                                                                    |
+| IV. 카드 범위와 답변자 표시                            | N/A  | 에이전트 메시지를 표시하거나 보내지 않는다.                                                          |
+| V. 방 메시지의 데이터 처리와 방별 도구 권한            | Pass | 필터는 방 하나만 받는다. 호출자가 필터 전에 권한을 확인해야 한다.                                    |
+| VI. 대화 질서                                          | N/A  | 자동 대화 반복이 없다.                                                                               |
+| VII. 주인의 에이전트 입출력 확인                       | N/A  | 실제 모델 입력과 에이전트 게시가 없다. 통합 전에 감사 기록이 필요하다.                               |
+| VIII. 데이터 최소화와 보관                             | Pass | 없음. 향후 방 설정은 구성원 자격이 끝나거나 방이 삭제되면 만료해야 한다. 범위 축소 시 동의를 지운다. |
+| IX. 제3자 텔레메트리 금지(예외 불가)                   | Pass | 텔레메트리 서비스를 추가하지 않았다.                                                                 |
+| X. 민감 정보를 가린 구조화 로그                        | N/A  | 새 로그가 없다.                                                                                      |
+| XI. 보안 기준                                          | Fail | 검토 당시 PR 본문에 #27에서 요구하는 보안 검토 절이 없었다. 구현 검토 전에 작성해야 한다.            |
+| XII. 개인정보 규칙 테스트(예외 불가)                   | Pass | scope.test.ts에서 모든 범위, 동의와 금지를 검증한다.                                                 |
+| XIII. 오픈 소스와 에이전트 독립성                      | Pass | 디렉터리별 라이선스와 공급자에 독립적인 인터페이스를 유지한다.                                       |
+| XIV. 접근성과 일관성을 갖춘 UI                         | N/A  | 렌더링한 화면이 없다.                                                                                |
+| 기술 제약                                              | Pass | 위에서 정한 기술 스택을 사용한다.                                                                    |
+| 명세 규칙(개인정보 영향과 수용 시나리오별 테스트 작업) | Pass | 개인정보 표와 시나리오 작업이 있다. 기존 구현은 명세 검토 도입 전 작업이다.                          |
 
-Every network hop requires TLS. Only local development on a single machine is exempt. A phone reaching a development machine over a LAN requires TLS. No deployment verification is implied.
+모든 네트워크 구간에 TLS가 필요하다. 단일 기기 로컬 개발만 예외다. 휴대전화에서 LAN으로 개발 기기에 접속할 때도 TLS가 필요하다. 배포 검증 여부는 이 기록으로 판단할 수 없다.
 
-Every feature or behavior change requires a reviewed, merged spec first, followed by a separate implementation PR linking that spec. This backfill grants no exception.
+기능이나 동작을 변경하려면 명세를 먼저 검토·병합하고 별도 구현 PR에서 연결해야 한다. 소급 작성으로 예외를 허용하지 않는다.
 
-## Project Structure
+## 프로젝트 구조
 
-Source at [PR #25](https://github.com/JetProc/dadeul/pull/25) at `51d70ea`
+[PR #25](https://github.com/JetProc/dadeul/pull/25)의 `51d70ea` 기준 소스
 
 - `packages/privacy-guard/src/scope.ts`
 - `packages/privacy-guard/src/policy.ts`
 - `packages/privacy-guard/src/index.ts`
 
-### Design
+### 설계
 
-Parse settings before use. Pass resolveScope(settings, policy) to filterForScope with the authenticated owner and agent ids. changeScope returns full_room_forbidden or consent_required on refusal. Full-room policy cannot authorize a different room.
+사용 전에 설정을 파싱한다. resolveScope(settings, policy)의 결과와 인증된 주인·에이전트 ID를 filterForScope에 전달한다. changeScope는 거부 시 full_room_forbidden 또는 consent_required를 반환한다. 방 전체 정책으로 다른 방을 허용할 수 없다.
 
-## Complexity Tracking
+## 복잡성 기록
 
-- **XI** — The cited PR body lacks the security review section required by #27. Complete it before implementation review. No waiver requested.
+- **XI** — 검토 당시 PR 본문에 #27이 요구한 보안 검토 절이 없었다. 구현 검토 전에 채워야 한다. 예외를 요청하지 않았다.

@@ -1,77 +1,79 @@
-# Feature Specification: Disclosure settings and visibility scope
+# 기능 명세 — 공개 설정과 열람 범위
 
-**Feature**: `004-disclosure-visibility`
-**Created**: 2026-12-16
-**Status**: Retrospective draft for [PR #25](https://github.com/JetProc/dadeul/pull/25) at `51d70ea`
-**Issue**: [#8](https://github.com/JetProc/dadeul/issues/8)
-**Input**: #8 covers settings, room.read and member notice. #25 supplies pure policy functions. The notification flag alone delivers no notice. Storage, server enforcement, owner controls and web explanations remain open.
+**기능** — `004-disclosure-visibility`
+**작성일** — 2026-12-16
+**상태** — [PR #25](https://github.com/JetProc/dadeul/pull/25)의 `51d70ea` 기준 소급 작성 초안
+**이슈** — [#8](https://github.com/JetProc/dadeul/issues/8)
+**입력** — #8은 설정, room.read와 구성원 알림을 다룬다. #25는 순수 정책 함수를 제공한다. 알림 플래그만으로 알림이 전달되지는 않는다. 저장, 서버의 강제 적용, 주인 제어와 웹 설명이 남았다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Choose visibility (Priority: P1)
+### 사용자 이야기 1 — 열람 범위 선택 (P1)
 
-**Independent Test**: packages/privacy-guard/src/scope.test.ts with isolated fixtures.
+**독립 검증** — packages/privacy-guard/src/scope.test.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US1.1** **Given** mixed chat and signals, **When** the reader selects mentions, **Then** only mentions of the owner or their agent survive.
-2. **US1.2** **Given** default settings, **When** a reader requests messages, **Then** requests, votes, confirmations, system notices and mentions survive in order, ordinary chat does not.
+1. **US1.1** **Given** 채팅과 신호가 섞여 있고 **When** 열람자가 mentions를 선택하면 **Then** 주인이나 해당 에이전트의 멘션만 남는다.
+2. **US1.2** **Given** 기본 설정에서 **When** 열람자가 메시지를 요청하면 **Then** 요청, 투표, 확정, 시스템 공지와 멘션이 순서대로 남고 일반 채팅은 제외된다.
 
-### User Story 2 - Control full access (Priority: P1)
+### 사용자 이야기 2 — 전체 열람 제어 (P1)
 
-**Independent Test**: packages/privacy-guard/src/scope.test.ts with isolated fixtures.
+**독립 검증** — packages/privacy-guard/src/scope.test.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US2.1** **Given** a permitted room, **When** the owner first consents to full_room, **Then** all rows qualify and notifyMembers is true only on activation.
-2. **US2.2** **Given** missing consent or a room ban, **When** full access is requested or resolved, **Then** the change fails and a stored full scope resolves to schedule_signals.
-3. **US2.3** **Given** existing consent, **When** the owner narrows visibility, **Then** consent is cleared even under a ban.
-4. **US2.4** **Given** malformed stored settings, **When** they are parsed, **Then** invalid fields use defaults and invalid consent cannot enable full access.
+1. **US2.1** **Given** 전체 열람을 허용한 방에서 **When** 주인이 처음 full_room에 동의하면 **Then** 모든 행이 대상이 되고 활성화할 때만 notifyMembers가 true다.
+2. **US2.2** **Given** 동의가 없거나 방에서 금지한 상태에서 **When** 전체 열람을 요청하거나 실제 범위를 판정하면 **Then** 변경은 실패하고 저장된 전체 범위는 schedule_signals로 처리한다.
+3. **US2.3** **Given** 기존 동의가 있고 **When** 주인이 열람 범위를 좁히면 **Then** 금지 상태에서도 동의를 지운다.
+4. **US2.4** **Given** 잘못된 저장 설정을 **When** 파싱하면 **Then** 잘못된 필드는 기본값을 쓰고 유효하지 않은 동의로는 전체 열람을 켤 수 없다.
 
-### User Story 3 - Outstanding acceptance condition (Priority: P1)
+### 사용자 이야기 3 — 미충족 수용 조건 (P1)
 
-**Status**: Open under the constitution or original issue. The cited PR does not satisfy this condition.
+**상태** — 헌법 또는 원래 이슈에 따라 남은 요구사항이다. 인용한 PR은 이 조건을 충족하지 않는다.
 
-**Independent Test**: apps/server/test/chat.e2e-spec.ts — integrate room.read, membership and system delivery.
+**독립 검증** — apps/server/test/chat.e2e-spec.ts에서 room.read와 구성원 확인, 시스템 전달을 통합한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US3.1** **Given** a new full-room consent, **When** the server applies the change twice, **Then** all members receive one notice and a subsequent ban immediately hides ordinary chat.
+1. **US3.1** **Given** 새로 방 전체 열람에 동의하고 **When** 서버가 변경을 두 번 적용하면 **Then** 모든 구성원은 알림을 한 번씩 받고 이후 금지 시 일반 채팅이 즉시 숨겨진다.
 
-### Edge Cases
+### 예외 상황
 
-Invalid scope falls back to schedule_signals, which can be wider than mentions. Parsing checks Date.parse. The change helper checks presence only, so callers must supply a trusted consent time.
+잘못된 범위는 mentions보다 넓을 수 있는 schedule_signals로 대체한다. 파싱할 때 Date.parse로 확인한다. 변경 함수는 존재 여부만 확인하므로 호출자는 신뢰할 수 있는 동의 시각을 제공해야 한다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: Default to availability, station, hidden budget and hidden food, with schedule_signals and no consent. Parse untrusted settings field by field.
-- **FR-002**: Select messages by effective visibility without mutating, reordering or stripping additional fields.
-- **FR-003**: Require consent for full access and respect a room ban at read and change time. Return a notification flag on activation. Clear consent on narrowing.
+- **FR-001**: 시간은 가능 여부, 위치는 역, 예산과 음식은 비공개, 범위는 schedule_signals, 동의는 없음이 기본이다. 신뢰할 수 없는 설정을 필드별로 파싱한다.
+- **FR-002**: 실제 열람 범위에 따라 메시지를 선택하되 입력을 변경하거나 순서를 바꾸거나 추가 필드를 제거하지 않는다.
+- **FR-003**: 전체 열람에는 동의가 필요하다. 조회와 변경 시 방의 금지 정책을 지킨다. 활성화하면 알림 플래그를 반환하고 범위를 좁히면 동의를 지운다.
 
-### Key Entities
+### 주요 개체
 
-- **Levels, scope, consent time and room ban** from Owner and room owner.
-- **Message kind, mentions and original payload** from Caller.
+- **단계, 범위, 동의 시각과 방 금지 정책**은 주인과 방장이 제공한다.
+- **메시지 종류, 멘션과 원본 데이터**는 호출자가 제공한다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                        | Source               | Disclosure level / visibility scope | Who can see it                                     | Hidden from                               | Stored? Retention             |
-| ------------------------------------------- | -------------------- | ----------------------------------- | -------------------------------------------------- | ----------------------------------------- | ----------------------------- |
-| Levels, scope, consent time and room ban    | Owner and room owner | Per owner and room                  | Policy evaluator                                   | Other rooms and models                    | No persistence in this change |
-| Message kind, mentions and original payload | Caller               | Effective scope                     | Only selected rows may reach the authorized reader | Ordinary unmentioned chat below full_room | Borrowed input only           |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: `parseRoomPrivacySettings`, `changeScope`, `resolveScope`, `filterForScope`. No client can serve as the enforcement point.
-- **New stored fields**: None. Future room settings must expire with membership or room deletion. Clear consent on narrowing.
-- **Logged**: No logging added. Never log input, output or personal data.
-- **External actions**: None.
+| 데이터                               | 출처        | 공개 단계·열람 범위 | 열람 주체                             | 숨길 대상                              | 저장 여부와 보관 기간            |
+| ------------------------------------ | ----------- | ------------------- | ------------------------------------- | -------------------------------------- | -------------------------------- |
+| 단계, 범위, 동의 시각과 방 금지 정책 | 주인과 방장 | 주인별·방별         | 정책 평가기                           | 다른 방과 모델                         | 이번 변경에서 영속 저장하지 않음 |
+| 메시지 종류, 멘션과 원본 데이터      | 호출자      | 실제 열람 범위      | 권한 있는 열람자에게 선택한 행만 전달 | full_room 미만에서 멘션 없는 일반 채팅 | 입력을 빌려서만 사용             |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — `parseRoomPrivacySettings`, `changeScope`, `resolveScope`, `filterForScope`. 클라이언트에 강제 적용을 맡길 수 없다.
+- **새 저장 필드** — 없음. 향후 방 설정은 구성원 자격이 끝나거나 방이 삭제되면 만료해야 한다. 범위를 좁히면 동의를 지운다.
+- **로그** — 추가하지 않는다. 입력, 출력과 개인정보를 기록해서는 안 된다.
+- **외부 행동** — 없음.
 
-- **SC-001**: No unmentioned ordinary chat appears under the two narrower scopes. Selected rows retain their original order.
-- **SC-002**: A ban overrides consent in every read. Only the first permitted activation requests a notice.
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 더 좁은 두 범위에는 멘션 없는 일반 채팅이 나타나지 않는다. 선택한 행은 원래 순서를 유지한다.
+- **SC-002**: 모든 읽기에서 금지가 동의보다 우선한다. 처음으로 허용된 활성화만 알림을 요청한다.
 
-The caller supplies messages from one authorized room. See [open work](./tasks.md).
+## 가정
+
+호출자는 권한을 확인한 방 하나의 메시지만 제공한다. [남은 작업](./tasks.md) 참조.

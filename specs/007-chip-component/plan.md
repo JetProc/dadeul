@@ -1,55 +1,55 @@
-# Implementation Plan: Chip and ChipRow
+# 구현 계획 — Chip과 ChipRow
 
-**Feature**: `007-chip-component` | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
+**기능** — `007-chip-component` | **날짜** — 2026-12-16 | **명세** — [spec.md](./spec.md)
 
-## Summary
+## 요약
 
-#13 requires three variants, tests and a screenshot. #19 supplies the components and local preview instructions. The PR body contains no screenshot. #22 consumes these chips.
+#13은 세 유형, 테스트와 스크린샷을 요구한다. #19는 컴포넌트와 로컬 미리보기 절차를 제공한다. 검토 당시 PR 본문에 스크린샷은 없었다. #22가 이 칩을 사용한다.
 
-## Technical Context
+## 기술 환경
 
-TypeScript 6 and Vitest. React, Tailwind CSS v4 and Testing Library in the web app. No storage or network. Three variants, no performance target.
+TypeScript 6과 Vitest, 웹 앱의 React, Tailwind CSS v4, Testing Library를 쓴다. 저장과 네트워크는 없고 세 유형을 지원한다. 성능 목표는 없다.
 
-**Retention**: None. See the [field inventory](./spec.md#privacy-impact).
+**보관** — 없음. [필드 목록](./spec.md#privacy-impact) 참조.
 
-## Constitution Check
+## 헌법 점검
 
-This is a retrospective review of [PR #19](https://github.com/JetProc/dadeul/pull/19) at `efd5d98` relative to `c00bd1c`. Fail marks a gap, not an approved exception. The task inventory records evidence and open work. It does not authorize implementation.
+[PR #19](https://github.com/JetProc/dadeul/pull/19)의 `efd5d98`를 이전 기준 `c00bd1c`와 비교한 소급 검토다. Fail은 미충족 항목이며 승인된 예외가 아니다. 작업 목록은 근거와 남은 일을 기록하며 구현 권한을 부여하지 않는다.
 
-| Principle                                                                           | Result | Evidence                                                                                                          |
-| ----------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
-| I. Server enforces privacy (NON-NEGOTIABLE)                                         | N/A    | Presentation only, no owner-data transport.                                                                       |
-| II. Disclosure defaults, hidden values, expiry (NON-NEGOTIABLE parts)               | N/A    | No cards.                                                                                                         |
-| III. External-action approval (NON-NEGOTIABLE)                                      | N/A    | No external operation.                                                                                            |
-| IV. Card scope and visible answer labels                                            | N/A    | No agent-authored message displayed or sent.                                                                      |
-| V. Room messages are data; per-room tool scope                                      | N/A    | No tool invocation or model prompt.                                                                               |
-| VI. Conversation order                                                              | N/A    | No automated conversation loop.                                                                                   |
-| VII. Owner sees what their agent saw and said                                       | N/A    | No live model input or agent publication. Audit required before integration.                                      |
-| VIII. Data minimization and retention                                               | N/A    | No stored fields.                                                                                                 |
-| IX. No third-party telemetry (NON-NEGOTIABLE)                                       | Pass   | No telemetry service introduced.                                                                                  |
-| X. Redacted structured logging                                                      | N/A    | No new logging.                                                                                                   |
-| XI. Security baseline                                                               | N/A    | No credential or guard changes.                                                                                   |
-| XII. Privacy rules tested (NON-NEGOTIABLE)                                          | N/A    | No policy decisions.                                                                                              |
-| XIII. Open source, agent-agnostic                                                   | Pass   | Existing directory licenses and provider-neutral interfaces retained.                                             |
-| XIV. Accessible, consistent UI                                                      | Fail   | At 10.5px, guard (#2f7d57 on #eaf5ef) is 4.486:1 and mute (#6b7280 on #f1f2f4) is 4.316:1. Both fall below 4.5:1. |
-| Technology constraints                                                              | Pass   | Uses the fixed stack described above.                                                                             |
-| Spec discipline (Privacy Impact present; every acceptance scenario has a test task) | Pass   | Privacy table and scenario tasks present. Historical work predates spec review.                                   |
+| 원칙                                                   | 결과 | 근거                                                                                                      |
+| ------------------------------------------------------ | ---- | --------------------------------------------------------------------------------------------------------- |
+| I. 서버의 개인정보 보호 강제(예외 불가)                | N/A  | 표시만 하며 주인 데이터를 전송하지 않는다.                                                                |
+| II. 공개 기본값, 숨긴 값, 만료(일부 예외 불가)         | N/A  | 카드가 없다.                                                                                              |
+| III. 외부 행동 승인(예외 불가)                         | N/A  | 외부 작업이 없다.                                                                                         |
+| IV. 카드 범위와 답변자 표시                            | N/A  | 에이전트 메시지를 표시하거나 보내지 않는다.                                                               |
+| V. 방 메시지의 데이터 처리와 방별 도구 권한            | N/A  | 도구 호출과 모델 프롬프트가 없다.                                                                         |
+| VI. 대화 질서                                          | N/A  | 자동 대화 반복이 없다.                                                                                    |
+| VII. 주인의 에이전트 입출력 확인                       | N/A  | 실제 모델 입력과 에이전트 게시가 없다. 통합 전에 감사 기록이 필요하다.                                    |
+| VIII. 데이터 최소화와 보관                             | N/A  | 저장 필드가 없다.                                                                                         |
+| IX. 제3자 텔레메트리 금지(예외 불가)                   | Pass | 텔레메트리 서비스를 추가하지 않았다.                                                                      |
+| X. 민감 정보를 가린 구조화 로그                        | N/A  | 새 로그가 없다.                                                                                           |
+| XI. 보안 기준                                          | N/A  | 인증 정보와 가드 변경이 없다.                                                                             |
+| XII. 개인정보 규칙 테스트(예외 불가)                   | N/A  | 정책을 결정하지 않는다.                                                                                   |
+| XIII. 오픈 소스와 에이전트 독립성                      | Pass | 디렉터리별 라이선스와 공급자에 독립적인 인터페이스를 유지한다.                                            |
+| XIV. 접근성과 일관성을 갖춘 UI                         | Fail | 10.5px에서 guard(#eaf5ef 위 #2f7d57)는 4.486:1, mute(#f1f2f4 위 #6b7280)는 4.316:1로 모두 4.5:1 미만이다. |
+| 기술 제약                                              | Pass | 위에서 정한 기술 스택을 사용한다.                                                                         |
+| 명세 규칙(개인정보 영향과 수용 시나리오별 테스트 작업) | Pass | 개인정보 표와 시나리오 작업이 있다. 기존 구현은 명세 검토 도입 전 작업이다.                               |
 
-Every network hop requires TLS. Only local development on a single machine is exempt. A phone reaching a development machine over a LAN requires TLS. No deployment verification is implied.
+모든 네트워크 구간에 TLS가 필요하다. 단일 기기 로컬 개발만 예외다. 휴대전화에서 LAN으로 개발 기기에 접속할 때도 TLS가 필요하다. 배포 검증 여부는 이 기록으로 판단할 수 없다.
 
-Every feature or behavior change requires a reviewed, merged spec first, followed by a separate implementation PR linking that spec. This backfill grants no exception.
+기능이나 동작을 변경하려면 명세를 먼저 검토·병합하고 별도 구현 PR에서 연결해야 한다. 소급 작성으로 예외를 허용하지 않는다.
 
-## Project Structure
+## 프로젝트 구조
 
-Source at [PR #19](https://github.com/JetProc/dadeul/pull/19) at `efd5d98`
+[PR #19](https://github.com/JetProc/dadeul/pull/19)의 `efd5d98` 기준 소스
 
 - `apps/web/src/components/Chip.tsx`
 - `apps/web/src/index.css`
 
-### Design
+### 설계
 
-Map fact to bg-fact-soft/text-fact, guard to bg-guard-soft/text-guard and mute to bg-fill/text-sub. Add --color-fill (#f1f2f4). Apply the optional label via aria-label on role=group.
+fact는 bg-fact-soft/text-fact, guard는 bg-guard-soft/text-guard, mute는 bg-fill/text-sub에 연결한다. --color-fill(#f1f2f4)을 추가한다. 선택적 레이블은 role=group의 aria-label에 적용한다.
 
-## Complexity Tracking
+## 복잡성 기록
 
-- **XIV** — At 10.5px, guard (#2f7d57 on #eaf5ef) is 4.486:1 and mute (#6b7280 on #f1f2f4) is 4.316:1. Both fall below 4.5:1. No waiver requested.
+- **XIV** — 10.5px에서 guard(#eaf5ef 위 #2f7d57)는 4.486:1, mute(#f1f2f4 위 #6b7280)는 4.316:1로 모두 4.5:1 미만이다. 예외를 요청하지 않았다.

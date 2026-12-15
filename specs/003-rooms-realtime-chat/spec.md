@@ -1,88 +1,90 @@
-# Feature Specification: Rooms and real-time chat
+# 기능 명세 — 방과 실시간 채팅
 
-**Feature**: `003-rooms-realtime-chat`
-**Created**: 2026-12-16
-**Status**: Retrospective draft for [PR #26](https://github.com/JetProc/dadeul/pull/26) at `cf2b1af`
-**Issue**: [#2](https://github.com/JetProc/dadeul/issues/2)
-**Input**: #2 covers membership, durable delivery and speaker identity. #26 builds on #23 and includes a typed web client. The screens in #22 still use mocks. Visible answerer labels and the #9 output check remain open.
+**기능** — `003-rooms-realtime-chat`
+**작성일** — 2026-12-16
+**상태** — [PR #26](https://github.com/JetProc/dadeul/pull/26)의 `cf2b1af` 기준 소급 작성 초안
+**이슈** — [#2](https://github.com/JetProc/dadeul/issues/2)
+**입력** — #2는 구성원 관리, 지속성 있는 전달과 발화자 구분을 다룬다. #26은 #23 위에 타입이 지정된 웹 클라이언트를 포함한다. #22 화면은 모의 구현을 쓴다. 답변자 표시와 #9 출력 검사가 남았다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Join and leave (Priority: P1)
+### 사용자 이야기 1 — 참여와 퇴장 (P1)
 
-**Independent Test**: apps/server/test/chat.e2e-spec.ts with isolated fixtures.
+**독립 검증** — apps/server/test/chat.e2e-spec.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US1.1** **Given** a signed-in creator, **When** another user joins twice by code, **Then** both see one membership per user and the room appears in their lists.
-2. **US1.2** **Given** a connected member, **When** they leave, **Then** delivery and posting stop and reads are forbidden.
+1. **US1.1** **Given** 방 생성자가 로그인해 있고 **When** 다른 사용자가 코드로 두 번 참여하면 **Then** 양쪽 모두 사용자당 구성원 기록 하나를 보며 각 목록에 방이 나타난다.
+2. **US1.2** **Given** 접속 중인 구성원이 **When** 퇴장하면 **Then** 전달과 게시가 중단되고 조회가 금지된다.
 
-### User Story 2 - Exchange messages (Priority: P1)
+### 사용자 이야기 2 — 메시지 교환 (P1)
 
-**Independent Test**: apps/server/test/chat.e2e-spec.ts with isolated fixtures.
+**독립 검증** — apps/server/test/chat.e2e-spec.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US2.1** **Given** two members and an outsider, **When** one member sends a valid message, **Then** only the room receives the stored human message with deduplicated member mentions.
-2. **US2.2** **Given** a blank body or excessive mentions, **When** the client sends it, **Then** the request fails validation.
+1. **US2.1** **Given** 구성원 두 명과 외부인 한 명이 있고 **When** 구성원 한 명이 유효한 메시지를 보내면 **Then** 구성원 멘션 중복을 제거한 사람의 메시지가 저장되고 해당 방에만 전달된다.
+2. **US2.2** **Given** 본문이 비거나 멘션이 너무 많은 메시지를 **When** 클라이언트가 보내면 **Then** 요청 검증에 실패한다.
 
-### User Story 3 - Read history (Priority: P1)
+### 사용자 이야기 3 — 내역 조회 (P1)
 
-**Independent Test**: apps/server/test/chat.e2e-spec.ts with isolated fixtures.
+**독립 검증** — apps/server/test/chat.e2e-spec.ts에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US3.1** **Given** stored posts and a restarted server, **When** a member requests older pages, **Then** history survives and each page runs oldest to newest.
-2. **US3.2** **Given** a web subscriber, **When** it sends, receives and unsubscribes, **Then** refusals surface as ChatError and unrelated or later events are ignored.
+1. **US3.1** **Given** 글을 저장하고 서버를 재시작한 뒤 **When** 구성원이 이전 페이지를 요청하면 **Then** 내역이 유지되고 각 페이지는 오래된 순으로 표시된다.
+2. **US3.2** **Given** 웹 구독자가 **When** 송수신하고 구독을 해제하면 **Then** 거부는 ChatError로 표시되고 무관하거나 해제 이후인 이벤트는 무시한다.
 
-### User Story 4 - Outstanding acceptance condition (Priority: P1)
+### 사용자 이야기 4 — 미충족 수용 조건 (P1)
 
-**Status**: Open under the constitution or original issue. The cited PR does not satisfy this condition.
+**상태** — 헌법 또는 원래 이슈에 따라 남은 요구사항이다. 인용한 PR은 이 조건을 충족하지 않는다.
 
-**Independent Test**: apps/server/test/chat.e2e-spec.ts — assert allow-listed fields on error.
+**독립 검증** — apps/server/test/chat.e2e-spec.ts에서 오류에 허용한 필드만 있는지 확인한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US4.1** **Given** a room and a non-member, **When** the server logs a refused or failed event, **Then** structured fields exclude message bodies, invite codes and credentials.
+1. **US4.1** **Given** 방과 비구성원이 있고 **When** 서버가 거부·실패한 이벤트를 기록하면 **Then** 구조화 필드에 메시지 본문, 초대 코드와 인증 정보가 없다.
 
-### Edge Cases
+### 예외 상황
 
-Names are trimmed to 1–50 characters, messages to 1–2,000. Accept up to 20 mentions, retain only unique member ids. Page size defaults to 50 and accepts 1–100. Non-members get HTTP 403 or a forbidden ack.
+앞뒤 공백을 제거한 이름은 1–50자, 메시지는 1–2,000자다. 멘션은 최대 20개를 받아 중복 없는 구성원 ID만 남긴다. 페이지 크기는 기본 50이며 1–100을 허용한다. 비구성원은 HTTP 403 또는 forbidden 응답을 받는다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: Create a named room with its creator, join idempotently by invite code, list by recent activity, show members and code only to members, and leave across connected devices.
-- **FR-002**: Validate sends against membership and the public schema. Record the actual author separately from the attributed user. Persist through one path before broadcasting. Human sends cannot choose a different speaker.
-- **FR-003**: Support member-only history over HTTP and sockets, with an exclusive before cursor and a has_more flag. Return the newest page first, oldest item first within a page.
-- **FR-004**: Expose a typed client for room operations, live subscription and acknowledgement errors. The client must release listeners on unsubscribe.
+- **FR-001**: 이름이 있는 방을 생성자와 함께 만들고 초대 코드로 반복 참여해도 결과가 같아야 한다. 최근 활동순으로 정렬하고 구성원과 코드는 구성원에게만 보여 준다. 모든 연결 기기에서 퇴장을 반영한다.
+- **FR-002**: 구성원 여부와 공개 스키마로 전송을 검증한다. 실제 작성자와 메시지가 귀속되는 사용자를 따로 기록한다. 단일 경로로 저장한 다음 전송한다. 사람이 다른 발화자를 지정할 수 없다.
+- **FR-003**: 구성원만 HTTP와 소켓으로 내역을 조회한다. before 커서 자체는 제외하고 has_more 플래그를 제공한다. 최신 페이지부터 반환하며 페이지 안은 오래된 순이다.
+- **FR-004**: 방 작업, 실시간 구독과 응답 오류를 처리하는 타입이 지정된 클라이언트를 제공한다. 구독 해제 시 리스너를 제거해야 한다.
 
-### Key Entities
+### 주요 개체
 
-- **Room name, invite code, members and latest message** from Creator and participants.
-- **Text, author id/kind, timestamp, kind and mentions** from Authenticated member.
-- **Client correlation id** from Sender.
+- **방 이름, 초대 코드, 구성원과 최신 메시지**는 생성자와 참여자가 제공한다.
+- **본문, 작성자 ID·유형, 시각, 종류와 멘션**은 인증한 구성원이 제공한다.
+- **클라이언트 상관 ID**는 발신자가 제공한다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                               | Source                   | Disclosure level / visibility scope | Who can see it                                          | Hidden from                      | Stored? Retention                                                |
-| -------------------------------------------------- | ------------------------ | ----------------------------------- | ------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------- |
-| Room name, invite code, members and latest message | Creator and participants | Membership                          | Members get details, list previews only for their rooms | Non-members, agents and models   | FR-001, room lifetime, membership deleted on leave               |
-| Text, author id/kind, timestamp, kind and mentions | Authenticated member     | Room history                        | Current members including new joiners                   | Non-members and departed members | FR-002/003, until room deletion, leaving preserves earlier posts |
-| Client correlation id                              | Sender                   | Live delivery                       | Receiving room clients                                  | Other rooms                      | Echo only, never persisted                                       |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: Membership checks in `RoomsService` and the gateway protect human chat. No agent reads or writes. `filterForScope` and `checkOutput` are pending.
-- **New stored fields**: FR-001 adds unique Room.inviteCode. FR-002 adds Message.kind and mentions. Both follow room deletion.
-- **Logged**: Gateway errors use free text and an error name. Structured allow-list logging remains open.
-- **External actions**: None.
+| 데이터                                   | 출처            | 공개 단계·열람 범위 | 열람 주체                                                 | 숨길 대상                 | 저장 여부와 보관 기간                          |
+| ---------------------------------------- | --------------- | ------------------- | --------------------------------------------------------- | ------------------------- | ---------------------------------------------- |
+| 방 이름, 초대 코드, 구성원과 최신 메시지 | 생성자와 참여자 | 구성원 자격         | 구성원에게 상세 정보 제공, 목록 미리보기는 소속 방에 한정 | 비구성원, 에이전트와 모델 | FR-001, 방 유지 기간, 퇴장 시 구성원 기록 삭제 |
+| 본문, 작성자 ID·유형, 시각, 종류와 멘션  | 인증한 구성원   | 방 내역             | 새 참여자를 포함한 현재 구성원                            | 비구성원과 퇴장자         | FR-002/003, 방 삭제까지, 퇴장해도 기존 글 유지 |
+| 클라이언트 상관 ID                       | 발신자          | 실시간 전달         | 수신하는 방 클라이언트                                    | 다른 방                   | 응답에만 포함하고 저장하지 않음                |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — `RoomsService`와 게이트웨이에서 구성원 여부를 확인해 사람 간 채팅을 보호한다. 에이전트 읽기·쓰기는 없다. `filterForScope`와 `checkOutput`는 남았다.
+- **새 저장 필드** — FR-001은 고유 Room.inviteCode, FR-002는 Message.kind와 mentions를 추가한다. 모두 방과 함께 삭제한다.
+- **로그** — 게이트웨이 오류는 자유 형식 문구와 오류 이름을 사용한다. 허용 목록 기반 구조화 로그는 남았다.
+- **외부 행동** — 없음.
 
-- **SC-001**: Joining twice leaves one membership. No departed user can read or post.
-- **SC-002**: Two members receive the same stored message id and outsiders receive zero events.
-- **SC-003**: A restart preserves page order and contents. A removed listener receives no further messages.
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 두 번 참여해도 구성원 기록은 하나다. 퇴장자는 읽거나 게시할 수 없다.
+- **SC-002**: 두 구성원은 저장된 동일한 메시지 ID를 받고 외부인은 이벤트를 한 건도 받지 않는다.
+- **SC-003**: 재시작해도 페이지 순서와 내용이 유지된다. 제거한 리스너는 이후 메시지를 받지 않는다.
 
-Authentication comes from [002](../002-accounts-sign-in/spec.md). Only human posts are exposed. See [open work](./tasks.md).
+## 가정
+
+인증은 [002](../002-accounts-sign-in/spec.md)에서 제공한다. 사람의 게시만 노출한다. [남은 작업](./tasks.md) 참조.

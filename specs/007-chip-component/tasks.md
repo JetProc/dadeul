@@ -1,29 +1,29 @@
-# Tasks: Chip and ChipRow
+# 작업 — Chip과 ChipRow
 
-**Input**: [spec.md](./spec.md), [plan.md](./plan.md) and [PR #19](https://github.com/JetProc/dadeul/pull/19) at `efd5d98`.
+**입력** — [spec.md](./spec.md), [plan.md](./plan.md) 및 [PR #19](https://github.com/JetProc/dadeul/pull/19)의 `efd5d98`.
 
-## Implementation evidence
+## 구현 근거
 
-- [x] T001 Trace the implementation in `apps/web/src/components/Chip.tsx` to the scope in the plan. Checked items describe the cited head only.
+- [x] T001 `apps/web/src/components/Chip.tsx`의 구현을 계획 범위와 대조한다. 체크한 항목은 인용한 커밋에만 해당한다.
 
-## Acceptance tests
+## 수용 테스트
 
-### User Story 1
+### 사용자 이야기 1
 
-- [x] T002 [US1] US1.1 — apps/web/src/components/Chip.test.tsx — variant table.
+- [x] T002 [US1] US1.1 — apps/web/src/components/Chip.test.tsx — 유형별 표를 검증한다.
 
-- [x] T003 [US1] US1.2 — apps/web/src/components/Chip.test.tsx — default variant.
+- [x] T003 [US1] US1.2 — apps/web/src/components/Chip.test.tsx — 기본 유형을 확인한다.
 
-### User Story 2
+### 사용자 이야기 2
 
-- [x] T004 [US2] US2.1 — apps/web/src/components/Chip.test.tsx — group role, name and layout classes.
+- [x] T004 [US2] US2.1 — apps/web/src/components/Chip.test.tsx — 그룹 역할, 이름과 배치 클래스를 확인한다.
 
-## Remaining work and dependencies
+## 남은 작업과 의존성
 
-- [ ] T005 Add computed size, wrapping and contrast tests for apps/web/src/components/Chip.tsx. Resolve guard and mute contrast in apps/web/src/index.css while retaining meaning. Capture the three variants for #13 review.
+- [ ] T005 apps/web/src/components/Chip.tsx의 계산된 크기, 줄바꿈, 대비 테스트를 추가한다. apps/web/src/index.css에서 의미를 유지하며 guard와 mute 대비를 개선한다. #13 검토용으로 세 유형을 캡처한다.
 
-### User Story 3 - Outstanding acceptance condition
+### 사용자 이야기 3 — 미충족 수용 조건
 
-- [ ] T006 [US3] US3.1 — apps/web/src/components/Chip.test.tsx — add rendered contrast checks for all variants.
+- [ ] T006 [US3] US3.1 — apps/web/src/components/Chip.test.tsx — 모든 유형의 실제 렌더링 대비를 검사한다.
 
-Run `pnpm lint`, `pnpm typecheck` and `pnpm test` at the cited head. Merge the relevant spec before any new implementation work.
+인용한 커밋에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행한다. 새 구현에 앞서 관련 명세를 병합한다.

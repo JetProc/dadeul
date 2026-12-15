@@ -1,26 +1,26 @@
-# Tasks: Phone number detection
+# 작업 — 전화번호 탐지
 
-**Input**: [spec.md](./spec.md), [plan.md](./plan.md) and [PR #21](https://github.com/JetProc/dadeul/pull/21) at `011a793`.
+**입력** — [spec.md](./spec.md), [plan.md](./plan.md) 및 [PR #21](https://github.com/JetProc/dadeul/pull/21)의 `011a793`.
 
-## Implementation evidence
+## 구현 근거
 
-- [x] T001 Trace the implementation in `packages/privacy-guard/src/detectors/phone.ts` to the scope in the plan. Checked items describe the cited head only.
+- [x] T001 `packages/privacy-guard/src/detectors/phone.ts`의 구현을 계획 범위와 대조한다. 체크한 항목은 인용한 커밋에만 해당한다.
 
-## Acceptance tests
+## 수용 테스트
 
-### User Story 1
+### 사용자 이야기 1
 
-- [x] T002 [US1] US1.1 — packages/privacy-guard/src/detectors/phone.test.ts — table and generated mobile cases.
+- [x] T002 [US1] US1.1 — packages/privacy-guard/src/detectors/phone.test.ts — 표 기반 사례와 생성한 휴대전화 사례를 검증한다.
 
-- [x] T003 [US1] US1.2 — packages/privacy-guard/src/detectors/phone.test.ts — international, multiple and offset cases.
+- [x] T003 [US1] US1.2 — packages/privacy-guard/src/detectors/phone.test.ts — 국제번호, 복수 번호와 오프셋을 확인한다.
 
-### User Story 2
+### 사용자 이야기 2
 
-- [x] T004 [US2] US2.1 — packages/privacy-guard/src/detectors/phone.test.ts — table and generated negatives.
+- [x] T004 [US2] US2.1 — packages/privacy-guard/src/detectors/phone.test.ts — 표 기반·생성 기반 비탐지 사례를 확인한다.
 
-## Remaining work and dependencies
+## 남은 작업과 의존성
 
-- [ ] T005 Keep the downstream masking checks in packages/privacy-guard/src/output-filter.test.ts with 005. Never publish the raw spans.
-- [ ] T006 Complete the security review in .github/PULL_REQUEST_TEMPLATE.md for auth, sessions or privacy-guard as applicable. Verify secrets, TLS and logging before integration.
+- [ ] T005 packages/privacy-guard/src/output-filter.test.ts의 후속 가림 검사는 005에서 유지한다. 원본 구간은 절대 공개하지 않는다.
+- [ ] T006 인증, 세션 또는 privacy-guard 변경에 해당하면 .github/PULL_REQUEST_TEMPLATE.md의 보안 검토를 작성한다. 통합 전에 비밀 값과 TLS, 로그를 검증한다.
 
-Run `pnpm lint`, `pnpm typecheck` and `pnpm test` at the cited head. Merge the relevant spec before any new implementation work.
+인용한 커밋에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행한다. 새 구현에 앞서 관련 명세를 병합한다.

@@ -1,72 +1,74 @@
-# Feature Specification: Chip and ChipRow
+# 기능 명세 — Chip과 ChipRow
 
-**Feature**: `007-chip-component`
-**Created**: 2026-12-16
-**Status**: Retrospective draft for [PR #19](https://github.com/JetProc/dadeul/pull/19) at `efd5d98`
-**Issue**: [#13](https://github.com/JetProc/dadeul/issues/13)
-**Input**: #13 requires three variants, tests and a screenshot. #19 supplies the components and local preview instructions. The PR body contains no screenshot. #22 consumes these chips.
+**기능** — `007-chip-component`
+**작성일** — 2026-12-16
+**상태** — [PR #19](https://github.com/JetProc/dadeul/pull/19)의 `efd5d98` 기준 소급 작성 초안
+**이슈** — [#13](https://github.com/JetProc/dadeul/issues/13)
+**입력** — #13은 세 유형, 테스트와 스크린샷을 요구한다. #19는 컴포넌트와 로컬 미리보기 절차를 제공한다. 검토 당시 PR 본문에 스크린샷은 없었다. #22가 이 칩을 사용한다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Read an explanation (Priority: P1)
+### 사용자 이야기 1 — 설명 읽기 (P1)
 
-**Independent Test**: apps/web/src/components/Chip.test.tsx with isolated fixtures.
+**독립 검증** — apps/web/src/components/Chip.test.tsx에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US1.1** **Given** a fact, guard or mute label, **When** the chip renders, **Then** text and matching token classes are present.
-2. **US1.2** **Given** no variant, **When** the chip renders, **Then** it defaults to fact.
+1. **US1.1** **Given** fact, guard 또는 mute 레이블로 **When** 칩을 표시하면 **Then** 문구와 해당 토큰 클래스가 있다.
+2. **US1.2** **Given** 유형 지정 없이 **When** 칩을 표시하면 **Then** 기본값은 fact다.
 
-### User Story 2 - Group explanations (Priority: P2)
+### 사용자 이야기 2 — 설명 묶기 (P2)
 
-**Independent Test**: apps/web/src/components/Chip.test.tsx with isolated fixtures.
+**독립 검증** — apps/web/src/components/Chip.test.tsx에서 격리된 픽스처를 사용한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US2.1** **Given** multiple chips and a label, **When** the row renders, **Then** a named group uses wrapping layout with a four-pixel gap.
+1. **US2.1** **Given** 여러 칩과 레이블이 있고 **When** 행을 표시하면 **Then** 이름이 있는 그룹이 4픽셀 간격으로 줄바꿈된다.
 
-### User Story 3 - Outstanding acceptance condition (Priority: P1)
+### 사용자 이야기 3 — 미충족 수용 조건 (P1)
 
-**Status**: Open under the constitution or original issue. The cited PR does not satisfy this condition.
+**상태** — 헌법 또는 원래 이슈에 따라 남은 요구사항이다. 인용한 PR은 이 조건을 충족하지 않는다.
 
-**Independent Test**: apps/web/src/components/Chip.test.tsx — add rendered contrast checks for all variants.
+**독립 검증** — apps/web/src/components/Chip.test.tsx에 모든 유형의 실제 렌더링 대비 검사를 추가한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US3.1** **Given** all three chips, **When** their computed styles are measured, **Then** each text and background pair reaches 4.5:1 without rounding.
+1. **US3.1** **Given** 세 가지 칩 모두에 대해 **When** 계산된 스타일을 측정하면 **Then** 각 글자와 배경의 대비가 반올림 없이 4.5:1 이상이다.
 
-### Edge Cases
+### 예외 상황
 
-An omitted variant asserts a fact. Callers must choose mute explicitly for neutral notes. Long labels cannot break inside the chip.
+유형을 생략하면 사실을 확인했다는 의미다. 중립 설명에는 호출자가 mute를 명시해야 한다. 긴 레이블도 칩 안에서 줄바꿈할 수 없다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: Use blue fact only for verified owner context, green guard only for server protection and grey mute for neutral notes. Do not add icons or emoji.
-- **FR-002**: Use medium 10.5px text, 2px vertical and 7px horizontal padding, a 5px radius and no internal wrapping.
-- **FR-003**: Wrap chips as a group with 4px gaps and an optional accessible name.
+- **FR-001**: 파란 fact는 검증한 주인의 상황에만, 초록 guard는 서버 보호에만 쓰며 회색 mute는 중립 설명에 쓴다. 아이콘과 이모지는 추가하지 않는다.
+- **FR-002**: 중간 굵기 10.5px 글자, 세로 2px·가로 7px 안쪽 여백, 모서리 반경 5px를 쓰고 내부 줄바꿈을 금지한다.
+- **FR-003**: 칩을 4px 간격의 줄바꿈 가능한 그룹으로 묶고 선택적으로 접근성 이름을 제공한다.
 
-### Key Entities
+### 주요 개체
 
-- **Rendered label and optional group name** from Caller.
+- **표시할 레이블과 선택적 그룹 이름**은 호출자가 제공한다.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                   | Source | Disclosure level / visibility scope | Who can see it                        | Hidden from                                          | Stored? Retention |
-| -------------------------------------- | ------ | ----------------------------------- | ------------------------------------- | ---------------------------------------------------- | ----------------- |
-| Rendered label and optional group name | Caller | Already public explanation          | Anyone viewing the containing message | Raw evidence and hidden values must stay server-side | DOM lifetime only |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: None. The caller supplies safe labels, never raw filter findings. A chip cannot verify a claim.
-- **New stored fields**: None.
-- **Logged**: No logging added. Never log input, output or personal data.
-- **External actions**: None.
+| 데이터                           | 출처   | 공개 단계·열람 범위 | 열람 주체                 | 숨길 대상                           | 저장 여부와 보관 기간  |
+| -------------------------------- | ------ | ------------------- | ------------------------- | ----------------------------------- | ---------------------- |
+| 표시할 레이블과 선택적 그룹 이름 | 호출자 | 이미 공개한 설명    | 해당 메시지를 보는 누구나 | 원본 근거와 숨긴 값은 서버에만 유지 | DOM 유지 기간에만 존재 |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — 없음. 호출자는 탐지 원문을 제외하고 안전한 레이블만 제공한다. 칩 자체로 주장을 검증할 수 없다.
+- **새 저장 필드** — 없음.
+- **로그** — 추가하지 않는다. 입력, 출력과 개인정보를 기록해서는 안 된다.
+- **외부 행동** — 없음.
 
-- **SC-001**: All three labels use the corresponding token pair, with fact as the default.
-- **SC-002**: A labeled row exposes one accessible group and preserves each chip as a single unit.
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 세 레이블은 각각 해당 토큰 쌍을 쓰며 기본값은 fact다.
+- **SC-002**: 레이블이 있는 행은 접근 가능한 그룹 하나를 노출하고 각 칩을 한 단위로 유지한다.
 
-The host supplies Korean labels with verified meaning. See [open work](./tasks.md).
+## 가정
+
+사용하는 화면이 의미를 확인한 한국어 레이블을 제공한다. [남은 작업](./tasks.md) 참조.

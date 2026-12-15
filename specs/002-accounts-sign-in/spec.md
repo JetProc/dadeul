@@ -1,142 +1,122 @@
-# Feature Specification: Accounts and sign-in
+# 기능 명세 — 계정과 로그인
 
-**Feature**: `002-accounts-sign-in`
-**Created**: 2026-12-15
-**Status**: Retrospective draft for [PR #23](https://github.com/JetProc/dadeul/pull/23) at `b26790b`
-**Issue**: [#1](https://github.com/JetProc/dadeul/issues/1)
-**Input**: Backfill. Describes what PR #23 built; it does not add behavior.
+**기능** — `002-accounts-sign-in`
+**작성일** — 2026-12-15
+**상태** — [PR #23](https://github.com/JetProc/dadeul/pull/23)의 `b26790b` 기준 소급 작성 초안
+**이슈** — [#1](https://github.com/JetProc/dadeul/issues/1)
+**입력** — PR #23의 구현을 소급 기록한다. 새 동작을 추가하지 않는다.
 
-## Comparison with the original scope
+## 원래 범위와의 비교
 
-#1 covers sign-in, identity on HTTP and sockets, log safety and native storage. The PR implements web sign-in and token delivery. A live secure store and system-browser return depend on #14. Agent OAuth belongs to #3.
+#1은 로그인, HTTP·소켓의 신원 확인, 로그 안전성과 네이티브 저장을 다룬다. PR은 웹 로그인과 토큰 전달을 구현한다. 실제 보안 저장소와 시스템 브라우저 복귀는 #14에 의존한다. 에이전트 OAuth는 #3에서 다룬다.
 
-## Summary
+## 요약
 
-People sign up and sign in with a one-time code sent to their email (sign-up and sign-in are the
-same flow). The server keeps opaque, revocable sessions and authenticates both HTTP requests and
-socket.io connections. Web uses an HTTP-only cookie; the native client can request a bearer token. Persistent storage in the shell remains pending.
+이메일로 받은 일회용 코드로 가입과 로그인을 같은 절차로 진행한다. 서버는 폐기 가능한 불투명 세션을 유지하며 HTTP 요청과 socket.io 연결을 인증한다. 웹은 HTTP 전용 쿠키를 쓰고 네이티브 클라이언트는 bearer 토큰을 요청할 수 있다. 셸의 영속 저장은 남았다.
 
-## Clarifications
+## 확인 사항
 
-### Session 2026-12-15 (decided on #1 before implementation)
+### 2026-12-15 논의(구현 전 #1에서 결정)
 
-- Q: Which sign-in method for M1? → A: Email one-time code; Kakao login before public launch (#20).
-- Q: Session format? → A: Opaque random tokens stored only as hashes, so sign-out deletes a row.
-- Q: Is the email shown to other members? → A: No. A display name is chosen after the first
-  sign-in.
+- M1 로그인 방식은? → 이메일 일회용 코드를 쓰며 공개 출시 전에 카카오 로그인을 추가한다(#20).
+- 세션 형식은? → 불투명한 무작위 토큰을 해시로만 저장한다. 로그아웃 시 행을 삭제한다.
+- 다른 구성원에게 이메일을 보여 주는가? → 숨긴다. 최초 로그인 후 표시 이름을 정한다.
 
-## User Scenarios & Testing
+## 사용자 시나리오와 테스트
 
-### User Story 1 - Sign up and sign in on the web (Priority: P1)
+### 사용자 이야기 1 — 웹 가입과 로그인 (P1)
 
-**Independent Test**: in a normal browser, enter an email, read the code in a test inbox, enter it,
-choose a display name, land on the chat list.
+**독립 검증** — 일반 브라우저에서 이메일을 적고 테스트 받은편지함에서 확인한 코드를 입력한다. 표시 이름을 정한 뒤 채팅 목록에 도착한다.
 
-**Acceptance Scenarios**:
+**수용 시나리오**
 
-1. **US1.1** **Given** a configured mailer and a valid address below the hourly limit, **When** the user asks for a code, **Then** the server answers 204
-   and sends a 6-digit code without disclosing account existence.
-2. **US1.2** **Given** the correct code within 10 minutes, **When** the user verifies, **Then** an account is
-   created on first use and a session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` in production) is
-   set.
-3. **US1.3** **Given** a first sign-in, **When** the user has no display name, **Then** the web app asks for
-   one before continuing.
-4. **US1.4** **Given** a signed-in user, **When** they sign out, **Then** the session is deleted and that
-   session's sockets are disconnected.
+1. **US1.1** **Given** 메일 발송기가 설정되고 유효한 주소가 시간당 한도 미만일 때 **When** 사용자가 코드를 요청하면 **Then** 서버는 계정 유무를 밝히지 않고 204로 응답하며 6자리 코드를 보낸다.
+2. **US1.2** **Given** 10분 안에 올바른 코드로 **When** 사용자가 검증하면 **Then** 최초 사용 시 계정을 만들고 세션 쿠키(`HttpOnly`, `SameSite=Lax`, 운영에서는 `Secure`)를 설정한다.
+3. **US1.3** **Given** 최초 로그인 시 **When** 표시 이름이 없으면 **Then** 웹 앱이 다음 단계 전에 입력을 요청한다.
+4. **US1.4** **Given** 로그인한 사용자가 **When** 로그아웃하면 **Then** 세션을 삭제하고 해당 세션의 소켓 연결을 끊는다.
 
-### User Story 2 - Authenticated API and sockets (Priority: P1)
+### 사용자 이야기 2 — API와 소켓 인증 (P1)
 
-**Acceptance Scenarios**:
+**수용 시나리오**
 
-1. **US2.1** **Given** no or an invalid session, **When** calling any route not marked public, **Then** 401.
-2. **US2.2** **Given** no valid `auth.token` or cookie, **When** a socket connects, **Then** the connection
-   fails with `connect_error: unauthorized`.
-3. **US2.3** **Given** an `Origin` outside `WEB_ORIGINS`, **When** a cookie-authenticated write arrives, **Then** 403.
+1. **US2.1** **Given** 세션이 없거나 잘못된 상태에서 **When** 공개 표시가 없는 경로를 호출하면 **Then** 401을 반환한다.
+2. **US2.2** **Given** 유효한 `auth.token`나 쿠키 없이 **When** 소켓을 연결하면 **Then** `connect_error: unauthorized`로 연결이 실패한다.
+3. **US2.3** **Given** `Origin`이 `WEB_ORIGINS` 밖인 상태로 **When** 쿠키 인증 쓰기를 요청하면 **Then** 403을 반환한다.
 
-### User Story 3 - Native shell session (Priority: P2)
+### 사용자 이야기 3 — 네이티브 셸 세션 (P2)
 
-**Acceptance Scenarios**:
+**수용 시나리오**
 
-1. **US3.1** **Given** the shell, **When** it verifies with `delivery: "token"`, **Then** it receives a bearer
-   token to keep in bridge `secureStorage`.
-2. **US3.2** **Given** a provider that must run in the system browser, **When** a signed-in page creates a
-   handoff with a PKCE S256 challenge, **Then** the shell exchanges code + verifier for a bearer
-   token.
+1. **US3.1** **Given** 셸에서 **When** `delivery: "token"`로 검증하면 **Then** 브리지 `secureStorage`에 보관할 bearer 토큰을 받는다.
+2. **US3.2** **Given** 시스템 브라우저가 필요한 공급자에서 **When** 로그인한 페이지가 PKCE S256 챌린지로 인계를 생성하면 **Then** 셸이 코드와 검증 값을 bearer 토큰으로 교환한다.
 
-### User Story 4 - Outstanding acceptance condition (Priority: P1)
+### 사용자 이야기 4 — 미충족 수용 조건 (P1)
 
-**Status**: Open under the constitution or original issue. The cited PR does not satisfy this condition.
+**상태** — 헌법 또는 원래 이슈에 따라 남은 요구사항이다. 인용한 PR은 이 조건을 충족하지 않는다.
 
-**Independent Test**: apps/server/test/auth.e2e-spec.ts — capture normal and failure logs.
+**독립 검증** — apps/server/test/auth.e2e-spec.ts에서 정상·실패 로그를 수집한다.
 
-**Acceptance Scenarios**
+**수용 시나리오**
 
-1. **US4.1** **Given** a failed SMTP request and a development sign-in, **When** logs are collected, **Then** only approved structured fields appear, with no email, code, token or body.
+1. **US4.1** **Given** SMTP 요청 실패와 개발 로그인 상황에서 **When** 로그를 수집하면 **Then** 승인한 구조화 필드만 있고 이메일, 코드, 토큰과 본문은 없다.
 
-### Edge Cases
+### 예외 상황
 
-- Five wrong attempts invalidate a code; more than five codes per address per hour get 429.
-- An expired session resolves to no user.
-- The in-memory test mailer must remain disabled in production.
+- 5회 틀리면 코드를 무효화한다. 주소별로 시간당 5건을 초과하면 429를 반환한다.
+- 만료된 세션에는 사용자가 연결되지 않는다.
+- 운영에서는 메모리 기반 테스트 발송기를 비활성화해야 한다.
 
-## Requirements
+## 요구사항
 
-### Functional Requirements
+### 기능 요구사항
 
-- **FR-001**: `POST /auth/email/start` MUST send a 6-digit code valid 10 minutes, store only a
-  salted SHA-256 of it, allow 5 wrong attempts and 5 codes per address per hour.
-- **FR-002**: `POST /auth/email/verify` MUST create the user on first sign-in
-  (`IdentityService.findOrCreateUser` via `auth_identities (provider, subject)`) and start a session
-  delivered as cookie or bearer token.
-- **FR-003**: Sessions MUST be random 32-byte tokens stored only as hashes, valid 30 days.
-- **FR-004**: A global `AuthGuard` MUST protect every HTTP route unless marked `@Public()`; the same
-  check MUST run in the socket.io handshake.
-- **FR-005**: `GET/PATCH /auth/me` and `POST /auth/sign-out` MUST exist; the email MUST never be
-  returned to other users.
-- **FR-006**: Codes, tokens and email addresses MUST NOT be logged.
-- **FR-007**: Mail goes through a `Mailer` interface: SMTP via `nodemailer` when `SMTP_URL` is set,
-  an explicitly enabled test mailer when SMTP is absent outside production. Without either, delivery returns 503.
-- **FR-008**: The web app MUST provide `/sign-in` (email, code, display name; `?handoff=` for the
-  native flow), `/sign-out` and a `RequireAuth` wrapper around `/`.
+- **FR-001**: `POST /auth/email/start`는 10분간 유효한 6자리 코드를 보내고 솔트를 적용한 SHA-256 해시만 저장해야 한다. 오답 5회와 주소별 시간당 코드 5건을 허용한다.
+- **FR-002**: `POST /auth/email/verify`는 최초 로그인 시 사용자(`IdentityService.findOrCreateUser`를 `auth_identities (provider, subject)`로 연결)를 만들고 쿠키 또는 bearer 토큰으로 전달하는 세션을 시작해야 한다.
+- **FR-003**: 세션은 무작위 32바이트 토큰이어야 하며 해시로만 저장하고 30일간 유효하다.
+- **FR-004**: 전역 `AuthGuard`가 `@Public()` 표시가 없는 모든 HTTP 경로를 보호해야 한다. socket.io 핸드셰이크에서도 같은 검사를 해야 한다.
+- **FR-005**: `GET/PATCH /auth/me`와 `POST /auth/sign-out`가 있어야 한다. 다른 사용자에게 이메일을 반환해서는 안 된다.
+- **FR-006**: 코드, 토큰과 이메일 주소를 로그에 남겨서는 안 된다.
+- **FR-007**: `Mailer` 인터페이스로 메일을 보낸다. `nodemailer`를 통해 SMTP를 사용하며 조건은 `SMTP_URL` 설정이다. 운영 외 환경에서 SMTP가 없으면 명시적으로 활성화한 테스트 발송기를 쓴다. 둘 다 없으면 503을 반환한다.
+- **FR-008**: 웹 앱은 `/sign-in`(이메일, 코드, 표시 이름, 네이티브 절차에는 `?handoff=`), `/sign-out`와 `RequireAuth`로 `/`를 감싸는 구성을 제공해야 한다.
 
-- **FR-009**: The server MUST give a signed-in browser a single-use handoff bound to a PKCE S256 challenge. Exchange requires the matching verifier within 120 seconds.
+- **FR-009**: 서버는 로그인한 브라우저에 PKCE S256 챌린지에 묶인 일회용 인계 코드를 제공해야 한다. 120초 안에 일치하는 검증 값으로만 교환할 수 있다.
 
-### Key Entities
+### 주요 개체
 
-- **User**: id, display name (nullable until chosen).
-- **AuthIdentity**: provider + subject → user (email now, Kakao later).
-- **Session**: token hash, user, expiry.
-- **EmailChallenge**: email, code hash, attempts, expiry.
-- **NativeHandoff**: PKCE challenge, code hash, user.
+- **User** — ID, 표시 이름(선택 전까지 null 허용).
+- **AuthIdentity** — 공급자와 주체를 사용자에 연결한다(현재 이메일, 추후 카카오).
+- **Session** — 토큰 해시, 사용자, 만료 시각.
+- **EmailChallenge** — 이메일, 코드 해시, 시도 횟수, 만료 시각.
+- **NativeHandoff** — PKCE 챌린지, 코드 해시, 사용자.
 
-## Privacy Impact
+<a id="privacy-impact"></a>
 
-| Data                                                            | Source                      | Disclosure level / visibility scope | Who can see it                                               | Hidden from                                | Stored? Retention                                             |
-| --------------------------------------------------------------- | --------------------------- | ----------------------------------- | ------------------------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------- |
-| Name, user id and identity provider/subject                     | Sign-in and profile         | Own email, shared display name      | Owner and auth service, SMTP receives destination            | Other users and agents never get the email | FR-002/005, identity cascades on account deletion             |
-| Address, code hash, attempts, creation/expiry/consumption times | Email challenge             | One recipient                       | Auth service, recipient and mail transport get delivery data | Rooms and agents                           | FR-001, valid 10 minutes, hourly limit needs request history  |
-| Session id, user id, token hash and timestamps                  | Server                      | One session                         | Secret returned only to signing-in client                    | Other sessions and members                 | FR-003, 30-day validity, deleted on sign-out or user deletion |
-| Handoff id, user id, hash, PKCE challenge and timestamps        | Signed-in browser and shell | One exchange                        | Matching verifier holder                                     | Other clients                              | FR-009, 120 seconds or one use, user deletion cascades        |
+## 개인정보 영향
 
-- **privacy-guard functions involved**: None. No card or agent path. The guard resolves the session before private reads.
-- **New stored fields**: FR-001–005/009 include row ids and timestamps in the privacy table, plus nullable display name. Expiry invalidates credentials. No scheduled purge of expired rows is shown.
-- **Logged**: The development mailer warns with a fixed string. No structured allow-list covers all errors. Development mail delivery metadata must be excluded from access logs.
-- **External actions**: The user requests each email. SMTP takes precedence over the development outbox.
+| 데이터                                          | 출처                   | 공개 단계·열람 범위               | 열람 주체                                                 | 숨길 대상                                | 저장 여부와 보관 기간                                     |
+| ----------------------------------------------- | ---------------------- | --------------------------------- | --------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------- |
+| 이름, 사용자 ID, 신원 공급자와 주체             | 로그인과 프로필        | 이메일은 본인만, 표시 이름은 공유 | 주인과 인증 서비스, SMTP에는 수신 주소 전달               | 다른 사용자와 에이전트에는 이메일 미전달 | FR-002/005, 계정 삭제 시 신원 정보 연쇄 삭제              |
+| 주소, 코드 해시, 시도 횟수, 생성·만료·사용 시각 | 이메일 인증 요청       | 수신자 한 명                      | 인증 서비스, 수신자와 메일 전송 시스템이 발송 데이터 수신 | 방과 에이전트                            | FR-001, 10분간 유효, 시간당 제한에 요청 내역 필요         |
+| 세션 ID, 사용자 ID, 토큰 해시와 시각            | 서버                   | 세션 하나                         | 로그인하는 클라이언트에만 비밀 값 반환                    | 다른 세션과 구성원                       | FR-003, 30일간 유효, 로그아웃 또는 사용자 삭제 시 삭제    |
+| 인계 ID, 사용자 ID, 해시, PKCE 챌린지와 시각    | 로그인한 브라우저와 셸 | 교환 한 번                        | 일치하는 검증 값 보유자                                   | 다른 클라이언트                          | FR-009, 120초 또는 1회 사용까지, 사용자 삭제 시 연쇄 삭제 |
 
-## Success Criteria
+- **관련 privacy-guard 함수** — 없음. 카드나 에이전트 경로가 없다. 가드가 비공개 조회 전에 세션을 확인한다.
+- **새 저장 필드** — FR-001–005/009는 개인정보 영향 표의 행 ID와 시각, null을 허용하는 표시 이름을 포함한다. 만료 시 인증 정보가 무효화된다. 만료 행 정기 삭제는 확인되지 않았다.
+- **로그** — 개발 발송기는 고정 문자열로 경고한다. 모든 오류에 적용되는 구조화 허용 목록은 없다. 접근 로그에서 개발 메일 발송 메타데이터를 제외해야 한다.
+- **외부 행동** — 사용자가 메일마다 요청한다. SMTP가 개발 발신함보다 우선한다.
 
-- **SC-001**: A new user signs up and signs in from a normal browser (issue #1 criterion 1).
-- **SC-002**: Unauthenticated requests get 401 and sockets fail to connect (criterion 2).
-- **SC-003**: No passwords, tokens or personal data in logs (criterion 3).
-- **SC-004**: Guard and session lifecycle covered by tests (`auth.guard.spec.ts`, `crypto.spec.ts`,
-  `test/auth.e2e-spec.ts`; criterion 4).
+## 성공 기준
 
-## Assumptions
+- **SC-001**: 새 사용자가 일반 브라우저에서 가입하고 로그인한다(이슈 #1 기준 1).
+- **SC-002**: 인증하지 않은 요청은 401을 받고 소켓 연결은 실패한다(기준 2).
+- **SC-003**: 로그에 비밀번호, 토큰, 개인정보가 없다(기준 3).
+- **SC-004**: 가드와 세션 생명주기를 테스트한다(`auth.guard.spec.ts`, `crypto.spec.ts`, `test/auth.e2e-spec.ts`, 기준 4).
 
-- Email delivery in production uses an SMTP provider configured by the operator.
-- The sign-in screens are intentionally plain. PR #22 does not restyle them.
+## 가정
 
-## Follow-ups
+- 운영 메일은 운영자가 설정한 SMTP 공급자를 이용한다.
+- 로그인 화면은 의도적으로 간소화했다. PR #22에서 스타일을 변경하지 않는다.
 
-See [tasks.md](./tasks.md): per-IP rate limiting, native system-browser sign-in wiring (needs #14
-and an OAuth provider), sign-in screen styling. Kakao login is #20.
+## 후속 작업
+
+[tasks.md](./tasks.md) 참조. IP별 요청 제한, 네이티브 시스템 브라우저 로그인 연결(#14와 OAuth 공급자 필요), 로그인 화면 스타일이 남았다. 카카오 로그인은 #20에서 다룬다.
