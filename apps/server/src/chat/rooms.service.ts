@@ -1,0 +1,114 @@
+import type { RoomDetail, RoomSummary } from '@dadeul/room-protocol';
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { randomSecret } from '../auth/crypto.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { toChatMessage } from './chat-room.js';
+import { RealtimeService } from './realtime.service.js';
+
+@Injectable()
+export class RoomsService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(RealtimeService) private readonly realtime: RealtimeService,
+  ) {}
+
+  async create(userId: string, name: string): Promise<RoomDetail> {
+    const room = await this.prisma.room.create({
+      data: { name, inviteCode: newInviteCode(), members: { create: { userId } } },
+    });
+    this.realtime.addMember(userId, room.id);
+    return this.detail(userId, room.id);
+  }
+
+  /** The caller's rooms, most recently active first. */
+  async listForUser(userId: string): Promise<RoomSummary[]> {
+    const rooms = await this.prisma.room.findMany({
+      where: { members: { some: { userId } } },
+      include: {
+        _count: { select: { members: true } },
+        messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
+      },
+    });
+    const summaries = rooms.map((room) => ({
+      id: room.id,
+      name: room.name,
+      member_count: room._count.members,
+      last_message: room.messages[0] ? toChatMessage(room.messages[0]) : null,
+      activeAt: (room.messages[0]?.createdAt ?? room.createdAt).getTime(),
+    }));
+    summaries.sort((a, b) => b.activeAt - a.activeAt);
+    return summaries.map(({ activeAt: _activeAt, ...summary }) => summary);
+  }
+
+  async detail(userId: string, roomId: string): Promise<RoomDetail> {
+    await this.assertMember(userId, roomId);
+    const room = await this.prisma.room.findUniqueOrThrow({
+      where: { id: roomId },
+      include: { members: { include: { user: true }, orderBy: { joinedAt: 'asc' } } },
+    });
+    return {
+      id: room.id,
+      name: room.name,
+      invite_code: room.inviteCode,
+      created_at: room.createdAt.toISOString(),
+      members: room.members.map((m) => ({ user_id: m.userId, display_name: m.user.displayName })),
+    };
+  }
+
+  /** Join with an invite code. Joining a room you are already in is a no-op. */
+  async join(userId: string, inviteCode: string): Promise<RoomDetail> {
+    const room = await this.prisma.room.findUnique({ where: { inviteCode } });
+    if (!room) throw new NotFoundException('Invite code not found');
+    await this.prisma.roomMember.upsert({
+      where: { roomId_userId: { roomId: room.id, userId } },
+      create: { roomId: room.id, userId },
+      update: {},
+    });
+    this.realtime.addMember(userId, room.id);
+    return this.detail(userId, room.id);
+  }
+
+  async leave(userId: string, roomId: string): Promise<void> {
+    await this.assertMember(userId, roomId);
+    await this.prisma.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
+    this.realtime.removeMember(userId, roomId);
+  }
+
+  async isMember(userId: string, roomId: string): Promise<boolean> {
+    const member = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+    });
+    return member !== null;
+  }
+
+  /**
+   * 403 for rooms the caller is not in. Unknown room ids also get 403, so ids cannot be probed.
+   */
+  async assertMember(userId: string, roomId: string): Promise<void> {
+    if (!(await this.isMember(userId, roomId)))
+      throw new ForbiddenException('Not a member of this room');
+  }
+
+  /** The subset of `userIds` that are members of `roomId`, deduplicated, in input order. */
+  async filterMembers(roomId: string, userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const members = await this.prisma.roomMember.findMany({
+      where: { roomId, userId: { in: userIds } },
+      select: { userId: true },
+    });
+    const ids = new Set(members.map((m) => m.userId));
+    return [...new Set(userIds)].filter((id) => ids.has(id));
+  }
+
+  async roomIdsForUser(userId: string): Promise<string[]> {
+    const memberships = await this.prisma.roomMember.findMany({
+      where: { userId },
+      select: { roomId: true },
+    });
+    return memberships.map((m) => m.roomId);
+  }
+}
+
+function newInviteCode(): string {
+  return randomSecret(9);
+}

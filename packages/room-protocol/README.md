@@ -4,7 +4,8 @@ Room participation protocol for [dadeul](https://github.com/JetProc/dadeul): zod
 
 - the **delegation card** an owner's agent sends to the room server (`DelegationCard`),
 - the **MCP tools** the room server exposes (`ToolName`, `ToolInputSchemas`),
-- the **events** used to wake agents (`EventName`, `RoomEvent`).
+- the **events** used to wake agents (`EventName`, `RoomEvent`),
+- **rooms and chat messages** over REST and socket.io (`ChatMessage`, `ChatEvent`, `AuthorKind`, ...).
 
 See [docs/product-spec.md](../../docs/product-spec.md) §3–4 for the design.
 

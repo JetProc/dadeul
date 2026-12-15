@@ -1,0 +1,19 @@
+import type { ChatMessage } from '@dadeul/room-protocol';
+import type { Message } from '../generated/prisma/client.js';
+
+/** socket.io room for a chat room's members. */
+export const chatRoom = (roomId: string) => `room:${roomId}`;
+
+export function toChatMessage(message: Message, clientId?: string): ChatMessage {
+  return {
+    id: message.id,
+    room_id: message.roomId,
+    author_kind: message.authorKind,
+    kind: message.kind,
+    user_id: message.userId,
+    text: message.text,
+    mentions: message.mentions,
+    created_at: message.createdAt.toISOString(),
+    ...(clientId ? { client_id: clientId } : {}),
+  };
+}

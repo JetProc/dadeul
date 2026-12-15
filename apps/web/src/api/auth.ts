@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bridge } from '../lib/bridge';
+import { closeChatSocket } from './chat-socket';
 import { ApiError, apiFetch, setSessionToken } from './http';
 
 /** The signed-in user (`GET /auth/me`). */
@@ -51,6 +52,11 @@ export function updateDisplayName(displayName: string): Promise<Me> {
 }
 
 export async function signOut(): Promise<void> {
+  await endSession();
+  closeChatSocket();
+}
+
+async function endSession(): Promise<void> {
   try {
     await apiFetch('/auth/sign-out', { method: 'POST' });
   } catch (error) {

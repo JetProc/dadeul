@@ -1,0 +1,254 @@
+import type { ChatAck, ChatMessage, MessageHistoryPage, RoomDetail } from '@dadeul/room-protocol';
+import type { Socket } from 'socket.io-client';
+import request from 'supertest';
+import { RoomsService } from '../src/chat/rooms.service.js';
+import {
+  collect,
+  connectChat,
+  createTestApp,
+  emitAck,
+  hasDatabase,
+  nextEvent,
+  signIn,
+  type TestApp,
+} from './helpers.js';
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => {
+  let t: TestApp;
+  const sockets: Socket[] = [];
+  const http = () => request(t.app.getHttpServer());
+  const as = (token: string) => ({
+    get: (path: string) => http().get(path).set('Authorization', `Bearer ${token}`),
+    post: (path: string, body?: object) =>
+      http().post(path).set('Authorization', `Bearer ${token}`).send(body),
+  });
+  const chat = async (token: string) => {
+    const socket = await connectChat(t.url, token);
+    sockets.push(socket);
+    return socket;
+  };
+  const send = (socket: Socket, room_id: string, text: string, client_id?: string) =>
+    emitAck<ChatAck<ChatMessage>>(socket, 'message.send', { room_id, text, client_id });
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+
+  afterEach(() => {
+    for (const s of sockets.splice(0)) s.close();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  async function roomWithTwoMembers() {
+    const minji = await signIn(t, undefined, '민지');
+    const junho = await signIn(t, undefined, '준호');
+    const created = await as(minji.token).post('/rooms', { name: '금요일 저녁' }).expect(201);
+    const room: RoomDetail = created.body;
+    await as(junho.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    return { minji, junho, room };
+  }
+
+  it('creates, joins, lists and describes rooms', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    expect(room.invite_code).toMatch(/^[A-Za-z0-9_-]{12}$/);
+
+    const detail = await as(junho.token).get(`/rooms/${room.id}`).expect(200);
+    expect(detail.body.members).toEqual([
+      { user_id: minji.userId, display_name: '민지' },
+      { user_id: junho.userId, display_name: '준호' },
+    ]);
+
+    // Joining twice is a no-op.
+    await as(junho.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    const list = await as(junho.token).get('/rooms').expect(200);
+    expect(list.body).toEqual([
+      { id: room.id, name: '금요일 저녁', member_count: 2, last_message: null },
+    ]);
+  });
+
+  it('delivers messages in real time to the room only', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const outsider = await signIn(t, undefined, '수아');
+    await as(outsider.token).post('/rooms', { name: '다른 방' }).expect(201);
+
+    const [a, b, c] = await Promise.all([
+      chat(minji.token),
+      chat(junho.token),
+      chat(outsider.token),
+    ]);
+    const outsiderInbox = collect<ChatMessage>(c, 'message.new');
+    const received = nextEvent<ChatMessage>(b, 'message.new');
+
+    const ack = await send(a, room.id, '  7시 어때? ', 'tmp-1');
+    expect(ack).toMatchObject({ ok: true, data: { text: '7시 어때?', client_id: 'tmp-1' } });
+    if (!ack.ok) throw new Error('send failed');
+
+    const message = await received;
+    expect(message).toEqual(ack.data);
+    expect(message).toMatchObject({
+      room_id: room.id,
+      user_id: minji.userId,
+      author_kind: 'human',
+      kind: 'chat',
+      mentions: [],
+    });
+
+    // The reply goes the other way too.
+    const reply = nextEvent<ChatMessage>(a, 'message.new');
+    await send(b, room.id, '좋아');
+    expect((await reply).user_id).toBe(junho.userId);
+
+    await pause(100);
+    expect(outsiderInbox).toEqual([]);
+  });
+
+  it('keeps only mentions of room members', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const outsider = await signIn(t, undefined, '수아');
+    const a = await chat(minji.token);
+    const ack = await emitAck<ChatAck<ChatMessage>>(a, 'message.send', {
+      room_id: room.id,
+      text: '준호야',
+      mentions: [junho.userId, outsider.userId, junho.userId],
+    });
+    expect(ack).toMatchObject({ ok: true, data: { mentions: [junho.userId] } });
+  });
+
+  it('starts delivering to a connected socket as soon as its user joins', async () => {
+    const minji = await signIn(t, undefined, '민지');
+    const junho = await signIn(t, undefined, '준호');
+    const room: RoomDetail = (await as(minji.token).post('/rooms', { name: '방' })).body;
+    const [a, b] = await Promise.all([chat(minji.token), chat(junho.token)]);
+
+    await as(junho.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    const received = nextEvent<ChatMessage>(b, 'message.new');
+    await send(a, room.id, '왔어?');
+    expect((await received).text).toBe('왔어?');
+  });
+
+  it('keeps non-members out over HTTP and the socket', async () => {
+    const { room } = await roomWithTwoMembers();
+    const outsider = await signIn(t, undefined, '수아');
+    const o = as(outsider.token);
+
+    await o.get(`/rooms/${room.id}`).expect(403);
+    await o.get(`/rooms/${room.id}/messages`).expect(403);
+    await o.post(`/rooms/${room.id}/leave`).expect(403);
+    await o.get('/rooms/does-not-exist').expect(403);
+
+    const socket = await chat(outsider.token);
+    expect(await send(socket, room.id, 'hi')).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(await emitAck(socket, 'message.history', { room_id: room.id })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+  });
+
+  it('does not restore a stale subscription when another device leaves before ready', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const otherDevice = await signIn(t, junho.email);
+    const sender = await chat(minji.token);
+    const rooms = t.app.get(RoomsService);
+    const read = rooms.roomIdsForUser.bind(rooms);
+    let captured!: () => void;
+    let resume!: () => void;
+    const snapshot = new Promise<void>((resolve) => {
+      captured = resolve;
+    });
+    const delayed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const spy = vi.spyOn(rooms, 'roomIdsForUser').mockImplementationOnce(async (userId) => {
+      const ids = await read(userId);
+      captured();
+      await delayed;
+      return ids;
+    });
+    const connecting = chat(junho.token);
+    try {
+      await snapshot;
+      await as(otherDevice.token).post(`/rooms/${room.id}/leave`).expect(204);
+    } finally {
+      resume();
+      spy.mockRestore();
+    }
+    const device = await connecting;
+    const inbox = collect<ChatMessage>(device, 'message.new');
+    expect(await send(sender, room.id, 'after leave')).toMatchObject({ ok: true });
+    // The ack follows all earlier events on this connection.
+    expect(await send(device, room.id, 'forbidden')).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(inbox).toEqual([]);
+  });
+
+  it('stops delivery and posting after leaving', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const [a, b] = await Promise.all([chat(minji.token), chat(junho.token)]);
+    const inbox = collect<ChatMessage>(b, 'message.new');
+
+    await as(junho.token).post(`/rooms/${room.id}/leave`).expect(204);
+    await send(a, room.id, '어디 갔어');
+    await pause(100);
+    expect(inbox).toEqual([]);
+    expect(await send(b, room.id, '나 왔어')).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+
+    const list = await as(junho.token).get('/rooms').expect(200);
+    expect(list.body).toEqual([]);
+  });
+
+  it('validates input', async () => {
+    const { minji, room } = await roomWithTwoMembers();
+    await as(minji.token).post('/rooms', { name: '' }).expect(400);
+    await as(minji.token).post('/rooms/join', { invite_code: 'nope' }).expect(404);
+    await as(minji.token).get(`/rooms/${room.id}/messages?limit=1000`).expect(400);
+
+    const socket = await chat(minji.token);
+    expect(await send(socket, room.id, '   ')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_input' },
+    });
+  });
+
+  it('pages history and keeps it across a server restart', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const a = await chat(minji.token);
+    for (let i = 1; i <= 5; i++) await send(a, room.id, `메시지 ${i}`);
+    a.close();
+
+    // A fresh app instance reads what the old one stored.
+    await t.app.close();
+    t = await createTestApp();
+
+    const b = await chat(junho.token);
+    const page1 = await emitAck<ChatAck<MessageHistoryPage>>(b, 'message.history', {
+      room_id: room.id,
+      limit: 3,
+    });
+    if (!page1.ok) throw new Error('history failed');
+    expect(page1.data.messages.map((m) => m.text)).toEqual(['메시지 3', '메시지 4', '메시지 5']);
+    expect(page1.data.has_more).toBe(true);
+
+    const before = page1.data.messages[0]?.id;
+    const page2 = await as(junho.token)
+      .get(`/rooms/${room.id}/messages?limit=3&before=${before}`)
+      .expect(200);
+    expect(page2.body.messages.map((m: ChatMessage) => m.text)).toEqual(['메시지 1', '메시지 2']);
+    expect(page2.body.has_more).toBe(false);
+
+    const list = await as(junho.token).get('/rooms').expect(200);
+    expect(list.body[0].last_message.text).toBe('메시지 5');
+  });
+});

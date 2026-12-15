@@ -1,0 +1,50 @@
+import type { ChatMessage } from '@dadeul/room-protocol';
+import { ChatEvent } from '@dadeul/room-protocol';
+import { Injectable } from '@nestjs/common';
+import type { Server, Socket } from 'socket.io';
+import { userRoom } from '../auth/socket-auth.js';
+import { chatRoom } from './chat-room.js';
+
+/**
+ * The socket.io side of rooms, for services that are not the gateway. The gateway hands over its
+ * server in `afterInit`; before that (no sockets yet) every call is a no-op.
+ */
+@Injectable()
+export class RealtimeService {
+  private server: Server | null = null;
+
+  private readonly pending = new Set<{ userId: string; left: Set<string> }>();
+
+  attach(server: Server): void {
+    this.server = server;
+  }
+
+  /** A leave during the initial read supersedes its snapshot. Joins already reach this socket. */
+  async subscribe(socket: Socket, userId: string, memberships: Promise<string[]>): Promise<void> {
+    const initial = { userId, left: new Set<string>() };
+    this.pending.add(initial);
+    try {
+      const ids = await memberships;
+      if (!socket.connected) return;
+      await socket.join(ids.filter((id) => !initial.left.has(id)).map(chatRoom));
+    } finally {
+      this.pending.delete(initial);
+    }
+  }
+
+  /** Make every connected device of `userId` receive messages from `roomId`. */
+  addMember(userId: string, roomId: string): void {
+    this.server?.in(userRoom(userId)).socketsJoin(chatRoom(roomId));
+  }
+
+  removeMember(userId: string, roomId: string): void {
+    for (const initial of this.pending) {
+      if (initial.userId === userId) initial.left.add(roomId);
+    }
+    this.server?.in(userRoom(userId)).socketsLeave(chatRoom(roomId));
+  }
+
+  broadcast(message: ChatMessage): void {
+    this.server?.to(chatRoom(message.room_id)).emit(ChatEvent.MessageNew, message);
+  }
+}

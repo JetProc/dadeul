@@ -11,6 +11,9 @@ export interface SocketData {
 /** socket.io room every socket of a session joins, so revoking the session can drop them. */
 export const sessionRoom = (sessionId: string) => `session:${sessionId}`;
 
+/** socket.io room every socket of a user joins, so room membership changes reach all devices. */
+export const userRoom = (userId: string) => `user:${userId}`;
+
 /**
  * Authenticate the socket.io handshake with the same session as HTTP: `auth.token` (native shell)
  * or the session cookie (web, `withCredentials`). Rejected handshakes get a `connect_error` with
@@ -25,7 +28,7 @@ export function installSocketAuth(server: Server, sessions: SessionService): voi
       .then((user) => {
         if (!user) return next(new Error('unauthorized'));
         (socket.data as SocketData).user = user;
-        void socket.join(sessionRoom(user.sessionId));
+        void socket.join([sessionRoom(user.sessionId), userRoom(user.userId)]);
         next();
       })
       .catch(() => next(new Error('unauthorized')));
