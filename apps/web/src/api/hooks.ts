@@ -1,76 +1,141 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { RoomTimeline, type TimelineState } from './chat-sync';
 import { useRoomApi } from './context';
-import type { Message, SendMessageInput } from './types';
+import type { RoomApi } from './room-api';
+import type { RoomSummary } from './types';
 
+/** Every chat query key starts with the session scope (`RoomApi.scope`). */
 export const queryKeys = {
-  currentUser: ['current-user'] as const,
-  rooms: ['rooms'] as const,
-  room: (roomId: string) => ['rooms', roomId] as const,
-  messages: (roomId: string) => ['rooms', roomId, 'messages'] as const,
+  currentUser: (scope: readonly unknown[]) => [...scope, 'current-user'] as const,
+  rooms: (scope: readonly unknown[]) => [...scope, 'rooms'] as const,
+  room: (scope: readonly unknown[], roomId: string) => [...scope, 'room', roomId] as const,
 };
 
 export function useCurrentUser() {
   const api = useRoomApi();
-  return useQuery({ queryKey: queryKeys.currentUser, queryFn: () => api.getCurrentUser() });
+  return useQuery({
+    queryKey: queryKeys.currentUser(api.scope),
+    queryFn: () => api.getCurrentUser(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 }
 
-/** Rooms the signed-in user belongs to. */
+/**
+ * Rooms the signed-in user belongs to, most recently active first. Read again whenever the screen
+ * comes back into view, so a room left on another device disappears.
+ */
 export function useRooms() {
   const api = useRoomApi();
-  return useQuery({ queryKey: queryKeys.rooms, queryFn: () => api.listRooms() });
-}
-
-export function useRoom(roomId: string) {
-  const api = useRoomApi();
-  return useQuery({ queryKey: queryKeys.room(roomId), queryFn: () => api.getRoom(roomId) });
-}
-
-function appendMessage(list: Message[] = [], message: Message): Message[] {
-  return list.some((m) => m.id === message.id) ? list : [...list, message];
-}
-
-/** Messages in a room, oldest first, kept live through `subscribeToRoom`. */
-export function useMessages(roomId: string) {
-  const api = useRoomApi();
-  const queryClient = useQueryClient();
-
-  useEffect(
-    () =>
-      api.subscribeToRoom(roomId, (message) => {
-        queryClient.setQueryData<Message[]>(queryKeys.messages(roomId), (list) =>
-          appendMessage(list, message),
-        );
-        void queryClient.invalidateQueries({ queryKey: queryKeys.rooms, exact: true });
-      }),
-    [api, queryClient, roomId],
-  );
-
   return useQuery({
-    queryKey: queryKeys.messages(roomId),
-    queryFn: () => api.listMessages(roomId),
-    // A snapshot can finish after live messages or send acknowledgements reached the cache.
-    structuralSharing: (cached, snapshot) => {
-      if (cached === snapshot) return cached;
-      const messages = new Map<string, Message>();
-      for (const message of snapshot as Message[]) messages.set(message.id, message);
-      for (const message of (cached as Message[] | undefined) ?? []) {
-        if (!messages.has(message.id)) messages.set(message.id, message);
-      }
-      return [...messages.values()];
-    },
+    queryKey: queryKeys.rooms(api.scope),
+    queryFn: () => api.listRooms(),
+    staleTime: 0,
   });
 }
 
-export function useSendMessage() {
+function roomQuery(api: RoomApi, roomId: string) {
+  return {
+    queryKey: queryKeys.room(api.scope, roomId),
+    queryFn: () => api.getRoom(roomId),
+    staleTime: 0,
+  };
+}
+
+/** Room detail. Also the permission check: read again on focus to notice a leave elsewhere. */
+export function useRoom(roomId: string, enabled = true) {
+  const api = useRoomApi();
+  return useQuery({ ...roomQuery(api, roomId), enabled });
+}
+
+/** Drop everything cached about a room the user can no longer read. */
+export function forgetRoom(queryClient: QueryClient, api: RoomApi, roomId: string): void {
+  const key = queryKeys.room(api.scope, roomId);
+  void queryClient.cancelQueries({ queryKey: key });
+  queryClient.removeQueries({ queryKey: key });
+  queryClient.setQueryData<RoomSummary[]>(queryKeys.rooms(api.scope), (rooms) =>
+    rooms?.filter((room) => room.id !== roomId),
+  );
+  void queryClient.invalidateQueries({ queryKey: queryKeys.rooms(api.scope) });
+}
+
+/** Read the room detail again now (not from cache). */
+export function recheckRoom(queryClient: QueryClient, api: RoomApi, roomId: string) {
+  return queryClient.fetchQuery({ ...roomQuery(api, roomId), retry: false });
+}
+
+/**
+ * Keep the room list current for the whole session: any new message in any of the user's rooms,
+ * and every (re)connection, reads the list again. Messages never add rooms by themselves.
+ */
+export function useLiveRoomList(): void {
   const api = useRoomApi();
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: SendMessageInput) => api.sendMessage(input),
-    onSuccess: (message, { roomId }) => {
-      queryClient.setQueryData<Message[]>(queryKeys.messages(roomId), (list) =>
-        appendMessage(list, message),
-      );
-    },
-  });
+  useEffect(() => {
+    const refresh = () =>
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms(api.scope) });
+    let readyCount = api.connection.getState().readyCount;
+    const offMessages = api.subscribeToAll(refresh);
+    const offConnection = api.connection.subscribe((state) => {
+      if (state.readyCount !== readyCount) {
+        readyCount = state.readyCount;
+        refresh();
+      }
+    });
+    return () => {
+      offMessages();
+      offConnection();
+    };
+  }, [api, queryClient]);
+}
+
+export function useConnection() {
+  const api = useRoomApi();
+  return useSyncExternalStore(api.connection.subscribe, api.connection.getState);
+}
+
+const idleTimeline: TimelineState = { status: 'loading', recovery: 'idle', messages: [] };
+const noTimeline = {
+  timeline: null,
+  subscribe: () => () => {},
+  getState: () => idleTimeline,
+};
+
+/**
+ * Messages in a room for this screen. Listens first, checks access with the room detail, then
+ * reads the newest page. Leaving the screen stops listening and drops the room's cache, so late
+ * replies and messages are not applied to the next room.
+ */
+export function useRoomTimeline(roomId: string, enabled = true) {
+  const api = useRoomApi();
+  const queryClient = useQueryClient();
+  const [current, setCurrent] = useState<{
+    timeline: RoomTimeline | null;
+    subscribe: (listener: () => void) => () => void;
+    getState: () => TimelineState;
+  }>(noTimeline);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const timeline = new RoomTimeline({
+      subscribe: (onMessage) => api.subscribeToRoom(roomId, onMessage),
+      connection: api.connection,
+      verify: async () => {
+        await recheckRoom(queryClient, api, roomId);
+      },
+      loadPage: (page) => api.listMessages(roomId, page),
+    });
+    timeline.start();
+    setCurrent({ timeline, subscribe: timeline.subscribe, getState: timeline.getState });
+    return () => {
+      timeline.dispose();
+      setCurrent(noTimeline);
+      const key = queryKeys.room(api.scope, roomId);
+      void queryClient.cancelQueries({ queryKey: key });
+      queryClient.removeQueries({ queryKey: key });
+    };
+  }, [api, queryClient, roomId, enabled]);
+
+  const state = useSyncExternalStore(current.subscribe, current.getState);
+  return { ...state, timeline: current.timeline };
 }

@@ -32,7 +32,8 @@ export interface RoomSummary {
   id: string;
   name: string;
   memberCount: number;
-  agentCount: number;
+  /** Number of AIs in the room. Omitted when the server does not say, so screens hide it. */
+  agentCount?: number;
   lastMessage?: string;
   /** ISO 8601 timestamp with offset. */
   lastMessageAt?: string;
@@ -46,6 +47,8 @@ export interface Room {
   status?: string;
   /** Suggestion shown above the input, e.g. "약속 잡기를 시작할까요?". */
   suggestion?: string;
+  /** Number of AIs in the room. Omitted when unknown, so the subtitle does not invent one. */
+  agentCount?: number;
 }
 
 export type ChipVariantName = 'fact' | 'guard' | 'mute';
@@ -55,13 +58,18 @@ export interface MessageChip {
   label: string;
 }
 
-/** A person typed this. */
+/** A person typed this, or an AI spoke for `senderId` without service details. */
 export interface TextMessage {
   kind: 'text';
   id: string;
   senderId: string;
   text: string;
   sentAt: string;
+  /**
+   * Set when the owner's proxy or real agent wrote it. The room server does not say which
+   * service, so screens show only who answered, without a badge or chips.
+   */
+  answeredBy?: 'proxy' | 'agent';
 }
 
 /**
@@ -131,4 +139,26 @@ export type Message =
 export interface SendMessageInput {
   roomId: string;
   text: string;
+}
+
+/** One page of history, oldest first. */
+export interface MessagePage {
+  messages: Message[];
+  /** Pass the first message's id as `before` to load the previous page. */
+  hasMore: boolean;
+}
+
+/**
+ * The chat connection of this session.
+ * - `connecting`: not ready yet in this session.
+ * - `ready`: the server has joined this connection to all of the user's rooms.
+ * - `reconnecting`: the connection dropped and reconnects on its own.
+ * - `stopped`: the server closed it or refused the session; it does not reconnect on its own.
+ */
+export type ConnectionStatus = 'connecting' | 'ready' | 'reconnecting' | 'stopped';
+
+export interface ConnectionState {
+  status: ConnectionStatus;
+  /** Increments on every `ready`, so a screen can tell a new connection from the one it saw. */
+  readyCount: number;
 }

@@ -1,0 +1,171 @@
+import type { RoomSummary } from '@dadeul/room-protocol';
+import { waitFor } from '@testing-library/react';
+import { FakeChatServer, users } from '../test/chat-socket';
+import { ApiError } from './http';
+import { createLiveRoomApi, toMessage, toRoom, toRoomSummary } from './live-room-api';
+import {
+  NotConnectedError,
+  RoomAccessError,
+  SendRefusedError,
+  SendUncertainError,
+  SessionEndedError,
+} from './room-api';
+
+function live(server: FakeChatServer, onSessionEnded = vi.fn(), readyTimeoutMs?: number) {
+  const socket = server.socket(users.a.id);
+  const api = createLiveRoomApi({
+    user: { id: users.a.id, name: users.a.displayName },
+    serial: 7,
+    socket: socket.asSocket,
+    rest: server.client(users.a.id),
+    onSessionEnded,
+    readyTimeoutMs,
+  });
+  return { api, socket, onSessionEnded };
+}
+
+describe('mapping server data (US1.3)', () => {
+  it('keeps real names and counts, and drops invite codes and made-up AI data', () => {
+    const server = FakeChatServer.withRooms();
+    server.names.set(users.b.id, null);
+    const room = toRoom(server.detail('r_both'));
+    expect(room).toEqual({
+      id: 'r_both',
+      name: '같이 쓰는 방',
+      members: [
+        { id: users.a.id, name: '가온', tone: expect.any(Number) },
+        { id: users.b.id, name: '알 수 없음', tone: expect.any(Number) },
+      ],
+    });
+    expect(JSON.stringify(room)).not.toContain('INVITE');
+    expect(room.agentCount).toBeUndefined();
+
+    const summary = toRoomSummary(server.listRooms(users.a.id)[0] as RoomSummary);
+    expect(summary).toEqual({ id: 'r_a', name: '가온 혼자', memberCount: 1 });
+    expect(summary).not.toHaveProperty('agentCount');
+  });
+
+  it('keeps who answered and never invents a service, chips or cards', () => {
+    const server = FakeChatServer.withRooms();
+    const human = toMessage(server.post(users.b.id, 'r_both', '사람'));
+    const proxy = toMessage(server.post(users.b.id, 'r_both', '대리', 'proxy'));
+    const agent = toMessage(server.post(users.b.id, 'r_both', '에이전트', 'agent'));
+    const system = toMessage(server.post(null, 'r_both', '서버 알림', 'system'));
+    expect(human).toEqual({
+      kind: 'text',
+      id: expect.any(String),
+      senderId: users.b.id,
+      text: '사람',
+      sentAt: expect.any(String),
+    });
+    expect(proxy).toMatchObject({ kind: 'text', answeredBy: 'proxy' });
+    expect(agent).toMatchObject({ kind: 'text', answeredBy: 'agent' });
+    expect(system).toMatchObject({ kind: 'system', text: '서버 알림' });
+    for (const message of [proxy, agent]) {
+      expect(message).not.toHaveProperty('service');
+      expect(message).not.toHaveProperty('chips');
+    }
+  });
+});
+
+describe('live room api', () => {
+  it('waits for ready, not just connect, before it allows sending', async () => {
+    const server = FakeChatServer.withRooms();
+    server.autoReady = false;
+    const { api, socket } = live(server);
+    await waitFor(() => expect(socket.connected).toBe(true));
+    expect(api.connection.getState().status).toBe('connecting');
+    await expect(api.sendMessage({ roomId: 'r_both', text: 'hi' })).rejects.toBeInstanceOf(
+      NotConnectedError,
+    );
+    expect(socket.sends).toBe(0);
+    socket.sendReady();
+    expect(api.connection.getState()).toEqual({ status: 'ready', readyCount: 1 });
+    await expect(api.sendMessage({ roomId: 'r_both', text: 'hi' })).resolves.toMatchObject({
+      text: 'hi',
+    });
+  });
+
+  it('maps refusals, unknown results and lost access', async () => {
+    const server = FakeChatServer.withRooms();
+    const { api, socket } = live(server);
+    await waitFor(() => expect(api.connection.getState().status).toBe('ready'));
+    await expect(api.sendMessage({ roomId: 'r_both', text: ' ' })).rejects.toEqual(
+      new SendRefusedError('invalid'),
+    );
+    await expect(api.sendMessage({ roomId: 'r_b', text: 'x' })).rejects.toEqual(
+      new SendRefusedError('access'),
+    );
+    socket.ackMode = 'timeout';
+    await expect(api.sendMessage({ roomId: 'r_both', text: 'x' })).rejects.toBeInstanceOf(
+      SendUncertainError,
+    );
+    await expect(api.getRoom('r_b')).rejects.toBeInstanceOf(RoomAccessError);
+    await expect(api.getRoom('nope')).rejects.toBeInstanceOf(RoomAccessError);
+  });
+
+  it('stops after the server closes the connection or refuses it, and reconnects on request', async () => {
+    const server = FakeChatServer.withRooms();
+    const { api, socket } = live(server);
+    await waitFor(() => expect(api.connection.getState().status).toBe('ready'));
+    socket.drop();
+    expect(api.connection.getState().status).toBe('reconnecting');
+    socket.restore();
+    await waitFor(() =>
+      expect(api.connection.getState()).toEqual({ status: 'ready', readyCount: 2 }),
+    );
+
+    socket.kick();
+    expect(api.connection.getState().status).toBe('stopped');
+    server.refused.add(users.a.id);
+    api.connection.reconnect();
+    await waitFor(() => expect(api.connection.getState().status).toBe('stopped'));
+    server.refused.clear();
+    api.connection.reconnect();
+    await waitFor(() =>
+      expect(api.connection.getState()).toEqual({ status: 'ready', readyCount: 3 }),
+    );
+  });
+
+  it('stops when ready does not come in time', async () => {
+    vi.useFakeTimers();
+    try {
+      const server = FakeChatServer.withRooms();
+      server.autoReady = false;
+      const { api, socket } = live(server, vi.fn(), 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.connected).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(api.connection.getState().status).toBe('stopped');
+      expect(socket.connected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends the session on 401 only while it is current', async () => {
+    const server = FakeChatServer.withRooms();
+    const { api, onSessionEnded } = live(server);
+    server.intercept = () => {
+      throw new ApiError(401, 'Unauthorized');
+    };
+    await expect(api.listRooms()).rejects.toBeInstanceOf(SessionEndedError);
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+    api.dispose();
+    await expect(api.listRooms()).rejects.toBeInstanceOf(SessionEndedError);
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes every listener and closes the socket on dispose', async () => {
+    const server = FakeChatServer.withRooms();
+    const { api, socket } = live(server);
+    await waitFor(() => expect(api.connection.getState().status).toBe('ready'));
+    api.subscribeToRoom('r_both', () => {});
+    api.subscribeToAll(() => {});
+    expect(socket.listenerCount('message.new')).toBe(2);
+    api.dispose();
+    expect(socket.listenerCount('message.new')).toBe(0);
+    expect(socket.listenerCount('ready')).toBe(0);
+    expect(socket.connected).toBe(false);
+  });
+});

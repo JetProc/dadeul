@@ -1,10 +1,10 @@
 import { createMockMessages, createMockRooms, mockCurrentUser } from './mock-data';
-import { type RoomApi, RoomNotFoundError } from './room-api';
-import type { Message, RoomSummary } from './types';
+import { RoomAccessError, type RoomApi } from './room-api';
+import type { ConnectionState, Message, RoomSummary } from './types';
 
 /**
- * In-memory RoomApi with made-up data, used until the room server client
- * exists. Each call to this function gets its own copy of the data.
+ * In-memory RoomApi with made-up data, for tests and the 008 screen fixtures. The app itself
+ * talks to the room server (`live-room-api.ts`). Each call to this function gets its own copy.
  */
 export interface MockRoomApi extends RoomApi {
   /** Simulates a message arriving from the server, e.g. another member or an AI. */
@@ -15,6 +15,8 @@ export function createMockRoomApi(): MockRoomApi {
   const rooms = createMockRooms();
   const messages = createMockMessages();
   const listeners = new Map<string, Set<(message: Message) => void>>();
+  const allListeners = new Set<(roomId: string, message: Message) => void>();
+  const connection: ConnectionState = { status: 'ready', readyCount: 1 };
   let nextId = 1;
 
   const deliver = (roomId: string, message: Message) => {
@@ -22,11 +24,12 @@ export function createMockRoomApi(): MockRoomApi {
     list.push(message);
     messages[roomId] = list;
     for (const listener of listeners.get(roomId) ?? []) listener(structuredClone(message));
+    for (const listener of allListeners) listener(roomId, structuredClone(message));
   };
 
   const findRoom = (roomId: string) => {
     const room = rooms.find((r) => r.id === roomId);
-    if (!room) throw new RoomNotFoundError(roomId);
+    if (!room) throw new RoomAccessError(roomId);
     return room;
   };
 
@@ -46,6 +49,8 @@ export function createMockRoomApi(): MockRoomApi {
   };
 
   return {
+    scope: ['mock'],
+
     async getCurrentUser() {
       return { ...mockCurrentUser };
     },
@@ -65,12 +70,20 @@ export function createMockRoomApi(): MockRoomApi {
     },
 
     async getRoom(roomId) {
-      return structuredClone(findRoom(roomId));
+      const room = findRoom(roomId);
+      return structuredClone({
+        ...room,
+        agentCount: room.members.filter((m) => m.service).length,
+      });
     },
 
-    async listMessages(roomId) {
+    async listMessages(roomId, page = {}) {
       findRoom(roomId);
-      return structuredClone(messages[roomId] ?? []);
+      const all = messages[roomId] ?? [];
+      const end = page.before ? all.findIndex((m) => m.id === page.before) : all.length;
+      const stop = end < 0 ? all.length : end;
+      const start = Math.max(0, stop - (page.limit ?? 50));
+      return { messages: structuredClone(all.slice(start, stop)), hasMore: start > 0 };
     },
 
     async sendMessage({ roomId, text }) {
@@ -86,6 +99,14 @@ export function createMockRoomApi(): MockRoomApi {
       return structuredClone(message);
     },
 
+    async leaveRoom(roomId) {
+      findRoom(roomId);
+      rooms.splice(
+        rooms.findIndex((r) => r.id === roomId),
+        1,
+      );
+    },
+
     deliver,
 
     subscribeToRoom(roomId, onMessage) {
@@ -95,6 +116,19 @@ export function createMockRoomApi(): MockRoomApi {
       return () => {
         set.delete(onMessage);
       };
+    },
+
+    subscribeToAll(onMessage) {
+      allListeners.add(onMessage);
+      return () => {
+        allListeners.delete(onMessage);
+      };
+    },
+
+    connection: {
+      getState: () => connection,
+      subscribe: () => () => {},
+      reconnect: () => {},
     },
   };
 }

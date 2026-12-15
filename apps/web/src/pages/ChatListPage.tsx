@@ -1,66 +1,104 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useRooms } from '../api';
+import { ConnectionBanner } from '../components/ConnectionBanner';
+import { Notice } from '../components/Notice';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' });
+
+/** Time for today's messages, the date for older ones. */
+export function formatActivity(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  return at.toDateString() === now.toDateString() ? timeFormat.format(at) : dateFormat.format(at);
+}
 
 export function ChatListPage() {
-  const { data: rooms, isPending } = useRooms();
+  const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
+
+  let content: ReactNode;
+  if (isPending) content = <Notice title="채팅방을 불러오는 중이에요" />;
+  else if (!rooms) {
+    content = (
+      <Notice
+        role="alert"
+        title="채팅방을 불러오지 못했어요"
+        body="잠시 후 다시 시도해 주세요."
+        action={{ label: isFetching ? '다시 불러오는 중' : '다시 시도', onClick: () => refetch() }}
+      />
+    );
+  } else if (rooms.length === 0) {
+    content = (
+      <Notice
+        title="아직 채팅방이 없어요"
+        body="친구들과 방을 만들고 각자의 AI 비서를 데려오세요."
+      />
+    );
+  } else {
+    content = (
+      <ul>
+        {rooms.map((room) => (
+          <li key={room.id} className="border-b border-line bg-surface">
+            <Link
+              to={`/rooms/${encodeURIComponent(room.id)}`}
+              className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-none"
+            >
+              <span
+                aria-hidden
+                className="flex size-11 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink"
+              >
+                {room.name.slice(0, 1)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-1.5">
+                  <span className="truncate text-[15px] font-semibold">{room.name}</span>
+                  <span className="flex-none text-[12px] text-sub">
+                    멤버 {room.memberCount}명
+                    {room.agentCount === undefined ? null : ` · AI ${room.agentCount}개`}
+                  </span>
+                  {room.lastMessageAt ? (
+                    <time
+                      dateTime={room.lastMessageAt}
+                      className="ml-auto flex-none text-[11px] text-sub"
+                    >
+                      {formatActivity(room.lastMessageAt)}
+                    </time>
+                  ) : null}
+                </span>
+                {room.lastMessage ? (
+                  <span className="mt-0.5 block truncate text-[13px] text-sub">
+                    {room.lastMessage}
+                  </span>
+                ) : null}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col">
-      <header className="border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
+      <header className="flex items-center border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
         <h1 className="text-[17px] font-semibold">채팅</h1>
+        <Link
+          to="/sign-out"
+          className="-my-2 ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
+        >
+          로그아웃
+        </Link>
       </header>
-
-      <main className="flex-1 overflow-y-auto">
-        {isPending ? null : rooms && rooms.length > 0 ? (
-          <ul>
-            {rooms.map((room) => (
-              <li key={room.id} className="border-b border-line bg-surface">
-                <Link
-                  to={`/rooms/${room.id}`}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-none"
-                >
-                  <span
-                    aria-hidden
-                    className="flex size-11 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink"
-                  >
-                    {room.name.slice(0, 1)}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-1.5">
-                      <span className="truncate text-[15px] font-semibold">{room.name}</span>
-                      <span className="flex-none text-[12px] text-sub">
-                        멤버 {room.memberCount}명 · AI {room.agentCount}개
-                      </span>
-                      {room.lastMessageAt ? (
-                        <time
-                          dateTime={room.lastMessageAt}
-                          className="ml-auto flex-none text-[11px] text-sub"
-                        >
-                          {timeFormat.format(new Date(room.lastMessageAt))}
-                        </time>
-                      ) : null}
-                    </span>
-                    {room.lastMessage ? (
-                      <span className="mt-0.5 block truncate text-[13px] text-sub">
-                        {room.lastMessage}
-                      </span>
-                    ) : null}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-1 px-8 text-center">
-            <p className="text-[15px] font-semibold">아직 채팅방이 없어요</p>
-            <p className="text-[13px] leading-relaxed text-sub">
-              친구들과 방을 만들고 각자의 AI 비서를 데려오세요.
-            </p>
-          </div>
-        )}
-      </main>
+      <ConnectionBanner />
+      {rooms && isError ? (
+        <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-2 text-[12px]">
+          최신 목록을 불러오지 못했어요.
+          <button type="button" className="font-semibold text-brand-ink" onClick={() => refetch()}>
+            다시 시도
+          </button>
+        </p>
+      ) : null}
+      <main className="flex flex-1 flex-col overflow-y-auto">{content}</main>
     </div>
   );
 }
