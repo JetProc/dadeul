@@ -78,7 +78,7 @@ pnpm lint          # Biome
 pnpm typecheck
 ```
 
-Run the web app (no server needed yet):
+Run the web app (sign-in needs the server below; set `VITE_API_URL` if it is not on `http://localhost:3000`):
 
 ```sh
 pnpm --filter @dadeul/web dev            # http://localhost:5173
@@ -92,6 +92,11 @@ cp apps/server/.env.example apps/server/.env
 pnpm --filter @dadeul/server db:deploy   # apply migrations
 pnpm --filter @dadeul/server dev         # http://localhost:3000/health
 ```
+
+Sign in locally: with `DEV_AUTH=1` (the default in `.env.example`) the server does not send email;
+read the code you requested with `curl 'http://localhost:3000/auth/dev/outbox?email=you@example.com'`.
+Set `SMTP_URL` to send real email. Server tests that need the database run when `DATABASE_URL` is
+set: `DATABASE_URL=postgresql://dadeul:dadeul@localhost:5432/dadeul pnpm --filter @dadeul/server test`.
 
 Run the native shell: see [apps/mobile/README.md](apps/mobile/README.md).
 
