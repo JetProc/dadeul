@@ -53,9 +53,11 @@ export function updateDisplayName(displayName: string): Promise<Me> {
 export async function signOut(): Promise<void> {
   try {
     await apiFetch('/auth/sign-out', { method: 'POST' });
-  } finally {
-    await setSessionToken(null);
+  } catch (error) {
+    // A retry after a lost response may find that the session is already gone.
+    if (!(error instanceof ApiError && error.status === 401)) throw error;
   }
+  await setSessionToken(null);
 }
 
 export function useMe() {
@@ -86,7 +88,7 @@ export function useSignOut() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: signOut,
-    onSettled: () => {
+    onSuccess: () => {
       queryClient.clear();
       queryClient.setQueryData(meQueryKey, null);
     },

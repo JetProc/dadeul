@@ -10,6 +10,14 @@ describe('sign-in', () => {
     expect(router.state.location.pathname).toBe('/sign-in');
   });
 
+  it('shows the chat list for a signed-in visitor', async () => {
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: { id: 'u1', displayName: '민지', email: null } }),
+    });
+    renderAt('/');
+    expect(await screen.findByRole('heading', { name: '채팅' })).toBeInTheDocument();
+  });
+
   it('signs up with an emailed code, then asks for a display name', async () => {
     const fetch = mockApi({
       'GET /auth/me': () => ({ status: 401 }),
@@ -57,6 +65,20 @@ describe('sign-in', () => {
     const verifyCall = fetch.mock.calls.find(([url]) => String(url).endsWith('/auth/email/verify'));
     expect(verifyCall?.[1]).toMatchObject({ credentials: 'include' });
     expect(JSON.parse(String(verifyCall?.[1]?.body))).toMatchObject({ delivery: 'cookie' });
+  });
+
+  it('keeps the session after a failed sign-out and lets the user retry', async () => {
+    let attempts = 0;
+    mockApi({
+      'GET /auth/me': () => ({ status: 401 }),
+      'POST /auth/sign-out': () => ({ status: ++attempts === 1 ? 503 : 204 }),
+    });
+    const router = renderAt('/sign-out');
+    expect(await screen.findByText('로그아웃하지 못했어요.')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/sign-out');
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
+    expect(attempts).toBe(2);
   });
 
   it('signs out and returns to sign-in', async () => {

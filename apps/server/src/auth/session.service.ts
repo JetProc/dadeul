@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AuthUser } from './auth.types.js';
+import type { ResolvedSession } from './auth.types.js';
 import { randomSecret, sha256 } from './crypto.js';
 
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -28,11 +28,11 @@ export class SessionService {
   }
 
   /** Resolve a raw token to its user, or null if unknown or expired. */
-  async resolve(token: string | undefined): Promise<AuthUser | null> {
+  async resolve(token: string | undefined): Promise<ResolvedSession | null> {
     if (!token || token.length > 256) return null;
     const session = await this.prisma.session.findUnique({ where: { tokenHash: sha256(token) } });
     if (!session || session.expiresAt <= new Date()) return null;
-    return { userId: session.userId, sessionId: session.id };
+    return { userId: session.userId, sessionId: session.id, expiresAt: session.expiresAt };
   }
 
   async revoke(sessionId: string): Promise<void> {

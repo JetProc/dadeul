@@ -37,24 +37,30 @@ export class EmailSignInService {
 
   async start(rawEmail: string): Promise<void> {
     const email = normalizeEmail(rawEmail);
-    const recent = await this.prisma.emailChallenge.count({
-      where: { email, createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) } },
-    });
-    if (recent >= MAX_CODES_PER_HOUR) {
-      throw new HttpException(
-        'Too many codes requested; try again later',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
     const code = numericCode();
     const id = randomUUID();
-    await this.prisma.emailChallenge.create({
-      data: {
-        id,
-        email,
-        codeHash: hashCode(id, code),
-        expiresAt: new Date(Date.now() + CODE_TTL_MINUTES * 60 * 1000),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize the count and insert for this normalized address across server instances.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+      const now = Date.now();
+      const recent = await tx.emailChallenge.count({
+        where: { email, createdAt: { gt: new Date(now - 60 * 60 * 1000) } },
+      });
+      if (recent >= MAX_CODES_PER_HOUR) {
+        throw new HttpException(
+          'Too many codes requested; try again later',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      await tx.emailChallenge.create({
+        data: {
+          id,
+          email,
+          createdAt: new Date(now),
+          codeHash: hashCode(id, code),
+          expiresAt: new Date(now + CODE_TTL_MINUTES * 60 * 1000),
+        },
+      });
     });
     await this.mailer.sendSignInCode({ to: email, code, expiresInMinutes: CODE_TTL_MINUTES });
   }

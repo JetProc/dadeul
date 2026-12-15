@@ -1,7 +1,8 @@
 import request from 'supertest';
 import { SESSION_COOKIE } from '../src/auth/cookies.js';
 import { sha256 } from '../src/auth/crypto.js';
-import { MAX_ATTEMPTS } from '../src/auth/email-sign-in.service.js';
+import { MAX_ATTEMPTS, MAX_CODES_PER_HOUR } from '../src/auth/email-sign-in.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   connectSocket,
   createTestApp,
@@ -84,6 +85,43 @@ describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
     const email = uniqueEmail();
     for (let i = 0; i < 5; i++) await http().post('/auth/email/start').send({ email }).expect(204);
     await http().post('/auth/email/start').send({ email }).expect(429);
+  });
+
+  it('limits simultaneous requests for the same normalized address', async () => {
+    const email = uniqueEmail();
+    await Promise.all(
+      Array.from({ length: MAX_CODES_PER_HOUR - 1 }, () =>
+        http().post('/auth/email/start').send({ email }).expect(204),
+      ),
+    );
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        http()
+          .post('/auth/email/start')
+          .send({ email: i % 2 ? email.toUpperCase() : email }),
+      ),
+    );
+    expect(responses.filter((r) => r.status === 204)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 429)).toHaveLength(7);
+    expect(await t.app.get(PrismaService).emailChallenge.count({ where: { email } })).toBe(
+      MAX_CODES_PER_HOUR,
+    );
+  });
+
+  it('disconnects an open socket when its session expires', async () => {
+    const { token } = await signIn(t);
+    await t.app.get(PrismaService).session.update({
+      where: { tokenHash: sha256(token) },
+      data: { expiresAt: new Date(Date.now() + 750) },
+    });
+    const socket = await connectSocket(t.url, token);
+    try {
+      const reason = await new Promise<string>((resolve) => socket.once('disconnect', resolve));
+      expect(reason).toBe('io server disconnect');
+      await expect(connectSocket(t.url, token)).rejects.toThrow('unauthorized');
+    } finally {
+      socket.close();
+    }
   });
 
   it('rejects malformed input with 400', async () => {
