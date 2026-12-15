@@ -278,3 +278,80 @@ describe.skipIf(!hasDatabase)('sign-in email failures (e2e, database)', () => {
     expect(logs).not.toMatch(/\d{6}/);
   });
 });
+
+describe.skipIf(!hasDatabase)('dev sign-in logs (e2e, database)', () => {
+  let t: TestApp;
+  const http = () => request(t.app.getHttpServer());
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  it('logs no address, code or token across successful and failed dev sign-ins', async () => {
+    const lines: string[] = [];
+    const record = (...args: unknown[]) => {
+      lines.push(
+        args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack}` : String(a))).join(' '),
+      );
+    };
+    const levels = ['log', 'error', 'warn', 'debug', 'verbose', 'fatal'] as const;
+    const spies = [
+      ...levels.flatMap((level) => [
+        vi.spyOn(Logger.prototype, level).mockImplementation(record),
+        vi.spyOn(Logger, level).mockImplementation(record),
+      ]),
+      ...(['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+        vi.spyOn(console, level).mockImplementation(record),
+      ),
+    ];
+    const email = uniqueEmail('dev-logs');
+    const secrets: string[] = [email];
+    try {
+      // Success: request a code, read it from the dev outbox, sign in with a cookie and a token.
+      await http().post('/auth/email/start').send({ email }).expect(204);
+      const outbox = await http().get('/auth/dev/outbox').query({ email }).expect(200);
+      const code: string = outbox.body.code;
+      secrets.push(code);
+      const wrong = code === '000000' ? '111111' : '000000';
+      secrets.push(wrong);
+      await http().post('/auth/email/verify').send({ email, code: wrong }).expect(401);
+      const web = await http().post('/auth/email/verify').send({ email, code }).expect(200);
+      const cookie =
+        String((web.headers['set-cookie'] as unknown as string[])[0]).split(';')[0] ?? '';
+      secrets.push(cookie.slice(cookie.indexOf('=') + 1));
+      await http().get('/auth/me').set('Cookie', cookie).expect(200);
+
+      await http().post('/auth/email/start').send({ email }).expect(204);
+      const second = (await http().get('/auth/dev/outbox').query({ email }).expect(200)).body.code;
+      secrets.push(second);
+      const native = await http()
+        .post('/auth/email/verify')
+        .send({ email, code: second, delivery: 'token' })
+        .expect(200);
+      const token: string = native.body.token;
+      secrets.push(token);
+      await http().get('/auth/me').set('Authorization', `Bearer ${token}`).expect(200);
+
+      // Failures: reused code, unknown outbox address, malformed input, revoked token.
+      await http().post('/auth/email/verify').send({ email, code: second }).expect(401);
+      await http()
+        .get('/auth/dev/outbox')
+        .query({ email: uniqueEmail('nobody') })
+        .expect(404);
+      await http().post('/auth/email/verify').send({ email, code: 'abc' }).expect(400);
+      await http().post('/auth/sign-out').set('Authorization', `Bearer ${token}`).expect(204);
+      await http().get('/auth/me').set('Authorization', `Bearer ${token}`).expect(401);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+
+    const logs = lines.join('\n');
+    expect(secrets.filter((value) => logs.includes(value))).toEqual([]);
+    // Anything that is logged must be one structured JSON line.
+    for (const line of lines) expect(() => JSON.parse(line.slice(line.indexOf('{')))).not.toThrow();
+  });
+});

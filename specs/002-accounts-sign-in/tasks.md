@@ -53,6 +53,6 @@
 
 ### 사용자 이야기 4 — 미충족 수용 조건
 
-- [ ] T019 [US4] US4.1 — apps/server/test/auth.e2e-spec.ts — 정상·실패 로그를 수집한다.
+- [x] T019 [US4] US4.1 — apps/server/test/auth.e2e-spec.ts — 정상·실패 로그를 수집한다.
 
 인용한 커밋에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행한다. 마이그레이션을 적용한 격리 PostgreSQL을 DATABASE_URL로 지정해 서버 테스트를 다시 실행한다. 지정하지 않으면 DB 테스트를 건너뛴다. 새 구현 전에 관련 명세를 병합한다.

@@ -1,6 +1,6 @@
 import { HttpException, Logger } from '@nestjs/common';
 import { closedSmtpUrl, type FakeSmtp, startRejectingSmtp } from '../../test/fake-smtp.js';
-import { mailFailureLog, SmtpMailer } from './mailer.js';
+import { createMailer, DevOutboxMailer, mailFailureLog, SmtpMailer } from './mailer.js';
 
 const mail = { to: 'secret.person@example.test', code: '482913', expiresInMinutes: 10 };
 const forbidden = ['secret.person', 'example.test', '482913', '로그인 코드', 'user unknown'];
@@ -92,5 +92,33 @@ describe('mailFailureLog', () => {
       event: 'mail.send_failed',
     });
     expect(JSON.parse(mailFailureLog(undefined))).toEqual({ event: 'mail.send_failed' });
+  });
+});
+
+describe('createMailer in development', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('warns about the dev outbox once, without any address or code', async () => {
+    vi.stubEnv('SMTP_URL', '');
+    vi.stubEnv('DEV_AUTH', '1');
+    vi.stubEnv('NODE_ENV', 'development');
+    let mailer: unknown;
+    const logs = await captureLogs(async () => {
+      mailer = createMailer();
+      await (mailer as DevOutboxMailer).sendSignInCode(mail);
+      (mailer as DevOutboxMailer).latestCode(mail.to);
+    });
+    expect(mailer).toBeInstanceOf(DevOutboxMailer);
+    expect(logs).toBe('DEV_AUTH=1: sign-in codes go to the in-memory dev outbox');
+    for (const value of forbidden) expect(logs).not.toContain(value);
+  });
+
+  it('does not use the dev outbox in production', () => {
+    vi.stubEnv('SMTP_URL', '');
+    vi.stubEnv('DEV_AUTH', '1');
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(createMailer()).not.toBeInstanceOf(DevOutboxMailer);
   });
 });
