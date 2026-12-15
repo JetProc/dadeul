@@ -27,6 +27,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # Fails when apps/mobile drifts from the versions the installed Expo SDK pins
+      # (for example react or react-native bumped alone). Offline: reads Expo's bundled list only.
+      - name: Check Expo SDK compatibility
+        working-directory: apps/mobile
+        env:
+          EXPO_OFFLINE: "1"
+        run: ./node_modules/.bin/expo install --check
 
   database:
     name: Database migrations
