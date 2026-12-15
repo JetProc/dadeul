@@ -28,4 +28,21 @@ describe('session cookie', () => {
       'dadeul_session=t; Path=/; Max-Age=60; HttpOnly; SameSite=Lax',
     );
   });
+
+  it('adds Secure only in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      expect(sessionCookie('t', 60)).toBe(
+        'dadeul_session=t; Path=/; Max-Age=60; HttpOnly; SameSite=Lax; Secure',
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    vi.stubEnv('NODE_ENV', 'development');
+    try {
+      expect(sessionCookie('t', 60)).not.toContain('Secure');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

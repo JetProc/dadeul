@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
-import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
+import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
 
 /** True when a database is available; database-backed e2e specs are skipped otherwise. */
 export const hasDatabase = Boolean(process.env.DATABASE_URL);
@@ -14,12 +14,15 @@ export interface TestApp {
   outbox: DevOutboxMailer;
 }
 
-/** Boot the whole app on a random port, with sign-in codes going to an in-memory outbox. */
-export async function createTestApp(): Promise<TestApp> {
+/**
+ * Boot the whole app on a random port, with sign-in codes going to an in-memory outbox unless
+ * another mailer is given.
+ */
+export async function createTestApp(mailer?: Mailer): Promise<TestApp> {
   const outbox = new DevOutboxMailer();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAILER)
-    .useValue(outbox)
+    .useValue(mailer ?? outbox)
     .compile();
   const app = moduleRef.createNestApplication();
   await app.listen(0);
