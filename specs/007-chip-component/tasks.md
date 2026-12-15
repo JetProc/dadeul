@@ -24,6 +24,6 @@
 
 ### 사용자 이야기 3 — 미충족 수용 조건
 
-- [ ] T006 [US3] US3.1 — apps/web/src/components/Chip.test.tsx — 모든 유형의 실제 렌더링 대비를 검사한다.
+- [x] T006 [US3] US3.1 — apps/web/src/components/Chip.test.tsx — 모든 유형의 실제 렌더링 대비를 검사한다.
 
 인용한 커밋에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행한다. 새 구현에 앞서 관련 명세를 병합한다.

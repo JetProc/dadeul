@@ -8,10 +8,12 @@ import type { ReactNode } from 'react';
  */
 export type ChipVariant = 'fact' | 'guard' | 'mute';
 
+// guard and mute keep their shared color tokens, re-pointed on the chip itself to the
+// slightly darker chip shades so the text reaches 4.5:1 (see index.css).
 const variantClasses: Record<ChipVariant, string> = {
   fact: 'bg-fact-soft text-fact',
-  guard: 'bg-guard-soft text-guard',
-  mute: 'bg-fill text-sub',
+  guard: 'bg-guard-soft text-guard [--color-guard:var(--color-guard-chip)]',
+  mute: 'bg-fill text-sub [--color-sub:var(--color-sub-chip)]',
 };
 
 export interface ChipProps {
