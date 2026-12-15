@@ -52,6 +52,33 @@ describe('checkOutput', () => {
     expect(decision.findings).toMatchObject([{ kind: 'disclosure', field, label }]);
   });
 
+  it.each([
+    ['테헤란로 010 0000 1234 앞', '[주소 가림] 앞'],
+    ['테헤란로 123번지 만나요', '[주소 가림] 만나요'],
+    ['테헤란로 123 만나요', '[주소 가림] 만나요'],
+    ['세종대로 110 가는 길', '[주소 가림] 가는 길'],
+    ['중앙로 12-3 번지 시청 앞', '[주소 가림] 시청 앞'],
+    ['+14155550123 010-0000-1234 18:00', '[전화번호 가림] [전화번호 가림] 18:00'],
+  ])('keeps the final text safe with or without approval for %s', (text, expected) => {
+    expect(checkOutput(text, { card })).toMatchObject({ action: 'redact', text: expected });
+    expect(checkOutput(`야근 ${text}`, { card })).toMatchObject({
+      action: 'needs_approval',
+      text: `야근 ${expected}`,
+    });
+  });
+
+  it.each(['3명', '10 인', '12월 26일', '2026-12-26', '12/26', '18:00'])(
+    'holds the exact budget before %s',
+    (suffix) => {
+      const text = `예산 4만 ${suffix}`;
+      expect(checkOutput(text, { card })).toMatchObject({
+        action: 'needs_approval',
+        text,
+        findings: [{ field: 'budget', value: '4만', start: 3, end: 5 }],
+      });
+    },
+  );
+
   it('holds other-room content for approval', () => {
     const decision = checkOutput('송년회는 12월 24일 저녁 일곱 시에 한대요', { otherRoomTexts });
     expect(decision.action).toBe('needs_approval');

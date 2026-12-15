@@ -141,12 +141,16 @@ export function checkOutput(text: string, context: OutputContext = {}): OutputDe
   return { action, text: redact(text, findings), findings };
 }
 
-/** Replace redactable findings with placeholders. Overlaps keep the first (longest) one. */
+/** Replace redactable findings with placeholders. Use the first placeholder for each union of overlapping spans. */
 function redact(text: string, findings: readonly OutputFinding[]): string {
   let out = '';
   let at = 0;
   for (const f of findings) {
-    if (!REDACTED_KINDS.has(f.kind) || f.start < at) continue;
+    if (!REDACTED_KINDS.has(f.kind)) continue;
+    if (f.start < at) {
+      at = Math.max(at, f.end);
+      continue;
+    }
     out += text.slice(at, f.start) + REDACTION_PLACEHOLDER[f.kind as RedactedKind];
     at = f.end;
   }

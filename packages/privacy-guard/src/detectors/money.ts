@@ -10,7 +10,7 @@ const UNITS: Record<string, number> = { 억: 100_000_000, 만: 10_000, 천: 1_00
 const NUMBER = '\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?';
 /** One or more "number + unit" parts, an optional trailing plain number, an optional 원. */
 const AMOUNT = new RegExp(
-  `(?<![0-9.,])(?:(?:${NUMBER})\\s?[억만천백](?:\\s?(?:${NUMBER})\\s?[억만천백])*(?:\\s?\\d+(?![0-9.,]))?|(?:${NUMBER}))(?:\\s?원)?(?![0-9])`,
+  `(?<![0-9.,])(?:(?:${NUMBER})\\s?[억만천백](?:\\s?(?:${NUMBER})\\s?[억만천백])*(?:\\s?\\d+(?![0-9.,]|[-/:]\\d|\\s?[명인년월일시분]))?|(?:${NUMBER}))(?:\\s?원)?(?![0-9])`,
   'gu',
 );
 const PART = new RegExp(`(${NUMBER})\\s?([억만천백]?)`, 'gu');

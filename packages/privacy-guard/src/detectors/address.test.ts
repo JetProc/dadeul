@@ -49,6 +49,11 @@ describe('findAddresses does not detect', () => {
     '종로 3가에서',
     // particle 로 followed by a quantity
     '택시로 10분',
+    '택시로 10 분',
+    '택시로 10 분이면 도착',
+    '현금으로 3 만원',
+    '현금으로 3 만 원',
+    '버스로 2 번 갈아타요',
     '버스로 2번 갈아타요',
     '현금으로 3만 원',
     '카드로 40000원',

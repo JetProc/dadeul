@@ -18,11 +18,12 @@ import type { TextSpan } from './span.js';
 
 const HANGUL = '[가-힣]';
 /** A quantity or place word right after the number means it is not a building number. */
-const NOT_A_BUILDING =
-  '(?![0-9]|-[0-9]|\\s?(?:[명분시원개가역층만천억초일월년주살번]|호선|km|m\\b|kg))';
+const QUANTITY = '(?:[명분시원개가역층만천억초일월년주살번]|호선|km|m\\b|kg)';
+// A separate word such as 만나요 or 가는 can start with a unit syllable.
+const NOT_A_BUILDING = `(?![0-9]|-[0-9]|${QUANTITY}|\\s${QUANTITY}(?:(?![가-힣])|으로|이면|까지|부터|정도|만에|동안|에서|원|간|선))`;
 
 /** 테헤란로 123, 테헤란로4길 15, 중앙로 12번길 3, 강남대로94길 20-3 */
-const ROAD = `${HANGUL}{1,12}(?:대로|로|길)(?:\\s?\\d{1,4}(?:번길|길))?\\s?\\d{1,4}(?:-\\d{1,4})?`;
+const ROAD = `${HANGUL}{1,12}(?:대로|로|길)(?:\\s?\\d{1,4}(?:번길|길))?\\s?\\d{1,4}(?:-\\d{1,4})?(?:\\s?번지)?`;
 /** 역삼동 123-45, 역삼동 123번지, 종로3가 12-3 */
 const LOT = `${HANGUL}{1,10}(?:동|리|로\\d가)\\s?\\d{1,4}(?:-\\d{1,4}(?:번지)?|번지)`;
 /** 101동 1203호 */
