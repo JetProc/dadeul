@@ -93,6 +93,8 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
       room_id: room.id,
       user_id: minji.userId,
       author_kind: 'human',
+      kind: 'chat',
+      mentions: [],
     });
 
     // The reply goes the other way too.
@@ -102,6 +104,18 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
     await pause(100);
     expect(outsiderInbox).toEqual([]);
+  });
+
+  it('keeps only mentions of room members', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const outsider = await signIn(t, undefined, '수아');
+    const a = await chat(minji.token);
+    const ack = await emitAck<ChatAck<ChatMessage>>(a, 'message.send', {
+      room_id: room.id,
+      text: '준호야',
+      mentions: [junho.userId, outsider.userId, junho.userId],
+    });
+    expect(ack).toMatchObject({ ok: true, data: { mentions: [junho.userId] } });
   });
 
   it('starts delivering to a connected socket as soon as its user joins', async () => {

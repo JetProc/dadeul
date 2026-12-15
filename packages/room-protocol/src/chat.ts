@@ -9,7 +9,15 @@ import { z } from 'zod';
 export const AuthorKind = z.enum(['human', 'proxy', 'agent', 'system']);
 export type AuthorKind = z.infer<typeof AuthorKind>;
 
+/**
+ * What a message is. Same values as `MessageKind` in `@dadeul/privacy-guard`, whose scope filter
+ * decides which messages an owner's agent may see.
+ */
+export const MessageKind = z.enum(['chat', 'request', 'vote', 'confirmation', 'system']);
+export type MessageKind = z.infer<typeof MessageKind>;
+
 export const MESSAGE_MAX_LENGTH = 2000;
+export const MAX_MENTIONS = 20;
 export const ROOM_NAME_MAX_LENGTH = 50;
 
 /** A stored chat message as clients receive it. */
@@ -17,9 +25,12 @@ export const ChatMessage = z.object({
   id: z.string().min(1),
   room_id: z.string().min(1),
   author_kind: AuthorKind,
+  kind: MessageKind,
   /** The human owner the message is attributed to; null for system messages. */
   user_id: z.string().min(1).nullable(),
   text: z.string(),
+  /** Ids of mentioned members (and later their agents). */
+  mentions: z.array(z.string().min(1)),
   /** ISO 8601 in UTC, e.g. `2026-12-15T09:30:00.000Z`. */
   created_at: z.iso.datetime(),
   /** Echo of the sender's `client_id`, so a client can match its optimistic message. */
@@ -98,6 +109,8 @@ export type ChatEvent = (typeof ChatEvent)[keyof typeof ChatEvent];
 export const SendMessageInput = z.object({
   room_id: z.string().min(1),
   text: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
+  /** User ids of room members to mention. Ids that are not members are dropped. */
+  mentions: z.array(z.string().min(1).max(64)).max(MAX_MENTIONS).default([]),
   client_id: z.string().min(1).max(64).optional(),
 });
 export type SendMessageInput = z.infer<typeof SendMessageInput>;

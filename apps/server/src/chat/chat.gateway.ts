@@ -80,7 +80,9 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         roomId: input.room_id,
         userId,
         authorKind: 'human',
+        kind: 'chat',
         text: input.text,
+        mentions: await this.rooms.filterMembers(input.room_id, input.mentions),
         clientId: input.client_id,
       });
       return { ok: true, data: message };

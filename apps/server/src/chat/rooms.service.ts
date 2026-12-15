@@ -89,6 +89,17 @@ export class RoomsService {
       throw new ForbiddenException('Not a member of this room');
   }
 
+  /** The subset of `userIds` that are members of `roomId`, deduplicated, in input order. */
+  async filterMembers(roomId: string, userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const members = await this.prisma.roomMember.findMany({
+      where: { roomId, userId: { in: userIds } },
+      select: { userId: true },
+    });
+    const ids = new Set(members.map((m) => m.userId));
+    return [...new Set(userIds)].filter((id) => ids.has(id));
+  }
+
   async roomIdsForUser(userId: string): Promise<string[]> {
     const memberships = await this.prisma.roomMember.findMany({
       where: { userId },

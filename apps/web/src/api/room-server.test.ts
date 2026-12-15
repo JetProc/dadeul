@@ -7,8 +7,10 @@ const message = (room_id: string, text: string): ChatMessage => ({
   id: `m-${text}`,
   room_id,
   author_kind: 'human',
+  kind: 'chat',
   user_id: 'u1',
   text,
+  mentions: [],
   created_at: '2026-12-15T09:30:00.000Z',
 });
 

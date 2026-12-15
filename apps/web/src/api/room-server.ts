@@ -34,7 +34,13 @@ export interface RoomServerClient {
     page?: { before?: string; limit?: number },
   ): Promise<MessageHistoryPage>;
   /** Post over the socket; resolves with the stored message once the server has it. */
-  sendMessage(input: { roomId: string; text: string; clientId?: string }): Promise<ChatMessage>;
+  sendMessage(input: {
+    roomId: string;
+    text: string;
+    /** User ids of room members to mention. */
+    mentions?: string[];
+    clientId?: string;
+  }): Promise<ChatMessage>;
   /** Every new message in `roomId`, including the caller's own. Returns an unsubscribe function. */
   subscribeToRoom(roomId: string, onMessage: (message: ChatMessage) => void): () => void;
 }
@@ -61,10 +67,15 @@ export function createRoomServerClient(socket: () => Socket = getChatSocket): Ro
       return apiFetch(`/rooms/${encodeURIComponent(roomId)}/messages${query}`);
     },
 
-    async sendMessage({ roomId, text, clientId }) {
+    async sendMessage({ roomId, text, mentions, clientId }) {
       const ack: ChatAck<ChatMessage> = await socket()
         .timeout(10_000)
-        .emitWithAck(ChatEvent.MessageSend, { room_id: roomId, text, client_id: clientId });
+        .emitWithAck(ChatEvent.MessageSend, {
+          room_id: roomId,
+          text,
+          mentions,
+          client_id: clientId,
+        });
       if (!ack.ok) throw new ChatError(ack.error.code, ack.error.message);
       return ack.data;
     },

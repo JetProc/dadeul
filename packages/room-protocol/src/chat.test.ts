@@ -10,6 +10,14 @@ describe('chat schemas', () => {
     );
   });
 
+  it('defaults and bounds mentions', () => {
+    expect(SendMessageInput.parse({ room_id: 'r1', text: 'a' }).mentions).toEqual([]);
+    const many = Array.from({ length: 21 }, (_, i) => `u${i}`);
+    expect(SendMessageInput.safeParse({ room_id: 'r1', text: 'a', mentions: many }).success).toBe(
+      false,
+    );
+  });
+
   it('requires a room name', () => {
     expect(CreateRoomInput.safeParse({ name: ' ' }).success).toBe(false);
     expect(CreateRoomInput.parse({ name: ' 금요일 저녁 ' }).name).toBe('금요일 저녁');
@@ -26,6 +34,8 @@ describe('chat schemas', () => {
       id: 'm1',
       room_id: 'r1',
       user_id: 'u1',
+      kind: 'chat',
+      mentions: [],
       text: 'hi',
       created_at: '2026-12-15T09:30:00.000Z',
     };

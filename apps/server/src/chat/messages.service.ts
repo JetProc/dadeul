@@ -1,4 +1,9 @@
-import type { AuthorKind, ChatMessage, MessageHistoryPage } from '@dadeul/room-protocol';
+import type {
+  AuthorKind,
+  ChatMessage,
+  MessageHistoryPage,
+  MessageKind,
+} from '@dadeul/room-protocol';
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toChatMessage } from './chat-room.js';
@@ -10,7 +15,11 @@ export interface OutgoingMessage {
   /** Human owner the message is attributed to; null for system messages. */
   userId: string | null;
   authorKind: AuthorKind;
+  /** Defaults to `chat`. */
+  kind?: MessageKind;
   text: string;
+  /** Mentioned ids, already checked by the caller. */
+  mentions?: string[];
   /** Sender's optimistic-update id, echoed back on the broadcast. */
   clientId?: string;
 }
@@ -33,7 +42,9 @@ export class MessagesService {
         roomId: outgoing.roomId,
         userId: outgoing.userId,
         authorKind: outgoing.authorKind,
+        kind: outgoing.kind ?? 'chat',
         text: outgoing.text,
+        mentions: outgoing.mentions ?? [],
       },
     });
     const message = toChatMessage(stored, outgoing.clientId);

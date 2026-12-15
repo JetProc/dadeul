@@ -107,6 +107,15 @@ model RoomMember {
   @@map("room_members")
 }
 
+/// What a message is, for the visibility scope filter in packages/privacy-guard.
+enum MessageKind {
+  chat
+  request
+  vote
+  confirmation
+  system
+}
+
 enum MessageAuthorKind {
   human
   proxy
@@ -121,7 +130,10 @@ model Message {
   userId     String?           @map("user_id")
   /// Who actually spoke: the person, their proxy, their real agent, or the server.
   authorKind MessageAuthorKind @map("author_kind")
+  kind       MessageKind       @default(chat)
   text       String
+  /// User (and later agent) ids this message mentions.
+  mentions   String[]          @default([])
   createdAt  DateTime          @default(now()) @map("created_at")
   room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)

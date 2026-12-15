@@ -9,8 +9,10 @@ export function toChatMessage(message: Message, clientId?: string): ChatMessage 
     id: message.id,
     room_id: message.roomId,
     author_kind: message.authorKind,
+    kind: message.kind,
     user_id: message.userId,
     text: message.text,
+    mentions: message.mentions,
     created_at: message.createdAt.toISOString(),
     ...(clientId ? { client_id: clientId } : {}),
   };
