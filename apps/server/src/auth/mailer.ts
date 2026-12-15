@@ -1,4 +1,4 @@
-import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, HttpStatus, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { createTransport } from 'nodemailer';
 
 export const MAILER = Symbol('MAILER');
@@ -27,6 +27,7 @@ function signInText({ code, expiresInMinutes }: SignInCodeMail): string {
 /** SMTP delivery through nodemailer. `SMTP_URL` e.g. `smtps://user:pass@smtp.example.com`. */
 export class SmtpMailer implements Mailer {
   private readonly transport;
+  private readonly logger = new Logger('Mailer');
 
   constructor(
     smtpUrl: string,
@@ -36,13 +37,44 @@ export class SmtpMailer implements Mailer {
   }
 
   async sendSignInCode(mail: SignInCodeMail): Promise<void> {
-    await this.transport.sendMail({
-      from: this.from,
-      to: mail.to,
-      subject: `다들 로그인 코드 ${mail.code}`,
-      text: signInText(mail),
-    });
+    try {
+      await this.transport.sendMail({
+        from: this.from,
+        to: mail.to,
+        subject: `다들 로그인 코드 ${mail.code}`,
+        text: signInText(mail),
+      });
+    } catch (error) {
+      // Transport errors carry the recipient, the server reply and the message, so log only
+      // allowlisted fields. An HttpException skips Nest's raw error dump and keeps the same
+      // 500 response as an unhandled error.
+      this.logger.error(mailFailureLog(error));
+      throw new HttpException(
+        { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, message: 'Internal server error' },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
+}
+
+/**
+ * One structured log line for a failed send, with only allowlisted fields: the transport error
+ * code (e.g. `EENVELOPE`), the SMTP reply code and the SMTP command. Each value must match a
+ * strict format, so addresses, codes, tokens and message text never reach the log.
+ */
+export function mailFailureLog(error: unknown): string {
+  const e = (typeof error === 'object' && error !== null ? error : {}) as Record<string, unknown>;
+  const pick = (value: unknown, format: RegExp): string | undefined =>
+    typeof value === 'string' && format.test(value) ? value : undefined;
+  return JSON.stringify({
+    event: 'mail.send_failed',
+    code: pick(e.code, /^[A-Z][A-Z_]{0,31}$/),
+    responseCode:
+      typeof e.responseCode === 'number' && Number.isInteger(e.responseCode)
+        ? e.responseCode
+        : undefined,
+    command: pick(e.command, /^[A-Z]{2,8}( [A-Z]{2,4})?$/),
+  });
 }
 
 /**

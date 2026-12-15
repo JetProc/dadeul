@@ -1,8 +1,15 @@
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { SESSION_COOKIE } from '../src/auth/cookies.js';
 import { sha256 } from '../src/auth/crypto.js';
-import { MAX_ATTEMPTS, MAX_CODES_PER_HOUR } from '../src/auth/email-sign-in.service.js';
+import {
+  CODE_TTL_MINUTES,
+  MAX_ATTEMPTS,
+  MAX_CODES_PER_HOUR,
+} from '../src/auth/email-sign-in.service.js';
+import { SmtpMailer } from '../src/auth/mailer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { type FakeSmtp, startRejectingSmtp } from './fake-smtp.js';
 import {
   connectSocket,
   createTestApp,
@@ -60,6 +67,40 @@ describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
     const { token, userId } = await signIn(t);
     const me = await http().get('/auth/me').set('Authorization', `Bearer ${token}`).expect(200);
     expect(me.body.id).toBe(userId);
+  });
+
+  it('accepts a code for ten minutes and not after it expires', async () => {
+    const prisma = t.app.get(PrismaService);
+    const email = uniqueEmail('ttl');
+    const latest = () =>
+      prisma.emailChallenge.findFirstOrThrow({ where: { email }, orderBy: { createdAt: 'desc' } });
+
+    await http().post('/auth/email/start').send({ email }).expect(204);
+    const first = await latest();
+    expect(first.expiresAt.getTime() - first.createdAt.getTime()).toBe(
+      CODE_TTL_MINUTES * 60 * 1000,
+    );
+    // Still valid just before the deadline.
+    await prisma.emailChallenge.update({
+      where: { id: first.id },
+      data: { expiresAt: new Date(Date.now() + 2000) },
+    });
+    await http()
+      .post('/auth/email/verify')
+      .send({ email, code: t.outbox.latestCode(email) })
+      .expect(200);
+
+    // Rejected once the deadline has passed, even with the right code.
+    await http().post('/auth/email/start').send({ email }).expect(204);
+    const second = await latest();
+    await prisma.emailChallenge.update({
+      where: { id: second.id },
+      data: { expiresAt: new Date(Date.now() - 1) },
+    });
+    await http()
+      .post('/auth/email/verify')
+      .send({ email, code: t.outbox.latestCode(email) })
+      .expect(401);
   });
 
   it('accepts a code only once', async () => {
@@ -189,5 +230,51 @@ describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
     await http().get('/auth/me').set('Authorization', `Bearer ${exchange.body.token}`).expect(200);
     // Single use.
     await http().post('/auth/native/exchange').send({ code, codeVerifier: verifier }).expect(401);
+  });
+});
+
+describe.skipIf(!hasDatabase)('sign-in email failures (e2e, database)', () => {
+  let t: TestApp;
+  let smtp: FakeSmtp;
+
+  beforeAll(async () => {
+    smtp = await startRejectingSmtp();
+    t = await createTestApp(new SmtpMailer(smtp.url, 'dadeul <no-reply@localhost>'));
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+    await smtp.close();
+  });
+
+  it('keeps the 500 response and logs no address, code or raw error', async () => {
+    const lines: string[] = [];
+    const record = (...args: unknown[]) => {
+      lines.push(
+        args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack}` : String(a))).join(' '),
+      );
+    };
+    const spies = (['log', 'error', 'warn', 'fatal'] as const).flatMap((level) => [
+      vi.spyOn(Logger.prototype, level).mockImplementation(record),
+      vi.spyOn(Logger, level).mockImplementation(record),
+    ]);
+    const email = uniqueEmail('smtp-fail');
+    try {
+      const res = await request(t.app.getHttpServer())
+        .post('/auth/email/start')
+        .send({ email })
+        .expect(500);
+      expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+
+    const logs = lines.join('\n');
+    expect(lines.map((line) => JSON.parse(line.slice(line.indexOf('{'))))).toEqual([
+      { event: 'mail.send_failed', code: 'EENVELOPE', responseCode: 550, command: 'RCPT TO' },
+    ]);
+    expect(logs).not.toContain(email);
+    expect(logs).not.toContain('user unknown');
+    expect(logs).not.toMatch(/\d{6}/);
   });
 });
