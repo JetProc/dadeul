@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm blocks dependency install scripts by default; allow only the ones we need.
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
