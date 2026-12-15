@@ -10,8 +10,10 @@ Implemented so far:
 - `coarsenCard(card, levels)`: splits a delegation card into a public part (what the proxy may
   say) and a private part (server-side computation only).
 - `isCardExpired(card, now)`.
+- `findPhoneNumbers(text)`: finds Korean (mobile, landline, +82) and international phone numbers
+  for the output filter, without flagging dates, times, prices or counts.
 
-Not yet: output filter (rule 3), external action approval (rule 4), conversation order (rule 5).
+Not yet: the rest of the output filter (rule 3), external action approval (rule 4), conversation order (rule 5).
 See the M1 issues.
 
 License: AGPL-3.0 (repository root).
