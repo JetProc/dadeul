@@ -60,13 +60,36 @@ specify check
 | `/speckit-implement`             | 구현 PR에서만 코드 작성                            |
 
 명세의 `[NEEDS CLARIFICATION]`은 계획 전에 `/speckit-clarify`로 해소합니다. 미해결 표식은 명세 PR에 남기지 않습니다.
-생성한 Markdown은 필요에 따라 직접 수정하고 커밋합니다. 기본 명령이 테스트를 선택 사항으로 안내하더라도
-명세에 수용 시나리오별 자동 테스트를 명시하고 작업에 연결합니다. 근거가 없으면 미완료로 둡니다.
+생성한 Markdown은 필요에 따라 직접 수정하고 커밋합니다. 별도 요청 없이도 수용 시나리오마다 ID와 테스트 경로, 기대 결과가 있는 자동 테스트 작업을 만듭니다.
+명세와 대조하고 근거가 없으면 미완료로 둡니다. 이 규칙을 위해 Claude Code의
+`.claude/skills/speckit-tasks/SKILL.md`를 조정했습니다. 업그레이드 시 이 변경을 보존하고 다른 에이전트에서도 같은 규칙을 적용합니다.
 
 Copilot, Codex, Gemini, Cursor 등은 `specify integration list`로 확인하고 `specify integration install <key>`로 로컬 설치한 뒤 해당 명령 문법으로 같은 절차를 따릅니다.
 공용 통합을 추가하는 PR 외에는 생성된 명령 디렉터리와 `.specify/integration.json`, `.specify/integrations/` 변경을 커밋하지 않습니다.
 에이전트 없이 작성할 때는 `.specify/templates/overrides/`의 한국어 명세·계획·작업 템플릿을 복사합니다.
 이 파일들이 기본 템플릿보다 우선합니다. 업그레이드를 위해 생성된 기본 파일은 그대로 둡니다.
+
+### 구현 전 명세 경로 확인
+
+새 작업공간에는 로컬 파일 `.specify/feature.json`이 없고 기존 작업공간에는 이전 명세가 남아 있을 수 있습니다.
+브랜치 이름만으로 선택되지 않습니다. 저장소 루트에서 예시 경로를 **병합된 대상 명세 디렉터리**로 바꾸고 실행합니다.
+
+```sh
+export SPECIFY_FEATURE_DIRECTORY="$PWD/specs/009-vote-card"
+export SPECIFY_FEATURE="${SPECIFY_FEATURE_DIRECTORY##*/}"
+export SPECIFY_FEATURE_NO_PERSIST=1
+bash .specify/scripts/bash/check-prerequisites.sh --json --require-spec --require-tasks --include-tasks
+```
+
+검사가 성공하고 출력의 `FEATURE_DIR`이 병합된 명세의 절대 경로와 일치하는지 확인합니다.
+다르거나 파일이 빠졌으면 구현을 중단하고 경로와 체크아웃을 바로잡습니다.
+같은 셸에서 에이전트를 시작해 `/speckit-implement`를 실행합니다. 이미 실행 중인 에이전트에는 위 환경 변수가 자동 전달되지 않으므로
+각 명령에 같은 값을 지정하고 구현 명령의 첫 검사에서도 실제 경로를 대조합니다.
+`SPECIFY_FEATURE_NO_PERSIST=1`은 기존 로컬 선택을 보존합니다. 작업이 끝나면 아래처럼 해제합니다.
+
+```sh
+unset SPECIFY_FEATURE_DIRECTORY SPECIFY_FEATURE SPECIFY_FEATURE_NO_PERSIST
+```
 
 ### 명세를 생략할 수 있는 경우
 
