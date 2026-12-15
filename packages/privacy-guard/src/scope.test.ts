@@ -101,6 +101,37 @@ describe('resolveScope', () => {
 describe('changeScope', () => {
   const allowed = { fullRoomForbidden: false };
 
+  it.each([
+    ' ',
+    '0',
+    '2026-01-01',
+    '2026-01-01T12:00:00',
+    '2026-02-29T12:00:00Z',
+    '2026-01-01T24:00:00Z',
+    '2026-01-01T12:00:00+09:60',
+  ])('rejects invalid consent %j throughout', (value) => {
+    expect(changeScope(settings(), 'full_room', allowed, value)).toEqual({
+      ok: false,
+      reason: 'consent_required',
+    });
+    const raw = settings({ scope: 'full_room', fullRoomConsentAt: value });
+    const parsed = parseRoomPrivacySettings(raw);
+    expect(parsed).toEqual(settings());
+    for (const input of [raw, parsed]) {
+      const scope = resolveScope(input, allowed);
+      expect(scope).toBe('schedule_signals');
+      expect(filterForScope(room, scope, owner).map((m) => m.id)).not.toContain('chat');
+    }
+  });
+
+  it.each([consentAt, '2024-02-29T23:59:59.123Z'])('round trips consent %s', (value) => {
+    const change = changeScope(settings(), 'full_room', allowed, value);
+    if (!change.ok) throw new Error(change.reason);
+    const parsed = parseRoomPrivacySettings(JSON.parse(JSON.stringify(change.settings)));
+    expect(parsed).toEqual(change.settings);
+    expect(resolveScope(parsed, allowed)).toBe('full_room');
+  });
+
   it('turning on full_room needs consent and notifies every member', () => {
     expect(changeScope(settings(), 'full_room', allowed)).toEqual({
       ok: false,

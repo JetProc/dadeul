@@ -96,6 +96,19 @@ export const DEFAULT_ROOM_PRIVACY_SETTINGS: Readonly<RoomPrivacySettings> = Obje
   fullRoomConsentAt: null,
 });
 
+// Require a timezone and reject calendar overflow that Date.parse silently normalizes.
+function isConsentTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const date = value.slice(0, 10);
+  if (
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(
+      value,
+    )
+  )
+    return false;
+  return Number.isFinite(Date.parse(value)) && new Date(date).toISOString().startsWith(date);
+}
+
 /**
  * The scope that actually applies. `full_room` without consent, or in a room whose owner forbids
  * it, falls back to the default (`schedule_signals`). The room owner's ban always wins.
@@ -105,7 +118,8 @@ export function resolveScope(
   policy: RoomScopePolicy,
 ): VisibilityScope {
   if (settings.scope !== 'full_room') return settings.scope;
-  if (policy.fullRoomForbidden || !settings.fullRoomConsentAt) return DEFAULT_VISIBILITY_SCOPE;
+  if (policy.fullRoomForbidden || !isConsentTimestamp(settings.fullRoomConsentAt))
+    return DEFAULT_VISIBILITY_SCOPE;
   return 'full_room';
 }
 
@@ -142,7 +156,7 @@ export function changeScope(
     };
   }
   if (policy.fullRoomForbidden) return { ok: false, reason: 'full_room_forbidden' };
-  if (!consentAt) return { ok: false, reason: 'consent_required' };
+  if (!isConsentTimestamp(consentAt)) return { ok: false, reason: 'consent_required' };
   const wasOn = resolveScope(current, policy) === 'full_room';
   return {
     ok: true,
@@ -173,10 +187,7 @@ export function parseRoomPrivacySettings(input: unknown): RoomPrivacySettings {
     budget: pick(BudgetDisclosure, levelsIn.budget, DEFAULT_DISCLOSURE_LEVELS.budget),
     food: pick(FoodDisclosure, levelsIn.food, DEFAULT_DISCLOSURE_LEVELS.food),
   };
-  const consent =
-    typeof obj.fullRoomConsentAt === 'string' && !Number.isNaN(Date.parse(obj.fullRoomConsentAt))
-      ? obj.fullRoomConsentAt
-      : null;
+  const consent = isConsentTimestamp(obj.fullRoomConsentAt) ? obj.fullRoomConsentAt : null;
   let scope = pick(VisibilityScope, obj.scope, DEFAULT_VISIBILITY_SCOPE);
   if (scope === 'full_room' && !consent) scope = DEFAULT_VISIBILITY_SCOPE;
   return { levels, scope, fullRoomConsentAt: scope === 'full_room' ? consent : null };
