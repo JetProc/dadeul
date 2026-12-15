@@ -96,22 +96,28 @@ everyone. Without any agent, copy the templates from `.specify/templates/` and f
 
 ### When a spec can be skipped
 
-Open a normal pull request without a spec if **all** of these hold:
+Every feature or behavior change needs a spec, whatever its size. Only these may skip one:
 
-- It does not change user-visible behavior, except to fix a bug so the code does what an existing
-  spec, the docs or the obvious intent already say.
-- It does not touch what an agent or member can see or say: no change to `packages/privacy-guard`
-  behavior, disclosure levels, visibility scope, the output filter or approval of external actions.
-  A privacy-guard bug fix that only makes a rule stricter (it now blocks something it should have
-  blocked) is allowed, with tests.
-- It does not change a public contract: `packages/room-protocol`, `packages/agent-sdk`,
-  `packages/native-bridge` wire format, REST or socket events, or the database schema.
-- It adds no runtime dependency, and it stays small (as a guide, under about 200 changed lines
-  outside lockfiles and tests).
+- Typo and docs fixes that do not change documented behavior.
+- Dependency bumps with no public API or behavior change.
+- CI and tooling configuration.
+- Pure refactors with no behavior change: tests unchanged and green.
+- Bug fixes that restore behavior an existing merged spec already describes. The pull request must
+  link that spec and the requirement it restores (for example
+  `specs/004-disclosure-visibility/spec.md` FR-003).
 
-Typical examples: typos and docs, dependency bumps, CI and tooling, refactors and tests that keep
-behavior, and small bug fixes. If you are unsure, ask in the issue; the maintainer may ask for a spec
-during review.
+Everything else needs a spec, including any new dependency and any change to
+`packages/privacy-guard`. If you are unsure, ask in the issue.
+
+### Spec Kit files in this repo
+
+- `.specify/memory/constitution.md`: the project rules. Change it only in a dedicated pull request
+  approved by the owner (see its Governance section).
+- `.specify/templates/overrides/`: dadeul's versions of the spec and plan templates (a mandatory
+  Privacy Impact section and the Constitution Check table). Spec Kit uses them ahead of the core
+  templates in `.specify/templates/`, which are left as generated so `specify` upgrades stay clean.
+- Backfilled specs (written after the code, for work that predates Spec Kit) say so in their
+  **Status** line and list remaining work in `tasks.md`.
 
 ## Fork and pull request flow
 
