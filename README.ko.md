@@ -70,7 +70,7 @@ pnpm --filter @dadeul/web dev            # http://localhost:5173
 로컬 데이터베이스와 서버를 함께 실행하려면 다음 순서로 진행하세요.
 
 ```sh
-docker compose up -d                     # localhost:5432에서 PostgreSQL 17 실행
+docker compose up -d                     # 127.0.0.1:5432에서 PostgreSQL 17 실행
 cp apps/server/.env.example apps/server/.env
 pnpm --filter @dadeul/server db:deploy   # 마이그레이션 적용
 pnpm --filter @dadeul/server dev         # http://localhost:3000/health

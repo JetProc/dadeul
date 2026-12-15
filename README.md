@@ -87,7 +87,7 @@ pnpm --filter @dadeul/web dev            # http://localhost:5173
 Run the server with a local database:
 
 ```sh
-docker compose up -d                     # PostgreSQL 17 on localhost:5432
+docker compose up -d                     # PostgreSQL 17 on 127.0.0.1:5432
 cp apps/server/.env.example apps/server/.env
 pnpm --filter @dadeul/server db:deploy   # apply migrations
 pnpm --filter @dadeul/server dev         # http://localhost:3000/health
