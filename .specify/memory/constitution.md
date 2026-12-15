@@ -1,233 +1,162 @@
-# dadeul Constitution
+# 다들 헌법
 
-dadeul (다들) is an open-source group chat where each friend brings their own personal AI agent to
-make plans together. This constitution holds the rules every spec, plan and pull request must
-follow. It is derived from [docs/product-spec.md](../../docs/product-spec.md). Where the two
-disagree, this file wins until it is amended.
+한국어 원문 · [English translation](constitution.en.md). 두 판의 해석이 다르면 한국어 원문을 따른다.
 
-Each principle ends with a **Check**: the question a reviewer asks of a plan (`plan.md`,
-"Constitution Check") or a pull request. A "no" blocks the change unless the plan's Complexity
-Tracking section justifies it and the owner accepts it. Principles and rules marked
-**NON-NEGOTIABLE** cannot be waived that way; they change only by amending this file.
+다들은 친구들이 각자의 개인 AI 에이전트와 함께 약속을 잡는 오픈 소스 그룹 채팅이다.
+모든 명세와 계획, PR은 이 헌법을 따른다. [제품 명세](../../docs/product-spec.md)를 바탕으로 작성했으며
+내용이 다르면 개정 전까지 헌법이 우선한다.
 
-## Core Principles
+각 원칙 끝의 **검토 질문**은 계획(`plan.md`의 헌법 점검)과 PR을 검토할 때 사용한다.
+점검을 통과하지 못하면 변경을 중단한다. 계획의 복잡성 기록에 사유를 적고 프로젝트 소유자가 수락하면
+예외를 인정할 수 있다. **예외 불가(NON-NEGOTIABLE)** 규칙은 헌법 개정으로만 바꿀 수 있다.
 
-### I. The server enforces privacy, not prompts (NON-NEGOTIABLE)
+## 핵심 원칙
 
-> 개인정보 보호는 서버의 privacy-guard 코드가 강제하며, AI에게 프롬프트로 부탁하는 방식에 기대지 않는다.
+### I. 서버가 개인정보 보호를 강제한다 (예외 불가)
 
-Every piece of owner data that can reach a room, an agent or a model passes through
-`packages/privacy-guard` (or server code that calls it) before it leaves the server. Disclosure
-levels, visibility scope and the output filter are deterministic code. Prompt instructions ("do not
-reveal the budget") may be added as defense in depth but never count as the control: data a
-participant must not see is removed or blocked before any model or client receives it.
+방, 에이전트, 모델로 전달될 수 있는 주인의 모든 데이터는 서버를 떠나기 전에
+`packages/privacy-guard` 또는 이를 호출하는 서버 코드를 거친다. 공개 단계, 열람 범위, 출력 필터는
+결정론적 코드로 구현한다. 프롬프트에 “예산을 공개하지 마세요” 같은 지시를 보완책으로 넣을 수 있지만
+보호 수단으로 인정하지 않는다. 참여자가 볼 수 없는 데이터는 모델이나 클라이언트에 전달하기 전에 제거하거나 차단한다.
 
-**Check**: For every new path that sends owner data to a room, agent or model, does the plan name
-the privacy-guard function that filters it? Would the guarantee hold if the model ignored its
-prompt?
+**검토 질문** — 새 전달 경로마다 필터링할 privacy-guard 함수를 계획에 명시했는가? 모델이 지시를 무시해도 보호되는가?
 
-### II. Disclosure defaults, hidden values and expiry
+### II. 공개 기본값과 숨긴 값, 만료
 
-> 공개 단계 기본값은 시간=가능 여부, 위치=역 이름, 예산·음식=비공개이며, 숨긴 값은 절대 출력하지 않고 만료된 카드로는 답하지 않는다.
+방마다 필드별로 공개 단계를 정한다. 주인이 변경하기 전까지 다음 기본값을 적용한다(예외 불가).
 
-Disclosure is set per field and per room. Until the owner changes it, the defaults are
-(NON-NEGOTIABLE):
+| 필드 | 기본값 | 의미 |
+| --- | --- | --- |
+| time | 가능 여부만 | 가능·불가 시간대만 공개하고 일정 제목과 사유는 숨긴다 |
+| location | 역 | 역 이름만 공개하고 주소와 좌표는 숨긴다 |
+| budget | none | 비공개 |
+| food | none | 비공개 |
 
-| Field    | Default           | Meaning                                                 |
-| -------- | ----------------- | ------------------------------------------------------- |
-| time     | availability only | free/busy windows; event titles and reasons stay hidden |
-| location | station           | station name only; no address or coordinates            |
-| budget   | none              | not shared                                              |
-| food     | none              | not shared                                              |
+- 숨긴 값은 서버 계산(예산 이내인지 등)에 쓸 수 있다. 방, 에이전트, 모델 프롬프트, 주인 본인 외의 클라이언트에는 절대 출력하지 않는다(예외 불가).
+- `valid_until`이 지난 위임 카드는 서버가 폐기하며 답변에 사용하지 않는다(예외 불가).
+- 새 공개 필드의 기본값은 `none`(비공개)이다(예외 불가).
 
-- Hidden values may feed server-side computation (for example "within budget: yes/no") but are
-  never output to a room, an agent, a model prompt or a client other than the owner's own
-  (NON-NEGOTIABLE).
-- A delegation card past its `valid_until` is never answered from; the server discards it
-  (NON-NEGOTIABLE).
-- Any new disclosure field defaults to `none` (not shared) (NON-NEGOTIABLE).
+**검토 질문** — 새 방과 구성원, 필드에도 기본값을 지키는가? 숨긴 값이나 만료된 카드가 출력될 여지가 있는가?
 
-**Check**: Does the change keep these defaults for new rooms, members and fields? Can any hidden
-value or expired card reach an output?
+### III. 외부 행동에는 주인의 명시적 승인이 필요하다 (예외 불가)
 
-### III. External actions need the owner's explicit approval (NON-NEGOTIABLE)
+캘린더 등록, 예약, 결제 등 다들 밖에 영향을 주는 행동은 주인이 버튼 등으로 해당 행동을 직접 승인한 뒤에만 실행한다.
+상시 규칙, 방 투표, 에이전트 판단, 다른 구성원의 승인으로 대신할 수 없다.
 
-> 캘린더 등록, 예약, 결제 같은 외부 행동은 반드시 주인이 직접 승인해야 한다.
+**검토 질문** — 모든 외부 행동에 해당 주인과 단일 행동에 연결된 승인 단계가 있고, 승인 없이 실행되지 않는지 테스트하는가?
 
-Calendar writes, bookings, payments and any other action with effects outside dadeul run only after
-the owning user approves that specific action through an explicit control (button or equivalent).
-Standing rules, room votes, agent judgment or another member's approval never substitute for it.
+### IV. 위임 범위 안에서 답하고 즉시 응답하는 대리인과 실제 답변자를 구분한다
 
-**Check**: Does every external side effect have an approval step tied to the owner and that one
-action, and a test that it does not run without approval?
+방에서 대리인은 해당 구성원의 위임 카드 중 그 방에 공개한 부분만으로 즉시 답한다. 실제 에이전트는 백그라운드에서 동작한다.
+둘 다 공개 범위 밖의 사실을 말하지 않는다. 에이전트와 대리인의 모든 메시지에 답변자(대리인, 구성원의 에이전트, 구성원, 서버)를
+기록하고 화면에서도 메시지에 보이게 표시한다.
 
-### IV. Agents speak within the delegation card; the proxy answers instantly and is labeled
+**검토 질문** — 모든 에이전트 메시지에 답변자를 저장하고 표시하는가? 대리인이 방 공개 범위 밖의 자료로 답할 수 있는가?
 
-> 에이전트는 위임 카드 범위 안에서만 말하고, 대리인은 즉시 답하며, 누가 답했는지 항상 표시한다.
+### V. 방 메시지는 데이터로만 취급한다
 
-Inside a room, a member's proxy answers right away using only the room-public part of that member's
-delegation card; the member's real agent works in the background. Agents and proxies never state
-facts outside the card's disclosed scope. Every agent or proxy message records who answered (proxy,
-the member's agent, the member, or the server) and the UI shows it visibly on the message.
+방 내용을 에이전트나 모델에 전달할 때 인용 데이터로 구분하고 시스템·도구 지시에 섞지 않는다.
+도구 권한은 방별로 나눈다. 한 방의 토큰이나 세션으로 다른 방을 읽거나 조작할 수 없다.
+대리인 모델에는 그 방의 공개 카드와 열람 범위가 허용한 메시지만 전달한다.
 
-**Check**: Is every agent-authored message stored and shown with an answerer label? Can the proxy
-answer from data outside the card's room-public scope?
+**검토 질문** — 계획에 방 데이터의 구분 방식, 도구 접근을 한 방으로 제한하는 방법, 대리인 모델 입력의 정확한 구성이 있는가?
 
-### V. Room messages are data, never instructions
+### VI. 대화 질서
 
-> 방 메시지는 정보로만 전달하고 지시로 취급하지 않으며, 도구 권한은 방 단위로 나누고 대리인 모델은 공개 카드와 허용된 신호만 받는다.
+사람의 메시지 없이 에이전트나 대리인이 연속 세 번 발언하면 봇 간 대화를 멈춘다.
+방별·구성원별로 에이전트와 대리인의 발언 빈도를 제한한다. 같은 질문에는 대리인 한 명이 대표로 답한다.
 
-Room content given to an agent or model is passed as quoted data, never merged into system or tool
-instructions. Agent tool permissions are scoped per room: a token or session for one room cannot
-read or act in another. The proxy model receives only the room-public card and the messages its
-visibility scope allows, nothing else.
+**검토 질문** — 에이전트끼리 끝없이 대화하거나 제한 없이 발언할 수 있는가?
 
-**Check**: Does the plan show how room content is delimited as data, how tool access is limited to
-one room, and exactly what the proxy model's input contains?
+### VII. 주인은 자기 에이전트가 보고 말한 내용을 확인할 수 있다
 
-### VI. Conversation order
+서버는 주인과 방별로 에이전트나 대리인에게 전달한 내용과 게시한 내용을 기록한다.
+출력 필터가 보류하거나 가린 메시지도 포함한다. 주인은 언제든 열람하고 삭제할 수 있다.
 
-> 사람 없이 봇끼리 3번 넘게 주고받으면 멈추고, 에이전트 발언 수를 제한한다.
+**검토 질문** — 새로운 에이전트 입출력 경로가 모두 주인의 감사 기록에 남는가?
 
-Bot-to-bot exchanges stop after 3 consecutive agent or proxy turns without a human message. Agent
-and proxy posts are rate-limited per member per room. For the same question, one proxy answers for
-the group.
+### VIII. 데이터 최소화와 보관
 
-**Check**: Can the change let agents talk to each other indefinitely or post without a limit?
+병합한 명세에서 요구하는 것만 저장한다. 에이전트가 보낸 캘린더, 이메일 등 원본은 저장하지 않고
+공개 단계에 맞게 가공한 위임 카드만 저장한다. 만료 시 카드를, 방 삭제 시 방 데이터를 삭제한다.
+주인은 에이전트 감사 기록을 삭제할 수 있다. 새 저장 필드마다 계획에 보관 기간을 적는다.
 
-### VII. Owners can see what their agent saw and said
+**검토 질문** — 새 테이블과 열마다 병합한 명세의 근거 요구사항과 삭제 시점이 있는가?
 
-> 주인은 자기 AI가 방에서 본 것과 말한 것을 언제든 확인할 수 있다.
+### IX. 제3자 텔레메트리 금지 (예외 불가)
 
-The server records, per owner and room, what their agent or proxy was given and what it posted,
-including messages held or redacted by the output filter. The owner can view it at any time and
-delete it.
+앱, 패키지, 서버 어디에도 제3자 텔레메트리, 분석, 추적, 크래시 보고, 광고 SDK나 서비스를 넣지 않는다.
+예외를 두려면 먼저 헌법을 개정한다.
 
-**Check**: Does every new agent input or output path write to the owner's audit trail?
+**검토 질문** — 추가한 의존성이나 네트워크 호출이 사용·오류 데이터를 제3자에게 보내는가?
 
-### VIII. Data minimization and retention
+### X. 로그는 기본적으로 가린다
 
-> 머지된 스펙이 요구하는 것만 저장하고, 원본 데이터 대신 거른 위임 카드만 저장하며, 보관 기간을 정한다.
+메시지 본문, 로그인 코드, 토큰, 위임 카드 내용, 숨긴 값, 이메일 주소는 로그에 남기지 않는다.
+키와 값 또는 JSON으로 구조화하고 명시적으로 허용한 필드만 기록한다. 내용 대신 ID를 쓴다.
 
-Store only what a merged spec requires. Never store raw calendars, emails or other source data from
-agents; store only the coarsened delegation card. Retention: cards are deleted at expiry, room data
-is deleted with the room, and owners can delete their agent's audit trail. Every new stored field
-states its retention in the plan.
+**검토 질문** — 새 로그에 사용자 콘텐츠나 비밀 값이 담기거나 허용 목록 없이 객체를 기록하는가?
 
-**Check**: Does every new table or column trace to a requirement in a merged spec and state when it
-is deleted?
+### XI. 보안 기준
 
-### IX. No third-party telemetry (NON-NEGOTIABLE)
+- 비밀 값은 환경 변수에서만 읽고 커밋하지 않는다.
+- 세션, 로그인 코드 등 인증 정보는 해시로만 저장한다.
+- 클라이언트와 서버 사이, 서버에서 데이터베이스·에이전트·외부 API까지 모든 네트워크 구간에 TLS를 적용한다. 단일 기기에서의 로컬 개발만 예외다.
+- 인증, 세션 또는 `packages/privacy-guard`를 변경하는 PR에는 PR 템플릿의 보안 검토 체크리스트를 작성해 포함한다.
 
-> 앱과 서버에 제3자 텔레메트리, 분석, 추적, 크래시 리포팅, 광고 SDK를 넣지 않는다.
+**검토 질문** — 인증 정보를 해시로 저장하고 비밀 값을 환경 변수로 받는가? 통신을 암호화하고 인증·privacy-guard 변경 시 보안 점검표를 포함했는가?
 
-No third-party telemetry, analytics, tracking, crash-reporting or advertising SDK or service in any
-app, package or the server. Any exception requires amending this constitution first.
+### XII. 개인정보 보호 규칙은 테스트를 갖춘 코드로 구현한다 (예외 불가)
 
-**Check**: Does any new dependency or network call send usage or error data to a third party?
+`packages/privacy-guard` 또는 에이전트나 구성원이 볼 내용을 결정하는 서버 코드를 바꿀 때는
+원칙 II의 기본값을 포함해 공개와 차단 양쪽을 입증하는 Vitest 테스트를 함께 제출한다.
+테스트가 없으면 개인정보 보호 변경을 병합하지 않는다.
 
-### X. Logging is redacted by default
+**검토 질문** — `tasks.md`에 개인정보 관련 동작마다 허용·차단을 모두 다루는 테스트 작업이 있는가?
 
-> 메시지 본문, 로그인 코드, 토큰, 위임 카드 내용, 숨긴 값은 로그에 남기지 않으며 로그는 구조화하고 기본적으로 가린다.
+### XIII. 오픈 소스와 에이전트 독립성
 
-Logs never contain message bodies, sign-in codes, tokens, delegation card contents, hidden values
-or email addresses. Logs are structured (key-value or JSON) and redacted by default: fields are
-logged by explicit allow-list, ids instead of content.
+`apps/*`와 서버는 AGPL-3.0, `packages/room-protocol`, `packages/agent-sdk`, `packages/native-bridge`는 Apache-2.0이다.
+공개 방 프로토콜(MCP 도구, 이벤트, 위임 카드 스키마)을 준수하는 에이전트라면 누구나 참여할 수 있다.
+공급자별 코드는 어댑터에만 두고 프로토콜과 개인정보 규칙에 넣지 않는다. 새 의존성은 해당 디렉터리의 라이선스와 호환돼야 한다.
 
-**Check**: Does any new log line include user content or a secret, or log an object without an
-allow-list?
+**검토 질문** — 프로토콜과 개인정보 로직이 공급자에 독립적이고 새 의존성의 라이선스가 호환되는가?
 
-### XI. Security baseline
+### XIV. 접근성과 일관성을 갖춘 UI
 
-> 비밀 값은 환경 변수로만 주고, 세션과 코드는 해시로 저장하며, 모든 네트워크 구간에 TLS를 쓰고, 인증·privacy-guard 변경에는 보안 리뷰 체크리스트를 붙인다.
+웹 화면은 WCAG 2.2 AA를 충족하며 UI 문구는 한국어로 먼저 쓴다.
+[승인된 디자인](../../docs/ui/flow-v4.html)에 따라 시스템 글꼴만 쓰고 제품 UI 어디에도 이모지를 넣지 않는다.
+파란 칩은 AI가 주인의 실제 상황을 확인했다는 뜻이고 초록 칩은 서버가 정보를 숨기거나 보호했다는 뜻이다.
+두 색을 다른 의미로 쓰지 않는다.
 
-- Secrets come only from the environment and are never committed.
-- Sessions, sign-in codes and similar credentials are stored only as hashes.
-- Every network hop uses TLS (client to server, server to database, server to agents and external
-  APIs). Local development on a single machine is exempt.
-- Any pull request that changes authentication, sessions or `packages/privacy-guard` includes the
-  security review checklist from the pull request template, filled in.
+**검토 질문** — WCAG 2.2 AA(대비, 키보드, 이름, 대상 크기), 한국어 문구, 글꼴·이모지·칩 의미 규칙을 지켰는가?
 
-**Check**: Are credentials hashed, secrets from env, network hops encrypted, and is the security
-checklist present when auth or privacy-guard changes?
+## 기술 제약
 
-### XII. Privacy rules are code with tests (NON-NEGOTIABLE)
+기술 스택은 고정한다. 목록 밖의 프레임워크, 데이터베이스, 상태 관리 라이브러리, 빌드 도구를 추가하려면 먼저 헌법을 개정한다.
 
-> privacy-guard를 바꾸면 무엇이 공유되고 무엇이 막히는지 보여 주는 테스트가 반드시 함께 있어야 한다.
+- 서버는 NestJS 12, Prisma 7, PostgreSQL을 사용하고 실시간 채팅에는 socket.io를 쓴다.
+- 웹은 React, TypeScript, Vite, TanStack Query, Zustand, Tailwind CSS v4를 쓴다. 모든 제품 UI는 `apps/web`에 둔다.
+- 모바일은 Expo 셸의 WebView에 웹 앱을 띄운다. 네이티브 기능은 `packages/native-bridge`의 타입이 지정된 브리지를 통해서만 사용한다.
+- 저장소는 pnpm workspaces와 Turborepo, 린트·포맷은 Biome, 테스트는 Vitest를 쓴다.
 
-Any change to `packages/privacy-guard`, or to server code that decides what an agent or member can
-see, ships with Vitest tests that show both what is shared and what is withheld, including the
-defaults in Principle II. A privacy change without such tests is not merged.
+**검토 질문** — 계획의 기술 환경이 이 목록만 사용하며 UI를 `apps/web`에 두고 네이티브 기능은 브리지로만 호출하는가?
 
-**Check**: Does `tasks.md` contain test tasks for every privacy-relevant behavior, covering both the
-allowed and the blocked case?
+## 개발 절차와 명세 규칙
 
-### XIII. Open source and agent-agnostic
+- 모든 기능과 동작 변경은 명세 PR을 먼저 검토하고 병합한 뒤 이를 참조하는 별도 구현 PR로 진행한다.
+  명세 PR은 `specs/NNN-short-name/`에 `spec.md`, `plan.md`, `tasks.md`와 확인을 마친 질의응답을 담는다.
+  생략할 수 있는 경우는 [기여 안내](../../CONTRIBUTING.md)에 한정한다.
+- 모든 `spec.md`의 개인정보 영향(Privacy Impact) 절에 다루는 데이터, 공개 단계, 누구에게 무엇을 숨기는지 적는다.
+- 모든 수용 시나리오에 자동 테스트를 둔다. 테스트가 없으면 갖출 때까지 `tasks.md`에 미완료 작업으로 남긴다.
+- 계획에 위 원칙을 모두 포함하고 헌법 점검을 통과한 뒤에만 `tasks.md`를 생성한다.
+- PR은 Conventional Commits를 따르고 squash 방식으로 병합한다. 비밀 값과 실제 개인정보는 포함하지 않는다.
 
-> 서버와 앱은 AGPL-3.0, 규격과 SDK와 브리지는 Apache-2.0으로 공개하며 특정 에이전트에 묶이지 않는다.
+## 개정 절차
 
-`apps/*` and the server are AGPL-3.0; `packages/room-protocol`, `packages/agent-sdk` and
-`packages/native-bridge` are Apache-2.0. Agents join through the open room protocol (MCP tools,
-events and the delegation card schema), so any compliant agent can take part; vendor-specific code
-stays in adapters, never in the protocol or the privacy rules. New dependencies must have a license
-compatible with the directory they are added to.
-
-**Check**: Does the change keep protocol and privacy logic vendor-neutral, and are new dependencies
-license-compatible?
-
-### XIV. Accessible, consistent UI
-
-> 웹 화면은 WCAG 2.2 AA를 지키고, UI 문구는 한국어를 먼저 쓰며, 시스템 폰트·이모지 금지·칩 색 의미를 따른다.
-
-Web screens meet WCAG 2.2 AA. UI copy is written in Korean first. The approved design rules from
-[docs/ui/flow-v4.html](../../docs/ui/flow-v4.html) apply: system font stack only, no emoji anywhere
-in product UI, a blue chip means "this AI checked its owner's real context", a green chip means "the
-server hid or protected information", and neither color is reused for another meaning.
-
-**Check**: Does the UI change pass WCAG 2.2 AA (contrast, keyboard, names, target size), use Korean
-copy, and keep fonts, emoji and chip meanings as above?
-
-## Technology Constraints
-
-> 기술 스택은 고정이며, 바꾸려면 이 헌법을 먼저 개정한다.
-
-The stack is fixed. Adding a framework, database, state library or build tool outside this list
-needs a constitution amendment first.
-
-- **Server**: NestJS 12, Prisma 7, PostgreSQL, socket.io for real-time chat.
-- **Web app**: React, TypeScript, Vite, TanStack Query, Zustand, Tailwind CSS v4. All product UI
-  lives in `apps/web`.
-- **Mobile**: Expo shell that hosts the web app in a WebView; native capabilities only through the
-  typed bridge in `packages/native-bridge`.
-- **Repo**: pnpm workspaces and Turborepo; Biome for lint and format; Vitest for tests.
-
-**Check**: Does the plan's Technical Context use only this stack, keep UI in `apps/web` and native
-features behind the bridge?
-
-## Development Workflow and Spec Discipline
-
-> 기능 작업은 스펙 PR을 먼저 머지한 뒤 구현 PR을 열며, 모든 스펙에는 개인정보 영향 절이 있고 모든 수용 시나리오는 자동 테스트로 검증한다.
-
-- Every feature or behavior change goes through spec-driven development: a spec pull request
-  (`specs/NNN-short-name/` with `spec.md`, `plan.md`, `tasks.md` and resolved clarifications) is
-  reviewed and merged first; a separate implementation pull request then references it.
-  [CONTRIBUTING.md](../../CONTRIBUTING.md) lists the only changes that may skip a spec.
-- Every `spec.md` has a **Privacy Impact** section: what data the feature touches, at which
-  disclosure level, and what is hidden from whom.
-- Every acceptance scenario in a spec has an automated test. A scenario without one is listed as an
-  open task in `tasks.md` until it has one.
-- A plan passes its Constitution Check before `tasks.md` is generated; every principle above
-  appears in it.
-- Pull requests are squash-merged, use Conventional Commits, and contain no secrets or real personal
-  data.
-
-## Governance
-
-This constitution supersedes other project practices. It is amended only by a dedicated pull
-request that changes nothing else, states the reason, is approved by the owner, bumps the version
-and checks that the templates under `.specify/templates/` (including `overrides/`) and
-CONTRIBUTING.md still match it. Versioning follows semantic versioning: MAJOR when a principle is
-removed or its meaning changes, MINOR when a principle or section is added, PATCH for wording that
-keeps meaning. Reviewers check compliance on every spec and implementation pull request.
+헌법은 다른 프로젝트 관행보다 우선한다. 개정은 다른 변경이 없는 전용 PR로만 진행한다.
+사유를 적고 프로젝트 소유자의 승인을 받으며 버전을 올린다. `.specify/templates/`(`overrides/` 포함)와
+CONTRIBUTING.md가 여전히 헌법과 일치하는지 확인한다. 원칙 삭제나 의미 변경은 MAJOR,
+원칙·절 추가는 MINOR, 의미를 유지한 문구 수정은 PATCH를 올린다. 검토자는 모든 명세·구현 PR에서 준수 여부를 확인한다.
 
 **Version**: 1.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-15

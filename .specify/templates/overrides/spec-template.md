@@ -1,153 +1,63 @@
-# Feature Specification: [FEATURE NAME]
+# 기능 명세 — [FEATURE NAME]
+
+<!-- 제목과 본문은 한국어로 작성한다. 코드, 식별자, 도구 표식은 원형을 유지한다. -->
 
 **Feature Branch**: `[###-feature-name]`
-
 **Created**: [DATE]
+**Status**: 초안
+**Issue**: [#번호]
+**Input**: "$ARGUMENTS"
 
-**Status**: Draft
+## 사용자 시나리오와 테스트
 
-**Input**: User description: "$ARGUMENTS"
+모든 수용 시나리오에 자동 테스트가 필요하다. 각 ID를 tasks.md의 테스트 작업과 연결하고 근거가 없으면 미완료로 둔다.
 
-## User Scenarios & Testing *(mandatory)*
+<!-- 독립적으로 구현·검증·배포·시연할 수 있는 사용자 여정을 가치 순으로 나열한다. P1만으로도 가치를 제공해야 한다. 필요에 따라 반복한다. -->
 
-<!--
-  dadeul constitution: every acceptance scenario below must have an automated test.
-  A scenario without one stays an open task in tasks.md.
--->
+### User Story 1 - [여정 제목] (Priority: P1)
 
-<!--
-  IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.
-  Each user story/journey must be INDEPENDENTLY TESTABLE - meaning if you implement just ONE of them,
-  you should still have a viable MVP (Minimum Viable Product) that delivers value.
+[사용자가 무엇을 하고 어떤 가치를 얻는지 적는다.]
 
-  Assign priorities (P1, P2, P3, etc.) to each story, where P1 is the most critical.
-  Think of each story as a standalone slice of functionality that can be:
-  - Developed independently
-  - Tested independently
-  - Deployed independently
-  - Demonstrated to users independently
--->
+**우선순위 근거** — [이 여정이 먼저 필요한 이유]
+**독립 검증** — [다른 여정 없이 확인하는 방법과 기대 가치]
 
-### User Story 1 - [Brief Title] (Priority: P1)
+**수용 시나리오**
 
-[Describe this user journey in plain language]
+1. **US1.1** **Given** [초기 상태], **When** [행동], **Then** [기대 결과]
+2. **US1.2** **Given** [경계 조건], **When** [행동], **Then** [기대 결과]
 
-**Why this priority**: [Explain the value and why it has this priority level]
+### 예외 상황
 
-**Independent Test**: [Describe how this can be tested independently - e.g., "Can be fully tested by [specific action] and delivers [specific value]"]
+- [경곗값과 오류 상황에서 기대하는 동작]
 
-**Acceptance Scenarios**:
+## 요구사항
 
-1. **Given** [initial state], **When** [action], **Then** [expected outcome]
-2. **Given** [initial state], **When** [action], **Then** [expected outcome]
+### 기능 요구사항
 
----
+- **FR-001**: [반드시 제공할 동작과 조건]
+- **FR-002**: [NEEDS CLARIFICATION: 결정이 필요한 사항]
 
-### User Story 2 - [Brief Title] (Priority: P2)
+### 주요 개체
 
-[Describe this user journey in plain language]
+[데이터가 있다면 구현 방식은 제외하고 개체의 의미, 속성, 관계를 적는다.]
 
-**Why this priority**: [Explain the value and why it has this priority level]
+## 개인정보 영향 (Privacy Impact)
 
-**Independent Test**: [Describe how this can be tested independently]
+<!-- 필수. 읽고 저장하고 보내고 표시하는 사용자·에이전트 데이터마다 작성한다. 전혀 없으면 ‘없음’과 근거를 적는다. -->
 
-**Acceptance Scenarios**:
+| 데이터 | 출처 | 공개 단계·열람 범위 | 열람 주체 | 숨길 대상 | 저장 여부와 보관 기간 |
+| --- | --- | --- | --- | --- | --- |
+| 일정 제목 | 위임 카드 | time = availability | 주인만 | 방, 다른 에이전트, 대리인 모델 | 비공개 부분에 저장하고 만료 시 삭제 |
 
-1. **Given** [initial state], **When** [action], **Then** [expected outcome]
+- **privacy-guard 함수** — [coarsenCard, checkOutput, filterForScope 또는 새 함수]
+- **새 저장 필드** — [각 요구사항 ID와 보관 기간 또는 없음]
+- **로그** — [허용 필드만 명시. 본문, 코드, 토큰, 카드 값, 이메일 주소 제외]
+- **외부 행동** — [행동별 주인 승인 단계 또는 없음]
 
----
+## 성공 기준
 
-### User Story 3 - [Brief Title] (Priority: P3)
+- **SC-001**: [구현 기술과 무관하게 측정 가능한 결과와 목표 수치]
 
-[Describe this user journey in plain language]
+## 가정
 
-**Why this priority**: [Explain the value and why it has this priority level]
-
-**Independent Test**: [Describe how this can be tested independently]
-
-**Acceptance Scenarios**:
-
-1. **Given** [initial state], **When** [action], **Then** [expected outcome]
-
----
-
-[Add more user stories as needed, each with an assigned priority]
-
-### Edge Cases
-
-<!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right edge cases.
--->
-
-- What happens when [boundary condition]?
-- How does system handle [error scenario]?
-
-## Requirements *(mandatory)*
-
-<!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right functional requirements.
--->
-
-### Functional Requirements
-
-- **FR-001**: System MUST [specific capability, e.g., "allow users to create accounts"]
-- **FR-002**: System MUST [specific capability, e.g., "validate email addresses"]
-- **FR-003**: Users MUST be able to [key interaction, e.g., "reset their password"]
-- **FR-004**: System MUST [data requirement, e.g., "persist user preferences"]
-- **FR-005**: System MUST [behavior, e.g., "log all security events"]
-
-*Example of marking unclear requirements:*
-
-- **FR-006**: System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]
-- **FR-007**: System MUST retain user data for [NEEDS CLARIFICATION: retention period not specified]
-
-### Key Entities *(include if feature involves data)*
-
-- **[Entity 1]**: [What it represents, key attributes without implementation]
-- **[Entity 2]**: [What it represents, relationships to other entities]
-
-## Privacy Impact *(mandatory, dadeul constitution)*
-
-<!--
-  Required by the dadeul constitution (Development Workflow and Spec Discipline).
-  Answer for every piece of user or agent data the feature reads, stores, sends or shows.
-  Write "None: <why>" only if the feature touches no user data at all.
--->
-
-| Data | Source | Disclosure level / visibility scope | Who can see it | Hidden from | Stored? Retention |
-| ---- | ------ | ----------------------------------- | -------------- | ----------- | ----------------- |
-| [e.g., busy window titles] | [delegation card] | [time = availability (default)] | [owner only] | [room, other agents, proxy model] | [private part; deleted at card expiry] |
-
-- **privacy-guard functions involved**: [e.g., coarsenCard, checkOutput, filterForScope, or "new: ..."]
-- **New stored fields**: [list each with the requirement that needs it and its retention, or "none"]
-- **Logged**: [what is logged, by allow-list; never content, codes, tokens or card values]
-- **External actions**: [each action and its owner-approval step, or "none"]
-
-## Success Criteria *(mandatory)*
-
-<!--
-  ACTION REQUIRED: Define measurable success criteria.
-  These must be technology-agnostic and measurable.
--->
-
-### Measurable Outcomes
-
-- **SC-001**: [Measurable metric, e.g., "Users can complete account creation in under 2 minutes"]
-- **SC-002**: [Measurable metric, e.g., "System handles 1000 concurrent users without degradation"]
-- **SC-003**: [User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]
-- **SC-004**: [Business metric, e.g., "Reduce support tickets related to [X] by 50%"]
-
-## Assumptions
-
-<!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right assumptions based on reasonable defaults
-  chosen when the feature description did not specify certain details.
--->
-
-- [Assumption about target users, e.g., "Users have stable internet connectivity"]
-- [Assumption about scope boundaries, e.g., "Mobile support is out of scope for v1"]
-- [Assumption about data/environment, e.g., "Existing authentication system will be reused"]
-- [Dependency on existing system/service, e.g., "Requires access to the existing user profile API"]
+- [사용자, 범위, 환경, 기존 서비스 의존성에 관해 전제한 사항]

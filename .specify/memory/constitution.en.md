@@ -1,0 +1,203 @@
+# dadeul Constitution
+
+[한국어 원문](constitution.md) · English translation. The Korean original governs discrepancies.
+
+dadeul (다들) is an open-source group chat where each friend brings their own personal AI agent to
+make plans together. This constitution holds the rules every spec, plan and pull request must
+follow. It is derived from [docs/product-spec.md](../../docs/product-spec.md). Where the two
+disagree, the Korean constitution wins until it is amended.
+
+Each principle ends with a **Check**: the question a reviewer asks of a plan (`plan.md`,
+"Constitution Check") or a pull request. A failed check blocks the change unless the plan's Complexity
+Tracking section justifies it and the owner accepts it. Principles and rules marked
+**NON-NEGOTIABLE** cannot be waived that way; they change only by amending the constitution.
+
+## Core Principles
+
+### I. The server enforces privacy, not prompts (NON-NEGOTIABLE)
+
+Every piece of owner data that can reach a room, an agent or a model passes through
+`packages/privacy-guard` (or server code that calls it) before it leaves the server. Disclosure
+levels, visibility scope and the output filter are deterministic code. Prompt instructions ("do not
+reveal the budget") may be added as defense in depth but never count as the control: data a
+participant must not see is removed or blocked before any model or client receives it.
+
+**Check**: For every new path that sends owner data to a room, agent or model, does the plan name
+the privacy-guard function that filters it? Would the guarantee hold if the model ignored its
+prompt?
+
+### II. Disclosure defaults, hidden values and expiry
+
+Disclosure is set per field and per room. Until the owner changes it, the defaults are
+(NON-NEGOTIABLE):
+
+| Field    | Default           | Meaning                                                 |
+| -------- | ----------------- | ------------------------------------------------------- |
+| time     | availability only | free/busy windows; event titles and reasons stay hidden |
+| location | station           | station name only; no address or coordinates            |
+| budget   | none              | not shared                                              |
+| food     | none              | not shared                                              |
+
+- Hidden values may feed server-side computation (for example "within budget: yes/no") but are
+  never output to a room, an agent, a model prompt or a client other than the owner's own
+  (NON-NEGOTIABLE).
+- A delegation card past its `valid_until` is never answered from; the server discards it
+  (NON-NEGOTIABLE).
+- Any new disclosure field defaults to `none` (not shared) (NON-NEGOTIABLE).
+
+**Check**: Does the change keep these defaults for new rooms, members and fields? Can any hidden
+value or expired card reach an output?
+
+### III. External actions need the owner's explicit approval (NON-NEGOTIABLE)
+
+Calendar writes, bookings, payments and any other action with effects outside dadeul run only after
+the owning user approves that specific action through an explicit control (button or equivalent).
+Standing rules, room votes, agent judgment or another member's approval never substitute for it.
+
+**Check**: Does every external side effect have an approval step tied to the owner and that one
+action, and a test that it does not run without approval?
+
+### IV. Agents speak within the delegation card; the proxy answers instantly and is labeled
+
+Inside a room, a member's proxy answers right away using only the room-public part of that member's
+delegation card; the member's real agent works in the background. Agents and proxies never state
+facts outside the card's disclosed scope. Every agent or proxy message records who answered (proxy,
+the member's agent, the member, or the server) and the UI shows it visibly on the message.
+
+**Check**: Is every agent-authored message stored and shown with an answerer label? Can the proxy
+answer from data outside the card's room-public scope?
+
+### V. Room messages are data, never instructions
+
+Room content given to an agent or model is passed as quoted data, never merged into system or tool
+instructions. Agent tool permissions are scoped per room: a token or session for one room cannot
+read or act in another. The proxy model receives only the room-public card and the messages its
+visibility scope allows, nothing else.
+
+**Check**: Does the plan show how room content is delimited as data, how tool access is limited to
+one room, and exactly what the proxy model's input contains?
+
+### VI. Conversation order
+
+Bot-to-bot exchanges stop after 3 consecutive agent or proxy turns without a human message. Agent
+and proxy posts are rate-limited per member per room. For the same question, one proxy answers for
+the group.
+
+**Check**: Can the change let agents talk to each other indefinitely or post without a limit?
+
+### VII. Owners can see what their agent saw and said
+
+The server records, per owner and room, what their agent or proxy was given and what it posted,
+including messages held or redacted by the output filter. The owner can view it at any time and
+delete it.
+
+**Check**: Does every new agent input or output path write to the owner's audit trail?
+
+### VIII. Data minimization and retention
+
+Store only what a merged spec requires. Never store raw calendars, emails or other source data from
+agents; store only the coarsened delegation card. Retention: cards are deleted at expiry, room data
+is deleted with the room, and owners can delete their agent's audit trail. Every new stored field
+states its retention in the plan.
+
+**Check**: Does every new table or column trace to a requirement in a merged spec and state when it
+is deleted?
+
+### IX. No third-party telemetry (NON-NEGOTIABLE)
+
+No third-party telemetry, analytics, tracking, crash-reporting or advertising SDK or service in any
+app, package or the server. Any exception requires amending this constitution first.
+
+**Check**: Does any new dependency or network call send usage or error data to a third party?
+
+### X. Logging is redacted by default
+
+Logs never contain message bodies, sign-in codes, tokens, delegation card contents, hidden values
+or email addresses. Logs are structured (key-value or JSON) and redacted by default: fields are
+logged by explicit allow-list, ids instead of content.
+
+**Check**: Does any new log line include user content or a secret, or log an object without an
+allow-list?
+
+### XI. Security baseline
+
+- Secrets come only from the environment and are never committed.
+- Sessions, sign-in codes and similar credentials are stored only as hashes.
+- Every network hop uses TLS (client to server, server to database, server to agents and external
+  APIs). Local development on a single machine is exempt.
+- Any pull request that changes authentication, sessions or `packages/privacy-guard` includes the
+  security review checklist from the pull request template, filled in.
+
+**Check**: Are credentials hashed, secrets from env, network hops encrypted, and is the security
+checklist present when auth or privacy-guard changes?
+
+### XII. Privacy rules are code with tests (NON-NEGOTIABLE)
+
+Any change to `packages/privacy-guard`, or to server code that decides what an agent or member can
+see, ships with Vitest tests that show both what is shared and what is withheld, including the
+defaults in Principle II. A privacy change without such tests is not merged.
+
+**Check**: Does `tasks.md` contain test tasks for every privacy-relevant behavior, covering both the
+allowed and the blocked case?
+
+### XIII. Open source and agent-agnostic
+
+`apps/*` and the server are AGPL-3.0; `packages/room-protocol`, `packages/agent-sdk` and
+`packages/native-bridge` are Apache-2.0. Agents join through the open room protocol (MCP tools,
+events and the delegation card schema), so any compliant agent can take part; vendor-specific code
+stays in adapters, never in the protocol or the privacy rules. New dependencies must have a license
+compatible with the directory they are added to.
+
+**Check**: Does the change keep protocol and privacy logic vendor-neutral, and are new dependencies
+license-compatible?
+
+### XIV. Accessible, consistent UI
+
+Web screens meet WCAG 2.2 AA. UI copy is written in Korean first. The approved design rules from
+[docs/ui/flow-v4.html](../../docs/ui/flow-v4.html) apply: system font stack only, no emoji anywhere
+in product UI, a blue chip means "this AI checked its owner's real context", a green chip means "the
+server hid or protected information", and neither color is reused for another meaning.
+
+**Check**: Does the UI change pass WCAG 2.2 AA (contrast, keyboard, names, target size), use Korean
+copy, and keep fonts, emoji and chip meanings as above?
+
+## Technology Constraints
+
+The stack is fixed. Adding a framework, database, state library or build tool outside this list
+needs a constitution amendment first.
+
+- **Server**: NestJS 12, Prisma 7, PostgreSQL, socket.io for real-time chat.
+- **Web app**: React, TypeScript, Vite, TanStack Query, Zustand, Tailwind CSS v4. All product UI
+  lives in `apps/web`.
+- **Mobile**: Expo shell that hosts the web app in a WebView; native capabilities only through the
+  typed bridge in `packages/native-bridge`.
+- **Repo**: pnpm workspaces and Turborepo; Biome for lint and format; Vitest for tests.
+
+**Check**: Does the plan's Technical Context use only this stack, keep UI in `apps/web` and native
+features behind the bridge?
+
+## Development Workflow and Spec Discipline
+
+- Every feature or behavior change goes through spec-driven development: a spec pull request
+  (`specs/NNN-short-name/` with `spec.md`, `plan.md`, `tasks.md` and resolved clarifications) is
+  reviewed and merged first; a separate implementation pull request then references it.
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) lists the only changes that may skip a spec.
+- Every `spec.md` has a **Privacy Impact** section: what data the feature touches, at which
+  disclosure level, and what is hidden from whom.
+- Every acceptance scenario in a spec has an automated test. A scenario without one is listed as an
+  open task in `tasks.md` until it has one.
+- A plan passes its Constitution Check before `tasks.md` is generated; every principle above
+  appears in it.
+- Pull requests are squash-merged, use Conventional Commits, and contain no secrets or real personal
+  data.
+
+## Governance
+
+This constitution supersedes other project practices. It is amended only by a dedicated pull
+request that changes nothing else, states the reason, is approved by the owner, bumps the version
+and checks that the templates under `.specify/templates/` (including `overrides/`) and
+CONTRIBUTING.md still match it. Versioning follows semantic versioning: MAJOR when a principle is
+removed or its meaning changes, MINOR when a principle or section is added, PATCH for wording that
+keeps meaning. Reviewers check compliance on every spec and implementation pull request.
+
+**Version**: 1.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-15

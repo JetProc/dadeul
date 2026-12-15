@@ -1,136 +1,63 @@
-# Implementation Plan: [FEATURE]
+# 구현 계획 — [FEATURE]
 
-**Branch**: `[###-feature-name]` | **Date**: [DATE] | **Spec**: [link]
+**Branch**: `[###-feature-name]` | **Date**: [DATE] | **Spec**: [명세](./spec.md)
 
-**Input**: Feature specification from `/specs/[###-feature-name]/spec.md`
+**Input**: `/specs/[###-feature-name]/spec.md`
 
-**Note**: This template is filled in by the `/speckit-plan` command; its definition describes the execution workflow.
+<!-- /speckit-plan으로 제목과 본문을 한국어로 작성한다. 코드, 식별자, 도구 표식은 유지한다. -->
 
-## Summary
+## 요약
 
-[Extract from feature spec: primary requirement + technical approach from research]
+[핵심 요구사항과 조사에서 선택한 구현 방법]
 
-## Technical Context
+## 기술 환경 (Technical Context)
 
-<!--
-  ACTION REQUIRED: Replace the content in this section with the technical details
-  for the project. The structure here is presented in advisory capacity to guide
-  the iteration process.
--->
+<!-- 미정인 값은 NEEDS CLARIFICATION으로 표시한다. -->
 
-**Language/Version**: [e.g., Python 3.11, Swift 5.9, Rust 1.75 or NEEDS CLARIFICATION]
+**Language/Version**: [언어와 버전]
+**Primary Dependencies**: [주요 의존성]
+**Storage**: [저장소 또는 N/A]
+**Testing**: [테스트 도구와 범위]
+**Target Platform**: [대상 환경]
+**Project Type**: [프로젝트 유형]
+**Performance Goals**: [성능 목표]
+**Constraints**: [제약 조건]
+**Scale/Scope**: [규모와 범위]
 
-**Primary Dependencies**: [e.g., FastAPI, UIKit, LLVM or NEEDS CLARIFICATION]
+## 헌법 점검 (Constitution Check)
 
-**Storage**: [if applicable, e.g., PostgreSQL, CoreData, files or N/A]
+0단계 조사 전 통과하고 1단계 설계 후 재점검한다. 각 행에 Pass, N/A(이유 필수), Fail과 근거를 적는다.
+예외 불가 항목이 실패하면 중단한다. 그 외 실패는 복잡성 기록에 사유를 적고 프로젝트 소유자의 수락을 받는다.
+점검을 통과해야 tasks.md를 생성할 수 있다.
 
-**Testing**: [e.g., pytest, XCTest, cargo test or NEEDS CLARIFICATION]
+| 원칙 | 결과 | 근거 |
+| --- | --- | --- |
+| I. 서버에서 개인정보 보호 강제(예외 불가) | | |
+| II. 공개 기본값, 숨긴 값, 만료(일부 예외 불가) | | |
+| III. 외부 행동 승인(예외 불가) | | |
+| IV. 카드 범위와 답변자 표시 | | |
+| V. 방 메시지를 데이터로 구분하고 방별 도구 권한 적용 | | |
+| VI. 대화 질서 | | |
+| VII. 주인의 에이전트 입출력 열람·삭제 | | |
+| VIII. 데이터 최소화와 보관 | | |
+| IX. 제3자 텔레메트리 금지(예외 불가) | | |
+| X. 허용 목록 기반 구조화 로그 | | |
+| XI. 보안 기준 | | |
+| XII. 개인정보 규칙 테스트(예외 불가) | | |
+| XIII. 오픈 소스와 에이전트 독립성 | | |
+| XIV. 접근성과 일관성을 갖춘 UI | | |
+| 기술 제약 | | |
+| 명세 규칙(개인정보 영향과 수용 시나리오별 자동 테스트 작업) | | |
 
-**Target Platform**: [e.g., Linux server, iOS 15+, WASM or NEEDS CLARIFICATION]
+## 프로젝트 구조
 
-**Project Type**: [e.g., library/cli/web-service/mobile-app/compiler/desktop-app or NEEDS CLARIFICATION]
+- 문서 — `specs/[###-feature]/` 아래에 명세와 계획, 0단계 research.md, 1단계 data-model.md, quickstart.md, contracts/를 둔다. 2단계 tasks.md는 /speckit-tasks에서 생성한다.
+- 소스 — [저장소 루트 기준으로 실제 변경 경로와 테스트 위치, 구조 선택 이유를 적는다.]
 
-**Performance Goals**: [domain-specific, e.g., 1000 req/s, 10k lines/sec, 60 fps or NEEDS CLARIFICATION]
+## 복잡성 기록 (Complexity Tracking)
 
-**Constraints**: [domain-specific, e.g., <200ms p95, <100MB memory, offline-capable or NEEDS CLARIFICATION]
+<!-- 헌법 점검에서 정당화가 필요한 위반이 있을 때만 작성한다. -->
 
-**Scale/Scope**: [domain-specific, e.g., 10k users, 1M LOC, 50 screens or NEEDS CLARIFICATION]
-
-## Constitution Check
-
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
-
-<!--
-  dadeul: fill every row from .specify/memory/constitution.md. Result is Pass, N/A (say why) or
-  Fail. A Fail on a NON-NEGOTIABLE principle blocks the plan; any other Fail needs a Complexity
-  Tracking entry the owner accepts. tasks.md is generated only after this gate passes.
--->
-
-| Principle | Result | Evidence |
-| --------- | ------ | -------- |
-| I. Server enforces privacy (NON-NEGOTIABLE) | | |
-| II. Disclosure defaults, hidden values, expiry (NON-NEGOTIABLE parts) | | |
-| III. External-action approval (NON-NEGOTIABLE) | | |
-| IV. Card scope and visible answer labels | | |
-| V. Room messages are data; per-room tool scope | | |
-| VI. Conversation order | | |
-| VII. Owner sees what their agent saw and said | | |
-| VIII. Data minimization and retention | | |
-| IX. No third-party telemetry (NON-NEGOTIABLE) | | |
-| X. Redacted structured logging | | |
-| XI. Security baseline | | |
-| XII. Privacy rules tested (NON-NEGOTIABLE) | | |
-| XIII. Open source, agent-agnostic | | |
-| XIV. Accessible, consistent UI | | |
-| Technology constraints | | |
-| Spec discipline (Privacy Impact present; every acceptance scenario has a test task) | | |
-
-## Project Structure
-
-### Documentation (this feature)
-
-```text
-specs/[###-feature]/
-├── plan.md              # This file (/speckit-plan command output)
-├── research.md          # Phase 0 output (/speckit-plan command)
-├── data-model.md        # Phase 1 output (/speckit-plan command)
-├── quickstart.md        # Phase 1 output (/speckit-plan command)
-├── contracts/           # Phase 1 output (/speckit-plan command)
-└── tasks.md             # Phase 2 output (/speckit-tasks command - NOT created by /speckit-plan)
-```
-
-### Source Code (repository root)
-<!--
-  ACTION REQUIRED: Replace the placeholder tree below with the concrete layout
-  for this feature. Delete unused options and expand the chosen structure with
-  real paths (e.g., apps/admin, packages/something). The delivered plan must
-  not include Option labels.
--->
-
-```text
-# [REMOVE IF UNUSED] Option 1: Single project (DEFAULT)
-src/
-├── models/
-├── services/
-├── cli/
-└── lib/
-
-tests/
-├── contract/
-├── integration/
-└── unit/
-
-# [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
-backend/
-├── src/
-│   ├── models/
-│   ├── services/
-│   └── api/
-└── tests/
-
-frontend/
-├── src/
-│   ├── components/
-│   ├── pages/
-│   └── services/
-└── tests/
-
-# [REMOVE IF UNUSED] Option 3: Mobile + API (when "iOS/Android" detected)
-api/
-└── [same as backend above]
-
-ios/ or android/
-└── [platform-specific structure: feature modules, UI flows, platform tests]
-```
-
-**Structure Decision**: [Document the selected structure and reference the real
-directories captured above]
-
-## Complexity Tracking
-
-> **Fill ONLY if Constitution Check has violations that must be justified**
-
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
-| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
+| 위반 항목 | 필요한 이유 | 더 단순한 대안이 어려운 이유 |
+| --- | --- | --- |
+| [원칙] | [필요성] | [대안과 제약] |
