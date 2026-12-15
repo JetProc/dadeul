@@ -35,9 +35,16 @@ const KR_INTERNATIONAL = `\\+${SPACE}?82${SEP}(?:\\(0\\)${SEP}|0)?${KR_PREFIX}${
 const INTERNATIONAL = `\\+${SPACE}?[1-9]\\d{0,2}(?:${SEP}\\(\\d{1,4}\\))?(?:${SEP}\\d{2,5}){1,5}`;
 
 /** Not glued to a preceding letter or digit, or to a digit followed by a separator (dates, prices). */
-const BEFORE = '(?<![0-9A-Za-z]|[0-9][-.,:/\\u2010-\\u2015\\u2212])';
+const BEFORE = '(?<![0-9A-Za-z]|[0-9][-.:\\u2010-\\u2015\\u2212])';
 /** Not followed by another digit, or by a separator and a digit (longer number). */
 const AFTER = `(?![0-9]|${DASH}[0-9])`;
+
+// A space can introduce a second contact, a schedule or a price, even when
+// the international pattern consumed only the first group of that next token.
+const NEXT_TOKEN = new RegExp(
+  String.raw`^(?:${KR_DOMESTIC}${AFTER}|\d{1,4}[-./:]\d{1,2}(?!\d)|\d+(?:,\d{3})*(?:\.\d+)?(?:\s?원|[만천억년월일시분명]))`,
+  'u',
+);
 
 const PHONE = new RegExp(
   `${BEFORE}(?:${KR_INTERNATIONAL}|${KR_DOMESTIC}|${INTERNATIONAL})${AFTER}`,
@@ -54,9 +61,25 @@ const MAX_INTERNATIONAL_DIGITS = 15;
  */
 export function findPhoneNumbers(text: string): TextSpan[] {
   const found: TextSpan[] = [];
-  for (const match of text.matchAll(PHONE)) {
-    const value = match[0];
+  const phone = new RegExp(PHONE);
+  for (let match = phone.exec(text); match; match = phone.exec(text)) {
+    // Commas and slashes between contacts are safe only after a complete match.
+    if (
+      /\d[,/]$/.test(text.slice(match.index - 2, match.index)) &&
+      found.at(-1)?.end !== match.index - 1
+    )
+      continue;
+    let value = match[0];
     if (value.startsWith('+')) {
+      for (const space of value.matchAll(/\s/g)) {
+        const prefix = value.slice(0, space.index);
+        if (prefix.replace(/\D/g, '').length < MIN_INTERNATIONAL_DIGITS) continue;
+        if (NEXT_TOKEN.test(text.slice(match.index + space.index + 1))) {
+          value = prefix;
+          phone.lastIndex = match.index + value.length;
+          break;
+        }
+      }
       const digits = value.replace(/\D/g, '').length;
       if (digits < MIN_INTERNATIONAL_DIGITS || digits > MAX_INTERNATIONAL_DIGITS) continue;
     }

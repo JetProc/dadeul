@@ -54,6 +54,25 @@ describe('findPhoneNumbers in Korean sentences', () => {
     expect(values(text)).toEqual(expected);
   });
 
+  it.each([
+    ['+14155550123 010-0000-1234', ['+14155550123', '010-0000-1234']],
+    ['+44 20 7946 0000 02 555 0123', ['+44 20 7946 0000', '02 555 0123']],
+    ['01000001234,01000005678', ['01000001234', '01000005678']],
+    ['+14155550123 18:00-23:00', ['+14155550123']],
+    ['+1 415-555-0123 2026-12-26', ['+1 415-555-0123']],
+    ['+44 20 7946 0000 12월 26일', ['+44 20 7946 0000']],
+    ['+14155550123 40,000원', ['+14155550123']],
+    ['+14155550123 40000원', ['+14155550123']],
+    ['+14155550123 10만원', ['+14155550123']],
+  ])('preserves boundaries in %s', (text, expected) => {
+    expect(findPhoneNumbers(text)).toEqual(
+      expected.map((value) => {
+        const start = text.indexOf(value);
+        return { start, end: start + value.length, value };
+      }),
+    );
+  });
+
   it('reports exact start and end offsets', () => {
     const text = '번호 010-0000-1234 입니다';
     expect(findPhoneNumbers(text)).toEqual([{ start: 3, end: 16, value: '010-0000-1234' }]);
