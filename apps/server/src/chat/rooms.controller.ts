@@ -6,14 +6,26 @@ import {
   type RoomDetail,
   type RoomSummary,
 } from '@dadeul/room-protocol';
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  UseFilters,
+} from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
+import { ChatHttpErrorFilter } from './chat-error-log.js';
 import { MessagesService } from './messages.service.js';
 import { RoomsService } from './rooms.service.js';
 
 @Controller('rooms')
+@UseFilters(ChatHttpErrorFilter)
 export class RoomsController {
   constructor(
     @Inject(RoomsService) private readonly rooms: RoomsService,

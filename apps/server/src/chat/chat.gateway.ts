@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { SessionService } from '../auth/session.service.js';
 import { installSocketAuth, type SocketData } from '../auth/socket-auth.js';
 import { webOrigins } from '../env.js';
+import { chatErrorLog } from './chat-error-log.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
 import { RoomsService } from './rooms.service.js';
@@ -55,8 +56,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       const { user } = socket.data as SocketData;
       await this.realtime.subscribe(socket, user.userId, this.rooms.roomIdsForUser(user.userId));
       if (socket.connected) socket.emit(ChatEvent.Ready);
-    } catch {
-      this.logger.error('could not join rooms on connect');
+    } catch (error) {
+      this.logger.error(chatErrorLog('chat.connect_failed', error));
       socket.disconnect(true);
     }
   }
@@ -118,7 +119,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     try {
       return await run((socket.data as SocketData).user.userId, parsed.data);
     } catch (error) {
-      this.logger.error(`chat event failed: ${error instanceof Error ? error.name : 'unknown'}`);
+      this.logger.error(chatErrorLog('chat.event_failed', error));
       return { ok: false, error: { code: 'internal', message: 'Something went wrong' } };
     }
   }
