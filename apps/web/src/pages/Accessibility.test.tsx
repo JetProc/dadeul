@@ -13,7 +13,7 @@ import { renderAt } from '../test/render-chat';
 afterEach(removeAppStyles);
 
 describe('text contrast on brand colors (WCAG AA 4.5:1)', () => {
-  it('my message bubble keeps white text at 4.5:1 or more', async () => {
+  it('my message bubble keeps the brand background with dark text at 4.5:1 or more', async () => {
     render(
       <MyMessageRow
         message={{ kind: 'text', id: 'm1', senderId: 'me', text: '내 글', sentAt: '' }}
@@ -24,6 +24,7 @@ describe('text contrast on brand colors (WCAG AA 4.5:1)', () => {
     const { color, backgroundColor } = getComputedStyle(bubble);
     expect(color).toMatch(/^rgb\(/);
     expect(backgroundColor).toMatch(/^rgb\(/);
+    expect(backgroundColor).toBe('rgb(242, 105, 74)');
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
