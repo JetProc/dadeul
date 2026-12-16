@@ -1,12 +1,15 @@
 import {
+  type ApprovalView,
   ChatEvent,
   type ChatMessage,
+  EventName,
+  type RequestView,
   type RoomDetail,
   type RoomSummary as WireRoomSummary,
 } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
 import { closeChatSocket, openChatSocket } from './chat-socket';
-import { ApiError } from './http';
+import { ApiError, apiFetch, apiFetchBlob } from './http';
 import {
   InviteCodeNotFoundError,
   NotConnectedError,
@@ -68,6 +71,16 @@ export function toRoom(room: RoomDetail): Room {
  * only: the server sends no service, chips or card data, so none are made up.
  */
 export function toMessage(message: ChatMessage): Message {
+  if (message.request_id && (message.kind === 'vote' || message.kind === 'confirmation')) {
+    return {
+      kind: 'request-card',
+      id: message.id,
+      requestId: message.request_id,
+      card: message.kind,
+      text: message.text,
+      sentAt: message.created_at,
+    };
+  }
   if (message.author_kind === 'system' || message.user_id === null) {
     return { kind: 'system', id: message.id, text: message.text, sentAt: message.created_at };
   }
@@ -208,6 +221,56 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
       }),
 
     getInviteCode: (roomId) => call(async () => (await rest.getRoom(roomId)).invite_code, roomId),
+
+    createRequest: (roomId, input) =>
+      call(
+        () =>
+          apiFetch<RequestView>(`/rooms/${encodeURIComponent(roomId)}/requests`, {
+            method: 'POST',
+            body: input,
+          }),
+        roomId,
+      ),
+    getRequest: (id) => call(() => apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}`)),
+    vote: (id, candidateId) =>
+      call(() =>
+        apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}/votes`, {
+          method: 'POST',
+          body: { candidate_id: candidateId },
+        }),
+      ),
+    confirmRequest: (id, candidateId) =>
+      call(() =>
+        apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}/confirm`, {
+          method: 'POST',
+          body: { candidate_id: candidateId },
+        }),
+      ),
+    listApprovals: () => call(() => apiFetch<ApprovalView[]>('/approvals')),
+    decideApproval: (id, approve) =>
+      call(() =>
+        apiFetch<ApprovalView>(
+          `/approvals/${encodeURIComponent(id)}/${approve ? 'approve' : 'reject'}`,
+          { method: 'POST' },
+        ),
+      ),
+    downloadIcs: (id) => call(() => apiFetchBlob(`/requests/${encodeURIComponent(id)}/ics`)),
+    subscribeToRequests(roomId, onChange) {
+      const listener = (event: { room_id: string; request_id: string }) => {
+        if (!disposed && event.room_id === roomId) onChange(event.request_id);
+      };
+      socket.on(EventName.RequestUpdated, listener);
+      socket.on(EventName.RequestCreated, listener);
+      const off = () => {
+        socket.off(EventName.RequestUpdated, listener);
+        socket.off(EventName.RequestCreated, listener);
+      };
+      unsubscribers.add(off);
+      return () => {
+        unsubscribers.delete(off);
+        off();
+      };
+    },
 
     leaveRoom: (roomId, successorId) =>
       call(

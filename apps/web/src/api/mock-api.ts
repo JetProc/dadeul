@@ -1,3 +1,4 @@
+import type { ApprovalView, RequestView } from '@dadeul/room-protocol';
 import { createMockMessages, createMockRooms, mockCurrentUser } from './mock-data';
 import { InviteCodeNotFoundError, RoomAccessError, type RoomApi } from './room-api';
 import type { ConnectionState, Message, Room, RoomSummary } from './types';
@@ -28,6 +29,17 @@ export function createMockRoomApi(): MockRoomApi {
     members: [{ id: 'u_jisu', name: '지수', tone: 2 }],
   };
   const codeOf = (roomId: string) => `code-${roomId}`;
+  const requests = new Map<string, RequestView>();
+  const approvals = new Map<string, ApprovalView>();
+  const requestListeners = new Map<string, Set<(id: string) => void>>();
+  const changed = (r: RequestView) => {
+    for (const l of requestListeners.get(r.room_id) ?? []) l(r.id);
+  };
+  const findRequest = (id: string) => {
+    const r = requests.get(id);
+    if (!r) throw new RoomAccessError(id);
+    return r;
+  };
 
   const deliver = (roomId: string, message: Message) => {
     const list = messages[roomId] ?? [];
@@ -55,6 +67,8 @@ export function createMockRoomApi(): MockRoomApi {
         return `약속 확정: ${message.when}`;
       case 'system':
         return undefined;
+      case 'request-card':
+        return message.text;
     }
   };
 
@@ -128,6 +142,114 @@ export function createMockRoomApi(): MockRoomApi {
 
     async getInviteCode(roomId) {
       return codeOf(findRoom(roomId).id);
+    },
+
+    async createRequest(roomId, input) {
+      findRoom(roomId);
+      const id = `q_${nextId++}`;
+      const at = (h: number) => `${input.date_from}T${h}:00:00+09:00`;
+      const request: RequestView = {
+        id,
+        room_id: roomId,
+        requester_id: mockCurrentUser.id,
+        title: input.title,
+        date_from: input.date_from,
+        date_to: input.date_to,
+        duration_minutes: input.duration_minutes,
+        ...(input.window ? { window: input.window } : {}),
+        time_zone: input.time_zone,
+        status: 'voting',
+        candidates: [18, 20].map((h, i) => ({
+          id: `${id}_c${i}`,
+          start: at(h),
+          end: at(h + 2),
+          statuses: [{ user_id: mockCurrentUser.id, status: 'free' as const }],
+          voters: [],
+        })),
+        can_confirm: true,
+        created_at: new Date().toISOString(),
+      };
+      requests.set(id, request);
+      deliver(roomId, {
+        kind: 'request-card',
+        id: `m_${nextId++}`,
+        requestId: id,
+        card: 'vote',
+        text: `후보 시간 투표: ${input.title}`,
+        sentAt: new Date().toISOString(),
+      });
+      return structuredClone(request);
+    },
+
+    async getRequest(id) {
+      return structuredClone(findRequest(id));
+    },
+
+    async vote(id, candidateId) {
+      const r = findRequest(id);
+      for (const c of r.candidates) c.voters = c.voters.filter((v) => v !== mockCurrentUser.id);
+      r.candidates.find((c) => c.id === candidateId)?.voters.push(mockCurrentUser.id);
+      r.my_vote = candidateId;
+      changed(r);
+      return structuredClone(r);
+    },
+
+    async confirmRequest(id, candidateId) {
+      const r = findRequest(id);
+      r.status = 'confirmed';
+      r.confirmed_candidate_id = candidateId;
+      r.can_confirm = false;
+      const approval: ApprovalView = {
+        id: `ap_${nextId++}`,
+        room_id: r.room_id,
+        kind: 'calendar.add',
+        summary: `${r.title} 캘린더에 추가`,
+        request_id: id,
+        status: 'pending',
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      };
+      approvals.set(approval.id, approval);
+      deliver(r.room_id, {
+        kind: 'request-card',
+        id: `m_${nextId++}`,
+        requestId: id,
+        card: 'confirmation',
+        text: `약속 확정: ${r.title}`,
+        sentAt: new Date().toISOString(),
+      });
+      changed(r);
+      return structuredClone(r);
+    },
+
+    async listApprovals() {
+      return [...approvals.values()].map((a) => structuredClone(a));
+    },
+
+    async decideApproval(id, approve) {
+      const a = approvals.get(id);
+      if (a?.status !== 'pending' || !a) throw new Error('not pending');
+      a.status = approve ? 'approved' : 'rejected';
+      return structuredClone(a);
+    },
+
+    async downloadIcs(id) {
+      const r = findRequest(id);
+      const ok = [...approvals.values()].some(
+        (a) => a.request_id === id && (a.status === 'approved' || a.status === 'consumed'),
+      );
+      if (!ok) throw new Error('not approved');
+      return new Blob([`BEGIN:VCALENDAR\r\nSUMMARY:${r.title}\r\nEND:VCALENDAR\r\n`], {
+        type: 'text/calendar',
+      });
+    },
+
+    subscribeToRequests(roomId, onChange) {
+      const set = requestListeners.get(roomId) ?? new Set();
+      set.add(onChange);
+      requestListeners.set(roomId, set);
+      return () => {
+        set.delete(onChange);
+      };
     },
 
     async leaveRoom(roomId) {

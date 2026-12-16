@@ -133,8 +133,23 @@ export interface ConfirmationMessage {
   sentAt: string;
 }
 
+/** A server vote or confirmation card for a scheduling request (spec 017), loaded by id. */
+export interface RequestCardMessage {
+  kind: 'request-card';
+  id: string;
+  requestId: string;
+  card: 'vote' | 'confirmation';
+  text: string;
+  sentAt: string;
+}
+
 export type Message =
-  TextMessage | AgentMessage | SystemMessage | CandidatesMessage | ConfirmationMessage;
+  | TextMessage
+  | AgentMessage
+  | SystemMessage
+  | CandidatesMessage
+  | ConfirmationMessage
+  | RequestCardMessage;
 
 export interface SendMessageInput {
   roomId: string;

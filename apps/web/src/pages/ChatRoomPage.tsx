@@ -40,6 +40,8 @@ import {
   SystemLine,
 } from '../components/MessageRow';
 import { Notice } from '../components/Notice';
+import { RequestCard } from '../components/RequestCard';
+import { RequestForm } from '../components/RequestForm';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
@@ -184,6 +186,7 @@ function RoomView({
   const roomId = room.id;
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(false);
   const ownership = useQuery({
     queryKey: ['leave-owner', roomId, me.data?.id],
     queryFn: () => apiFetch<{ isOwner: boolean }>(`/rooms/${encodeURIComponent(roomId)}/privacy`),
@@ -359,6 +362,8 @@ function RoomView({
         return <CandidateVoteCard message={message} members={members} />;
       case 'confirmation':
         return <ConfirmationCard message={message} />;
+      case 'request-card':
+        return <RequestCard requestId={message.requestId} roomId={roomId} members={members} />;
     }
   };
 
@@ -386,6 +391,14 @@ function RoomView({
         subtitle={roomSubtitle(room)}
         actions={
           <>
+            <button
+              type="button"
+              aria-expanded={requestOpen}
+              onClick={() => setRequestOpen((open) => !open)}
+              className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] font-semibold text-brand-ink"
+            >
+              약속 잡기
+            </button>
             <button
               type="button"
               aria-expanded={inviteOpen}
@@ -417,6 +430,7 @@ function RoomView({
       />
       <main className="flex min-h-0 flex-1 flex-col">
         {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
+        {requestOpen ? <RequestForm roomId={roomId} onDone={() => setRequestOpen(false)} /> : null}
         {inviteOpen ? <InvitePanel roomId={roomId} onClose={() => setInviteOpen(false)} /> : null}
         <ConnectionBanner />
         {leave === 'confirming' || leave === 'leaving' ? (

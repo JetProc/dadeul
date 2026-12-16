@@ -67,3 +67,13 @@ export async function apiFetch<T>(
   }
   return data as T;
 }
+
+/** A file from the room server (e.g. an ICS download), with the same credentials as `apiFetch`. */
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const headers: Record<string, string> = {};
+  const token = await getSessionToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_URL}${path}`, { headers, credentials: 'include' });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return res.blob();
+}
