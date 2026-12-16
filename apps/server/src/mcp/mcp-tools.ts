@@ -1,4 +1,6 @@
 import {
+  type CardUpdateInput,
+  CardUpdateOutput,
   type RoomPostInput,
   RoomPostOutput,
   type RoomReadInput,
@@ -29,6 +31,14 @@ export interface RoomAccess {
    * room.
    * Throws if the audit entry or the query fails.
    */
+  /**
+   * Store the user's delegation card split by their disclosure levels (spec 014). Returns the
+   * field names only, or a refusal code. Throws when nothing may be stored.
+   */
+  updateCard(
+    userId: string,
+    input: CardUpdateInput,
+  ): Promise<{ ok: true; output: CardUpdateOutput } | { ok: false; code: string }>;
   readRoom(
     userId: string,
     roomId: string,
@@ -90,7 +100,13 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
   },
   [Tools.CardUpdate]: {
     title: '위임 카드 보내기 / Update delegation card',
-    description: "Replace the user's delegation card for a room. Not available yet.",
+    description: [
+      "Replace the user's delegation card for a room: when they are free or busy, where they",
+      'start from, food and budget, and standing rules for their proxy. The server keeps only',
+      "what the user's disclosure levels allow in the public part; the rest stays private on",
+      'the server. The card must be for the same room and valid for at most 14 days.',
+      'The answer names the stored fields, never their values.',
+    ].join(' '),
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -224,8 +240,33 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
     },
   );
 
+  server.registerTool(
+    Tools.CardUpdate,
+    {
+      ...TOOL_INFO[Tools.CardUpdate],
+      inputSchema: ToolInputSchemas[Tools.CardUpdate],
+      outputSchema: CardUpdateOutput,
+    },
+    async (args: CardUpdateInput) => {
+      if (!principal.scopes.includes(TOOL_SCOPES[Tools.CardUpdate])) return INSUFFICIENT_SCOPE;
+      if (!(await rooms.isMember(principal.userId, args.room_id))) return NOT_FOUND;
+      let result: Awaited<ReturnType<RoomAccess['updateCard']>>;
+      try {
+        result = await rooms.updateCard(principal.userId, args);
+      } catch {
+        return UNAVAILABLE;
+      }
+      if (!result.ok) return errorResult(result.code);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(result.output) }],
+        structuredContent: result.output,
+      };
+    },
+  );
+
   for (const name of Object.values(Tools)) {
-    if (name === Tools.RoomsList || name === Tools.RoomRead || name === Tools.RoomPost) continue;
+    const done: ToolName[] = [Tools.RoomsList, Tools.RoomRead, Tools.RoomPost, Tools.CardUpdate];
+    if (done.includes(name)) continue;
     server.registerTool(
       name,
       { ...TOOL_INFO[name], inputSchema: ToolInputSchemas[name] },

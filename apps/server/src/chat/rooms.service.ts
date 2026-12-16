@@ -95,6 +95,8 @@ export class RoomsService {
           },
         });
       }
+      // The leaver's delegation card goes at once (spec 014 FR-005).
+      await tx.delegationCard.deleteMany({ where: { roomId, userId } });
       await tx.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
       await this.audit.deleteRoomIn(tx, userId, roomId);
     });

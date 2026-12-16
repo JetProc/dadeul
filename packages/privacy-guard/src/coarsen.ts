@@ -111,3 +111,32 @@ export function coarsenCard(
 export function isCardExpired(card: Pick<DelegationCard, 'valid_until'>, now: Date): boolean {
   return Date.parse(card.valid_until) <= now.getTime();
 }
+
+/**
+ * Put a stored card back together from its two parts, so it can be split again under new
+ * disclosure levels (spec 014 E3). Busy windows without titles are derived data and are dropped:
+ * their titled source is always in one of the parts. Server-internal only; the result holds
+ * private values and must never be output.
+ */
+export function restoreCard(pub: PublicCard, priv: PrivateCard): DelegationCard {
+  const card: DelegationCard = { room_id: pub.room_id, valid_until: pub.valid_until };
+  const availability = pub.availability ?? priv.availability;
+  if (availability) card.availability = availability.map((s) => ({ ...s }));
+  const reasons = pub.busy_reasons ?? priv.busy_reasons;
+  if (reasons) card.busy_reasons = reasons.map((b) => ({ ...b }));
+  const origin = pub.origin ?? priv.origin;
+  if (origin) card.origin = { ...origin };
+  const food = pub.food ?? priv.food;
+  if (food) card.food = { avoid: [...food.avoid], like: [...food.like] };
+  const budget = pub.budget ?? priv.budget;
+  if (budget) card.budget = { ...budget };
+  if (priv.standing_rules) card.standing_rules = [...priv.standing_rules];
+  return card;
+}
+
+/** Field names present in each part, for responses that must not carry values (spec 014 FR-008). */
+export function cardFieldNames(parts: CoarsenedCard): { public: string[]; private: string[] } {
+  const names = (part: object) =>
+    Object.keys(part).filter((k) => k !== 'room_id' && k !== 'valid_until');
+  return { public: names(parts.public), private: names(parts.private) };
+}

@@ -35,6 +35,8 @@ export type AuditRecord = Base &
     | { kind: 'read'; messageIds: readonly string[] }
     | { kind: 'proxy_input'; messageIds: readonly string[]; cardVersion: string }
     | { kind: 'post'; messageId: string }
+    /** The agent stored a delegation card (spec 014); the card version, never its values. */
+    | { kind: 'card_update'; cardVersion: string }
     | { kind: 'redacted'; messageId: string; findings: readonly OutputFinding[] }
     | { kind: 'owner_rejected'; holdId: string }
     | { kind: 'held'; holdId: string; findings: readonly OutputFinding[] }
@@ -290,6 +292,8 @@ function refsOf(entry: AuditRecord): AuditRefs {
     case 'post':
     case 'redacted':
       return { messageIds: [entry.messageId] };
+    case 'card_update':
+      return { cardVersion: entry.cardVersion };
     case 'owner_rejected':
     case 'held':
       return { holdId: entry.holdId };

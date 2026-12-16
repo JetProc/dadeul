@@ -1,7 +1,14 @@
 import { DelegationCard } from '@dadeul/room-protocol';
 import { describe, expect, it } from 'vitest';
-import { coarsenCard, isCardExpired } from './coarsen.js';
-import { DEFAULT_DISCLOSURE_LEVELS, type DisclosureLevels } from './policy.js';
+import { cardFieldNames, coarsenCard, isCardExpired, restoreCard } from './coarsen.js';
+import {
+  BudgetDisclosure,
+  DEFAULT_DISCLOSURE_LEVELS,
+  type DisclosureLevels,
+  FoodDisclosure,
+  LocationDisclosure,
+  TimeDisclosure,
+} from './policy.js';
 
 const card = DelegationCard.parse({
   room_id: 'r_123',
@@ -117,5 +124,37 @@ describe('isCardExpired', () => {
     expect(isCardExpired(card, new Date('2026-12-21T23:59:59+09:00'))).toBe(false);
     expect(isCardExpired(card, new Date('2026-12-22T00:00:00+09:00'))).toBe(true);
     expect(isCardExpired(card, new Date('2026-12-23T00:00:00+09:00'))).toBe(true);
+  });
+});
+
+describe('restoreCard (spec 014 US3, A5)', () => {
+  const all: DisclosureLevels[] = [];
+  for (const time of TimeDisclosure)
+    for (const location of LocationDisclosure)
+      for (const budget of BudgetDisclosure)
+        for (const food of FoodDisclosure) all.push({ time, location, budget, food });
+
+  it('restores the original card from parts at every level', () => {
+    for (const from of all) {
+      const parts = coarsenCard(card, from);
+      expect(restoreCard(parts.public, parts.private), JSON.stringify(from)).toEqual(card);
+    }
+  });
+
+  it('re-splitting after a level change equals splitting the original directly', () => {
+    for (const from of all)
+      for (const to of all) {
+        const parts = coarsenCard(card, from);
+        expect(coarsenCard(restoreCard(parts.public, parts.private), to)).toEqual(
+          coarsenCard(card, to),
+        );
+      }
+  });
+
+  it('names fields without values', () => {
+    const names = cardFieldNames(coarsenCard(card));
+    expect(names.public).toContain('availability');
+    expect(names.private).toEqual(expect.arrayContaining(['busy_reasons', 'standing_rules']));
+    expect(JSON.stringify(names)).not.toContain('야근');
   });
 });

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
+import { CardsService } from '../cards/cards.service.js';
 import { ChatModule } from '../chat/chat.module.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -21,12 +22,13 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
   providers: [
     {
       provide: ROOM_ACCESS,
-      inject: [PrismaService, AuditService, AgentRoomReader, MessagesService],
+      inject: [PrismaService, AuditService, AgentRoomReader, MessagesService, CardsService],
       useFactory: (
         prisma: PrismaService,
         audit: AuditService,
         reader: AgentRoomReader,
         messages: MessagesService,
+        cards: CardsService,
       ): RoomAccess => ({
         listRoomsAudited: (userId) =>
           prisma.$transaction(async (tx) => {
@@ -57,6 +59,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           return row !== null;
         },
         // The agent is mentioned by its owner's id in M1 (spec 019 FR-002).
+        updateCard: (userId, input) => cards.update(userId, input),
         readRoom: (userId, roomId, cursor) =>
           reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
             limit: ROOM_READ_WINDOW,
