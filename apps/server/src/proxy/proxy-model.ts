@@ -1,7 +1,7 @@
 import type { PublicCard } from '@dadeul/privacy-guard';
 
 /** Default OpenAI model for proxy answers (spec 015 FR-006): small and low cost. */
-export const DEFAULT_OPENAI_MODEL = 'gpt-5.4-mini';
+export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const TIMEOUT_MS = 15_000;
 
@@ -93,8 +93,8 @@ export class OpenAiProxyModel implements ProxyModel {
         model: this.model,
         ...proxyPrompt(input),
         store: false,
-        // No `reasoning` option: allowed effort values differ per model (gpt-5.4-mini rejects
-        // `minimal`), and its default is the lowest, `none`. Leave headroom for the answer.
+        // No `reasoning` option: allowed effort values differ per model (some models reject
+        // `minimal`), so the model default is used. Leave headroom for the answer.
         max_output_tokens: 2000,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
