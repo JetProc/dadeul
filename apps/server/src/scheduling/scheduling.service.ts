@@ -149,6 +149,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       voters: request.votes.filter((v) => v.candidateId === c.id).map((v) => v.userId),
     }));
     const mine = request.votes.find((v) => v.userId === userId);
+    // Same rule as the confirm and cancel permission checks (S-01, FR-008).
+    const mayClose = request.requesterId === userId || request.room.ownerId === userId;
     return {
       id: request.id,
       room_id: request.roomId,
@@ -164,9 +166,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       status: request.status,
       candidates,
       ...(request.confirmedId ? { confirmed_candidate_id: request.confirmedId } : {}),
-      can_confirm:
-        request.status === 'voting' &&
-        (request.requesterId === userId || request.room.ownerId === userId),
+      can_confirm: request.status === 'voting' && mayClose,
+      can_cancel: (request.status === 'open' || request.status === 'voting') && mayClose,
       ...(mine ? { my_vote: mine.candidateId } : {}),
       created_at: request.createdAt.toISOString(),
     };

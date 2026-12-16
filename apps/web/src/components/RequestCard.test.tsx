@@ -39,6 +39,27 @@ describe('RequestCard', () => {
     expect(screen.queryByRole('button', { name: '요청 취소' })).not.toBeInTheDocument();
   });
 
+  it('shows cancel from can_cancel even for an open request that cannot be confirmed', async () => {
+    await setup((base) => ({
+      getRequest: async (id) => ({
+        ...(await base.getRequest(id)),
+        status: 'open',
+        candidates: [],
+        can_confirm: false,
+        can_cancel: true,
+      }),
+    }));
+    expect(await screen.findByRole('button', { name: '요청 취소' })).toBeInTheDocument();
+  });
+
+  it('hides cancel when can_cancel is false', async () => {
+    await setup((base) => ({
+      getRequest: async (id) => ({ ...(await base.getRequest(id)), can_cancel: false }),
+    }));
+    await screen.findByText('송년회');
+    expect(screen.queryByRole('button', { name: '요청 취소' })).not.toBeInTheDocument();
+  });
+
   it('says the approval expired only when it did', async () => {
     let expired = false;
     await setup(
