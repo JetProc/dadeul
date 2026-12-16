@@ -15,6 +15,7 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` reloads after a failure
   useEffect(() => {
     let live = true;
     setState({ status: 'loading' });
