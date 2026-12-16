@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > US3.3 every write tool tells the agent to show whoami first (tool list snapshot, SC-003) 1`] = `
+exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > US3.3 every write tool says to tell whoami once per conversation (tool list snapshot, SC-003) 1`] = `
 [
   {
     "description": "Ask the user to approve an external action. Not available yet. Tell the user who you act for (the whoami result: person and provider) once, the first time in a conversation; no need to repeat it or ask for confirmation before each write.",
