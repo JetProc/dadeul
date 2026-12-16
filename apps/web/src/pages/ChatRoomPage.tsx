@@ -1,33 +1,48 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router';
 import {
+  forgetRoom,
   type Member,
   type Message,
+  NotConnectedError,
   type Room,
+  RoomAccessError,
+  recheckRoom,
+  SendRefusedError,
+  SessionEndedError,
+  useConnection,
   useCurrentUser,
-  useMessages,
   useRoom,
-  useSendMessage,
+  useRoomApi,
+  useRoomTimeline,
 } from '../api';
+import type { RoomTimeline, TimelineState } from '../api/chat-sync';
+import { UNKNOWN_NAME } from '../api/live-room-api';
 import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
+import { ConnectionBanner } from '../components/ConnectionBanner';
 import {
   AgentMessageRow,
+  AiTextRow,
   MyMessageRow,
   PersonMessageRow,
   SystemLine,
 } from '../components/MessageRow';
+import { Notice } from '../components/Notice';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
 
-const unknownMember = (id: string): Member => ({ id, name: '알 수 없음', tone: 1 });
+const unknownMember = (id: string): Member => ({ id, name: UNKNOWN_NAME, tone: 1 });
 
+/** "멤버 3명 · AI 2개" when the AI count is known; members' names otherwise. */
 export function roomSubtitle(room: Room): string {
   if (room.status) return room.status;
-  const agents = room.members.filter((m) => m.service).length;
-  return `멤버 ${room.members.length}명 · AI ${agents}개`;
+  const count = `멤버 ${room.members.length}명`;
+  if (room.agentCount !== undefined) return `${count} · AI ${room.agentCount}개`;
+  return [count, room.members.map((m) => m.name).join(', ')].filter(Boolean).join(' · ');
 }
 
 export function ChatRoomPage() {
@@ -35,41 +50,224 @@ export function ChatRoomPage() {
   return <ChatRoom key={roomId} roomId={roomId} />;
 }
 
-function ChatRoom({ roomId }: { roomId: string }) {
-  const room = useRoom(roomId);
-  const messages = useMessages(roomId);
-  const me = useCurrentUser();
-  const send = useSendMessage();
-  const [draft, setDraft] = useState('');
-  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
-  const logRef = useRef<HTMLDivElement>(null);
+const unavailable = (
+  <Notice
+    role="alert"
+    title="채팅방을 찾을 수 없어요"
+    body="없는 방이거나 참여하지 않은 방이에요."
+    link={{ label: '채팅 목록으로', to: '/' }}
+  />
+);
 
-  const messageCount = messages.data?.length ?? 0;
+/**
+ * One room for this screen. The room detail doubles as the access check; once it or the history
+ * says no access, everything about the room is dropped and only the notice remains.
+ */
+function ChatRoom({ roomId }: { roomId: string }) {
+  const api = useRoomApi();
+  const queryClient = useQueryClient();
+  const [denied, setDenied] = useState(false);
+  const room = useRoom(roomId, !denied);
+  const timeline = useRoomTimeline(roomId, !denied);
+  const accessLost =
+    denied || room.error instanceof RoomAccessError || timeline.status === 'denied';
+
+  useEffect(() => {
+    if (!accessLost) return;
+    setDenied(true);
+    forgetRoom(queryClient, api, roomId);
+  }, [accessLost, queryClient, api, roomId]);
+
+  if (accessLost) return <Wrapper>{unavailable}</Wrapper>;
+  if (room.isPending) {
+    return (
+      <Wrapper>
+        <Notice title="채팅방을 불러오는 중이에요" />
+      </Wrapper>
+    );
+  }
+  if (!room.data) {
+    return (
+      <Wrapper>
+        <Notice
+          role="alert"
+          title="채팅방을 불러오지 못했어요"
+          body="잠시 후 다시 시도해 주세요."
+          action={{ label: '다시 시도', onClick: () => void room.refetch() }}
+          link={{ label: '채팅 목록으로', to: '/' }}
+        />
+      </Wrapper>
+    );
+  }
+  return (
+    <RoomView
+      room={room.data}
+      timeline={timeline}
+      onAccessLost={() => setDenied(true)}
+      onRecheck={() => recheckRoom(queryClient, api, roomId)}
+    />
+  );
+}
+
+function Wrapper({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-[13px]">
+      {children}
+    </div>
+  );
+}
+
+type SendState = 'idle' | 'sending' | 'invalid' | 'failed' | 'uncertain' | 'offline';
+
+const sendErrors: Partial<Record<SendState, string>> = {
+  invalid: '보낼 수 없는 내용이에요. 고친 뒤 다시 보내 주세요.',
+  failed: '보내지 못했어요. 잠시 후 다시 보내 주세요.',
+  uncertain:
+    '전송 결과를 확인하지 못했어요. 대화를 다시 불러왔으니 글이 보이지 않을 때만 다시 보내 주세요.',
+  offline: '연결이 끊겨 보내지 않았어요. 다시 연결되면 보내 주세요.',
+};
+
+type LeaveState = 'idle' | 'confirming' | 'leaving' | 'checking' | 'failed' | 'check-failed';
+
+function RoomView({
+  room,
+  timeline,
+  onAccessLost,
+  onRecheck,
+}: {
+  room: Room;
+  timeline: TimelineState & { timeline: RoomTimeline | null };
+  onAccessLost: () => void;
+  onRecheck: () => Promise<Room>;
+}) {
+  const api = useRoomApi();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const me = useCurrentUser();
+  const connection = useConnection();
+  const [draft, setDraft] = useState('');
+  const [send, setSend] = useState<SendState>('idle');
+  const [leave, setLeave] = useState<LeaveState>('idle');
+  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
+  const sending = useRef(false);
+  const alive = useRef(true);
+  const logRef = useRef<HTMLDivElement>(null);
+  const roomId = room.id;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const messageCount = timeline.messages.length;
   useEffect(() => {
     const log = logRef.current;
     if (log && messageCount > 0) log.scrollTop = log.scrollHeight;
   }, [messageCount]);
 
-  if (room.isError) {
+  const loseAccess = useCallback(() => {
+    // Access lost: drop the draft rather than keep it (spec, edge cases).
+    setDraft('');
+    onAccessLost();
+  }, [onAccessLost]);
+
+  const onSend = (text: string) => {
+    if (sending.current) return;
+    const current = timeline.timeline;
+    sending.current = true;
+    setSend('sending');
+    api.sendMessage({ roomId, text }).then(
+      (message) => {
+        sending.current = false;
+        if (!alive.current) return;
+        current?.add(message);
+        setDraft('');
+        setSend('idle');
+      },
+      (error: unknown) => {
+        sending.current = false;
+        if (!alive.current) return;
+        if (error instanceof SendRefusedError) {
+          if (error.reason === 'access') return loseAccess();
+          setSend(error.reason);
+        } else if (error instanceof NotConnectedError) setSend('offline');
+        else if (error instanceof SessionEndedError) setSend('failed');
+        else {
+          // Unknown result: read the room again and let the user decide. Never resend on our own.
+          setSend('uncertain');
+          current?.resync();
+        }
+      },
+    );
+  };
+
+  const confirmLeave = () => {
+    setLeave('leaving');
+    const left = () => {
+      forgetRoom(queryClient, api, roomId);
+      if (alive.current) navigate('/', { replace: true });
+    };
+    api.leaveRoom(roomId).then(left, (error: unknown) => {
+      if (error instanceof RoomAccessError) return left();
+      if (!alive.current || error instanceof SessionEndedError) return;
+      recheckMembership();
+    });
+  };
+
+  const recheckMembership = () => {
+    // The result is unknown: hide the room until the server says whether we are still in it.
+    setLeave('checking');
+    onRecheck().then(
+      () => alive.current && setLeave('failed'),
+      (error: unknown) => {
+        if (!alive.current) return;
+        if (error instanceof RoomAccessError) loseAccess();
+        else setLeave('check-failed');
+      },
+    );
+  };
+
+  if (leave === 'checking') {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
-        <p className="text-[15px] font-semibold">채팅방을 찾을 수 없어요</p>
-        <Link to="/" className="text-[13px] font-semibold text-brand-ink">
-          채팅 목록으로
-        </Link>
-      </div>
+      <Wrapper>
+        <Notice title="나가기 결과를 확인하는 중이에요" />
+      </Wrapper>
+    );
+  }
+  if (leave === 'check-failed') {
+    return (
+      <Wrapper>
+        <Notice
+          role="alert"
+          title="나가기 결과를 확인하지 못했어요"
+          body="확인될 때까지 대화를 숨겨 둘게요."
+          action={{ label: '다시 확인', onClick: recheckMembership }}
+          link={{ label: '채팅 목록으로', to: '/' }}
+        />
+      </Wrapper>
     );
   }
 
-  const members = room.data?.members ?? [];
+  const members = room.members;
   const memberById = (id: string) => members.find((m) => m.id === id) ?? unknownMember(id);
-  const suggestion = suggestionDismissed ? undefined : room.data?.suggestion;
+  const suggestion = suggestionDismissed ? undefined : room.suggestion;
+  const ready = connection.status === 'ready';
 
   const renderMessage = (message: Message) => {
     switch (message.kind) {
       case 'system':
         return <SystemLine text={message.text} />;
       case 'text':
+        if (message.answeredBy) {
+          return (
+            <AiTextRow
+              message={{ ...message, answeredBy: message.answeredBy }}
+              owner={memberById(message.senderId)}
+            />
+          );
+        }
         return message.senderId === me.data?.id ? (
           <MyMessageRow message={message} />
         ) : (
@@ -84,10 +282,90 @@ function ChatRoom({ roomId }: { roomId: string }) {
     }
   };
 
+  let log: ReactNode;
+  if (timeline.status === 'loading' || !me.data) log = <Notice title="대화를 불러오는 중이에요" />;
+  else if (timeline.status === 'error') {
+    log = (
+      <Notice
+        role="alert"
+        title="대화를 불러오지 못했어요"
+        body="잠시 후 다시 시도해 주세요."
+        action={{ label: '다시 시도', onClick: () => timeline.timeline?.retry() }}
+      />
+    );
+  } else if (timeline.messages.length === 0) {
+    log = <Notice title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
+  } else {
+    log = timeline.messages.map((message) => <div key={message.id}>{renderMessage(message)}</div>);
+  }
+
   return (
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-[13px] tracking-[-0.1px]">
-      <RoomHeader title={room.data?.name ?? ''} subtitle={room.data && roomSubtitle(room.data)} />
+      <RoomHeader
+        title={room.name}
+        subtitle={roomSubtitle(room)}
+        actions={
+          <button
+            type="button"
+            onClick={() => setLeave('confirming')}
+            disabled={leave !== 'idle' && leave !== 'failed'}
+            className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub disabled:opacity-50"
+          >
+            나가기
+          </button>
+        }
+      />
       {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
+      <ConnectionBanner />
+      {leave === 'confirming' || leave === 'leaving' ? (
+        <div
+          role="alertdialog"
+          aria-labelledby="leave-title"
+          className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3.5 py-2.5 text-[12px]"
+        >
+          <p id="leave-title" className="flex-1">
+            이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
+          </p>
+          <button
+            type="button"
+            onClick={() => setLeave('idle')}
+            disabled={leave === 'leaving'}
+            className="min-h-9 rounded-lg px-3 text-sub"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={confirmLeave}
+            disabled={leave === 'leaving'}
+            className="min-h-9 rounded-lg bg-brand-ink px-3 font-semibold text-white disabled:opacity-50"
+          >
+            {leave === 'leaving' ? '나가는 중' : '나가기'}
+          </button>
+        </div>
+      ) : null}
+      {leave === 'failed' ? (
+        <p role="alert" className="bg-fill px-3.5 py-2 text-[12px]">
+          아직 이 방에 있어요. 나가지 못했으니 다시 시도해 주세요.
+        </p>
+      ) : null}
+      {timeline.recovery === 'recovering' ? (
+        <p role="status" className="bg-fill px-3.5 py-2 text-[12px]">
+          놓친 대화를 불러오는 중이에요.
+        </p>
+      ) : null}
+      {timeline.recovery === 'failed' ? (
+        <p role="alert" className="flex items-center gap-2 bg-fill px-3.5 py-2 text-[12px]">
+          놓친 대화를 불러오지 못했어요.
+          <button
+            type="button"
+            className="font-semibold text-brand-ink"
+            onClick={() => timeline.timeline?.retry()}
+          >
+            다시 시도
+          </button>
+        </p>
+      ) : null}
 
       <div
         ref={logRef}
@@ -95,9 +373,7 @@ function ChatRoom({ roomId }: { roomId: string }) {
         aria-label="메시지"
         className="flex flex-1 flex-col gap-[9px] overflow-y-auto p-3"
       >
-        {messages.data?.map((message) => (
-          <div key={message.id}>{renderMessage(message)}</div>
-        ))}
+        {log}
       </div>
 
       {suggestion ? (
@@ -112,9 +388,14 @@ function ChatRoom({ roomId }: { roomId: string }) {
       ) : null}
       <Composer
         value={draft}
-        onChange={setDraft}
-        disabled={send.isPending}
-        onSend={(text) => send.mutate({ roomId, text })}
+        onChange={(value) => {
+          setDraft(value);
+          if (send === 'invalid' || send === 'failed' || send === 'offline') setSend('idle');
+        }}
+        disabled={!ready || timeline.status !== 'ready' || leave === 'leaving'}
+        sending={send === 'sending'}
+        error={sendErrors[send] ?? null}
+        onSend={onSend}
       />
     </div>
   );

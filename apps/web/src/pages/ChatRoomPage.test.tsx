@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { createMockRoomApi, type Message } from '../api';
+import { createMockRoomApi, type MessagePage } from '../api';
 import { renderAt } from '../test/render-chat';
 
 const room = '/rooms/r_classmates';
@@ -87,8 +87,8 @@ describe('ChatRoomPage', () => {
 
   it('merges early deliveries with the first snapshot once per message ID', async () => {
     const api = createMockRoomApi();
-    let resolve!: (messages: Message[]) => void;
-    const snapshot = new Promise<Message[]>((done) => {
+    let resolve!: (page: MessagePage) => void;
+    const snapshot = new Promise<MessagePage>((done) => {
       resolve = done;
     });
     api.listMessages = () => snapshot;
@@ -105,7 +105,10 @@ describe('ChatRoomPage', () => {
       api.deliver('r_classmates', early);
       api.deliver('r_classmates', early);
     });
-    resolve([{ ...early, id: 'history', text: '이전 기록' }, overlap]);
+    resolve({
+      messages: [{ ...early, id: 'history', text: '이전 기록' }, overlap],
+      hasMore: false,
+    });
     await screen.findByText('이전 기록');
     expect(screen.getAllByText('먼저 수신')).toHaveLength(1);
     expect(screen.getAllByText('중복 수신')).toHaveLength(1);

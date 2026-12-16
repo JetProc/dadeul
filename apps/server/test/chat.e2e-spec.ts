@@ -210,6 +210,53 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
     const list = await as(junho.token).get('/rooms').expect(200);
     expect(list.body).toEqual([]);
+    // Reading is blocked too, over HTTP and the socket (spec 009 US3.2).
+    await as(junho.token).get(`/rooms/${room.id}`).expect(403);
+    await as(junho.token).get(`/rooms/${room.id}/messages`).expect(403);
+    expect(
+      await emitAck<ChatAck<MessageHistoryPage>>(b, 'message.history', { room_id: room.id }),
+    ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  });
+
+  it('lets a reconnected member page back over more than one page without gaps (spec 009 US2.3)', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const a = await chat(minji.token);
+    let b = await chat(junho.token);
+    const first = await send(a, room.id, '끊기기 전');
+    if (!first.ok) throw new Error('send failed');
+    const anchor = first.data.id;
+    b.close();
+
+    const sent: string[] = [];
+    for (let i = 1; i <= 51; i++) {
+      const ack = await send(a, room.id, `놓친 글 ${i}`);
+      if (!ack.ok) throw new Error('send failed');
+      sent.push(ack.data.id);
+    }
+
+    b = await chat(junho.token);
+    // Like the web client: newest page first, then `before` = first id until the anchor shows up.
+    const pages: ChatMessage[][] = [];
+    let before: string | undefined;
+    for (;;) {
+      const query = before ? `?limit=50&before=${before}` : '?limit=50';
+      const page: MessageHistoryPage = (
+        await as(junho.token).get(`/rooms/${room.id}/messages${query}`).expect(200)
+      ).body;
+      pages.unshift(page.messages);
+      if (page.messages.some((m) => m.id === anchor) || !page.has_more) break;
+      before = page.messages[0]?.id;
+    }
+    expect(pages).toHaveLength(2);
+    const ids = pages.flat().map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.slice(ids.indexOf(anchor) + 1)).toEqual(sent);
+
+    // Live delivery resumes on the new connection with the same stored id.
+    const live = nextEvent<ChatMessage>(b, 'message.new');
+    const after = await send(a, room.id, '다시 연결 후');
+    if (!after.ok) throw new Error('send failed');
+    expect((await live).id).toBe(after.data.id);
   });
 
   it('validates input', async () => {

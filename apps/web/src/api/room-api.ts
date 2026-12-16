@@ -1,27 +1,93 @@
-import type { CurrentUser, Message, Room, RoomSummary, SendMessageInput } from './types';
+import type {
+  ConnectionState,
+  CurrentUser,
+  Message,
+  MessagePage,
+  Room,
+  RoomSummary,
+  SendMessageInput,
+} from './types';
 
-/**
- * Everything the screens need from the room server. The app uses the mock in
- * `mock-api.ts` until the real client (HTTP + socket.io) implements this
- * interface; swap it in `RoomLayout.tsx` via `<RoomApiProvider api={...}>`.
- */
-export interface RoomApi {
-  getCurrentUser(): Promise<CurrentUser>;
-  listRooms(): Promise<RoomSummary[]>;
-  getRoom(roomId: string): Promise<Room>;
-  /** Messages in a room, oldest first. */
-  listMessages(roomId: string): Promise<Message[]>;
-  sendMessage(input: SendMessageInput): Promise<Message>;
-  /**
-   * Called for every new message in the room (from anyone, including the
-   * current user). Returns an unsubscribe function.
-   */
-  subscribeToRoom(roomId: string, onMessage: (message: Message) => void): () => void;
+export interface RoomConnection {
+  getState(): ConnectionState;
+  /** Called on every state change. Returns an unsubscribe function. */
+  subscribe(listener: (state: ConnectionState) => void): () => void;
+  /** Try again after the connection stopped. */
+  reconnect(): void;
 }
 
-export class RoomNotFoundError extends Error {
+/**
+ * Everything the screens need from the room server. `RoomLayout.tsx` provides the live client
+ * from `live-room-api.ts` for the signed-in account; tests use the mock in `mock-api.ts`.
+ */
+export interface RoomApi {
+  /**
+   * Query key prefix for this account and session. Every chat query lives under it, so the next
+   * account never sees this one's cache and late results land in a dropped scope.
+   */
+  readonly scope: readonly unknown[];
+  getCurrentUser(): Promise<CurrentUser>;
+  listRooms(): Promise<RoomSummary[]>;
+  /** Throws `RoomAccessError` for rooms that do not exist or the user is not in. */
+  getRoom(roomId: string): Promise<Room>;
+  /** A page of history, oldest first. Omit `before` for the latest page. */
+  listMessages(roomId: string, page?: { before?: string; limit?: number }): Promise<MessagePage>;
+  /**
+   * Resolves with the stored message. Throws `SendRefusedError` when the server refused it and
+   * `SendUncertainError` when the result is unknown (no reply in time, or the connection
+   * dropped). Never retries on its own: the server does not deduplicate.
+   */
+  sendMessage(input: SendMessageInput): Promise<Message>;
+  /** Leave the room for good (all devices). */
+  leaveRoom(roomId: string): Promise<void>;
+  /**
+   * Called for every new message in the room (from anyone, including the current user).
+   * Returns an unsubscribe function.
+   */
+  subscribeToRoom(roomId: string, onMessage: (message: Message) => void): () => void;
+  /** Called for every new message in any of the user's rooms. Returns an unsubscribe function. */
+  subscribeToAll(onMessage: (roomId: string, message: Message) => void): () => void;
+  readonly connection: RoomConnection;
+}
+
+/** The room does not exist or the user is not a member. Screens show the same notice for both. */
+export class RoomAccessError extends Error {
   constructor(roomId: string) {
-    super(`room not found: ${roomId}`);
-    this.name = 'RoomNotFoundError';
+    super(`no access to room: ${roomId}`);
+    this.name = 'RoomAccessError';
+  }
+}
+
+/** Why the server refused a message. `access` means the user is no longer in the room. */
+export type SendRefusal = 'invalid' | 'failed' | 'access';
+
+export class SendRefusedError extends Error {
+  constructor(readonly reason: SendRefusal) {
+    super(`message refused: ${reason}`);
+    this.name = 'SendRefusedError';
+  }
+}
+
+/** The message may or may not have been stored. */
+export class SendUncertainError extends Error {
+  constructor() {
+    super('message result unknown');
+    this.name = 'SendUncertainError';
+  }
+}
+
+/** Sending was blocked because the connection is not ready. Nothing was sent. */
+export class NotConnectedError extends Error {
+  constructor() {
+    super('chat connection is not ready');
+    this.name = 'NotConnectedError';
+  }
+}
+
+/** The session ended (401). */
+export class SessionEndedError extends Error {
+  constructor() {
+    super('session ended');
+    this.name = 'SessionEndedError';
   }
 }

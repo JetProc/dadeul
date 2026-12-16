@@ -83,6 +83,39 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
   );
 }
 
+/**
+ * An AI spoke for its owner, but the server did not say which service or what it checked:
+ * show only that it was the owner's AI and who answered, with no badge or chips.
+ */
+export function AiTextRow({
+  message,
+  owner,
+}: {
+  message: TextMessage & { answeredBy: 'proxy' | 'agent' };
+  owner: Member;
+}) {
+  const responder = message.answeredBy === 'proxy' ? '대리인' : '실제 에이전트';
+  const speaker = `${owner.name}의 AI`;
+  return (
+    <article
+      aria-label={`${speaker}의 메시지 · ${responder}`}
+      data-answered-by={message.answeredBy}
+      className="flex items-start gap-2"
+    >
+      <Avatar name={owner.name} tone={owner.tone} decorative />
+      <div className="min-w-0">
+        <div className="mb-[3px] text-[11px] text-sub">
+          {speaker}
+          <span className="ml-1.5">{responder}</span>
+        </div>
+        <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
+          <MessageText text={message.text} />
+        </p>
+      </div>
+    </article>
+  );
+}
+
 export function SystemLine({ text }: { text: string }) {
   return <p className="text-center text-[11px] text-sub">{text}</p>;
 }
