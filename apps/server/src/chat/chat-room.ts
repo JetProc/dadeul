@@ -18,5 +18,6 @@ export function toChatMessage(message: Message, clientId?: string): ChatMessage 
       ? { protection_labels: [...message.protectionLabels] }
       : {}),
     ...(clientId ? { client_id: clientId } : {}),
+    ...(message.requestId ? { request_id: message.requestId } : {}),
   };
 }
