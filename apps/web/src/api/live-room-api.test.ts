@@ -67,6 +67,17 @@ describe('mapping server data (US1.3)', () => {
       expect(message).not.toHaveProperty('chips');
     }
   });
+
+  it("022 US4.5 keeps only an agent post's provider display name", () => {
+    const server = FakeChatServer.withRooms();
+    const agent = server.post(users.b.id, 'r_both', '에이전트', 'agent');
+    expect(toMessage({ ...agent, provider_name: 'Claude' })).toMatchObject({
+      answeredBy: 'agent',
+      providerName: 'Claude',
+    });
+    const proxy = server.post(users.b.id, 'r_both', '대리', 'proxy');
+    expect(toMessage({ ...proxy, provider_name: 'Claude' })).not.toHaveProperty('providerName');
+  });
 });
 
 describe('live room api', () => {

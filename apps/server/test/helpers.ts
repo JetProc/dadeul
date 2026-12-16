@@ -16,6 +16,20 @@ import { configureHttp } from '../src/http-setup.js';
 import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
 import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
 
+/**
+ * Provider allow list for tests (spec 022 FR-002): the default Claude rule, the fixture clients'
+ * names as Claude, and a fictional ChatGPT client for the cross-provider scenarios.
+ */
+export const TEST_AGENT_PROVIDERS = {
+  claude: {
+    client_id_hosts: ['claude.ai', 'claude.com'],
+    redirect_hosts: ['claude.ai', 'claude.com'],
+    client_name_prefixes: ['Claude', 'Duet', '시험 에이전트', 'CIMD 에이전트'],
+  },
+  chatgpt: { client_name_prefixes: ['ChatGPT'] },
+};
+process.env.AGENT_PROVIDERS = JSON.stringify(TEST_AGENT_PROVIDERS);
+
 /** True when a database is available; database-backed e2e specs are skipped otherwise. */
 export const hasDatabase = Boolean(process.env.DATABASE_URL);
 

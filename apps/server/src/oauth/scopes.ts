@@ -12,8 +12,9 @@ export type Scope = (typeof Scope)[keyof typeof Scope];
 
 export const SUPPORTED_SCOPES: readonly Scope[] = Object.values(Scope);
 
-/** The scope a token needs to call each tool. */
-export const TOOL_SCOPES: Record<ToolName, Scope> = {
+/** The scope a token needs to call each tool. `whoami` needs only a valid token (spec 022 US3.2). */
+export const TOOL_SCOPES: Record<ToolName, Scope | null> = {
+  [ToolName.Whoami]: null,
   [ToolName.RoomsList]: Scope.RoomsRead,
   [ToolName.RoomRead]: Scope.RoomsRead,
   [ToolName.RequestList]: Scope.RoomsRead,

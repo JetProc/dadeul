@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -17,11 +18,19 @@ import { z } from 'zod';
 import { CurrentUser, Public } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { checkAuthorizeRequest, redirectWith } from './authorize-request.js';
 import { ClientsService, type DcrInput } from './clients.service.js';
 import { mcpResource, publicBaseUrl, webBaseUrl } from './oauth.config.js';
+import { detectProvider, providerDisplayName } from './providers.js';
 import { SCOPE_LABELS, SUPPORTED_SCOPES } from './scopes.js';
-import { TokenError, type TokenResponse, TokensService } from './tokens.service.js';
+import {
+  ConnectionConflict,
+  conflictMessages,
+  TokenError,
+  type TokenResponse,
+  TokensService,
+} from './tokens.service.js';
 
 export function protectedResourceMetadata() {
   return {
@@ -58,13 +67,33 @@ const DecisionInput = z.object({
 });
 type DecisionInput = z.infer<typeof DecisionInput>;
 
-/** What the consent page shows. Client names are untrusted, so the redirect host is shown too. */
+/**
+ * What the consent page shows (spec 013 US1.3, FR-004a; 022 FR-006, FR-011). Only the provider's
+ * display name is shown: no client or product names.
+ */
 export interface ConsentDetails {
-  client_name: string;
-  registration: 'cimd' | 'dcr';
-  redirect_host: string;
+  /** "<표시 이름> 계정에 <provider 표시 이름>를 연결합니다". */
+  title: string;
+  provider: string;
+  provider_name: string;
+  account: { display_name: string | null; masked_email: string | null };
+  /** Shown when the account already has a connection of this provider (022 US4.2). */
+  replace_notice: string | null;
+  /** Set when this approval would be refused (022 US1.3); the page shows it instead of 허용. */
+  blocked: string | null;
   scopes: { scope: string; label: string }[];
 }
+
+/** 013 FR-004a: `ab***@example.test`; one or two letters become `***@example.test`. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at < 0) return '***';
+  const local = email.slice(0, at);
+  return `${local.length >= 3 ? local.slice(0, 2) : ''}***${email.slice(at)}`;
+}
+
+/** Shown when the client's provider is not on the server's allow list (022 FR-002). */
+export const UNKNOWN_PROVIDER_MESSAGE = '다들에 연결할 수 없는 AI 비서예요.';
 
 const FATAL_MESSAGE = {
   invalid_client: '등록되지 않았거나 확인할 수 없는 에이전트예요.',
@@ -84,6 +113,7 @@ export class OAuthController {
   constructor(
     @Inject(ClientsService) private readonly clients: ClientsService,
     @Inject(TokensService) private readonly tokens: TokensService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
   @Public()
@@ -141,19 +171,56 @@ export class OAuthController {
 
   /** Consent page data. Needs the user's session. */
   @Get('oauth/authorize/request')
-  async consentDetails(@Query() query: Record<string, unknown>): Promise<ConsentDetails> {
+  async consentDetails(
+    @CurrentUser() auth: AuthUser,
+    @Query() query: Record<string, unknown>,
+  ): Promise<ConsentDetails> {
     const check = await checkAuthorizeRequest(query, this.clients);
     if (check.kind !== 'ok') throw new BadRequestException({ error: 'invalid_request' });
-    const { client, redirectUri, scopes } = check.params;
+    const { client, scopes } = check.params;
+    const provider = detectProvider(client);
+    if (!provider)
+      throw new BadRequestException({
+        error: 'unknown_provider',
+        message: UNKNOWN_PROVIDER_MESSAGE,
+      });
+    const providerName = providerDisplayName(provider);
+    const [user, current] = await Promise.all([
+      this.prisma.user.findUniqueOrThrow({
+        where: { id: auth.userId },
+        select: {
+          displayName: true,
+          identities: { where: { provider: 'email' }, take: 1, select: { subject: true } },
+        },
+      }),
+      this.tokens.currentFor(auth.userId),
+    ]);
+    const email = user.identities[0]?.subject;
     return {
-      client_name: client.name,
-      registration: client.kind,
-      redirect_host: new URL(redirectUri).host,
+      title: `${user.displayName ?? '내'} 계정에 ${providerName}를 연결합니다`,
+      provider,
+      provider_name: providerName,
+      account: {
+        display_name: user.displayName,
+        masked_email: email ? maskEmail(email) : null,
+      },
+      replace_notice:
+        current?.provider === provider
+          ? `기존 ${providerName} 연결은 해제되고 새 연결로 바뀝니다`
+          : null,
+      blocked:
+        current && current.provider !== provider
+          ? conflictMessages.providerConnected(current.provider)
+          : null,
       scopes: scopes.map((scope) => ({ scope, label: SCOPE_LABELS[scope] })),
     };
   }
 
-  /** The user's answer on the consent page. Only an explicit approval issues a code. */
+  /**
+   * The user's answer on the consent page. Only an explicit approval issues a code, and only when
+   * the connection policy allows it (spec 022 FR-001–FR-003); a refusal answers 409 with the
+   * message to show, and nothing is issued.
+   */
   @Post('oauth/authorize/decision')
   @HttpCode(200)
   async decide(
@@ -172,14 +239,28 @@ export class OAuthController {
           state: params.state,
         }),
       };
-    const code = await this.tokens.approve({
-      userId: auth.userId,
-      clientRowId: params.client.id,
-      scopes: params.scopes,
-      codeChallenge: params.codeChallenge,
-      redirectUri: params.redirectUri,
-      resource: params.resource,
-    });
+    const provider = detectProvider(params.client);
+    if (!provider)
+      throw new BadRequestException({
+        error: 'unknown_provider',
+        message: UNKNOWN_PROVIDER_MESSAGE,
+      });
+    let code: string;
+    try {
+      code = await this.tokens.approve({
+        userId: auth.userId,
+        clientRowId: params.client.id,
+        provider,
+        scopes: params.scopes,
+        codeChallenge: params.codeChallenge,
+        redirectUri: params.redirectUri,
+        resource: params.resource,
+      });
+    } catch (error) {
+      if (error instanceof ConnectionConflict)
+        throw new ConflictException({ error: error.reason, message: error.message });
+      throw error;
+    }
     return { redirect_to: redirectWith(params.redirectUri, { code, state: params.state }) };
   }
 

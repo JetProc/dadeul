@@ -8,6 +8,7 @@ import { Interval, Timestamp } from './time.js';
  * Names use dots, which the MCP spec allows in tool names.
  */
 export const ToolName = {
+  Whoami: 'whoami',
   RoomsList: 'rooms.list',
   RoomRead: 'room.read',
   RoomPost: 'room.post',
@@ -20,6 +21,20 @@ export type ToolName = (typeof ToolName)[keyof typeof ToolName];
 
 const RoomId = z.string().min(1);
 const RequestId = z.string().min(1);
+
+/** `whoami`: no input (spec 022 FR-004). */
+export const WhoamiInput = z.object({});
+export type WhoamiInput = z.infer<typeof WhoamiInput>;
+
+/**
+ * Who the agent is acting for: the owner's display name and the connection's provider id
+ * (e.g. `claude`). No email, user id or token (spec 022 US3.1).
+ */
+export const WhoamiOutput = z.object({
+  display_name: z.string().nullable(),
+  provider: z.string().min(1),
+});
+export type WhoamiOutput = z.infer<typeof WhoamiOutput>;
 
 export const RoomsListInput = z.object({});
 export type RoomsListInput = z.infer<typeof RoomsListInput>;
@@ -153,6 +168,7 @@ export type ApprovalAskInput = z.infer<typeof ApprovalAskInput>;
 
 /** Input schema for every tool, keyed by tool name. */
 export const ToolInputSchemas = {
+  [ToolName.Whoami]: WhoamiInput,
   [ToolName.RoomsList]: RoomsListInput,
   [ToolName.RoomRead]: RoomReadInput,
   [ToolName.RoomPost]: RoomPostInput,

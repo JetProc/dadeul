@@ -9,19 +9,25 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { providerDisplayName } from './providers.js';
 import { SCOPE_LABELS, type Scope } from './scopes.js';
 import { TokensService } from './tokens.service.js';
 
+/**
+ * One connection on the owner's list (spec 013 US3.1, 022 US4.3). Only the provider's display
+ * name is shown: no client, product or redirect names (022 FR-011).
+ */
 export interface AgentConnection {
   id: string;
-  client_name: string;
-  registration: 'cimd' | 'dcr';
-  redirect_hosts: string[];
+  provider: string;
+  provider_name: string;
   scopes: { scope: string; label: string }[];
   created_at: string;
+  /** Null when the connection has never been used. */
+  last_used_at: string | null;
 }
 
-/** The owner's agent connections: list and disconnect (US3.1). */
+/** The owner's agent connections: list and disconnect. */
 @Controller('agent-connections')
 export class ConnectionsController {
   constructor(@Inject(TokensService) private readonly tokens: TokensService) {}
@@ -31,11 +37,11 @@ export class ConnectionsController {
     const grants = await this.tokens.listForUser(auth.userId);
     return grants.map((g) => ({
       id: g.id,
-      client_name: g.client.name,
-      registration: g.client.kind,
-      redirect_hosts: [...new Set(g.client.redirectUris.map((u) => new URL(u).host))],
+      provider: g.provider,
+      provider_name: providerDisplayName(g.provider),
       scopes: (g.scopes as Scope[]).map((scope) => ({ scope, label: SCOPE_LABELS[scope] })),
       created_at: g.createdAt.toISOString(),
+      last_used_at: g.lastUsedAt?.toISOString() ?? null,
     }));
   }
 

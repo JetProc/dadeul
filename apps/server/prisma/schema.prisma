@@ -87,14 +87,14 @@ model NativeHandoff {
 }
 
 model Room {
-  ownerId           String?           @map("owner_id")
-  fullRoomForbidden Boolean           @default(false) @map("full_room_forbidden")
-  forbiddenById     String?           @map("forbidden_by_id")
-  id                String            @id @default(cuid())
+  ownerId           String?             @map("owner_id")
+  fullRoomForbidden Boolean             @default(false) @map("full_room_forbidden")
+  forbiddenById     String?             @map("forbidden_by_id")
+  id                String              @id @default(cuid())
   name              String
   /// Secret code members share so friends can join.
-  inviteCode        String            @unique @map("invite_code")
-  createdAt         DateTime          @default(now()) @map("created_at")
+  inviteCode        String              @unique @map("invite_code")
+  createdAt         DateTime            @default(now()) @map("created_at")
   members           RoomMember[]
   messages          Message[]
   cards             DelegationCard[]
@@ -147,26 +147,28 @@ enum MessageAuthorKind {
 }
 
 model Message {
-  id         String            @id @default(cuid())
-  roomId     String            @map("room_id")
+  id               String            @id @default(cuid())
+  roomId           String            @map("room_id")
   /// The human owner the message is attributed to. Null for system messages.
-  userId     String?           @map("user_id")
+  userId           String?           @map("user_id")
   /// Who actually spoke: the person, their proxy, their real agent, or the server.
-  authorKind MessageAuthorKind @map("author_kind")
-  kind       MessageKind       @default(chat)
-  text       String
+  authorKind       MessageAuthorKind @map("author_kind")
+  kind             MessageKind       @default(chat)
+  text             String
   /// User (and later agent) ids this message mentions.
-  mentions   String[]          @default([])
+  mentions         String[]          @default([])
   /// Labels for the green "server protected" chip when the output filter redacted text (spec 011).
-  protectionLabels String[]    @default([]) @map("protection_labels")
+  protectionLabels String[]          @default([]) @map("protection_labels")
   /// Same-room message an agent answered because it mentioned the agent's owner (spec 021 FR-001).
   /// Set only for such mention replies, which the conversation-order cap does not count.
-  replyToId  String?           @map("reply_to_id")
+  replyToId        String?           @map("reply_to_id")
   /// The scheduling request a request, vote or confirmation message belongs to (spec 017).
-  requestId  String?           @map("request_id")
-  createdAt  DateTime          @default(now()) @map("created_at")
-  room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  requestId        String?           @map("request_id")
+  /// Provider of the connection an agent posted through MCP with (spec 022 US4.5). Agent posts only.
+  agentProvider    String?           @map("agent_provider")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  room             Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([roomId, createdAt])
   @@map("messages")
@@ -250,18 +252,31 @@ model OAuthClient {
 }
 
 /// A user's consent for one agent client. Deleted on disconnect, token reuse or account deletion.
-model AgentGrant {
-  id        String       @id @default(cuid())
-  userId    String       @map("user_id")
-  clientId  String       @map("client_id")
-  scopes    String[]
-  createdAt DateTime     @default(now()) @map("created_at")
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client    OAuthClient  @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  codes     OAuthCode[]
-  tokens    OAuthToken[]
+/// How an assistant reaches dadeul (spec 022 FR-008). Only MCP with OAuth for now.
+enum AgentTransport {
+  mcp_oauth
+}
 
-  @@index([userId])
+/// A user's single AI assistant connection (spec 013, 022): one per account, whatever the provider.
+model AgentGrant {
+  id                String         @id @default(cuid())
+  userId            String         @unique @map("user_id")
+  clientId          String         @map("client_id")
+  /// Lowercase provider id (`claude`, `chatgpt`, ...) from the client's registration (022 FR-002).
+  provider          String
+  transport         AgentTransport @default(mcp_oauth)
+  /// The provider's account id, only when the server verified it (022 FR-003). Never logged.
+  externalAccountId String?        @map("external_account_id")
+  scopes            String[]
+  createdAt         DateTime       @default(now()) @map("created_at")
+  /// Last MCP call authenticated with this connection, to the minute (022 FR-007).
+  lastUsedAt        DateTime?      @map("last_used_at")
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client            OAuthClient    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  codes             OAuthCode[]
+  tokens            OAuthToken[]
+
+  @@unique([provider, externalAccountId])
   @@index([clientId])
   @@map("agent_grants")
 }

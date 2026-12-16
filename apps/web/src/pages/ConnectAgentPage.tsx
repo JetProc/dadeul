@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { decideConsent, useConsentDetails } from '../api/agents';
+import { useSignOut } from '../api/auth';
+import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
 
 /** Leave the app for the agent's redirect URI. Replaced in tests. */
@@ -15,16 +17,27 @@ const primary =
 const secondary =
   'min-h-11 flex-1 rounded-lg border border-line bg-surface px-4 text-[15px] font-semibold focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
 
+/** The server's message for a refused approval (spec 022 US1.3, US2.1), if it sent one. */
+function refusalMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const message = (error.body as { message?: unknown } | undefined)?.message;
+  return typeof message === 'string' ? message : null;
+}
+
 /**
- * Consent for connecting an AI agent to the user's account (spec 013 US1.3). Reached from the
- * server's `/oauth/authorize` after sign-in. The agent's name comes from the agent itself, so the
- * address it returns to is shown next to it. No code is issued unless the user presses 허용.
+ * Consent for connecting the user's AI assistant (spec 013 US1.3, FR-004a; 022 US4.1–4.2). Reached
+ * from the server's `/oauth/authorize` after sign-in. The largest heading names the account and
+ * the provider ("가나 계정에 Claude를 연결합니다"); no client or product names are shown (022
+ * FR-011). No code is issued unless the user presses 허용.
  */
 export function ConnectAgentPage() {
-  const search = useLocation().search.replace(/^\?/, '');
+  const location = useLocation();
+  const search = location.search.replace(/^\?/, '');
+  const navigate = useNavigate();
+  const signOut = useSignOut();
   const { data, isPending, isError } = useConsentDetails(search);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
   if (isPending) return <Notice title="연결 요청을 확인하는 중이에요" />;
   if (isError || !data)
@@ -32,35 +45,54 @@ export function ConnectAgentPage() {
       <Notice
         role="alert"
         title="연결 요청을 확인하지 못했어요"
-        body="에이전트 앱에서 연결을 처음부터 다시 시작해 주세요."
+        body="AI 비서 앱에서 연결을 처음부터 다시 시작해 주세요."
         link={{ label: '채팅 목록으로', to: '/' }}
       />
     );
 
   const answer = async (approve: boolean) => {
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     try {
       navigation.go(await decideConsent(search, approve));
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(refusalMessage(error) ?? '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setBusy(false);
     }
   };
 
+  /** 013 FR-004a: sign out and come back to this same request. */
+  const switchAccount = () =>
+    signOut.mutate(undefined, {
+      onSuccess: () =>
+        navigate(`/sign-in?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`),
+    });
+
+  const { account } = data;
   return (
     <main className="flex h-full flex-col items-center justify-center px-6">
       <div className="w-full max-w-sm">
-        <h1 className="mb-2 text-[22px] font-bold">AI 에이전트 연결</h1>
-        <p className="mb-5 text-[15px] leading-relaxed">
-          <strong>{data.client_name}</strong>이(가) 내 다들 계정에 연결하려고 해요.
+        <h1 className="mb-3 text-[22px] font-bold break-keep">{data.title}</h1>
+        <p className="mb-1 text-[13px] text-sub">
+          {account.display_name ?? '이름 없음'}
+          {account.masked_email ? ` · ${account.masked_email}` : ''}
         </p>
+        <button
+          type="button"
+          className="mb-5 min-h-11 text-[13px] font-semibold text-brand-ink underline focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50"
+          disabled={busy || signOut.isPending}
+          onClick={switchAccount}
+        >
+          다른 계정으로 연결
+        </button>
+
+        {data.replace_notice ? (
+          <p className="mb-4 rounded-lg border border-line bg-surface p-3 text-[13px]">
+            {data.replace_notice}
+          </p>
+        ) : null}
 
         <dl className="mb-5 flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 text-[13px]">
-          <div>
-            <dt className="text-sub">연결 후 돌아갈 주소</dt>
-            <dd className="font-semibold break-all">{data.redirect_host}</dd>
-          </div>
           <div>
             <dt className="text-sub">요청한 권한</dt>
             <dd>
@@ -78,13 +110,12 @@ export function ConnectAgentPage() {
         </dl>
 
         <p className="mb-5 text-[13px] leading-relaxed text-sub">
-          에이전트 이름은 에이전트가 스스로 알려 준 값이에요. 위 주소가 내가 쓰는 앱인지 확인한 뒤
-          허용해 주세요. 연결은 설정에서 언제든 끊을 수 있어요.
+          계정마다 AI 비서 하나만 연결할 수 있어요. 연결은 설정에서 언제든 해제할 수 있어요.
         </p>
 
-        {failed ? (
+        {data.blocked || failure ? (
           <p role="alert" className="mb-3 text-[13px] text-brand-ink">
-            처리하지 못했어요. 잠시 후 다시 시도해 주세요.
+            {data.blocked ?? failure}
           </p>
         ) : null}
 
@@ -92,7 +123,12 @@ export function ConnectAgentPage() {
           <button type="button" className={secondary} disabled={busy} onClick={() => answer(false)}>
             거절
           </button>
-          <button type="button" className={primary} disabled={busy} onClick={() => answer(true)}>
+          <button
+            type="button"
+            className={primary}
+            disabled={busy || data.blocked !== null}
+            onClick={() => answer(true)}
+          >
             허용
           </button>
         </div>

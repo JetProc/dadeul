@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@dadeul/room-protocol';
 import type { Message } from '../generated/prisma/client.js';
+import { providerDisplayName } from '../oauth/providers.js';
 
 /** socket.io room for a chat room's members. */
 export const chatRoom = (roomId: string) => `room:${roomId}`;
@@ -19,5 +20,9 @@ export function toChatMessage(message: Message, clientId?: string): ChatMessage 
       : {}),
     ...(clientId ? { client_id: clientId } : {}),
     ...(message.requestId ? { request_id: message.requestId } : {}),
+    // Only the provider's display name leaves the server (spec 022 FR-011).
+    ...(message.authorKind === 'agent' && message.agentProvider
+      ? { provider_name: providerDisplayName(message.agentProvider) }
+      : {}),
   };
 }

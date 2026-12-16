@@ -46,6 +46,8 @@ export interface OutgoingMessage {
   replyToId?: string;
   /** The scheduling request a request, vote or confirmation message belongs to (spec 017). */
   requestId?: string;
+  /** For an agent's post through its connection: the provider (spec 022 US4.5). */
+  agentProvider?: string;
 }
 
 /**
@@ -326,6 +328,7 @@ export class MessagesService {
       mentions: outgoing.mentions ?? [],
       replyToId: outgoing.replyToId ?? null,
       requestId: outgoing.requestId ?? null,
+      agentProvider: outgoing.authorKind === 'agent' ? (outgoing.agentProvider ?? null) : null,
     };
   }
 

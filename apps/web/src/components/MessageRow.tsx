@@ -97,7 +97,11 @@ export function AiTextRow({
   // An agent post through MCP says it spoke for its owner (spec 021 FR-006).
   const isAgent = message.answeredBy === 'agent';
   const responder = isAgent ? '대신 전함' : '대리인';
-  const speaker = `${owner.name}의 AI`;
+  // Spec 022 US4.5: "<owner>의 AI(Claude)", the provider's display name only.
+  const speaker =
+    isAgent && message.providerName
+      ? `${owner.name}의 AI(${message.providerName})`
+      : `${owner.name}의 AI`;
   return (
     <article
       aria-label={`${speaker}의 메시지 · ${responder}`}
