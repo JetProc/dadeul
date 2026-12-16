@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DelegationCard, EventName, RoomEvent, ToolInputSchemas, ToolName } from './index.js';
+import {
+  DelegationCard,
+  EventName,
+  RoomEvent,
+  RoomsListOutput,
+  ToolInputSchemas,
+  ToolName,
+} from './index.js';
 
 const specExampleCard = {
   room_id: 'r_123',
@@ -99,6 +106,15 @@ describe('MCP tools', () => {
     const action = { kind: 'calendar.add', room_id: 'r_1', summary: '12/26 저녁 등록' };
     expect(schema.safeParse({ action }).success).toBe(true);
     expect(schema.safeParse({ action: { ...action, kind: 'send_email' } }).success).toBe(false);
+  });
+
+  it('returns only room ids and names from rooms.list', () => {
+    const out = { rooms: [{ room_id: 'r_1', name: '주말 모임' }] };
+    expect(RoomsListOutput.parse(out)).toEqual(out);
+    expect(
+      RoomsListOutput.parse({ rooms: [{ room_id: 'r_1', name: 'a', invite_code: 'x' }] }).rooms[0],
+    ).toEqual({ room_id: 'r_1', name: 'a' });
+    expect(RoomsListOutput.safeParse({ rooms: [{ room_id: '', name: 'a' }] }).success).toBe(false);
   });
 });
 

@@ -2,10 +2,10 @@
 // Docs: https://www.prisma.io/docs/orm/prisma-schema
 
 generator client {
-  provider               = "prisma-client"
-  output                 = "../src/generated/prisma"
-  moduleFormat           = "esm"
-  importFileExtension    = "js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
@@ -13,16 +13,17 @@ datasource db {
 }
 
 model User {
-  id          String       @id @default(cuid())
+  id           String            @id @default(cuid())
   /// Name shown in rooms. Null until the user picks one after their first sign-in.
-  displayName String?      @map("display_name")
-  createdAt   DateTime     @default(now()) @map("created_at")
-  memberships RoomMember[]
-  messages    Message[]
-  sessions    Session[]
-  identities  AuthIdentity[]
-  handoffs    NativeHandoff[]
+  displayName  String?           @map("display_name")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  memberships  RoomMember[]
+  messages     Message[]
+  sessions     Session[]
+  identities   AuthIdentity[]
+  handoffs     NativeHandoff[]
   auditEntries AgentAuditEntry[]
+  agentGrants  AgentGrant[]
 
   @@map("users")
 }
@@ -45,12 +46,12 @@ model AuthIdentity {
 
 /// A signed-in device. Only a SHA-256 hash of the bearer token is stored.
 model Session {
-  id         String   @id @default(cuid())
-  userId     String   @map("user_id")
-  tokenHash  String   @unique @map("token_hash")
-  createdAt  DateTime @default(now()) @map("created_at")
-  expiresAt  DateTime @map("expires_at")
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  tokenHash String   @unique @map("token_hash")
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("sessions")
@@ -85,14 +86,14 @@ model NativeHandoff {
 }
 
 model Room {
-  id        String           @id @default(cuid())
-  name      String
+  id           String            @id @default(cuid())
+  name         String
   /// Secret code members share so friends can join.
-  inviteCode String          @unique @map("invite_code")
-  createdAt DateTime         @default(now()) @map("created_at")
-  members   RoomMember[]
-  messages  Message[]
-  cards     DelegationCard[]
+  inviteCode   String            @unique @map("invite_code")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  members      RoomMember[]
+  messages     Message[]
+  cards        DelegationCard[]
   auditEntries AgentAuditEntry[]
 
   @@map("rooms")
@@ -193,4 +194,83 @@ model AgentAuditEntry {
   @@index([ownerId, roomId, createdAt])
   @@index([createdAt])
   @@map("agent_audit_entries")
+}
+
+/// How an agent client registered (spec 013).
+enum OAuthClientKind {
+  cimd
+  dcr
+}
+
+/// An agent app (MCP client). Public metadata only: name and redirect URIs.
+model OAuthClient {
+  id                String          @id @default(cuid())
+  kind              OAuthClientKind
+  /// The CIMD document URL, or the id issued by dynamic registration.
+  clientId          String          @unique @map("client_id")
+  name              String
+  redirectUris      String[]        @map("redirect_uris")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  /// CIMD only: when the document was last fetched. Refetched after the cache period.
+  metadataFetchedAt DateTime?       @map("metadata_fetched_at")
+  grants            AgentGrant[]
+
+  @@index([kind, createdAt])
+  @@map("oauth_clients")
+}
+
+/// A user's consent for one agent client. Deleted on disconnect, token reuse or account deletion.
+model AgentGrant {
+  id        String       @id @default(cuid())
+  userId    String       @map("user_id")
+  clientId  String       @map("client_id")
+  scopes    String[]
+  createdAt DateTime     @default(now()) @map("created_at")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client    OAuthClient  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  codes     OAuthCode[]
+  tokens    OAuthToken[]
+
+  @@index([userId])
+  @@index([clientId])
+  @@map("agent_grants")
+}
+
+/// One-time authorization code. Only a hash is stored.
+model OAuthCode {
+  id            String     @id @default(cuid())
+  codeHash      String     @unique @map("code_hash")
+  grantId       String     @map("grant_id")
+  codeChallenge String     @map("code_challenge")
+  redirectUri   String     @map("redirect_uri")
+  resource      String
+  expiresAt     DateTime   @map("expires_at")
+  consumedAt    DateTime?  @map("consumed_at")
+  grant         AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("oauth_codes")
+}
+
+enum OAuthTokenKind {
+  access
+  refresh
+}
+
+/// Access and refresh tokens. Only hashes are stored. A rotated refresh token keeps `revokedAt`
+/// until it expires so that its reuse can be detected.
+model OAuthToken {
+  id        String         @id @default(cuid())
+  tokenHash String         @unique @map("token_hash")
+  grantId   String         @map("grant_id")
+  kind      OAuthTokenKind
+  familyId  String         @map("family_id")
+  resource  String
+  expiresAt DateTime       @map("expires_at")
+  revokedAt DateTime?      @map("revoked_at")
+  grant     AgentGrant     @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@index([expiresAt])
+  @@map("oauth_tokens")
 }

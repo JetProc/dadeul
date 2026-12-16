@@ -83,8 +83,14 @@ export function ChatListPage() {
       <header className="flex items-center border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
         <h1 className="text-[17px] font-semibold">채팅</h1>
         <Link
-          to="/sign-out"
+          to="/settings/agents"
           className="-my-2 ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
+        >
+          AI 에이전트
+        </Link>
+        <Link
+          to="/sign-out"
+          className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
         >
           로그아웃
         </Link>

@@ -1,9 +1,19 @@
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
+import { CLOCK, type Clock } from '../src/common/clock.js';
+import { configureHttp } from '../src/http-setup.js';
+import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
 
 /** True when a database is available; database-backed e2e specs are skipped otherwise. */
 export const hasDatabase = Boolean(process.env.DATABASE_URL);
@@ -18,15 +28,149 @@ export interface TestApp {
  * Boot the whole app on a random port, with sign-in codes going to an in-memory outbox unless
  * another mailer is given.
  */
-export async function createTestApp(mailer?: Mailer): Promise<TestApp> {
+export async function createTestApp(
+  mailer?: Mailer,
+  options: { clock?: Clock; cimd?: CimdFetcherOptions } = {},
+): Promise<TestApp> {
   const outbox = new DevOutboxMailer();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAILER)
-    .useValue(mailer ?? outbox)
-    .compile();
+    .useValue(mailer ?? outbox);
+  if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
+  if (options.cimd) builder = builder.overrideProvider(CIMD_FETCHER_OPTIONS).useValue(options.cimd);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication();
+  configureHttp(app);
   await app.listen(0);
-  return { app, url: await app.getUrl(), outbox };
+  const url = (await app.getUrl()).replace('[::1]', 'localhost').replace('127.0.0.1', 'localhost');
+  // Issuer and MCP resource follow the test server's address.
+  process.env.PUBLIC_BASE_URL = url;
+  return { app, url, outbox };
+}
+
+/** A clock tests can move forward. Starts at the real time. */
+export class FakeClock implements Clock {
+  private offsetMs = 0;
+  now(): Date {
+    return new Date(Date.now() + this.offsetMs);
+  }
+  advance(ms: number): void {
+    this.offsetMs += ms;
+  }
+}
+
+/** Two synthetic users, a room they share, and one room each that the other is not in. */
+export async function twoUsersThreeRooms(t: TestApp) {
+  const http = request(t.app.getHttpServer());
+  const a = await signIn(t, uniqueEmail('owner-a'), '가나');
+  const b = await signIn(t, uniqueEmail('owner-b'), '다라');
+  const room = async (token: string, name: string): Promise<string> =>
+    (await http.post('/rooms').set('Authorization', `Bearer ${token}`).send({ name }).expect(201))
+      .body.id;
+  const shared = await room(a.token, '공통 방');
+  const detail = await http
+    .get(`/rooms/${shared}`)
+    .set('Authorization', `Bearer ${a.token}`)
+    .expect(200);
+  await http
+    .post('/rooms/join')
+    .set('Authorization', `Bearer ${b.token}`)
+    .send({ invite_code: detail.body.invite_code })
+    .expect(200);
+  const onlyA = await room(a.token, 'A 단독 방');
+  const onlyB = await room(b.token, 'B 단독 방');
+  return { a, b, rooms: { shared, onlyA, onlyB } };
+}
+
+/** Host name the CIMD fixture answers to; tests resolve it to loopback. */
+export const CIMD_HOST = 'cimd.test';
+
+export interface CimdRoute {
+  status?: number;
+  body: string;
+  delayMs?: number;
+}
+
+export interface CimdFixture {
+  /** Base URL, e.g. `https://cimd.test:12345`. */
+  base: string;
+  routes: Map<string, CimdRoute>;
+  /** Fetcher options that trust and reach this fixture (and nothing else private). */
+  options: CimdFetcherOptions;
+  close(): Promise<void>;
+}
+
+/**
+ * A local HTTPS server serving client ID metadata documents, with a throwaway self-signed
+ * certificate for `cimd.test` made by the `openssl` command.
+ */
+export async function startCimdFixture(): Promise<CimdFixture> {
+  const dir = mkdtempSync(join(tmpdir(), 'dadeul-cimd-'));
+  const key = join(dir, 'key.pem');
+  const cert = join(dir, 'cert.pem');
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      `/CN=${CIMD_HOST}`,
+      '-addext',
+      `subjectAltName=DNS:${CIMD_HOST}`,
+      '-keyout',
+      key,
+      '-out',
+      cert,
+    ],
+    { stdio: 'ignore' },
+  );
+  const tls = { key: readFileSync(key, 'utf8'), cert: readFileSync(cert, 'utf8') };
+  rmSync(dir, { recursive: true, force: true });
+
+  const routes = new Map<string, CimdRoute>();
+  const server: Server = createServer(tls, (req, res) => {
+    const route = routes.get(req.url ?? '');
+    const send = () => {
+      if (!route) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(route.status ?? 200, { 'Content-Type': 'application/json' }).end(route.body);
+    };
+    if (route?.delayMs) setTimeout(send, route.delayMs);
+    else send();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    base: `https://${CIMD_HOST}:${port}`,
+    routes,
+    options: {
+      allowedPorts: [port],
+      allowedAddresses: ['127.0.0.1'],
+      ca: tls.cert,
+      resolve: async (host) => {
+        if (host === CIMD_HOST) return [{ address: '127.0.0.1', family: 4 }];
+        throw new Error('unknown host');
+      },
+    },
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/** A PKCE verifier and its S256 challenge. */
+export function pkcePair(): { verifier: string; challenge: string } {
+  const verifier = randomBytes(32).toString('base64url');
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 }
 
 /** A fresh address per call, so specs can share one database. */
@@ -107,4 +251,106 @@ export function collect<T>(socket: Socket, event: string): T[] {
   const received: T[] = [];
   socket.on(event, (payload: T) => received.push(payload));
   return received;
+}
+
+export const TEST_REDIRECT_URI = 'http://127.0.0.1:33418/callback';
+
+/** Register an agent by dynamic registration and return its client id. */
+export async function registerAgent(
+  t: TestApp,
+  redirectUris: string[] = [TEST_REDIRECT_URI],
+  name = '시험 에이전트',
+): Promise<string> {
+  const res = await request(t.app.getHttpServer())
+    .post('/oauth/register')
+    .send({ client_name: name, redirect_uris: redirectUris, token_endpoint_auth_method: 'none' })
+    .expect(201);
+  return res.body.client_id;
+}
+
+export function authorizeQuery(
+  t: TestApp,
+  clientId: string,
+  challenge: string,
+  extra: Record<string, string> = {},
+): string {
+  return new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: TEST_REDIRECT_URI,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    resource: `${t.url}/mcp`,
+    state: 'st-1',
+    ...extra,
+  }).toString();
+}
+
+/** The consent decision as the web page sends it; returns the URL the browser goes to. */
+export async function decide(
+  t: TestApp,
+  sessionToken: string,
+  query: string,
+  approve: boolean,
+): Promise<URL> {
+  const res = await request(t.app.getHttpServer())
+    .post('/oauth/authorize/decision')
+    .set('Authorization', `Bearer ${sessionToken}`)
+    .send({ request: query, approve })
+    .expect(200);
+  return new URL(res.body.redirect_to);
+}
+
+export interface AgentTokens {
+  clientId: string;
+  access: string;
+  refresh: string;
+}
+
+/** Full connection: register, approve, exchange the code. */
+export async function connectAgent(
+  t: TestApp,
+  sessionToken: string,
+  options: { clientId?: string; scope?: string } = {},
+): Promise<AgentTokens> {
+  const clientId = options.clientId ?? (await registerAgent(t));
+  const { verifier, challenge } = pkcePair();
+  const query = authorizeQuery(
+    t,
+    clientId,
+    challenge,
+    options.scope ? { scope: options.scope } : {},
+  );
+  const back = await decide(t, sessionToken, query, true);
+  const code = back.searchParams.get('code');
+  if (!code) throw new Error('no code');
+  const res = await request(t.app.getHttpServer())
+    .post('/oauth/token')
+    .type('form')
+    .send({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: verifier,
+      redirect_uri: TEST_REDIRECT_URI,
+      resource: `${t.url}/mcp`,
+      client_id: clientId,
+    })
+    .expect(200);
+  return { clientId, access: res.body.access_token, refresh: res.body.refresh_token };
+}
+
+/** The JSON-RPC message in an MCP response, whether sent as JSON or as one SSE event. */
+export function rpcResult(res: { text: string; headers: Record<string, string> }): {
+  // biome-ignore lint/suspicious/noExplicitAny: test helper over arbitrary JSON-RPC results
+  result?: any;
+  error?: { code: number; message: string };
+} {
+  if (!String(res.headers['content-type']).startsWith('text/event-stream'))
+    return JSON.parse(res.text);
+  const data = res.text
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim())
+    .join('');
+  return JSON.parse(data);
 }

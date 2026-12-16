@@ -38,4 +38,4 @@ D1·D2·D5 결정에 따라 표시한 값이 바뀔 수 있다.
 | `request.respond` | 아니오 | —                                                                      | 요청의 방 기준으로 같음 | 같음                         |
 | `approval.ask`    | 아니오 | —                                                                      | 같음                    | 같음                         |
 
-입력이 `ToolInputSchemas`에 맞지 않으면 실행 전에 거부한다. JSON-RPC 오류(`-32602`)와 `isError` 결과 중 무엇을 쓸지는 D1에서 고른 판의 도구 명세와 SDK 기본 동작을 T001에서 확인해 정한다. 오류 문구에는 입력 값과 방 이름을 넣지 않는다.
+입력이 `ToolInputSchemas`에 맞지 않으면 실행 전에 거부한다. T001 확인: SDK 2.5.0 기본 동작대로 `isError: true` 결과(`Input validation error: …`)로 돌려주며 도구는 실행되지 않는다. 오류 문구에는 입력 값과 방 이름을 넣지 않는다.

@@ -1,0 +1,166 @@
+import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { randomSecret } from '../auth/crypto.js';
+import { CLOCK, type Clock } from '../common/clock.js';
+import type { OAuthClient } from '../generated/prisma/client.js';
+import { RateLimiter } from '../mcp/rate-limiter.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CimdError, CimdFetcher, isCimdClientId } from './cimd-fetcher.js';
+import {
+  CIMD_CACHE_SECONDS,
+  CIMD_FETCHES_PER_HOST_PER_MINUTE,
+  CIMD_FETCHES_PER_MINUTE,
+  DCR_PER_ADDRESS_PER_HOUR,
+  MAX_UNUSED_DCR_CLIENTS,
+  UNUSED_DCR_CLIENT_TTL_SECONDS,
+} from './oauth.config.js';
+import { isAllowedRedirectUri } from './redirect-uris.js';
+
+/** RFC 7591 error, returned as `{ error, error_description }` with status 400. */
+export class RegistrationError extends HttpException {
+  constructor(error: 'invalid_redirect_uri' | 'invalid_client_metadata', description: string) {
+    super({ error, error_description: description }, HttpStatus.BAD_REQUEST);
+  }
+}
+
+export interface DcrInput {
+  client_name?: unknown;
+  redirect_uris?: unknown;
+  token_endpoint_auth_method?: unknown;
+  grant_types?: unknown;
+  response_types?: unknown;
+}
+
+/** Agent clients: CIMD documents (fetched and cached) and dynamic registrations (FR-003). */
+@Injectable()
+export class ClientsService {
+  private readonly registrations = new Map<string, number[]>();
+  private readonly cimdPerHost: RateLimiter;
+  private readonly cimdTotal: RateLimiter;
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(CimdFetcher) private readonly cimd: CimdFetcher,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {
+    const now = () => this.clock.now().getTime();
+    this.cimdPerHost = new RateLimiter(CIMD_FETCHES_PER_HOST_PER_MINUTE, now);
+    this.cimdTotal = new RateLimiter(CIMD_FETCHES_PER_MINUTE, now);
+  }
+
+  /** RFC 7591 dynamic registration for public clients. */
+  async register(input: DcrInput, remoteAddress: string): Promise<OAuthClient> {
+    const uris = input.redirect_uris;
+    if (!Array.isArray(uris) || uris.length === 0 || uris.length > 20)
+      throw new RegistrationError('invalid_redirect_uri', 'redirect_uris is required');
+    if (!uris.every((u): u is string => typeof u === 'string' && isAllowedRedirectUri(u)))
+      throw new RegistrationError(
+        'invalid_redirect_uri',
+        'redirect_uris must be https or loopback http',
+      );
+    const method = input.token_endpoint_auth_method ?? 'none';
+    if (method !== 'none')
+      throw new RegistrationError('invalid_client_metadata', 'only public clients are supported');
+    const name = input.client_name;
+    if (name !== undefined && (typeof name !== 'string' || name.length === 0 || name.length > 200))
+      throw new RegistrationError('invalid_client_metadata', 'client_name is invalid');
+    for (const [field, allowed] of [
+      ['grant_types', ['authorization_code', 'refresh_token']],
+      ['response_types', ['code']],
+    ] as const) {
+      const value = input[field];
+      if (
+        value !== undefined &&
+        !(Array.isArray(value) && value.every((v) => (allowed as readonly string[]).includes(v)))
+      )
+        throw new RegistrationError('invalid_client_metadata', `${field} is not supported`);
+    }
+
+    this.takeRegistrationSlot(remoteAddress);
+    const countUnused = () =>
+      this.prisma.oAuthClient.count({ where: { kind: 'dcr', grants: { none: {} } } });
+    let unused = await countUnused();
+    if (unused >= MAX_UNUSED_DCR_CLIENTS) {
+      // Clear stale registrations now rather than waiting for the hourly purge.
+      await this.purgeUnused();
+      unused = await countUnused();
+    }
+    if (unused >= MAX_UNUSED_DCR_CLIENTS)
+      throw new HttpException({ error: 'temporarily_unavailable' }, HttpStatus.TOO_MANY_REQUESTS);
+
+    return this.prisma.oAuthClient.create({
+      data: {
+        kind: 'dcr',
+        clientId: `dcr_${randomSecret(18)}`,
+        name: typeof name === 'string' ? name : 'Unnamed agent',
+        redirectUris: uris,
+      },
+    });
+  }
+
+  /**
+   * The client for an authorization request, or null when unknown. A CIMD URL is fetched on first
+   * use and again after the cache period; a failed refetch makes the client unknown.
+   */
+  async resolve(clientId: string): Promise<OAuthClient | null> {
+    const existing = await this.prisma.oAuthClient.findUnique({ where: { clientId } });
+    if (!isCimdClientId(clientId)) return existing?.kind === 'dcr' ? existing : null;
+    const fresh =
+      existing?.metadataFetchedAt &&
+      this.clock.now().getTime() - existing.metadataFetchedAt.getTime() < CIMD_CACHE_SECONDS * 1000;
+    if (existing && fresh) return existing;
+    // Limit outbound fetches so authorization requests cannot be used to hammer a host.
+    if (this.cimdPerHost.take(new URL(clientId).host) > 0 || this.cimdTotal.take('all') > 0)
+      throw new HttpException({ error: 'slow_down' }, HttpStatus.TOO_MANY_REQUESTS);
+    let metadata: Awaited<ReturnType<CimdFetcher['fetch']>>;
+    try {
+      metadata = await this.cimd.fetch(clientId);
+    } catch (error) {
+      if (error instanceof CimdError) return null;
+      throw error;
+    }
+    const data = {
+      name: metadata.name,
+      redirectUris: metadata.redirectUris,
+      metadataFetchedAt: this.clock.now(),
+    };
+    return this.prisma.oAuthClient.upsert({
+      where: { clientId },
+      create: { kind: 'cimd', clientId, ...data },
+      update: data,
+    });
+  }
+
+  /** Remove clients nobody is connected to: DCR after the unused period, CIMD after its cache. */
+  async purgeUnused(): Promise<void> {
+    const now = this.clock.now().getTime();
+    await this.prisma.oAuthClient.deleteMany({
+      where: {
+        grants: { none: {} },
+        OR: [
+          {
+            kind: 'dcr',
+            createdAt: { lt: new Date(now - UNUSED_DCR_CLIENT_TTL_SECONDS * 1000) },
+          },
+          {
+            kind: 'cimd',
+            metadataFetchedAt: { lt: new Date(now - CIMD_CACHE_SECONDS * 1000) },
+          },
+        ],
+      },
+    });
+  }
+
+  private takeRegistrationSlot(remoteAddress: string): void {
+    const now = this.clock.now().getTime();
+    const recent = (this.registrations.get(remoteAddress) ?? []).filter(
+      (t) => now - t < 60 * 60 * 1000,
+    );
+    if (recent.length >= DCR_PER_ADDRESS_PER_HOUR)
+      throw new HttpException({ error: 'slow_down' }, HttpStatus.TOO_MANY_REQUESTS);
+    recent.push(now);
+    this.registrations.set(remoteAddress, recent);
+    if (this.registrations.size > 10_000)
+      for (const [address, times] of this.registrations)
+        if (times.every((t) => now - t >= 60 * 60 * 1000)) this.registrations.delete(address);
+  }
+}
