@@ -1,5 +1,5 @@
 import { ConfirmInput, CreateRequestInput, VoteInput } from '@dadeul/room-protocol';
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -38,6 +38,19 @@ export class SchedulingController {
     @Body(new ZodValidationPipe(VoteInput)) body: { candidate_id: string },
   ) {
     return this.scheduling.vote(auth.userId, id, body.candidate_id);
+  }
+
+  /** Remove the caller's own vote, theirs or their AI's (spec 024 FR-006). */
+  @Delete('requests/:id/votes')
+  @HttpCode(200)
+  clearVote(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
+    return this.scheduling.clearVote(auth.userId, id);
+  }
+
+  /** The caller's own notices of votes their AI cast (spec 024 FR-008). */
+  @Get('vote-notices')
+  voteNotices(@CurrentUser() auth: AuthUser) {
+    return this.scheduling.voteNotices(auth.userId);
   }
 
   @Post('requests/:id/confirm')

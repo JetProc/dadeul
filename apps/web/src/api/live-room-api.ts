@@ -1,4 +1,5 @@
 import {
+  type AgentVoteNoticeView,
   type ApprovalView,
   ChatEvent,
   type ChatMessage,
@@ -242,6 +243,11 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
           body: { candidate_id: candidateId },
         }),
       ),
+    clearVote: (id) =>
+      call(() =>
+        apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}/votes`, { method: 'DELETE' }),
+      ),
+    listVoteNotices: () => call(() => apiFetch<AgentVoteNoticeView[]>('/vote-notices')),
     confirmRequest: (id, candidateId) =>
       call(() =>
         apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}/confirm`, {

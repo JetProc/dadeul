@@ -41,18 +41,23 @@ export type AuditRecord = Base &
     | { kind: 'owner_rejected'; holdId: string }
     | { kind: 'held'; holdId: string; findings: readonly OutputFinding[] }
     /** A refused read (A-05, attempt only) or a post refused by conversation order (012). */
-    | { kind: 'denied'; action: 'read' | 'post' | 'card_update'; rule?: string }
+    /** The agent voted for its owner with request.vote (spec 024 US4.4). Ids only. */
+    | { kind: 'vote'; requestId: string; candidateId: string; provider: string }
+    | { kind: 'denied'; action: 'read' | 'post' | 'card_update' | 'vote'; rule?: string }
   );
 
 export interface AuditRefs {
   messageIds?: string[];
   cardVersion?: string;
   holdId?: string;
+  requestId?: string;
+  candidateId?: string;
+  provider?: string;
 }
 
 export interface AuditSnapshot {
   findings?: AuditFinding[];
-  action?: 'read' | 'post' | 'card_update';
+  action?: 'read' | 'post' | 'card_update' | 'vote';
   rule?: string;
 }
 
@@ -193,6 +198,13 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
         }),
         card_version: refs.cardVersion ?? null,
         hold_id: refs.holdId ?? null,
+        ...(refs.requestId
+          ? {
+              request_id: refs.requestId,
+              candidate_id: refs.candidateId ?? null,
+              provider: refs.provider ?? null,
+            }
+          : {}),
         ...((r.snapshot as AuditSnapshot | null) ?? {}),
       };
     });
@@ -297,6 +309,12 @@ function refsOf(entry: AuditRecord): AuditRefs {
     case 'owner_rejected':
     case 'held':
       return { holdId: entry.holdId };
+    case 'vote':
+      return {
+        requestId: entry.requestId,
+        candidateId: entry.candidateId,
+        provider: entry.provider,
+      };
     case 'denied':
       return {};
   }

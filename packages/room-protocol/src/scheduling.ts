@@ -31,13 +31,28 @@ export const ConfirmInput = z.strictObject({ candidate_id: z.string().min(1) });
 export const MemberSlotStatus = z.enum(['free', 'tentative', 'unavailable', 'private']);
 export type MemberSlotStatus = z.infer<typeof MemberSlotStatus>;
 
+/** Who cast a vote: the member themselves or their AI (spec 024 FR-003). */
+export const VoteSource = z.enum(['member', 'agent']);
+export type VoteSource = z.infer<typeof VoteSource>;
+
 export const CandidateView = z.object({
   id: z.string(),
   start: z.string(),
   end: z.string(),
   statuses: z.array(z.object({ user_id: z.string(), status: MemberSlotStatus })),
-  /** Members who voted for this candidate themselves, shown with their names (S-03). */
+  /** Members whose vote is on this candidate, shown with their names (S-03). */
   voters: z.array(z.string()),
+  /**
+   * The same votes with who cast them (spec 024 FR-007): the member, or their AI with the
+   * provider's display name only (e.g. Claude). No connection or client data.
+   */
+  votes: z.array(
+    z.object({
+      user_id: z.string(),
+      by: VoteSource,
+      provider_name: z.string().optional(),
+    }),
+  ),
 });
 export type CandidateView = z.infer<typeof CandidateView>;
 
@@ -61,6 +76,8 @@ export const RequestView = z.object({
   /** The viewer's own calendar approval expired and may be asked again (017 S-08). */
   can_rerequest_approval: z.boolean(),
   my_vote: z.string().optional(),
+  /** Who cast the viewer's own vote (spec 024 US3.1). */
+  my_vote_by: VoteSource.optional(),
   created_at: z.string(),
 });
 export type RequestView = z.infer<typeof RequestView>;
@@ -75,3 +92,19 @@ export const ApprovalView = z.object({
   expires_at: z.string(),
 });
 export type ApprovalView = z.infer<typeof ApprovalView>;
+
+/**
+ * The owner's own notice that their AI voted for them (spec 024 FR-008, US1.3). Owner-only, like
+ * approvals; never posted to the room.
+ */
+export const AgentVoteNoticeView = z.object({
+  id: z.string(),
+  room_id: z.string(),
+  request_id: z.string(),
+  request_title: z.string(),
+  candidate_id: z.string(),
+  candidate_start: z.string(),
+  provider_name: z.string(),
+  created_at: z.string(),
+});
+export type AgentVoteNoticeView = z.infer<typeof AgentVoteNoticeView>;
