@@ -5,6 +5,7 @@ import type {
   MessageKind,
 } from '@dadeul/room-protocol';
 import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toChatMessage } from './chat-room.js';
 import { RealtimeService } from './realtime.service.js';
@@ -53,8 +54,13 @@ export class MessagesService {
   }
 
   /** A page of history, newest page first, returned oldest first. Callers check membership. */
-  async history(roomId: string, limit: number, before?: string): Promise<MessageHistoryPage> {
-    const rows = await this.prisma.message.findMany({
+  async history(
+    roomId: string,
+    limit: number,
+    before?: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<MessageHistoryPage> {
+    const rows = await db.message.findMany({
       where: { roomId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,

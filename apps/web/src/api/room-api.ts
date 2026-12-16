@@ -39,7 +39,7 @@ export interface RoomApi {
    */
   sendMessage(input: SendMessageInput): Promise<Message>;
   /** Leave the room for good (all devices). */
-  leaveRoom(roomId: string): Promise<void>;
+  leaveRoom(roomId: string, successorId?: string): Promise<void>;
   /**
    * Called for every new message in the room (from anyone, including the current user).
    * Returns an unsubscribe function.

@@ -3,6 +3,7 @@ import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nest
 import { AuditService } from '../audit/audit.service.js';
 import { randomSecret } from '../auth/crypto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
 import { RealtimeService } from './realtime.service.js';
 
@@ -16,7 +17,7 @@ export class RoomsService {
 
   async create(userId: string, name: string): Promise<RoomDetail> {
     const room = await this.prisma.room.create({
-      data: { name, inviteCode: newInviteCode(), members: { create: { userId } } },
+      data: { ownerId: userId, name, inviteCode: newInviteCode(), members: { create: { userId } } },
     });
     this.realtime.addMember(userId, room.id);
     return this.detail(userId, room.id);
@@ -70,10 +71,30 @@ export class RoomsService {
     return this.detail(userId, room.id);
   }
 
-  async leave(userId: string, roomId: string): Promise<void> {
+  async leave(userId: string, roomId: string, successorId?: string): Promise<void> {
     await this.assertMember(userId, roomId);
     // Leaving deletes the owner's audit entries for this room at once (spec 018 A-03).
     await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const room = await tx.room.findUniqueOrThrow({ where: { id: roomId } });
+      if (
+        successorId &&
+        (room.ownerId !== userId ||
+          successorId === userId ||
+          !(await tx.roomMember.findUnique({
+            where: { roomId_userId: { roomId, userId: successorId } },
+          })))
+      )
+        throw new ForbiddenException();
+      if (room.ownerId === userId || room.forbiddenById === userId) {
+        await tx.room.update({
+          where: { id: roomId },
+          data: {
+            ...(room.ownerId === userId ? { ownerId: successorId ?? null } : {}),
+            ...(room.forbiddenById === userId ? { forbiddenById: null } : {}),
+          },
+        });
+      }
       await tx.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
       await this.audit.deleteRoomIn(tx, userId, roomId);
     });

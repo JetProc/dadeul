@@ -5,6 +5,7 @@ import { ChatListPage } from './pages/ChatListPage';
 import { ChatRoomPage } from './pages/ChatRoomPage';
 import { ConnectAgentPage } from './pages/ConnectAgentPage';
 import { RoomLayout } from './pages/RoomLayout';
+import { RoomPrivacySettingsPage } from './pages/RoomPrivacySettingsPage';
 
 export const chatRoutes = [
   { path: '/', element: <ChatListPage /> },
@@ -12,6 +13,7 @@ export const chatRoutes = [
 ];
 
 export const routes = [
+  { path: '/rooms/:roomId/privacy', element: <RoomPrivacySettingsPage /> },
   { element: <RoomLayout />, children: chatRoutes },
   { path: '/connect-agent', element: <ConnectAgentPage /> },
   { path: '/settings/agents', element: <AgentConnectionsPage /> },

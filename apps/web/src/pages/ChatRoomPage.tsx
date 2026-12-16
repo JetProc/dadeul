@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import {
   forgetRoom,
   type Member,
@@ -25,6 +25,7 @@ import {
   useRoomTimeline,
 } from '../api';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
+import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
 import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
@@ -163,6 +164,14 @@ function RoomView({
   const cancelLeaveRef = useRef<HTMLButtonElement>(null);
   const returnFocusToLeave = useRef(false);
   const roomId = room.id;
+  const [successor, setSuccessor] = useState('');
+  const ownership = useQuery({
+    queryKey: ['leave-owner', roomId, me.data?.id],
+    queryFn: () => apiFetch<{ isOwner: boolean }>(`/rooms/${encodeURIComponent(roomId)}/privacy`),
+    enabled: leave === 'confirming',
+    retry: false,
+    gcTime: 0,
+  });
 
   useEffect(() => {
     alive.current = true;
@@ -194,7 +203,9 @@ function RoomView({
     }
     if (event.key !== 'Tab') return;
     const buttons = [
-      ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:not(:disabled),select:not(:disabled)',
+      ),
     ];
     const first = buttons[0];
     const last = buttons.at(-1);
@@ -256,7 +267,10 @@ function RoomView({
       forgetRoom(queryClient, api, roomId);
       if (alive.current) navigate('/', { replace: true });
     };
-    api.leaveRoom(roomId).then(left, (error: unknown) => {
+    (successor && ownership.data?.isOwner
+      ? api.leaveRoom(roomId, successor)
+      : api.leaveRoom(roomId)
+    ).then(left, (error: unknown) => {
       if (error instanceof RoomAccessError) return left();
       if (!alive.current || error instanceof SessionEndedError) return;
       recheckMembership();
@@ -352,15 +366,26 @@ function RoomView({
         title={room.name}
         subtitle={roomSubtitle(room)}
         actions={
-          <button
-            ref={leaveButtonRef}
-            type="button"
-            onClick={() => setLeave('confirming')}
-            disabled={leave !== 'idle' && leave !== 'failed'}
-            className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub disabled:opacity-50"
-          >
-            나가기
-          </button>
+          <>
+            <Link
+              className="inline-flex min-h-11 items-center px-2 text-sub"
+              to={`/rooms/${roomId}/privacy`}
+            >
+              공개 설정
+            </Link>
+            <button
+              ref={leaveButtonRef}
+              type="button"
+              onClick={() => {
+                setSuccessor('');
+                setLeave('confirming');
+              }}
+              disabled={leave !== 'idle' && leave !== 'failed'}
+              className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub disabled:opacity-50"
+            >
+              나가기
+            </button>
+          </>
         }
       />
       <main className="flex min-h-0 flex-1 flex-col">
@@ -377,6 +402,26 @@ function RoomView({
             <p id="leave-title" className="flex-1">
               이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
             </p>
+            {ownership.data?.isOwner && (
+              <label className="w-full">
+                다음 방장{' '}
+                <select
+                  className="min-h-11"
+                  value={successor}
+                  disabled={leave === 'leaving'}
+                  onChange={(e) => setSuccessor(e.target.value)}
+                >
+                  <option value="">지정하지 않음 (방장 없이 유지)</option>
+                  {members
+                    .filter((m) => m.id !== me.data?.id && !m.service)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
             <button
               ref={cancelLeaveRef}
               type="button"

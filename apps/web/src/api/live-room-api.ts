@@ -190,7 +190,11 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         return { messages: result.messages.map(toMessage), hasMore: result.has_more };
       }, roomId),
 
-    leaveRoom: (roomId) => call(() => rest.leaveRoom(roomId), roomId),
+    leaveRoom: (roomId, successorId) =>
+      call(
+        () => (successorId ? rest.leaveRoom(roomId, successorId) : rest.leaveRoom(roomId)),
+        roomId,
+      ),
 
     async sendMessage({ roomId, text }) {
       // socket.io would queue an emit while offline and send it later; never let it.
