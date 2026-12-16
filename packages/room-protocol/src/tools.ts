@@ -28,11 +28,13 @@ export type WhoamiInput = z.infer<typeof WhoamiInput>;
 
 /**
  * Who the agent is acting for: the owner's display name and the connection's provider id
- * (e.g. `claude`). No email, user id or token (spec 022 US3.1).
+ * (e.g. `claude`). No email, user id or token (spec 022 US3.1). `provider_verified` is false when
+ * the provider is only what the owner picked for a one-time connection code (spec 023 FR-016).
  */
 export const WhoamiOutput = z.object({
   display_name: z.string().nullable(),
   provider: z.string().min(1),
+  provider_verified: z.boolean(),
 });
 export type WhoamiOutput = z.infer<typeof WhoamiOutput>;
 

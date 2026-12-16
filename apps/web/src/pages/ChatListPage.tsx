@@ -104,7 +104,7 @@ export function ChatListPage() {
           to="/settings/agents"
           className="-my-2 ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
         >
-          AI 에이전트
+          내 AI 연결
         </Link>
         <Link
           to="/sign-out"

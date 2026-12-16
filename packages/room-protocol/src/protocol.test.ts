@@ -71,8 +71,15 @@ describe('DelegationCard', () => {
 describe('MCP tools', () => {
   it('whoami takes no input and answers only a display name and a provider (spec 022 FR-004)', () => {
     expect(ToolInputSchemas.whoami.safeParse({}).success).toBe(true);
-    expect(WhoamiOutput.safeParse({ display_name: '민지', provider: 'claude' }).success).toBe(true);
-    expect(Object.keys(WhoamiOutput.shape).sort()).toEqual(['display_name', 'provider']);
+    expect(
+      WhoamiOutput.safeParse({ display_name: '민지', provider: 'claude', provider_verified: true })
+        .success,
+    ).toBe(true);
+    expect(Object.keys(WhoamiOutput.shape).sort()).toEqual([
+      'display_name',
+      'provider',
+      'provider_verified',
+    ]);
   });
 
   it('defines an input schema for every tool name in the spec', () => {

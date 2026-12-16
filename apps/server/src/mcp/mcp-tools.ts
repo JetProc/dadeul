@@ -68,7 +68,7 @@ export interface RoomAccess {
   ): Promise<RoomPostOutput | null>;
 }
 
-const RequestListOutput = z.object({ requests: z.array(RequestView) });
+export const RequestListOutput = z.object({ requests: z.array(RequestView) });
 type RequestListOutput = z.infer<typeof RequestListOutput>;
 
 /** Messages per read window, before scope filtering (spec 019 FR-003). */
@@ -180,6 +180,9 @@ export const INSUFFICIENT_SCOPE = errorResult('insufficient_scope');
 export const UNAVAILABLE = errorResult('unavailable');
 export const INVALID_ARGUMENTS = errorResult('invalid_arguments');
 
+/** Notice the REST layer adds to room content, as the MCP tool descriptions do (spec 019, 023 FR-021). */
+export const ROOM_CONTENT_NOTICE = MESSAGE_NOTE;
+
 function allowed(principal: AgentPrincipal, name: ToolName): boolean {
   const needed = TOOL_SCOPES[name];
   return needed === null || principal.scopes.includes(needed);
@@ -195,210 +198,127 @@ function roomOf(name: ToolName, args: Record<string, unknown>): string | undefin
   return typeof args.room_id === 'string' ? args.room_id : undefined;
 }
 
+/** Result of one tool call: its output, or a fixed error code with no input values. */
+export type ToolOutcome = { ok: true; output: unknown } | { ok: false; code: string };
+
+const fail = (code: string): ToolOutcome => ({ ok: false, code });
+const done = (output: unknown): ToolOutcome => ({ ok: true, output });
+
+/**
+ * The tool layer shared by MCP and the `/agent` REST endpoints (spec 023 FR-015): the same scope,
+ * membership, audit and answerer rules whichever way the assistant calls. `args` must already be
+ * valid for the tool's input schema. Room arguments are checked against current membership before
+ * anything else, and rooms outside it look exactly like rooms that do not exist (013 FR-008).
+ */
+export async function runAgentTool(
+  principal: AgentPrincipal,
+  rooms: RoomAccess,
+  name: ToolName,
+  args: Record<string, unknown>,
+): Promise<ToolOutcome> {
+  if (!allowed(principal, name)) return fail('insufficient_scope');
+  const roomId = roomOf(name, args);
+  if (roomId !== undefined && !(await rooms.isMember(principal.userId, roomId)))
+    return fail('not_found');
+  try {
+    switch (name) {
+      case Tools.Whoami: {
+        const output: WhoamiOutput = {
+          display_name: await rooms.displayName(principal.userId),
+          provider: principal.provider,
+          provider_verified: principal.providerVerified,
+        };
+        return done(output);
+      }
+      case Tools.RoomsList: {
+        const list = await rooms.listRoomsAudited(principal.userId);
+        const output: RoomsListOutput = {
+          rooms: list.map((r) => ({ room_id: r.id, name: r.name })),
+        };
+        return done(output);
+      }
+      case Tools.RoomRead: {
+        const a = args as RoomReadInput;
+        const cursors = [a.since, a.before, a.after].filter((c) => c !== undefined);
+        if (cursors.length > 1) return fail('invalid_arguments');
+        const output = await rooms.readRoom(principal.userId, a.room_id, {
+          before: a.before,
+          after: a.after,
+          since: a.since === undefined ? undefined : new Date(a.since),
+        });
+        return output === null ? fail('not_found') : done(output);
+      }
+      case Tools.RoomPost: {
+        const a = args as RoomPostInput;
+        const output = await rooms.post(
+          principal.userId,
+          a.room_id,
+          a.text,
+          a.reply_to,
+          principal.provider,
+        );
+        return output === null ? fail('not_found') : done(output);
+      }
+      case Tools.CardUpdate: {
+        const result = await rooms.updateCard(principal.userId, args as CardUpdateInput);
+        return result.ok ? done(result.output) : fail(result.code);
+      }
+      case Tools.RequestList: {
+        const output: RequestListOutput = {
+          requests: await rooms.listRequests(principal.userId, args as RequestListInput),
+        };
+        return done(output);
+      }
+      case Tools.RequestRespond: {
+        const ok = await rooms.respondRequest(principal.userId, args as RequestRespondInput);
+        return ok ? done({ status: 'recorded' }) : fail('not_found');
+      }
+      default:
+        return fail('not_implemented');
+    }
+  } catch {
+    return fail('unavailable');
+  }
+}
+
+const OUTPUT_SCHEMAS: Partial<Record<ToolName, z.ZodType>> = {
+  [Tools.Whoami]: WhoamiOutput,
+  [Tools.RoomsList]: RoomsListOutput,
+  [Tools.RoomRead]: RoomReadOutput,
+  [Tools.RoomPost]: RoomPostOutput,
+  [Tools.CardUpdate]: CardUpdateOutput,
+  [Tools.RequestList]: RequestListOutput,
+};
+
 /**
  * One MCP server instance for one request by one agent connection. Every tool from
- * `ToolInputSchemas` is registered under its own name and schema (FR-007, D4 (a)); only
- * `rooms.list` is implemented. Room arguments are checked against current membership before
- * anything else, and rooms outside it look exactly like rooms that do not exist (FR-008).
+ * `ToolInputSchemas` is registered under its own name and schema (FR-007, D4 (a)), and each call
+ * goes through `runAgentTool`.
  */
 export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAccess): McpServer {
   const server = new McpServer(
     { name: 'dadeul', version: '0.0.0' },
     { supportedProtocolVersions: MCP_PROTOCOL_VERSIONS },
   );
-
-  server.registerTool(
-    Tools.Whoami,
-    {
-      ...TOOL_INFO[Tools.Whoami],
-      inputSchema: ToolInputSchemas[Tools.Whoami],
-      outputSchema: WhoamiOutput,
-    },
-    async () => {
-      let displayName: string | null;
-      try {
-        displayName = await rooms.displayName(principal.userId);
-      } catch {
-        return UNAVAILABLE;
-      }
-      const output: WhoamiOutput = { display_name: displayName, provider: principal.provider };
-      return {
-        content: [{ type: 'text', text: JSON.stringify(output) }],
-        structuredContent: output,
-      };
-    },
-  );
-
-  server.registerTool(
-    Tools.RoomsList,
-    {
-      ...TOOL_INFO[Tools.RoomsList],
-      inputSchema: ToolInputSchemas[Tools.RoomsList],
-      outputSchema: RoomsListOutput,
-    },
-    async () => {
-      if (!allowed(principal, Tools.RoomsList)) return INSUFFICIENT_SCOPE;
-      let list: { id: string; name: string }[];
-      try {
-        list = await rooms.listRoomsAudited(principal.userId);
-      } catch {
-        return UNAVAILABLE;
-      }
-      const output: RoomsListOutput = {
-        rooms: list.map((r) => ({ room_id: r.id, name: r.name })),
-      };
-      return {
-        content: [{ type: 'text', text: JSON.stringify(output) }],
-        structuredContent: output,
-      };
-    },
-  );
-
-  server.registerTool(
-    Tools.RoomRead,
-    {
-      ...TOOL_INFO[Tools.RoomRead],
-      inputSchema: ToolInputSchemas[Tools.RoomRead],
-      outputSchema: RoomReadOutput,
-    },
-    async (args: RoomReadInput) => {
-      if (!allowed(principal, Tools.RoomRead)) return INSUFFICIENT_SCOPE;
-      if (!(await rooms.isMember(principal.userId, args.room_id))) return NOT_FOUND;
-      const cursors = [args.since, args.before, args.after].filter((c) => c !== undefined);
-      if (cursors.length > 1) return INVALID_ARGUMENTS;
-      let output: RoomReadOutput | null;
-      try {
-        output = await rooms.readRoom(principal.userId, args.room_id, {
-          before: args.before,
-          after: args.after,
-          since: args.since === undefined ? undefined : new Date(args.since),
-        });
-      } catch {
-        return UNAVAILABLE;
-      }
-      if (output === null) return NOT_FOUND;
-      return {
-        content: [{ type: 'text', text: JSON.stringify(output) }],
-        structuredContent: output,
-      };
-    },
-  );
-
-  server.registerTool(
-    Tools.RoomPost,
-    {
-      ...TOOL_INFO[Tools.RoomPost],
-      inputSchema: ToolInputSchemas[Tools.RoomPost],
-      outputSchema: RoomPostOutput,
-    },
-    async (args: RoomPostInput) => {
-      if (!allowed(principal, Tools.RoomPost)) return INSUFFICIENT_SCOPE;
-      if (!(await rooms.isMember(principal.userId, args.room_id))) return NOT_FOUND;
-      let output: RoomPostOutput | null;
-      try {
-        output = await rooms.post(
-          principal.userId,
-          args.room_id,
-          args.text,
-          args.reply_to,
-          principal.provider,
-        );
-      } catch {
-        return UNAVAILABLE;
-      }
-      if (output === null) return NOT_FOUND;
-      return {
-        content: [{ type: 'text', text: JSON.stringify(output) }],
-        structuredContent: output,
-      };
-    },
-  );
-
-  server.registerTool(
-    Tools.CardUpdate,
-    {
-      ...TOOL_INFO[Tools.CardUpdate],
-      inputSchema: ToolInputSchemas[Tools.CardUpdate],
-      outputSchema: CardUpdateOutput,
-    },
-    async (args: CardUpdateInput) => {
-      if (!allowed(principal, Tools.CardUpdate)) return INSUFFICIENT_SCOPE;
-      if (!(await rooms.isMember(principal.userId, args.room_id))) return NOT_FOUND;
-      let result: Awaited<ReturnType<RoomAccess['updateCard']>>;
-      try {
-        result = await rooms.updateCard(principal.userId, args);
-      } catch {
-        return UNAVAILABLE;
-      }
-      if (!result.ok) return errorResult(result.code);
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result.output) }],
-        structuredContent: result.output,
-      };
-    },
-  );
-
-  server.registerTool(
-    Tools.RequestList,
-    {
-      ...TOOL_INFO[Tools.RequestList],
-      inputSchema: ToolInputSchemas[Tools.RequestList],
-      outputSchema: RequestListOutput,
-    },
-    async (args: RequestListInput) => {
-      if (!allowed(principal, Tools.RequestList)) return INSUFFICIENT_SCOPE;
-      if (args.room_id !== undefined && !(await rooms.isMember(principal.userId, args.room_id)))
-        return NOT_FOUND;
-      let output: RequestListOutput;
-      try {
-        output = { requests: await rooms.listRequests(principal.userId, args) };
-      } catch {
-        return UNAVAILABLE;
-      }
-      return {
-        content: [{ type: 'text', text: JSON.stringify(output) }],
-        structuredContent: output,
-      };
-    },
-  );
-
-  server.registerTool(
-    Tools.RequestRespond,
-    { ...TOOL_INFO[Tools.RequestRespond], inputSchema: ToolInputSchemas[Tools.RequestRespond] },
-    async (args: RequestRespondInput) => {
-      if (!allowed(principal, Tools.RequestRespond)) return INSUFFICIENT_SCOPE;
-      let ok: boolean;
-      try {
-        ok = await rooms.respondRequest(principal.userId, args);
-      } catch {
-        return UNAVAILABLE;
-      }
-      if (!ok) return NOT_FOUND;
-      return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
-    },
-  );
-
   for (const name of Object.values(Tools)) {
-    const done: ToolName[] = [
-      Tools.Whoami,
-      Tools.RoomsList,
-      Tools.RoomRead,
-      Tools.RoomPost,
-      Tools.CardUpdate,
-      Tools.RequestList,
-      Tools.RequestRespond,
-    ];
-    if (done.includes(name)) continue;
+    const outputSchema = OUTPUT_SCHEMAS[name];
     server.registerTool(
       name,
-      { ...TOOL_INFO[name], inputSchema: ToolInputSchemas[name] },
-      async (args: Record<string, unknown>) => {
-        // The HTTP layer already answers 403; this keeps every path behind the same check.
-        if (!allowed(principal, name)) return INSUFFICIENT_SCOPE;
-        const roomId = roomOf(name, args);
-        if (roomId !== undefined && !(await rooms.isMember(principal.userId, roomId)))
-          return NOT_FOUND;
-        return NOT_IMPLEMENTED;
+      {
+        ...TOOL_INFO[name],
+        inputSchema: ToolInputSchemas[name],
+        ...(outputSchema ? { outputSchema } : {}),
+      },
+      async (args: Record<string, unknown>): Promise<CallToolResult> => {
+        const outcome = await runAgentTool(principal, rooms, name, args ?? {});
+        if (!outcome.ok) return errorResult(outcome.code);
+        const text = JSON.stringify(outcome.output);
+        return outputSchema
+          ? {
+              content: [{ type: 'text', text }],
+              structuredContent: outcome.output as Record<string, unknown>,
+            }
+          : { content: [{ type: 'text', text }] };
       },
     );
   }

@@ -1,6 +1,23 @@
-import type { ReactNode } from 'react';
+import {
+  AssistantChoice,
+  CONNECT_MEMORY_WARNING,
+  CONNECT_SECRET_WARNING,
+  type ConnectFailure,
+  claudeConnectorLink,
+  connectFailureMessage,
+  connectSentence,
+} from '@dadeul/room-protocol';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { useAgentConnections, useDisconnectAgent } from '../api/agents';
+import {
+  type AgentConnection,
+  type IssuedCode,
+  issueCode,
+  useAgentConnections,
+  useConnectOptions,
+  useDisconnectAgent,
+} from '../api/agents';
+import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', {
@@ -11,66 +28,256 @@ const timeFormat = new Intl.DateTimeFormat('ko-KR', {
   minute: '2-digit',
 });
 
+/** Shown until the server's list arrives; the server owns the names (FR-001). */
+const FALLBACK_ASSISTANTS = [
+  { id: AssistantChoice.Claude, name: 'Claude' },
+  { id: AssistantChoice.ChatGPT, name: 'ChatGPT' },
+  { id: AssistantChoice.Pickle, name: '피클' },
+  { id: AssistantChoice.Other, name: '다른 AI 비서' },
+];
+
+const button =
+  'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-[14px] font-semibold focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
+const primary = `${button} bg-brand-ink text-white`;
+const secondary = `${button} border border-line text-brand-ink`;
+
+/** "피클 · 연결 코드로 연결됨" for code connections, the name alone otherwise (FR-023). */
+export function connectionTitle(c: AgentConnection): string {
+  return c.transport === 'pairing_code'
+    ? `${c.provider_name} · 연결 코드로 연결됨`
+    : c.provider_name;
+}
+
+/** What the person should do next, in one sentence (FR-005). */
+function failureOf(error: unknown): { failure: ConnectFailure; assistant?: string } {
+  if (error instanceof ApiError) {
+    const body = error.body as { error?: string; provider_name?: string } | undefined;
+    if (error.status === 409 || body?.error === 'other_assistant_connected')
+      return { failure: 'other_assistant_connected', assistant: body?.provider_name ?? '' };
+    if (error.status === 429) return { failure: 'rate_limited' };
+  }
+  return { failure: 'unknown' };
+}
+
 /**
- * The owner's AI assistant connection (spec 013 US3.1, 022 US4.3): the provider's display name,
- * when it was connected and last used, and a disconnect button. No client or product names.
+ * "내 AI 연결" (spec 023 US1, 022 US4.3): the current connection first, then the choice of
+ * assistant. Claude opens its own add screen; every other assistant connects by pasting one copied
+ * sentence. Nothing has to be typed, and no developer words are shown (FR-006).
  */
 export function AgentConnectionsPage() {
-  const { data, isPending, isError, refetch } = useAgentConnections();
+  const [code, setCode] = useState<IssuedCode | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const live = code !== null && new Date(code.expires_at).getTime() > now;
+  // US2.6: while a code is out, watch for the assistant to finish connecting.
+  const { data, isPending, isError, refetch } = useAgentConnections(live ? 3000 : false);
+  const options = useConnectOptions();
   const disconnect = useDisconnectAgent();
+  const [choice, setChoice] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  let content: ReactNode;
-  if (isPending) content = <Notice title="연결된 AI 비서를 불러오는 중이에요" />;
+  useEffect(() => {
+    if (!code) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [code]);
+
+  const current = data?.[0] ?? null;
+  // The assistant connected with the code: back to the connection view.
+  useEffect(() => {
+    if (code && current && current.provider === code.provider && live) {
+      const made = new Date(current.created_at).getTime();
+      if (made >= new Date(code.expires_at).getTime() - 5 * 60 * 1000 - 60_000) {
+        setCode(null);
+        setChoice(null);
+      }
+    }
+  }, [code, current, live]);
+
+  const assistants = options.data?.assistants ?? FALLBACK_ASSISTANTS;
+  const nameOf = (id: string) => assistants.find((a) => a.id === id)?.name ?? id;
+
+  async function copySentence(provider: string) {
+    setBusy(true);
+    setProblem(null);
+    setCopied(false);
+    try {
+      const issued = await issueCode(provider);
+      await navigator.clipboard.writeText(connectSentence(issued.connect_url, issued.code));
+      setNow(Date.now());
+      setCode(issued);
+      setCopied(true);
+    } catch (error) {
+      const { failure, assistant } = failureOf(error);
+      setProblem(connectFailureMessage(failure, assistant));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyAddress() {
+    if (!options.data) return;
+    try {
+      await navigator.clipboard.writeText(options.data.mcp_url);
+      setCopied(true);
+    } catch {
+      setProblem(connectFailureMessage('unknown'));
+    }
+  }
+
+  let currentView: ReactNode = null;
+  if (isPending) currentView = <Notice title="연결된 AI 비서를 불러오는 중이에요" />;
   else if (isError || !data)
-    content = (
+    currentView = (
       <Notice
         role="alert"
         title="연결된 AI 비서를 불러오지 못했어요"
         action={{ label: '다시 시도', onClick: () => void refetch() }}
       />
     );
-  else if (data.length === 0)
-    content = (
-      <Notice
-        title="연결된 AI 비서가 없어요"
-        body="AI 비서 앱에서 다들을 추가하면 여기에 보여요."
-      />
+  else if (current)
+    currentView = (
+      <section aria-label="지금 연결된 AI 비서" className="px-4 pt-4">
+        <ul className="flex flex-col gap-3">
+          {data.map((c) => (
+            <li key={c.id} className="rounded-lg border border-line bg-surface p-4">
+              <h2 className="text-[15px] font-semibold">{connectionTitle(c)}</h2>
+              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-[13px]">
+                <dt className="text-sub">연결</dt>
+                <dd>{timeFormat.format(new Date(c.created_at))}</dd>
+                <dt className="text-sub">마지막 사용</dt>
+                <dd>
+                  {c.last_used_at ? timeFormat.format(new Date(c.last_used_at)) : '사용 기록 없음'}
+                </dd>
+              </dl>
+              <ul className="mt-2 list-disc pl-5 text-[13px]">
+                {c.scopes.map((s) => (
+                  <li key={s.scope}>{s.label}</li>
+                ))}
+              </ul>
+              {c.transport === 'pairing_code' ? (
+                <details className="mt-2 text-[13px]">
+                  <summary className="cursor-pointer text-brand-ink">자세히 보기</summary>
+                  <p className="mt-1 text-sub">다들이 비서 종류를 직접 확인하지는 못해요.</p>
+                  <p className="mt-1 text-sub">{CONNECT_MEMORY_WARNING}</p>
+                </details>
+              ) : null}
+              <button
+                type="button"
+                className={`${secondary} mt-3`}
+                disabled={disconnect.isPending}
+                onClick={() => disconnect.mutate(c.id)}
+                aria-label={`${c.provider_name} 연결 해제`}
+              >
+                연결 해제
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
     );
-  else
-    content = (
-      <ul className="flex flex-col gap-3 p-4">
-        {data.map((c) => (
-          <li key={c.id} className="rounded-lg border border-line bg-surface p-4">
-            <h2 className="text-[15px] font-semibold">{c.provider_name}</h2>
-            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-[13px]">
-              <dt className="text-sub">연결</dt>
-              <dd>{timeFormat.format(new Date(c.created_at))}</dd>
-              <dt className="text-sub">마지막 사용</dt>
-              <dd>
-                {c.last_used_at ? timeFormat.format(new Date(c.last_used_at)) : '사용 기록 없음'}
-              </dd>
-            </dl>
-            <ul className="mt-2 list-disc pl-5 text-[13px]">
-              {c.scopes.map((s) => (
-                <li key={s.scope}>{s.label}</li>
-              ))}
-            </ul>
+
+  const sameAsCurrent = current !== null && choice !== null && current.provider === choice;
+  const blocked = current !== null && choice !== null && !sameAsCurrent;
+  const secondsLeft = code
+    ? Math.max(0, Math.ceil((new Date(code.expires_at).getTime() - now) / 1000))
+    : 0;
+
+  let action: ReactNode = null;
+  if (choice !== null && blocked)
+    action = (
+      <p role="alert" className="text-[14px]">
+        이미 {current?.provider_name}가 연결되어 있습니다. 해제한 뒤 연결하세요
+      </p>
+    );
+  else if (choice === AssistantChoice.Claude)
+    action = (
+      <div className="flex flex-col gap-2">
+        {options.data ? (
+          <a
+            className={primary}
+            href={claudeConnectorLink(options.data.mcp_url)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Claude에 다들 추가하기
+          </a>
+        ) : null}
+        <ol className="list-decimal pl-5 text-[13px] text-sub">
+          <li>열린 Claude 화면에서 ‘추가’를 누르세요.</li>
+          <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
+        </ol>
+      </div>
+    );
+  else if (choice !== null)
+    action = (
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          className={primary}
+          disabled={busy}
+          onClick={() => void copySentence(choice)}
+        >
+          연결 문장 복사
+        </button>
+        <ol className="list-decimal pl-5 text-[13px] text-sub">
+          <li>{nameOf(choice)} 대화창에 붙여 넣고 보내세요.</li>
+        </ol>
+        {code && code.provider === choice ? (
+          <div className="rounded-lg border border-line bg-surface p-3 text-[13px]">
+            {secondsLeft > 0 ? (
+              <p role="status">
+                {copied ? '연결 문장을 복사했어요. ' : ''}
+                {Math.floor(secondsLeft / 60)}분 {secondsLeft % 60}초 안에 붙여 넣어 주세요.
+              </p>
+            ) : (
+              <p role="alert">{connectFailureMessage('code_invalid')}</p>
+            )}
+            <p className="mt-1 text-sub">{CONNECT_SECRET_WARNING}</p>
+            <p className="mt-1 text-sub">{CONNECT_MEMORY_WARNING}</p>
             <button
               type="button"
-              className="mt-3 min-h-11 rounded-lg border border-line px-4 text-[13px] font-semibold text-brand-ink focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50"
-              disabled={disconnect.isPending}
-              onClick={() => disconnect.mutate(c.id)}
-              aria-label={`${c.provider_name} 연결 해제`}
+              className={`${secondary} mt-2`}
+              disabled={busy}
+              onClick={() => void copySentence(choice)}
             >
-              연결 해제
+              코드 다시 만들기
             </button>
-          </li>
-        ))}
-      </ul>
+          </div>
+        ) : (
+          <p className="text-[13px] text-sub">{CONNECT_SECRET_WARNING}</p>
+        )}
+        {choice === AssistantChoice.ChatGPT ? (
+          <details className="text-[13px]">
+            <summary className="cursor-pointer text-brand-ink">직접 추가하는 방법 보기</summary>
+            <ol className="mt-1 list-decimal pl-5 text-sub">
+              <li>아래 ‘다들 주소 복사’를 누르세요.</li>
+              <li>ChatGPT 설정에서 ‘앱’ 메뉴를 여세요.</li>
+              <li>새로 추가를 누르고 복사한 주소를 붙여 넣으세요.</li>
+              <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
+            </ol>
+            <button
+              type="button"
+              className={`${secondary} mt-2`}
+              onClick={() => void copyAddress()}
+            >
+              다들 주소 복사
+            </button>
+          </details>
+        ) : null}
+        <details className="text-[13px]">
+          <summary className="cursor-pointer text-brand-ink">잘 안 되면</summary>
+          <ul className="mt-1 list-disc pl-5 text-sub">
+            <li>{connectFailureMessage('unsupported_assistant')}</li>
+            <li>{connectFailureMessage('connection_stale')}</li>
+          </ul>
+        </details>
+      </div>
     );
 
   return (
-    <main className="flex h-full flex-col">
+    <main className="flex h-full flex-col overflow-y-auto">
       <header className="flex items-center gap-2 border-b border-line bg-surface px-4 py-3">
         <Link
           to="/"
@@ -78,14 +285,51 @@ export function AgentConnectionsPage() {
         >
           채팅 목록
         </Link>
-        <h1 className="text-[17px] font-bold">연결된 AI 비서</h1>
+        <h1 className="text-[17px] font-bold">내 AI 연결</h1>
       </header>
       {disconnect.isError ? (
         <p role="alert" className="px-4 pt-3 text-[13px] text-brand-ink">
           연결을 해제하지 못했어요. 잠시 후 다시 시도해 주세요.
         </p>
       ) : null}
-      {content}
+      {currentView}
+      {!isPending && !isError && !current ? (
+        <p className="px-4 pt-4 text-[13px] text-sub">연결된 AI 비서가 없어요</p>
+      ) : null}
+      <section aria-labelledby="pick-assistant" className="flex flex-col gap-3 p-4">
+        <h2 id="pick-assistant" className="text-[15px] font-semibold">
+          어떤 AI 비서를 쓰세요?
+        </h2>
+        <fieldset
+          aria-labelledby="pick-assistant"
+          className="m-0 grid border-0 p-0 grid-cols-2 gap-2"
+        >
+          {assistants.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              aria-pressed={choice === a.id}
+              className={choice === a.id ? primary : secondary}
+              onClick={() => {
+                setChoice(a.id);
+                setProblem(null);
+                setCopied(false);
+              }}
+            >
+              {a.name}
+            </button>
+          ))}
+        </fieldset>
+        {sameAsCurrent ? (
+          <p className="text-[13px]">기존 연결은 해제되고 새 연결로 바뀝니다</p>
+        ) : null}
+        {action}
+        {problem ? (
+          <p role="alert" className="text-[14px] text-brand-ink">
+            {problem}
+          </p>
+        ) : null}
+      </section>
     </main>
   );
 }

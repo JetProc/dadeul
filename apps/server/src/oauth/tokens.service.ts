@@ -54,10 +54,12 @@ export interface TokenResponse {
 export interface AgentPrincipal {
   userId: string;
   grantId: string;
-  /** The OAuthClient row id. */
-  clientRowId: string;
+  /** The OAuthClient row id. Null for a connection made with a one-time code (spec 023). */
+  clientRowId: string | null;
   /** Lowercase provider id of the connection (spec 022). */
   provider: string;
+  /** False when the provider is only what the owner picked (spec 023 FR-016). */
+  providerVerified: boolean;
   scopes: Scope[];
   resource: string;
 }
@@ -183,7 +185,7 @@ export class TokensService {
     }
     if (
       row.expiresAt <= this.clock.now() ||
-      row.grant.client.clientId !== input.clientId ||
+      row.grant.client?.clientId !== input.clientId ||
       row.redirectUri !== input.redirectUri ||
       !verifyPkce(input.codeVerifier, row.codeChallenge)
     )
@@ -211,14 +213,16 @@ export class TokensService {
       where: { tokenHash: sha256(input.refreshToken) },
       include: { grant: { include: { client: true } } },
     });
-    if (row?.kind !== 'refresh') throw new TokenError('invalid_grant');
+    // Connections made with a one-time code refresh at /pair/refresh (spec 023 FR-013).
+    if (row?.kind !== 'refresh' || row.grant.transport !== 'mcp_oauth')
+      throw new TokenError('invalid_grant');
     if (row.revokedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
       throw new TokenError('invalid_grant');
     }
     if (
       row.expiresAt <= this.clock.now() ||
-      (input.clientId !== undefined && input.clientId !== row.grant.client.clientId)
+      (input.clientId !== undefined && input.clientId !== row.grant.client?.clientId)
     )
       throw new TokenError('invalid_grant');
     if (input.resource !== undefined && input.resource !== row.resource)
@@ -242,7 +246,7 @@ export class TokensService {
       include: { grant: { include: { client: true } } },
     });
     if (!row) return;
-    if (clientId !== undefined && clientId !== row.grant.client.clientId) return;
+    if (clientId !== undefined && clientId !== row.grant.client?.clientId) return;
     await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
   }
 
@@ -267,6 +271,7 @@ export class TokensService {
       grantId: row.grantId,
       clientRowId: row.grant.clientId,
       provider: row.grant.provider,
+      providerVerified: row.grant.providerVerified,
       scopes: row.grant.scopes as Scope[],
       resource: row.resource,
     };

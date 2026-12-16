@@ -9,6 +9,7 @@ import { webOrigins } from '../env.js';
 import { mcpResource, protectedResourceMetadataUrl } from '../oauth/oauth.config.js';
 import { type Scope, SUPPORTED_SCOPES, TOOL_SCOPES } from '../oauth/scopes.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
+import { hasTokenInQuery } from '../pairing/bearer.js';
 import { createAgentMcpServer, MCP_PROTOCOL_VERSIONS, type RoomAccess } from './mcp-tools.js';
 import type { RateLimiter } from './rate-limiter.js';
 
@@ -34,7 +35,7 @@ export class McpController {
 
   @All()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
-    if ('access_token' in req.query) {
+    if (hasTokenInQuery(req.query)) {
       res.status(400).json({ error: 'invalid_request' });
       return;
     }

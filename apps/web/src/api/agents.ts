@@ -23,8 +23,27 @@ export interface AgentConnection {
   provider: string;
   provider_name: string;
   scopes: { scope: string; label: string }[];
+  /** `pairing_code` for a connection made by copying the connect sentence (spec 023). */
+  transport?: string;
+  provider_verified?: boolean;
   created_at: string;
   last_used_at: string | null;
+}
+
+/** Choices and addresses for the "내 AI 연결" screen (spec 023 FR-001). */
+export interface ConnectOptions {
+  assistants: { id: string; name: string }[];
+  mcp_url: string;
+  connect_url: string;
+}
+
+/** A fresh one-time code (spec 023 FR-010). */
+export interface IssuedCode {
+  code: string;
+  expires_at: string;
+  connect_url: string;
+  provider: string;
+  provider_name: string;
 }
 
 export function fetchConsentDetails(search: string): Promise<ConsentDetails> {
@@ -50,9 +69,10 @@ export function useConsentDetails(search: string) {
   });
 }
 
-export function useAgentConnections() {
+export function useAgentConnections(refetchInterval: number | false = false) {
   return useQuery({
     queryKey: agentConnectionsKey,
+    refetchInterval,
     queryFn: () => apiFetch<AgentConnection[]>('/agent-connections'),
   });
 }
@@ -66,4 +86,16 @@ export function useDisconnectAgent() {
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: agentConnectionsKey }),
   });
+}
+
+export function useConnectOptions() {
+  return useQuery({
+    queryKey: ['pair', 'options'],
+    queryFn: () => apiFetch<ConnectOptions>('/pair/options'),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+export function issueCode(provider: string): Promise<IssuedCode> {
+  return apiFetch<IssuedCode>('/pair/codes', { method: 'POST', body: { provider } });
 }
