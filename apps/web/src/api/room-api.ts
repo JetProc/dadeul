@@ -38,6 +38,18 @@ export interface RoomApi {
    * dropped). Never retries on its own: the server does not deduplicate.
    */
   sendMessage(input: SendMessageInput): Promise<Message>;
+  /** Create a room with the user as its first member (spec 020 US1). */
+  createRoom(name: string): Promise<Room>;
+  /**
+   * Join with an invite code; joining a room again returns the same room (spec 020 US3). Throws
+   * `InviteCodeNotFoundError` for unknown codes.
+   */
+  joinRoom(inviteCode: string): Promise<Room>;
+  /**
+   * The room's invite code, for members only (spec 020 US2). Kept out of `Room` and the query
+   * cache so it shows only where a member asked for it.
+   */
+  getInviteCode(roomId: string): Promise<string>;
   /** Leave the room for good (all devices). */
   leaveRoom(roomId: string, successorId?: string): Promise<void>;
   /**
@@ -48,6 +60,14 @@ export interface RoomApi {
   /** Called for every new message in any of the user's rooms. Returns an unsubscribe function. */
   subscribeToAll(onMessage: (roomId: string, message: Message) => void): () => void;
   readonly connection: RoomConnection;
+}
+
+/** No room has this invite code. The message never repeats the code. */
+export class InviteCodeNotFoundError extends Error {
+  constructor() {
+    super('invite code not found');
+    this.name = 'InviteCodeNotFoundError';
+  }
 }
 
 /** The room does not exist or the user is not a member. Screens show the same notice for both. */

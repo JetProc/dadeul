@@ -1,9 +1,9 @@
-import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { RoomTimeline, type TimelineState } from './chat-sync';
 import { useRoomApi } from './context';
 import type { RoomApi } from './room-api';
-import type { RoomSummary } from './types';
+import type { Room, RoomSummary } from './types';
 
 /** Every chat query key starts with the session scope (`RoomApi.scope`). */
 export const queryKeys = {
@@ -138,4 +138,21 @@ export function useRoomTimeline(roomId: string, enabled = true) {
 
   const state = useSyncExternalStore(current.subscribe, current.getState);
   return { ...state, timeline: current.timeline };
+}
+
+/**
+ * Create a room or join one by invite code (spec 020). On success the room is cached and the room
+ * list is read again; the invite code itself is never cached.
+ */
+export function useEnterRoom() {
+  const api = useRoomApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { kind: 'create'; name: string } | { kind: 'join'; code: string }) =>
+      input.kind === 'create' ? api.createRoom(input.name) : api.joinRoom(input.code),
+    onSuccess: (room: Room) => {
+      queryClient.setQueryData(queryKeys.room(api.scope, room.id), room);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms(api.scope) });
+    },
+  });
 }
