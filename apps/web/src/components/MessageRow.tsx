@@ -94,7 +94,8 @@ export function AiTextRow({
   message: TextMessage & { answeredBy: 'proxy' | 'agent' };
   owner: Member;
 }) {
-  const responder = message.answeredBy === 'proxy' ? '대리인' : '실제 에이전트';
+  // An agent post through MCP says it spoke for its owner (spec 021 FR-006).
+  const responder = message.answeredBy === 'proxy' ? '대리인' : '대신 전함';
   const speaker = `${owner.name}의 AI`;
   return (
     <article

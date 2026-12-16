@@ -1,4 +1,5 @@
 export * from './coarsen.js';
+export * from './conversation-order.js';
 export * from './detectors/account.js';
 export * from './detectors/address.js';
 export * from './detectors/card.js';

@@ -72,8 +72,28 @@ export const RoomPostInput = z.object({
   room_id: RoomId,
   /** Message text. Passes through the server's output filter before anyone sees it. */
   text: z.string().min(1).max(2000),
+  /**
+   * The message you are answering. When it is a person's message that mentioned your user or
+   * you, the post counts as a mention reply and is not limited by the hourly cap (spec 021).
+   */
+  reply_to: z.string().min(1).max(64).optional(),
 });
 export type RoomPostInput = z.infer<typeof RoomPostInput>;
+
+/**
+ * What happened to a post (spec 021 FR-004). `held` waits for the user's approval and says
+ * nothing about why. `denied` names the rule; `retry_after` says when the cap frees up.
+ */
+export const RoomPostOutput = z.object({
+  status: z.enum(['posted', 'held', 'denied']),
+  /** Present when `posted`. */
+  message_id: z.string().min(1).optional(),
+  /** Present when `denied`. */
+  rule: z.enum(['consecutive_bot', 'rate_limit', 'empty']).optional(),
+  /** Present when denied by `rate_limit`. */
+  retry_after: z.iso.datetime().optional(),
+});
+export type RoomPostOutput = z.infer<typeof RoomPostOutput>;
 
 export const CardUpdateInput = z.object({
   room_id: RoomId,

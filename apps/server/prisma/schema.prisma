@@ -157,6 +157,9 @@ model Message {
   mentions   String[]          @default([])
   /// Labels for the green "server protected" chip when the output filter redacted text (spec 011).
   protectionLabels String[]    @default([]) @map("protection_labels")
+  /// Same-room message an agent answered because it mentioned the agent's owner (spec 021 FR-001).
+  /// Set only for such mention replies, which the conversation-order cap does not count.
+  replyToId  String?           @map("reply_to_id")
   createdAt  DateTime          @default(now()) @map("created_at")
   room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)

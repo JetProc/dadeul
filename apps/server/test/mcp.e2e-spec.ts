@@ -158,13 +158,22 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     const { AuditWriteFailedError } = await import('../src/audit/audit.service.js');
     const { InMemoryTransport } = await import('@modelcontextprotocol/server');
     const server = createAgentMcpServer(
-      { userId: 'u', grantId: 'g', clientRowId: 'c', scopes: ['rooms:read'], resource: '' },
+      {
+        userId: 'u',
+        grantId: 'g',
+        clientRowId: 'c',
+        scopes: ['rooms:read', 'rooms:write'],
+        resource: '',
+      },
       {
         listRoomsAudited: async () => {
           throw new AuditWriteFailedError();
         },
         isMember: async () => true,
         readRoom: async () => {
+          throw new AuditWriteFailedError();
+        },
+        post: async () => {
           throw new AuditWriteFailedError();
         },
       },
@@ -177,6 +186,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       isError: true,
       content: [{ type: 'text', text: 'unavailable' }],
     });
+    expect(
+      await client.callTool({ name: 'room.post', arguments: { room_id: 'r', text: '안녕' } }),
+    ).toEqual({ isError: true, content: [{ type: 'text', text: 'unavailable' }] });
     // Spec 019 US2.3: a failed audit write delivers no messages.
     expect(await client.callTool({ name: 'room.read', arguments: { room_id: 'r' } })).toEqual({
       isError: true,
@@ -215,7 +227,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   it('US2.4 unimplemented tools say so; invalid input is rejected before running', async () => {
     const client = await sdkClient(tokenA);
     const before = await snapshot();
-    for (const name of ROOM_TOOLS.filter((n) => n !== 'room.read')) {
+    for (const name of ROOM_TOOLS.filter((n) => n !== 'room.read' && n !== 'room.post')) {
       const res = await client.callTool({ name, arguments: argsFor(name, world.rooms.shared) });
       expect(res, name).toEqual({
         isError: true,
@@ -385,6 +397,108 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
   });
 
+  describe('spec 021 room.post', () => {
+    type Post = { status: string; message_id?: string; rule?: string; retry_after?: string };
+    async function sharedRoom() {
+      const created = await http()
+        .post('/rooms')
+        .set('Authorization', `Bearer ${world.a.token}`)
+        .send({ name: '말하기 방' })
+        .expect(201);
+      const roomId: string = created.body.id;
+      const detail = await http()
+        .get(`/rooms/${roomId}`)
+        .set('Authorization', `Bearer ${world.a.token}`)
+        .expect(200);
+      await http()
+        .post('/rooms/join')
+        .set('Authorization', `Bearer ${world.b.token}`)
+        .send({ invite_code: detail.body.invite_code })
+        .expect(200);
+      return roomId;
+    }
+    async function say(roomId: string, mentions: string[] = []) {
+      return t.app.get(PrismaService).message.create({
+        data: { roomId, userId: world.b.userId, authorKind: 'human', text: '사람 글', mentions },
+      });
+    }
+    async function post(roomId: string, text = '민지가 금요일 괜찮대요', replyTo?: string) {
+      const client = await sdkClient(tokenA);
+      const res = await client.callTool({
+        name: 'room.post',
+        arguments: { room_id: roomId, text, ...(replyTo ? { reply_to: replyTo } : {}) },
+      });
+      return res as { isError?: boolean; structuredContent?: Post; content: unknown };
+    }
+    const audit = (roomId: string) =>
+      t.app.get(PrismaService).agentAuditEntry.findMany({
+        where: { roomId, ownerId: world.a.userId },
+        orderBy: { createdAt: 'asc' },
+      });
+
+    it("US1.1, US1.3 posts as the owner's agent and records the post", async () => {
+      const roomId = await sharedRoom();
+      const res = await post(roomId);
+      expect(res.structuredContent).toEqual({ status: 'posted', message_id: expect.any(String) });
+      const row = await t.app.get(PrismaService).message.findUniqueOrThrow({
+        where: { id: res.structuredContent?.message_id },
+      });
+      expect(row).toMatchObject({ authorKind: 'agent', userId: world.a.userId, replyToId: null });
+      expect((await audit(roomId)).map((e) => e.kind)).toContain('post');
+    });
+
+    it('US2.1, US2.2, US2.4 refuses the fourth AI post in a row, then caps, but lets a mention reply through', async () => {
+      const roomId = await sharedRoom();
+      await say(roomId);
+      for (let i = 0; i < 3; i++)
+        expect((await post(roomId)).structuredContent?.status).toBe('posted');
+      const count = () => t.app.get(PrismaService).message.count({ where: { roomId } });
+      const before = await count();
+      expect((await post(roomId)).structuredContent).toEqual({
+        status: 'denied',
+        rule: 'consecutive_bot',
+      });
+      expect(await count()).toBe(before);
+      const denied = (await audit(roomId)).at(-1);
+      expect(denied?.kind).toBe('denied');
+      expect(denied?.snapshot).toMatchObject({ action: 'post', rule: 'consecutive_bot' });
+
+      await say(roomId);
+      const capped = await post(roomId);
+      expect(capped.structuredContent).toMatchObject({ status: 'denied', rule: 'rate_limit' });
+      expect(Date.parse(capped.structuredContent?.retry_after ?? '')).toBeGreaterThan(Date.now());
+
+      const question = await say(roomId, [world.a.userId]);
+      const reply = await post(roomId, '네, 금요일 좋아요', question.id);
+      expect(reply.structuredContent?.status).toBe('posted');
+      const row = await t.app.get(PrismaService).message.findUniqueOrThrow({
+        where: { id: reply.structuredContent?.message_id },
+      });
+      expect(row.replyToId).toBe(question.id);
+      // Not a mention of A: still the cap.
+      const other = await say(roomId);
+      expect((await post(roomId, '저도요', other.id)).structuredContent?.rule).toBe('rate_limit');
+    });
+
+    it('US3.1 passes the output filter: a phone number is never shown as is', async () => {
+      const roomId = await sharedRoom();
+      const res = await post(roomId, '연락은 010-1234-5678로 주세요');
+      expect(['posted', 'held']).toContain(res.structuredContent?.status);
+      expect(JSON.stringify(res)).not.toContain('010-1234-5678');
+      const rows = await t.app.get(PrismaService).message.findMany({ where: { roomId } });
+      for (const r of rows) expect(r.text).not.toContain('010-1234-5678');
+    });
+
+    it('US3.2 a reply_to from another room looks missing', async () => {
+      const roomId = await sharedRoom();
+      const elsewhere = await say(await sharedRoom());
+      expect(await post(roomId, '안녕', elsewhere.id)).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'not_found' }],
+      });
+    });
+  });
+
   describe('US4 transport protection', () => {
     it('US4.1 rejects tokens for another resource and unknown tokens', async () => {
       const prisma = t.app.get(PrismaService);
@@ -492,6 +606,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           listRoomsAudited: async () => [],
           isMember: async () => true,
           readRoom: async () => null,
+          post: async () => null,
         },
       );
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
