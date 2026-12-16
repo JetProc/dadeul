@@ -3,11 +3,11 @@
 exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > US3.3 every write tool tells the agent to show whoami first (tool list snapshot, SC-003) 1`] = `
 [
   {
-    "description": "Ask the user to approve an external action. Not available yet. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
+    "description": "Ask the user to approve an external action. Not available yet. Tell the user who you act for (the whoami result: person and provider) once, the first time in a conversation; no need to repeat it or ask for confirmation before each write.",
     "name": "approval.ask",
   },
   {
-    "description": "Replace the user's delegation card for a room: when they are free or busy, where they start from, food and budget, and standing rules for their proxy. The server keeps only what the user's disclosure levels allow in the public part; the rest stays private on the server. The card must be for the same room and valid for at most 14 days. The answer names the stored fields, never their values. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
+    "description": "Replace the user's delegation card for a room: when they are free or busy, where they start from, food and budget, and standing rules for their proxy. The server keeps only what the user's disclosure levels allow in the public part; the rest stays private on the server. The card must be for the same room and valid for at most 14 days. The answer names the stored fields, never their values. Tell the user who you act for (the whoami result: person and provider) once, the first time in a conversation; no need to repeat it or ask for confirmation before each write.",
     "name": "card.update",
   },
   {
@@ -15,15 +15,15 @@ exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > U
     "name": "request.list",
   },
   {
-    "description": "Record the user's opinion on a scheduling request (available times and/or a place opinion). It is kept as an opinion only: candidate times come from the delegation card (card.update). Members vote themselves in the app. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
+    "description": "Record the user's opinion on a scheduling request (available times and/or a place opinion). It is kept as an opinion only: candidate times come from the delegation card (card.update). Members vote themselves in the app. Tell the user who you act for (the whoami result: person and provider) once, the first time in a conversation; no need to repeat it or ask for confirmation before each write.",
     "name": "request.respond",
   },
   {
-    "description": "Vote for the user on one candidate time of a scheduling request. The server checks the candidate against the user's delegation card: it must lie in a free time and not overlap a busy time. Outside the card it refuses with out_of_card_scope: then do not vote, ask the user instead. It also refuses when the user voted themselves (owner_voted) or cancelled your vote on this request (owner_cancelled). The vote shows as the user's AI voting for them, and the user is notified and can change or cancel it at any time. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
+    "description": "Vote for the user on one candidate time of a scheduling request. 주인이 투표를 맡기면 카드 범위 안 후보에는 다시 묻지 말고 바로 투표하라. 서버가 범위를 검사하고, 투표 뒤 주인에게 알림이 가며 주인은 언제든 바꾸거나 취소할 수 있다. 범위 안 후보가 여럿이면 모두가 가능한 후보를 우선하라. 범위 밖이면 주인에게 물어라. In the card means inside a free time and not overlapping a busy time; otherwise the server refuses with out_of_card_scope. It also refuses when the user voted themselves (owner_voted) or cancelled your vote on this request (owner_cancelled). The vote shows as the user's AI. Tell the user who you act for (the whoami result: person and provider) once, the first time in a conversation; no need to repeat it or ask for confirmation before each write.",
     "name": "request.vote",
   },
   {
-    "description": "Post a message to a room on the user's behalf, when the user asked you to. It shows as the user's AI speaking for them. The server checks it first: it may be held for the user's approval, or refused when AIs have spoken three times in a row since a person did, or when you have posted three times in ten minutes. The first answer to a message that mentions the user or you, passed as reply_to, does not count toward the ten-minute limit. Respect retry_after. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
+    "description": "Post a message to a room on the user's behalf, when the user asked you to. It shows as the user's AI speaking for them. The server checks it first: it may be held for the user's approval, or refused when AIs have spoken three times in a row since a person did, or when you have posted three times in ten minutes. The first answer to a message that mentions the user or you, passed as reply_to, does not count toward the ten-minute limit. Respect retry_after. Tell the user who you act for (the whoami result: person and provider) once, the first time in a conversation; no need to repeat it or ask for confirmation before each write.",
     "name": "room.post",
   },
   {
@@ -35,7 +35,7 @@ exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > U
     "name": "rooms.list",
   },
   {
-    "description": "Return the dadeul account this connection acts for: its display name and the AI provider (e.g. claude). Call it first and tell the user who you are acting for before any write.",
+    "description": "Return the dadeul account this connection acts for: its display name and the AI provider (e.g. claude). Tell the user once, early in a conversation, who you are acting for.",
     "name": "whoami",
   },
 ]
