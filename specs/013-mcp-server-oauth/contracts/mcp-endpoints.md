@@ -31,8 +31,8 @@ D1·D2·D5 결정에 따라 표시한 값이 바뀔 수 있다.
 | 도구              | 구현   | 성공 결과                                                              | 범위 밖 방              | 미구현                       |
 | ----------------- | ------ | ---------------------------------------------------------------------- | ----------------------- | ---------------------------- |
 | `rooms.list`      | 예     | `structuredContent: { rooms: [{ room_id, name }] }`와 같은 JSON 텍스트 | 해당 없음               | 해당 없음                    |
-| `room.read`       | 아니오 | —                                                                      | `isError`, `not_found`  | `isError`, `not_implemented` |
-| `room.post`       | 아니오 | —                                                                      | 같음                    | 같음                         |
+| `room.read`       | 019    | `structuredContent: { messages: ChatMessage[], has_more }`(019 FR-004) | `isError`, `not_found`  | 해당 없음                    |
+| `room.post`       | 아니오 | —                                                                      | 같음                    | `isError`, `not_implemented` |
 | `card.update`     | 014    | 014 계약                                                               | 같음                    | 014 병합 전에는 같음         |
 | `request.list`    | 아니오 | —                                                                      | `room_id`가 있으면 같음 | 같음                         |
 | `request.respond` | 아니오 | —                                                                      | 요청의 방 기준으로 같음 | 같음                         |
