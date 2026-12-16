@@ -1,3 +1,4 @@
+import type { ApprovalView, CreateRequestInput, RequestView } from '@dadeul/room-protocol';
 import type {
   ConnectionState,
   CurrentUser,
@@ -50,6 +51,19 @@ export interface RoomApi {
    * cache so it shows only where a member asked for it.
    */
   getInviteCode(roomId: string): Promise<string>;
+  /** Start a scheduling request with the simple form (spec 017 US1.1). */
+  createRequest(roomId: string, input: CreateRequestInput): Promise<RequestView>;
+  getRequest(requestId: string): Promise<RequestView>;
+  vote(requestId: string, candidateId: string): Promise<RequestView>;
+  /** Requester or room owner only (S-01). */
+  confirmRequest(requestId: string, candidateId: string): Promise<RequestView>;
+  /** The signed-in user's own approvals (012). */
+  listApprovals(): Promise<ApprovalView[]>;
+  decideApproval(approvalId: string, approve: boolean): Promise<ApprovalView>;
+  /** The confirmed time as an ICS file, after the user's own approval (spec 017 US2.5). */
+  downloadIcs(requestId: string): Promise<Blob>;
+  /** Called with the request id when a request in the room changes. Returns an unsubscribe. */
+  subscribeToRequests(roomId: string, onChange: (requestId: string) => void): () => void;
   /** Leave the room for good (all devices). */
   leaveRoom(roomId: string, successorId?: string): Promise<void>;
   /**
