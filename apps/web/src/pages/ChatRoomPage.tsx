@@ -1,5 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   forgetRoom,
@@ -152,6 +159,9 @@ function RoomView({
   const sending = useRef(false);
   const alive = useRef(true);
   const logRef = useRef<HTMLDivElement>(null);
+  const leaveButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelLeaveRef = useRef<HTMLButtonElement>(null);
+  const returnFocusToLeave = useRef(false);
   const roomId = room.id;
 
   useEffect(() => {
@@ -160,6 +170,43 @@ function RoomView({
       alive.current = false;
     };
   }, []);
+
+  // The leave confirmation is modal: focus moves into it on open and back to
+  // the trigger when it is cancelled (spec 009 FR-005).
+  useEffect(() => {
+    if (leave === 'confirming') cancelLeaveRef.current?.focus();
+    else if (leave === 'idle' && returnFocusToLeave.current) {
+      returnFocusToLeave.current = false;
+      leaveButtonRef.current?.focus();
+    }
+  }, [leave]);
+
+  const cancelLeave = () => {
+    returnFocusToLeave.current = true;
+    setLeave('idle');
+  };
+
+  const onLeaveDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (leave === 'confirming') cancelLeave();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const buttons = [
+      ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+    ];
+    const first = buttons[0];
+    const last = buttons.at(-1);
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const messageCount = timeline.messages.length;
   useEffect(() => {
@@ -306,6 +353,7 @@ function RoomView({
         subtitle={roomSubtitle(room)}
         actions={
           <button
+            ref={leaveButtonRef}
             type="button"
             onClick={() => setLeave('confirming')}
             disabled={leave !== 'idle' && leave !== 'failed'}
@@ -315,88 +363,93 @@ function RoomView({
           </button>
         }
       />
-      {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
-      <ConnectionBanner />
-      {leave === 'confirming' || leave === 'leaving' ? (
-        <div
-          role="alertdialog"
-          aria-labelledby="leave-title"
-          className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3.5 py-2.5 text-[12px]"
-        >
-          <p id="leave-title" className="flex-1">
-            이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
+      <main className="flex min-h-0 flex-1 flex-col">
+        {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
+        <ConnectionBanner />
+        {leave === 'confirming' || leave === 'leaving' ? (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="leave-title"
+            onKeyDown={onLeaveDialogKeyDown}
+            className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3.5 py-2.5 text-[12px]"
+          >
+            <p id="leave-title" className="flex-1">
+              이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
+            </p>
+            <button
+              ref={cancelLeaveRef}
+              type="button"
+              onClick={cancelLeave}
+              disabled={leave === 'leaving'}
+              className="min-h-9 rounded-lg px-3 text-sub"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={confirmLeave}
+              disabled={leave === 'leaving'}
+              className="min-h-9 rounded-lg bg-brand-ink px-3 font-semibold text-white disabled:opacity-50"
+            >
+              {leave === 'leaving' ? '나가는 중' : '나가기'}
+            </button>
+          </div>
+        ) : null}
+        {leave === 'failed' ? (
+          <p role="alert" className="bg-fill px-3.5 py-2 text-[12px]">
+            아직 이 방에 있어요. 나가지 못했으니 다시 시도해 주세요.
           </p>
-          <button
-            type="button"
-            onClick={() => setLeave('idle')}
-            disabled={leave === 'leaving'}
-            className="min-h-9 rounded-lg px-3 text-sub"
-          >
-            취소
-          </button>
-          <button
-            type="button"
-            onClick={confirmLeave}
-            disabled={leave === 'leaving'}
-            className="min-h-9 rounded-lg bg-brand-ink px-3 font-semibold text-white disabled:opacity-50"
-          >
-            {leave === 'leaving' ? '나가는 중' : '나가기'}
-          </button>
+        ) : null}
+        {timeline.recovery === 'recovering' ? (
+          <p role="status" className="bg-fill px-3.5 py-2 text-[12px]">
+            놓친 대화를 불러오는 중이에요.
+          </p>
+        ) : null}
+        {timeline.recovery === 'failed' ? (
+          <p role="alert" className="flex items-center gap-2 bg-fill px-3.5 py-2 text-[12px]">
+            놓친 대화를 불러오지 못했어요.
+            <button
+              type="button"
+              className="font-semibold text-brand-ink"
+              onClick={() => timeline.timeline?.retry()}
+            >
+              다시 시도
+            </button>
+          </p>
+        ) : null}
+
+        <div
+          ref={logRef}
+          role="log"
+          aria-label="메시지"
+          className="flex flex-1 flex-col gap-[9px] overflow-y-auto p-3"
+        >
+          {log}
         </div>
-      ) : null}
-      {leave === 'failed' ? (
-        <p role="alert" className="bg-fill px-3.5 py-2 text-[12px]">
-          아직 이 방에 있어요. 나가지 못했으니 다시 시도해 주세요.
-        </p>
-      ) : null}
-      {timeline.recovery === 'recovering' ? (
-        <p role="status" className="bg-fill px-3.5 py-2 text-[12px]">
-          놓친 대화를 불러오는 중이에요.
-        </p>
-      ) : null}
-      {timeline.recovery === 'failed' ? (
-        <p role="alert" className="flex items-center gap-2 bg-fill px-3.5 py-2 text-[12px]">
-          놓친 대화를 불러오지 못했어요.
-          <button
-            type="button"
-            className="font-semibold text-brand-ink"
-            onClick={() => timeline.timeline?.retry()}
-          >
-            다시 시도
-          </button>
-        </p>
-      ) : null}
 
-      <div
-        ref={logRef}
-        role="log"
-        aria-label="메시지"
-        className="flex flex-1 flex-col gap-[9px] overflow-y-auto p-3"
-      >
-        {log}
-      </div>
-
-      {suggestion ? (
-        <SuggestionBar
-          text={suggestion}
-          onStart={() => {
-            setDraft((d) => (d.startsWith('@다들') ? d : `@다들 ${d}`));
-            setSuggestionDismissed(true);
+        {suggestion ? (
+          <SuggestionBar
+            text={suggestion}
+            onStart={() => {
+              setDraft((d) => (d.startsWith('@다들') ? d : `@다들 ${d}`));
+              setSuggestionDismissed(true);
+            }}
+            onDismiss={() => setSuggestionDismissed(true)}
+          />
+        ) : null}
+        <Composer
+          value={draft}
+          onChange={(value) => {
+            setDraft(value);
+            if (send === 'invalid' || send === 'failed' || send === 'offline') setSend('idle');
           }}
-          onDismiss={() => setSuggestionDismissed(true)}
+          disabled={!ready || timeline.status !== 'ready' || leave === 'leaving'}
+          sending={send === 'sending'}
+          error={sendErrors[send] ?? null}
+          onSend={onSend}
         />
-      ) : null}
-      <Composer
-        value={draft}
-        onChange={(value) => {
-          setDraft(value);
-          if (send === 'invalid' || send === 'failed' || send === 'offline') setSend('idle');
-        }}
-        disabled={!ready || timeline.status !== 'ready' || leave === 'leaving'}
-        sending={send === 'sending'}
-        error={sendErrors[send] ?? null}
-        onSend={onSend}
-      />
+      </main>
     </div>
   );
 }

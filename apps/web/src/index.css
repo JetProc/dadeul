@@ -34,6 +34,13 @@
    */
   --color-guard-chip: #2f7c57;
   --color-sub-chip: #686f7d;
+  /*
+   * Text-on-brand only: --color-brand and --color-brand-ink with the same hue and
+   * saturation, lightness lowered just enough for 4.5:1 (spec 009 FR-005).
+   * White on #de3610 is 4.52:1; #bc472c on --color-brand-soft is 4.53:1.
+   */
+  --color-brand-bubble: #de3610;
+  --color-brand-ink-soft: #bc472c;
   /* Person avatar colors, assigned per room member. */
   --color-person-1: #8c7ae6;
   --color-person-2: #4c9aff;

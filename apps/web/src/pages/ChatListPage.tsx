@@ -41,11 +41,11 @@ export function ChatListPage() {
           <li key={room.id} className="border-b border-line bg-surface">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
-              className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-none"
+              className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden
-                className="flex size-11 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink"
+                className="flex size-11 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink-soft"
               >
                 {room.name.slice(0, 1)}
               </span>

@@ -1,7 +1,5 @@
-/// <reference types="node" />
-import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
-import { compile } from 'tailwindcss';
+import { applyAppStyles, contrast, removeAppStyles } from '../test/app-styles';
 import { Chip, ChipRow } from './Chip';
 
 describe('Chip', () => {
@@ -22,44 +20,7 @@ describe('Chip', () => {
   });
 });
 
-// WCAG 2 relative luminance of an `rgb(r, g, b)` computed color.
-function luminance(color: string): number {
-  const channels = color
-    .match(/\d+(\.\d+)?/g)
-    ?.slice(0, 3)
-    .map(Number);
-  if (channels?.length !== 3) throw new Error(`Unexpected color: ${color}`);
-  const [r = 0, g = 0, b = 0] = channels.map((value) => {
-    const c = value / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: string, b: string): number {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
-}
-
-// Vitest does not load CSS, so compile the app stylesheet (with Tailwind's default theme for
-// spacing, weights and radii) for the rendered classes and apply it to the DOM.
-async function applyAppStyles(...elements: HTMLElement[]) {
-  const theme = readFileSync(
-    `${import.meta.dirname}/../../node_modules/tailwindcss/theme.css`,
-    'utf8',
-  );
-  const appCss = readFileSync(`${import.meta.dirname}/../index.css`, 'utf8');
-  const compiler = await compile(
-    theme + appCss.replace('@import "tailwindcss";', '@tailwind utilities;'),
-  );
-  const style = document.createElement('style');
-  style.textContent = compiler.build(elements.flatMap((element) => element.className.split(/\s+/)));
-  document.head.append(style);
-}
-
-afterEach(() => {
-  for (const style of document.head.querySelectorAll('style')) style.remove();
-});
+afterEach(removeAppStyles);
 
 describe('Chip contrast (US3.1)', () => {
   it.each(['fact', 'guard', 'mute'] as const)(
