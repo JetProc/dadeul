@@ -4,7 +4,7 @@
 
 **Input**: `/specs/010-privacy-settings-server/spec.md`
 
-**상태** — D-01~D-07 확정(2026-12-16). 방장 퇴장 시 처리만 미결정이며 T025 구현 전에 정한다.
+**상태** — D-01~D-07 확정(2026-12-16). 방장 퇴장 시 지정 승계, 미지정이면 방장 없음(구성원 누구나 금지).
 
 ## 요약
 
@@ -14,7 +14,7 @@ privacy-guard의 기존 순수 함수는 바꾸지 않는다. 서버에 (방, �
 
 **Language/Version**: TypeScript 6, Node.js 22
 **Primary Dependencies**: NestJS 12, Prisma 7, socket.io, Zod, React, TanStack Query(모두 기존). 새 의존성 없음
-**Storage**: PostgreSQL. 새 테이블 `room_privacy_settings`, `rooms.full_room_forbidden` 열와 방장(생성자) 열
+**Storage**: PostgreSQL. 새 테이블 `room_privacy_settings`, `rooms.full_room_forbidden` 열와 방장 열(생성자로 시작, 퇴장 전 지정 승계, 미지정 퇴장 시 null)
 **Testing**: Vitest. 서버 e2e(`apps/server/test/`), 웹 컴포넌트 테스트(`apps/web/src/pages/`)
 **Target Platform**: 서버, 웹(브라우저와 Expo WebView)
 **Project Type**: pnpm 모노레포 웹 서비스
@@ -41,7 +41,7 @@ privacy-guard의 기존 순수 함수는 바꾸지 않는다. 서버에 (방, �
 | XIII. 오픈 소스와 에이전트 독립성                    | Pass | 공급자별 코드 없음                                                                             |
 | XIV. 접근성과 일관성을 갖춘 UI                       | Pass | 한국어 문구, 키보드 조작 테스트(US5.4). 초록 칩 의미 유지                                      |
 | 기술 제약                                            | Pass | 고정 스택만 사용                                                                               |
-| 명세 규칙                                            | 보류 | 미결정 표식이 남아 있어 병합 불가 상태                                                         |
+| 명세 규칙                                            | Pass | 미결정 표식 없음                                                                               |
 
 ## 설계 메모
 

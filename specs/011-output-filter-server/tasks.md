@@ -2,16 +2,16 @@
 
 **Input**: `/specs/011-output-filter-server/`의 spec.md와 plan.md
 
-**상태** — D-11~D-16 확정. D-15 수치, D-17, D-18은 미결정이다.
+**상태** — D-11~D-18 확정(2026-12-16).
 
 ## Phase 1 — 준비
 
-- [x] T001 D-11~D-16 결정을 spec.md `## Clarifications`에 기록한다(2026-12-16). D-15 수치, D-17, D-18은 미결정.
+- [x] T001 D-11~D-18 결정을 spec.md `## Clarifications`에 기록한다(2026-12-16).
 
 ## Phase 2 — 공통 선행 작업
 
 - [ ] T002 apps/server/prisma/schema.prisma — `HeldMessage`, `Message.protectionLabels` 추가, 방 삭제 cascade
-- [ ] T003 apps/server/src/privacy/output-context.ts — 맥락 조립기(D-15 (b)+(c), N·T 수치 결정 필요. D-16 a)
+- [ ] T003 apps/server/src/privacy/output-context.ts — 맥락 조립기(D-15 방별 최근 20건·7일 이내, D-16 a)
 - [ ] T004 apps/server/src/privacy/output-gate.ts — `checkOutput` 호출, 예외 시 닫힘
 
 ## Phase 3 — User Story 1 허용과 가림 (P1)
@@ -37,7 +37,7 @@
 
 - [ ] T018 [P] [US3] US3.1 — apps/server/src/privacy/output-context.spec.ts — 해당 방·주인 카드만 포함
 - [ ] T019 [P] [US3] US3.2 — apps/server/test/output-gate.e2e-spec.ts — 만료 카드 값 게시 0(D-16)
-- [ ] T020 [P] [US3] US3.3 — apps/server/src/privacy/output-context.spec.ts — 다른 방 문구 범위(D-15), 현재 방 제외
+- [ ] T020 [P] [US3] US3.3 — apps/server/src/privacy/output-context.spec.ts — 다른 방 문구 범위(방별 최근 20건·7일 이내, 21번째·7일 초과 제외), 현재 방 제외
 - [ ] T021 [P] [US3] US3.4 — apps/server/src/privacy/output-context.spec.ts — 방 공개 문구가 allow로 들어가 disclosure가 아님
 
 ## Phase 6 — User Story 4 감사 기록 (P2)

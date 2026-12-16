@@ -4,11 +4,11 @@
 
 **Input**: `/specs/011-output-filter-server/spec.md`
 
-**상태** — D-11~D-16 확정(2026-12-16). D-15 수치, D-17, D-18은 미결정이며 결정 전에는 좁은 임시 동작으로만 구현한다.
+**상태** — D-11~D-18 확정(2026-12-16).
 
 ## 요약
 
-`MessagesService.post`를 유일한 봇 게시 경로로 유지하고, author_kind가 proxy·agent이면 저장 전에 `OutputGate.check(outgoing)`를 호출한다. 게이트는 `OutputContextBuilder`로 권한 확인된 맥락(해당 방·주인·미만료 카드 비공개 부분, D-15 범위의 다른 방 문구, 방 공개 문구)을 만들고 `checkOutput`을 실행한다. allow·redact는 기존 경로로 저장·전송하고, needs_approval은 `HeldMessage` 행만 만들고 주인에게만 알린다. 승인·수정 게시는 같은 게이트를 다시 통과한다.
+`MessagesService.post`를 유일한 봇 게시 경로로 유지하고, author_kind가 proxy·agent이면 저장 전에 `OutputGate.check(outgoing)`를 호출한다. 게이트는 `OutputContextBuilder`로 권한 확인된 맥락(해당 방·주인·미만료 카드 비공개 부분, D-15 범위(방별 최근 20건, 7일 이내)의 다른 방 문구, 방 공개 문구)을 만들고 `checkOutput`을 실행한다. allow·redact는 기존 경로로 저장·전송하고, needs_approval은 `HeldMessage` 행만 만들고 주인에게만 알린다. 승인·수정 게시는 같은 게이트를 다시 통과한다.
 
 ## 기술 환경 (Technical Context)
 
@@ -18,7 +18,7 @@
 **Testing**: Vitest 서버 e2e(`apps/server/test/output-gate.e2e-spec.ts`), 단위(`apps/server/src/privacy/output-context.spec.ts`)
 **Target Platform**: 서버
 **Project Type**: 웹 서비스
-**Performance Goals**: 수치 목표 없음. 맥락 조립의 다른 방 조회 건수 상한은 D-15에서 결정
+**Performance Goals**: 수치 목표 없음. 맥락 조립의 다른 방 조회는 방별 최근 20건, 7일 이내(D-15)
 **Constraints**: 실패 시 닫힘. 원문·일치 값 로그 금지
 **Scale/Scope**: M1
 
@@ -41,7 +41,7 @@
 | XIII. 오픈 소스와 에이전트 독립성                    | Pass | 공급자 무관                                                                                               |
 | XIV. 접근성과 일관성을 갖춘 UI                       | N/A  | UI는 별도 명세. 칩 레이블은 초록 의미 유지                                                                |
 | 기술 제약                                            | Pass | 고정 스택                                                                                                 |
-| 명세 규칙                                            | 보류 | 미결정 표식 남음                                                                                          |
+| 명세 규칙                                            | Pass | 미결정 표식 없음                                                                                          |
 
 ## 설계 메모
 
