@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { useRooms } from '../api';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { Notice } from '../components/Notice';
+import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' });
@@ -15,6 +16,7 @@ export function formatActivity(iso: string, now = new Date()): string {
 
 export function ChatListPage() {
   const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
+  const [entry, setEntry] = useState<RoomEntryMode | null>(null);
 
   let content: ReactNode;
   if (isPending) content = <Notice title="채팅방을 불러오는 중이에요" />;
@@ -82,6 +84,22 @@ export function ChatListPage() {
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col">
       <header className="flex items-center border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
         <h1 className="text-[17px] font-semibold">채팅</h1>
+        <button
+          type="button"
+          aria-pressed={entry === 'create'}
+          onClick={() => setEntry(entry === 'create' ? null : 'create')}
+          className="-my-2 ml-3 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
+        >
+          방 만들기
+        </button>
+        <button
+          type="button"
+          aria-pressed={entry === 'join'}
+          onClick={() => setEntry(entry === 'join' ? null : 'join')}
+          className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
+        >
+          코드로 참여
+        </button>
         <Link
           to="/settings/agents"
           className="-my-2 ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
@@ -95,6 +113,7 @@ export function ChatListPage() {
           로그아웃
         </Link>
       </header>
+      {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
       <ConnectionBanner />
       {rooms && isError ? (
         <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-2 text-[12px]">

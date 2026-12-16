@@ -1,6 +1,9 @@
 import { createMockMessages, createMockRooms, mockCurrentUser } from './mock-data';
-import { RoomAccessError, type RoomApi } from './room-api';
-import type { ConnectionState, Message, RoomSummary } from './types';
+import { InviteCodeNotFoundError, RoomAccessError, type RoomApi } from './room-api';
+import type { ConnectionState, Message, Room, RoomSummary } from './types';
+
+/** Made-up code of a room the mock user is not in yet; joining it adds the room. */
+export const MOCK_JOINABLE_CODE = 'JOIN-FRIENDS';
 
 /**
  * In-memory RoomApi with made-up data, for tests and the 008 screen fixtures. The app itself
@@ -18,6 +21,13 @@ export function createMockRoomApi(): MockRoomApi {
   const allListeners = new Set<(roomId: string, message: Message) => void>();
   const connection: ConnectionState = { status: 'ready', readyCount: 1 };
   let nextId = 1;
+  const me = { id: mockCurrentUser.id, name: mockCurrentUser.name, tone: 1 as const };
+  const joinable: Room = {
+    id: 'r_friends',
+    name: '동네 친구',
+    members: [{ id: 'u_jisu', name: '지수', tone: 2 }],
+  };
+  const codeOf = (roomId: string) => `code-${roomId}`;
 
   const deliver = (roomId: string, message: Message) => {
     const list = messages[roomId] ?? [];
@@ -97,6 +107,27 @@ export function createMockRoomApi(): MockRoomApi {
       };
       deliver(roomId, message);
       return structuredClone(message);
+    },
+
+    async createRoom(name) {
+      const room: Room = { id: `r_new${nextId++}`, name, members: [me] };
+      rooms.unshift(room);
+      return structuredClone(room);
+    },
+
+    async joinRoom(inviteCode) {
+      const existing = rooms.find((r) => codeOf(r.id) === inviteCode);
+      if (existing) return structuredClone(existing);
+      if (inviteCode !== MOCK_JOINABLE_CODE) throw new InviteCodeNotFoundError();
+      const joined = rooms.find((r) => r.id === joinable.id);
+      if (joined) return structuredClone(joined);
+      const room: Room = { ...joinable, members: [...joinable.members, me] };
+      rooms.unshift(room);
+      return structuredClone(room);
+    },
+
+    async getInviteCode(roomId) {
+      return codeOf(findRoom(roomId).id);
     },
 
     async leaveRoom(roomId) {

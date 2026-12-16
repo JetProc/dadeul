@@ -4,6 +4,7 @@ import { FakeChatServer, users } from '../test/chat-socket';
 import { ApiError } from './http';
 import { createLiveRoomApi, toMessage, toRoom, toRoomSummary } from './live-room-api';
 import {
+  InviteCodeNotFoundError,
   NotConnectedError,
   RoomAccessError,
   SendRefusedError,
@@ -141,6 +142,34 @@ describe('live room api', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('spec 020: joins by code, maps an unknown code, and reads the invite code on request', async () => {
+    const server = FakeChatServer.withRooms();
+    const base = server.client(users.a.id);
+    const detail = await base.getRoom('r_both');
+    const api = createLiveRoomApi({
+      user: { id: users.a.id, name: users.a.displayName },
+      serial: 1,
+      socket: server.socket(users.a.id).asSocket,
+      rest: {
+        ...base,
+        joinRoom: async (code) => {
+          if (code !== detail.invite_code) throw new ApiError(404, 'Invite code not found');
+          return detail;
+        },
+        createRoom: async (name) => ({ ...detail, id: 'r_new', name }),
+      },
+    });
+    expect((await api.joinRoom(detail.invite_code)).id).toBe('r_both');
+    const missing = await api.joinRoom('NOPE-123').catch((e: unknown) => e);
+    expect(missing).toBeInstanceOf(InviteCodeNotFoundError);
+    expect(String((missing as Error).message)).not.toContain('NOPE-123');
+    const created = await api.createRoom('새 방');
+    expect(created).toMatchObject({ id: 'r_new', name: '새 방' });
+    expect(JSON.stringify(created)).not.toContain(detail.invite_code);
+    expect(await api.getInviteCode('r_both')).toBe(detail.invite_code);
+    api.dispose();
   });
 
   it('ends the session on 401 only while it is current', async () => {

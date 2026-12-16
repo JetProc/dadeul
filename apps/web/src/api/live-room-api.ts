@@ -8,6 +8,7 @@ import type { Socket } from 'socket.io-client';
 import { closeChatSocket, openChatSocket } from './chat-socket';
 import { ApiError } from './http';
 import {
+  InviteCodeNotFoundError,
   NotConnectedError,
   RoomAccessError,
   type RoomApi,
@@ -92,7 +93,10 @@ export interface LiveRoomApiOptions {
   /** Defaults to a fresh chat connection. */
   socket?: Socket;
   /** REST side. Defaults to the room server over HTTP. Sending and live messages use `socket`. */
-  rest?: Pick<RoomServerClient, 'listRooms' | 'getRoom' | 'listMessages' | 'leaveRoom'>;
+  rest?: Pick<
+    RoomServerClient,
+    'listRooms' | 'getRoom' | 'listMessages' | 'leaveRoom' | 'createRoom' | 'joinRoom'
+  >;
   /** How long to wait for `ready` after connecting. */
   readyTimeoutMs?: number;
   /** A request of this (still current) session got 401. */
@@ -189,6 +193,21 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         const result = await rest.listMessages(roomId, page);
         return { messages: result.messages.map(toMessage), hasMore: result.has_more };
       }, roomId),
+
+    createRoom: (name) => call(async () => toRoom(await rest.createRoom(name))),
+
+    joinRoom: (inviteCode) =>
+      call(async () => {
+        try {
+          return toRoom(await rest.joinRoom(inviteCode));
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 404)
+            throw new InviteCodeNotFoundError();
+          throw error;
+        }
+      }),
+
+    getInviteCode: (roomId) => call(async () => (await rest.getRoom(roomId)).invite_code, roomId),
 
     leaveRoom: (roomId, successorId) =>
       call(

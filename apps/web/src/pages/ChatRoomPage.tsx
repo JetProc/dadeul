@@ -31,6 +31,7 @@ import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
 import { ConnectionBanner } from '../components/ConnectionBanner';
+import { InvitePanel } from '../components/InvitePanel';
 import {
   AgentMessageRow,
   AiTextRow,
@@ -165,6 +166,7 @@ function RoomView({
   const returnFocusToLeave = useRef(false);
   const roomId = room.id;
   const [successor, setSuccessor] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
   const ownership = useQuery({
     queryKey: ['leave-owner', roomId, me.data?.id],
     queryFn: () => apiFetch<{ isOwner: boolean }>(`/rooms/${encodeURIComponent(roomId)}/privacy`),
@@ -367,6 +369,14 @@ function RoomView({
         subtitle={roomSubtitle(room)}
         actions={
           <>
+            <button
+              type="button"
+              aria-expanded={inviteOpen}
+              onClick={() => setInviteOpen((open) => !open)}
+              className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub"
+            >
+              초대하기
+            </button>
             <Link
               className="inline-flex min-h-11 items-center px-2 text-sub"
               to={`/rooms/${roomId}/privacy`}
@@ -390,6 +400,7 @@ function RoomView({
       />
       <main className="flex min-h-0 flex-1 flex-col">
         {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
+        {inviteOpen ? <InvitePanel roomId={roomId} onClose={() => setInviteOpen(false)} /> : null}
         <ConnectionBanner />
         {leave === 'confirming' || leave === 'leaving' ? (
           <div
