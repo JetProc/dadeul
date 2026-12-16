@@ -44,6 +44,8 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       # Proxy model key (spec 015 FR-006). Empty = no model calls, fixed fallback reply.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Empty = the server's default model (spec 015 FR-006).
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
       # Never on staging. The server also ignores it when NODE_ENV=production.
       DEV_AUTH: "0"
       NODE_OPTIONS: --max-old-space-size=256

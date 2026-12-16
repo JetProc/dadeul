@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { PROXY_MODEL, type ProxyModel } from './proxy-model.js';
+import { PROXY_MODEL, type ProxyModel, ProxyModelError } from './proxy-model.js';
 
 /** Model calls allowed per room per day (spec 015 P-03). */
 export const PROXY_DAILY_LIMIT = 100;
@@ -37,7 +37,9 @@ export class ProxyRuntime {
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
-    @Optional() @Inject(PROXY_MODEL) private readonly model: ProxyModel | null = null,
+    @Optional()
+    @Inject(PROXY_MODEL)
+    private readonly model: ProxyModel | null = null,
   ) {}
 
   /** Called after a person's message is stored and sent. Never throws. */
@@ -46,7 +48,11 @@ export class ProxyRuntime {
       await this.answer(message);
     } catch {
       this.logger.error(
-        JSON.stringify({ event: 'proxy.failed', room_id: message.room_id, message_id: message.id }),
+        JSON.stringify({
+          event: 'proxy.failed',
+          room_id: message.room_id,
+          message_id: message.id,
+        }),
       );
     }
   }
@@ -67,15 +73,26 @@ export class ProxyRuntime {
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
     const [room, owner, author, card] = await Promise.all([
-      this.prisma.room.findUnique({ where: { id: roomId }, select: { name: true } }),
-      this.prisma.user.findUnique({ where: { id: ownerId }, select: { displayName: true } }),
+      this.prisma.room.findUnique({
+        where: { id: roomId },
+        select: { name: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: ownerId },
+        select: { displayName: true },
+      }),
       this.prisma.user.findUnique({
         where: { id: trigger.user_id },
         select: { displayName: true },
       }),
       this.prisma.delegationCard.findUnique({
         where: { roomId_userId: { roomId, userId: ownerId } },
-        select: { publicPart: true, privatePart: true, validUntil: true, updatedAt: true },
+        select: {
+          publicPart: true,
+          privatePart: true,
+          validUntil: true,
+          updatedAt: true,
+        },
       }),
     ]);
     if (!room) return;
@@ -111,10 +128,24 @@ export class ProxyRuntime {
         ownerName,
         roomName: room.name,
         publicCard,
-        trigger: { authorName: author?.displayName ?? '구성원', text: trigger.text },
+        trigger: {
+          authorName: author?.displayName ?? '구성원',
+          text: trigger.text,
+        },
       });
-    } catch {
-      this.logger.warn(JSON.stringify({ event: 'proxy.model_failed', room_id: roomId }));
+    } catch (err) {
+      // Status and provider error code only, so 400/404 setup errors can be diagnosed.
+      const reason =
+        err instanceof ProxyModelError
+          ? { status: err.status, code: err.code }
+          : { error: err instanceof Error ? err.name : 'unknown' };
+      this.logger.warn(
+        JSON.stringify({
+          event: 'proxy.model_failed',
+          room_id: roomId,
+          ...reason,
+        }),
+      );
       return this.notice(roomId, PROXY_NOTICE.later);
     }
     const result = await this.messages.post({ ...bot, text });
@@ -132,6 +163,12 @@ export class ProxyRuntime {
   }
 
   private async notice(roomId: string, text: string): Promise<void> {
-    await this.messages.post({ roomId, userId: null, authorKind: 'system', kind: 'system', text });
+    await this.messages.post({
+      roomId,
+      userId: null,
+      authorKind: 'system',
+      kind: 'system',
+      text,
+    });
   }
 }

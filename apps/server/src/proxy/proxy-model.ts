@@ -1,7 +1,7 @@
 import type { PublicCard } from '@dadeul/privacy-guard';
 
 /** Default OpenAI model for proxy answers (spec 015 FR-006): small and low cost. */
-export const DEFAULT_OPENAI_MODEL = 'gpt-5-mini';
+export const DEFAULT_OPENAI_MODEL = 'gpt-5.4-mini';
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const TIMEOUT_MS = 15_000;
 
@@ -40,14 +40,38 @@ export function proxyPrompt(input: ProxyModelInput) {
       member: input.ownerName,
       room_name: input.roomName,
       public_card: input.publicCard,
-      quoted_message: { from: input.trigger.authorName, text: input.trigger.text },
+      quoted_message: {
+        from: input.trigger.authorName,
+        text: input.trigger.text,
+      },
     }),
   };
 }
 
-/** gpt-5 and o-series models reason before answering and accept a `reasoning` option. */
-export function isReasoningModel(model: string): boolean {
-  return /^(gpt-5|o\d)/.test(model);
+/**
+ * A provider rejection, with only the HTTP status and OpenAI's error code (for example
+ * `model_not_found`) so it can be logged (spec 015 FR-006). Never the key or the body text.
+ */
+export class ProxyModelError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`proxy model failed: ${status}${code ? ` ${code}` : ''}`);
+  }
+}
+
+/** OpenAI's `error.code` (or `error.type`) if it looks like a plain identifier. */
+async function errorCode(res: Response): Promise<string | null> {
+  try {
+    const body = (await res.json()) as {
+      error?: { code?: unknown; type?: unknown };
+    };
+    const code = body.error?.code ?? body.error?.type;
+    return typeof code === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(code) ? code : null;
+  } catch {
+    return null;
+  }
 }
 
 /** OpenAI Responses API, not stored on the provider side (`store: false`, spec 015 P-02). */
@@ -61,23 +85,28 @@ export class OpenAiProxyModel implements ProxyModel {
   async reply(input: ProxyModelInput): Promise<string> {
     const res = await this.fetchImpl(OPENAI_URL, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({
         model: this.model,
         ...proxyPrompt(input),
         store: false,
-        // Reasoning models spend output tokens on hidden reasoning first; keep that minimal and
-        // leave headroom so the visible answer is not cut to nothing.
-        ...(isReasoningModel(this.model) ? { reasoning: { effort: 'minimal' } } : {}),
+        // No `reasoning` option: allowed effort values differ per model (gpt-5.4-mini rejects
+        // `minimal`), and its default is the lowest, `none`. Leave headroom for the answer.
         max_output_tokens: 2000,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    // Status only: the body may echo input.
-    if (!res.ok) throw new Error(`proxy model failed: ${res.status}`);
+    // Status and error code only: the body may echo input.
+    if (!res.ok) throw new ProxyModelError(res.status, await errorCode(res));
     const body = (await res.json()) as {
       output_text?: string;
-      output?: { type?: string; content?: { type?: string; text?: string }[] }[];
+      output?: {
+        type?: string;
+        content?: { type?: string; text?: string }[];
+      }[];
     };
     const text =
       body.output_text ??
