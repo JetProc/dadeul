@@ -167,6 +167,7 @@ export function createMockRoomApi(): MockRoomApi {
           voters: [],
         })),
         can_confirm: true,
+        can_cancel: true,
         created_at: new Date().toISOString(),
       };
       requests.set(id, request);
@@ -199,6 +200,7 @@ export function createMockRoomApi(): MockRoomApi {
       r.status = 'confirmed';
       r.confirmed_candidate_id = candidateId;
       r.can_confirm = false;
+      r.can_cancel = false;
       const approval: ApprovalView = {
         id: `ap_${nextId++}`,
         room_id: r.room_id,
@@ -229,6 +231,7 @@ export function createMockRoomApi(): MockRoomApi {
       const r = findRequest(id);
       r.status = 'cancelled';
       r.can_confirm = false;
+      r.can_cancel = false;
       changed(r);
       return structuredClone(r);
     },

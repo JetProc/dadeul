@@ -56,6 +56,8 @@ export const RequestView = z.object({
   confirmed_candidate_id: z.string().optional(),
   /** Whether the viewer may confirm (requester or room owner, S-01). */
   can_confirm: z.boolean(),
+  /** Requester or room owner while open or voting; same rule as the cancel endpoint (FR-008). */
+  can_cancel: z.boolean(),
   my_vote: z.string().optional(),
   created_at: z.string(),
 });

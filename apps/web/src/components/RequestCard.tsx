@@ -131,7 +131,7 @@ export function RequestCard({
           })}
         </ul>
       )}
-      {request.can_confirm && (request.status === 'open' || request.status === 'voting') ? (
+      {request.can_cancel ? (
         <button
           type="button"
           disabled={busy}

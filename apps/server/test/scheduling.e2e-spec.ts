@@ -209,6 +209,20 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     await http().get(`/requests/${id}/ics`).set(auth(a)).expect(403);
   });
 
+  it('FR-008 can_cancel matches the cancel check, including open requests without candidates', async () => {
+    const roomId = await room();
+    const created = await http().post(`/rooms/${roomId}/requests`).set(auth(a)).send(form());
+    expect(created.body).toMatchObject({ status: 'open', can_confirm: false, can_cancel: true });
+    const asMember = await http().get(`/requests/${created.body.id}`).set(auth(c)).expect(200);
+    expect(asMember.body.can_cancel).toBe(false);
+    await http().post(`/requests/${created.body.id}/cancel`).set(auth(c)).expect(403);
+    const cancelled = await http()
+      .post(`/requests/${created.body.id}/cancel`)
+      .set(auth(a))
+      .expect(200);
+    expect(cancelled.body).toMatchObject({ status: 'cancelled', can_cancel: false });
+  });
+
   it('cancel and confirm racing leave exactly one outcome (room lock)', async () => {
     const roomId = await room();
     await card(b, roomId, day(4));
