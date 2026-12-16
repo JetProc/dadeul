@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
 } from '@nestjs/common';
+import { ConnectionEventsService } from '../audit/connection-events.service.js';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { providerDisplayName } from './providers.js';
@@ -22,6 +23,10 @@ export interface AgentConnection {
   provider: string;
   provider_name: string;
   scopes: { scope: string; label: string }[];
+  /** `mcp_oauth`, or `pairing_code` for a connection made with a one-time code (spec 023). */
+  transport: string;
+  /** False when the provider is only what the owner picked (spec 023 FR-016, FR-023). */
+  provider_verified: boolean;
   created_at: string;
   /** Null when the connection has never been used. */
   last_used_at: string | null;
@@ -30,7 +35,10 @@ export interface AgentConnection {
 /** The owner's agent connections: list and disconnect. */
 @Controller('agent-connections')
 export class ConnectionsController {
-  constructor(@Inject(TokensService) private readonly tokens: TokensService) {}
+  constructor(
+    @Inject(TokensService) private readonly tokens: TokensService,
+    @Inject(ConnectionEventsService) private readonly events: ConnectionEventsService,
+  ) {}
 
   @Get()
   async list(@CurrentUser() auth: AuthUser): Promise<AgentConnection[]> {
@@ -40,6 +48,8 @@ export class ConnectionsController {
       provider: g.provider,
       provider_name: providerDisplayName(g.provider),
       scopes: (g.scopes as Scope[]).map((scope) => ({ scope, label: SCOPE_LABELS[scope] })),
+      transport: g.transport,
+      provider_verified: g.providerVerified,
       created_at: g.createdAt.toISOString(),
       last_used_at: g.lastUsedAt?.toISOString() ?? null,
     }));
@@ -48,6 +58,13 @@ export class ConnectionsController {
   @Delete(':id')
   @HttpCode(204)
   async disconnect(@CurrentUser() auth: AuthUser, @Param('id') id: string): Promise<void> {
+    const grant = (await this.tokens.listForUser(auth.userId)).find((g) => g.id === id);
     if (!(await this.tokens.disconnect(auth.userId, id))) throw new NotFoundException();
+    // Spec 023 FR-018: disconnecting is recorded with the provider only.
+    await this.events.record({
+      ownerId: auth.userId,
+      kind: 'disconnected',
+      ...(grant ? { provider: grant.provider, transport: grant.transport } : {}),
+    });
   }
 }

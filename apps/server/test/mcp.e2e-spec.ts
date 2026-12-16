@@ -163,6 +163,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         grantId: 'g',
         clientRowId: 'c',
         provider: 'claude',
+        providerVerified: true,
         scopes: ['rooms:read', 'rooms:write'],
         resource: '',
       },
@@ -271,7 +272,11 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     it('US3.1 whoami returns the display name and provider only', async () => {
       const res = await (await sdkClient(tokenA)).callTool({ name: 'whoami', arguments: {} });
       expect(res.isError).toBeFalsy();
-      expect(res.structuredContent).toEqual({ display_name: '가나', provider: 'claude' });
+      expect(res.structuredContent).toEqual({
+        display_name: '가나',
+        provider: 'claude',
+        provider_verified: true,
+      });
       const text = JSON.stringify(res);
       expect(text).not.toContain(world.a.userId);
       expect(text).not.toContain(world.a.email);
@@ -290,7 +295,11 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect(tools.map((tool) => tool.name)).toContain('whoami');
       expect(tools.find((tool) => tool.name === 'whoami')?.annotations?.readOnlyHint).toBe(true);
       const res = await client.callTool({ name: 'whoami', arguments: {} });
-      expect(res.structuredContent).toEqual({ display_name: '다라', provider: 'claude' });
+      expect(res.structuredContent).toEqual({
+        display_name: '다라',
+        provider: 'claude',
+        provider_verified: true,
+      });
       // Authentication is still required.
       await http()
         .post('/mcp')
@@ -742,6 +751,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           grantId: 'g',
           clientRowId: 'c',
           provider: 'claude',
+          providerVerified: true,
           scopes: ['rooms:read'],
           resource: '',
         },

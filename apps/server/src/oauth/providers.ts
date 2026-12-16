@@ -14,6 +14,9 @@ export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   claude: 'Claude',
   chatgpt: 'ChatGPT',
   gemini: 'Gemini',
+  // Spec 023 FR-001: assistants connected with a one-time code.
+  pickle: '피클',
+  other: '다른 AI 비서',
 };
 
 const ProviderRule = z.object({

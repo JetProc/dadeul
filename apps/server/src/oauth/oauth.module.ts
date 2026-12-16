@@ -1,4 +1,5 @@
 import { Inject, Logger, Module, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module.js';
 import { CLOCK, systemClock } from '../common/clock.js';
 import { CIMD_FETCHER_OPTIONS, CimdFetcher, type CimdFetcherOptions } from './cimd-fetcher.js';
 import { ClientsService } from './clients.service.js';
@@ -10,6 +11,7 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** Authorization server for agent connections (spec 013). */
 @Module({
+  imports: [AuditModule],
   controllers: [OAuthController, ConnectionsController],
   providers: [
     { provide: CLOCK, useValue: systemClock },

@@ -12,6 +12,7 @@ import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ChatHttpErrorFilter } from '../chat/chat-error-log.js';
 import { AuditService } from './audit.service.js';
+import { ConnectionEventsService } from './connection-events.service.js';
 
 /**
  * Owner-only audit view and deletion (spec 018 FR-003). Every query is scoped to the signed-in
@@ -22,7 +23,16 @@ import { AuditService } from './audit.service.js';
 @Controller('audit')
 @UseFilters(ChatHttpErrorFilter)
 export class AuditController {
-  constructor(@Inject(AuditService) private readonly audit: AuditService) {}
+  constructor(
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ConnectionEventsService) private readonly events: ConnectionEventsService,
+  ) {}
+
+  /** Connection-level entries: issue, exchange, refresh, replace, disconnect (spec 023 FR-018). */
+  @Get('connection-entries')
+  connectionEntries(@CurrentUser() auth: AuthUser) {
+    return this.events.listForOwner(auth.userId);
+  }
 
   @Get('rooms/:roomId/entries')
   list(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string) {

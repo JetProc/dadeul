@@ -6,9 +6,11 @@ import { ChatModule } from '../chat/chat.module.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
+import { PairingModule } from '../pairing/pairing.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
+import { AgentRestController } from './agent-rest.controller.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_READ_WINDOW, type RoomAccess } from './mcp-tools.js';
 import { RateLimiter } from './rate-limiter.js';
@@ -16,10 +18,10 @@ import { RateLimiter } from './rate-limiter.js';
 /** Calls per access token per minute (US4.4). Override with `MCP_RATE_LIMIT_PER_MINUTE`. */
 export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
 
-/** Remote MCP server for members' agents (spec 013). */
+/** Remote MCP server for members' agents (spec 013), and the same tools over REST (spec 023). */
 @Module({
-  imports: [OAuthModule, ChatModule, AuditModule],
-  controllers: [McpController],
+  imports: [OAuthModule, ChatModule, AuditModule, PairingModule],
+  controllers: [McpController, AgentRestController],
   providers: [
     {
       provide: ROOM_ACCESS,

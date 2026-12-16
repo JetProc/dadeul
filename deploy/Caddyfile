@@ -9,8 +9,9 @@
 		reverse_proxy server:3000
 	}
 
-	# MCP endpoint, OAuth server and discovery documents stay at the origin root (spec 013).
-	@root_server path /mcp /mcp/* /oauth/* /.well-known/*
+	# MCP endpoint, OAuth server and discovery documents stay at the origin root (spec 013), and so
+	# do one-time code connection, the agent REST tools and the install document (spec 023).
+	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md
 	handle @root_server {
 		reverse_proxy server:3000
 	}

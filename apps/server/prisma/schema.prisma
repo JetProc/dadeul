@@ -13,20 +13,22 @@ datasource db {
 }
 
 model User {
-  id           String            @id @default(cuid())
+  id               String                 @id @default(cuid())
   /// Name shown in rooms. Null until the user picks one after their first sign-in.
-  displayName  String?           @map("display_name")
-  createdAt    DateTime          @default(now()) @map("created_at")
-  memberships  RoomMember[]
-  messages     Message[]
-  sessions     Session[]
-  identities   AuthIdentity[]
-  handoffs     NativeHandoff[]
-  auditEntries AgentAuditEntry[]
-  agentGrants  AgentGrant[]
-  heldMessages HeldMessage[]
-  voteOptOuts  RequestVoteOptOut[]
-  voteNotices  AgentVoteNotice[]
+  displayName      String?                @map("display_name")
+  createdAt        DateTime               @default(now()) @map("created_at")
+  memberships      RoomMember[]
+  messages         Message[]
+  sessions         Session[]
+  identities       AuthIdentity[]
+  handoffs         NativeHandoff[]
+  auditEntries     AgentAuditEntry[]
+  agentGrants      AgentGrant[]
+  pairingCodes     PairingCode[]
+  connectionEvents AgentConnectionEvent[]
+  heldMessages     HeldMessage[]
+  voteOptOuts      RequestVoteOptOut[]
+  voteNotices      AgentVoteNotice[]
 
   @@map("users")
 }
@@ -262,16 +264,22 @@ model OAuthClient {
 /// How an assistant reaches dadeul (spec 022 FR-008). Only MCP with OAuth for now.
 enum AgentTransport {
   mcp_oauth
+  /// One-time connection code exchanged by the assistant (spec 023 FR-012).
+  pairing_code
 }
 
 /// A user's single AI assistant connection (spec 013, 022): one per account, whatever the provider.
 model AgentGrant {
   id                String         @id @default(cuid())
   userId            String         @unique @map("user_id")
-  clientId          String         @map("client_id")
-  /// Lowercase provider id (`claude`, `chatgpt`, ...) from the client's registration (022 FR-002).
+  /// The OAuth client. Null for connections made with a one-time code (spec 023).
+  clientId          String?        @map("client_id")
+  /// Lowercase provider id (`claude`, `chatgpt`, ...) from the client's registration (022 FR-002),
+  /// or the one the owner picked for a one-time code (023 FR-012).
   provider          String
   transport         AgentTransport @default(mcp_oauth)
+  /// False when the provider is only what the owner picked (023 FR-016).
+  providerVerified  Boolean        @default(true) @map("provider_verified")
   /// The provider's account id, only when the server verified it (022 FR-003). Never logged.
   externalAccountId String?        @map("external_account_id")
   scopes            String[]
@@ -279,7 +287,7 @@ model AgentGrant {
   /// Last MCP call authenticated with this connection, to the minute (022 FR-007).
   lastUsedAt        DateTime?      @map("last_used_at")
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client            OAuthClient    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client            OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   codes             OAuthCode[]
   tokens            OAuthToken[]
 
@@ -503,4 +511,43 @@ model Approval {
 
   @@index([ownerId, status])
   @@map("approvals")
+}
+
+/// One-time connection code (spec 023 FR-010). Only a hash is stored; one live code per user.
+/// Deleted within 24 hours after it is used or expires, and with the user.
+model PairingCode {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  provider       String
+  codeHash       String    @unique @map("code_hash")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expiresAt      DateTime  @map("expires_at")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  consumedAt     DateTime? @map("consumed_at")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("pairing_codes")
+}
+
+/// Connection-level audit entry (spec 018, 023 FR-018): issue, exchange, refresh, replace,
+/// disconnect, reuse. Reason codes and provider only, never codes or tokens. Owner-only, kept as
+/// long as room audit entries (018 A-04).
+model AgentConnectionEvent {
+  id         String   @id @default(cuid())
+  ownerId    String   @map("owner_id")
+  kind       String
+  provider   String?
+  transport  String?
+  /// Failure reason code, e.g. `expired`, `consumed`, `provider_connected`.
+  reason     String?
+  /// What the assistant called itself on exchange (023 FR-012). Never shown to the owner.
+  clientName String?  @map("client_name")
+  createdAt  DateTime @default(now()) @map("created_at")
+  owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@index([createdAt])
+  @@map("agent_connection_events")
 }

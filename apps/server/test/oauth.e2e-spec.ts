@@ -776,11 +776,22 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         ).body;
       const [unused] = await list();
       expect(Object.keys(unused).sort()).toEqual(
-        ['created_at', 'id', 'last_used_at', 'provider', 'provider_name', 'scopes'].sort(),
+        [
+          'created_at',
+          'id',
+          'last_used_at',
+          'provider',
+          'provider_name',
+          'provider_verified',
+          'scopes',
+          'transport',
+        ].sort(),
       );
       expect(unused).toMatchObject({
         provider: 'claude',
         provider_name: 'Claude',
+        transport: 'mcp_oauth',
+        provider_verified: true,
         last_used_at: null,
       });
       await callMcp(tokens.access).expect(200);
