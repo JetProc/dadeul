@@ -87,26 +87,42 @@ model NativeHandoff {
 }
 
 model Room {
-  id           String            @id @default(cuid())
-  name         String
+  ownerId           String?           @map("owner_id")
+  fullRoomForbidden Boolean           @default(false) @map("full_room_forbidden")
+  forbiddenById     String?           @map("forbidden_by_id")
+  id                String            @id @default(cuid())
+  name              String
   /// Secret code members share so friends can join.
-  inviteCode   String            @unique @map("invite_code")
-  createdAt    DateTime          @default(now()) @map("created_at")
-  members      RoomMember[]
-  messages     Message[]
-  cards        DelegationCard[]
-  auditEntries AgentAuditEntry[]
-  heldMessages HeldMessage[]
+  inviteCode        String            @unique @map("invite_code")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  members           RoomMember[]
+  messages          Message[]
+  cards             DelegationCard[]
+  auditEntries      AgentAuditEntry[]
+  heldMessages      HeldMessage[]
 
   @@map("rooms")
 }
 
+model RoomPrivacySetting {
+  roomId            String     @map("room_id")
+  userId            String     @map("user_id")
+  levels            Json
+  scope             String     @default("schedule_signals")
+  fullRoomConsentAt DateTime?  @map("full_room_consent_at")
+  member            RoomMember @relation(fields: [roomId, userId], references: [roomId, userId], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@map("room_privacy_settings")
+}
+
 model RoomMember {
-  roomId   String   @map("room_id")
-  userId   String   @map("user_id")
-  joinedAt DateTime @default(now()) @map("joined_at")
-  room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  privacy  RoomPrivacySetting?
+  roomId   String              @map("room_id")
+  userId   String              @map("user_id")
+  joinedAt DateTime            @default(now()) @map("joined_at")
+  room     Room                @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([roomId, userId])
   @@map("room_members")

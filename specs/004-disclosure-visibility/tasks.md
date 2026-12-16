@@ -26,12 +26,12 @@
 
 ## 남은 작업과 의존성
 
-- [ ] T008 apps/server/prisma/schema.prisma에 방별 설정·금지 저장과 삭제 테스트를 추가하고 apps/web/src/pages/에 주인 전용 제어와 명시적 동의를 구현한다.
-- [ ] T009 apps/server/src/chat/에서 room.read의 방 간 격리, 즉시 금지, 에이전트 멘션, 주인 감사 기록, 활성화당 구성원 알림이 정확히 한 번 전달되는지 확인한다. 필터 전에 무제한 읽기를 허용하지 않는다.
+- [x] T008 [010 T002–T008, T026–T030](../010-privacy-settings-server/tasks.md) — apps/server/prisma/schema.prisma에 방별 설정·금지 저장과 삭제 테스트를 추가하고 apps/web/src/pages/에 주인 전용 제어와 명시적 동의를 구현한다.
+- [x] T009 [010 T009–T025](../010-privacy-settings-server/tasks.md) — apps/server/src/chat/에서 room.read의 방 간 격리, 즉시 금지, 에이전트 멘션, 주인 감사 기록, 활성화당 구성원 알림이 정확히 한 번 전달되는지 확인한다. 필터 전에 무제한 읽기를 허용하지 않는다.
 - [ ] T010 인증, 세션 또는 privacy-guard 변경에 해당하면 .github/PULL_REQUEST_TEMPLATE.md의 보안 검토를 작성한다. 통합 전에 비밀 값과 TLS, 로그를 검증한다.
 
-### 사용자 이야기 3 — 미충족 수용 조건
+### 사용자 이야기 3
 
-- [ ] T011 [US3] US3.1 — apps/server/test/chat.e2e-spec.ts — room.read, 구성원 확인과 시스템 전달을 통합한다.
+- [x] T011 [010 T009–T021](../010-privacy-settings-server/tasks.md) — [US3] US3.1 — apps/server/test/room-read-scope.e2e-spec.ts 및 privacy-settings.e2e-spec.ts — room.read, 구성원 확인과 시스템 전달을 통합한다.
 
 인용한 커밋에서 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행한다. 새 구현에 앞서 관련 명세를 병합한다.

@@ -27,7 +27,7 @@ export interface RoomServerClient {
   createRoom(name: string): Promise<RoomDetail>;
   joinRoom(inviteCode: string): Promise<RoomDetail>;
   getRoom(roomId: string): Promise<RoomDetail>;
-  leaveRoom(roomId: string): Promise<void>;
+  leaveRoom(roomId: string, successorId?: string): Promise<void>;
   /** A page of history, oldest first. Pass the first message's id as `before` for older ones. */
   listMessages(
     roomId: string,
@@ -56,8 +56,11 @@ export function createRoomServerClient(socket: () => Socket = getChatSocket): Ro
     joinRoom: (inviteCode) =>
       apiFetch('/rooms/join', { method: 'POST', body: { invite_code: inviteCode } }),
     getRoom: (roomId) => apiFetch(`/rooms/${encodeURIComponent(roomId)}`),
-    leaveRoom: (roomId) =>
-      apiFetch(`/rooms/${encodeURIComponent(roomId)}/leave`, { method: 'POST' }),
+    leaveRoom: (roomId, successorId) =>
+      apiFetch(`/rooms/${encodeURIComponent(roomId)}/leave`, {
+        method: 'POST',
+        ...(successorId ? { body: { successorId } } : {}),
+      }),
 
     listMessages(roomId, page = {}) {
       const params = new URLSearchParams();
