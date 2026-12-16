@@ -63,7 +63,7 @@ export const RoomReadOutput = z.object({
   has_more: z.boolean(),
   /** Pass as `before` to read the older window. Present when paging back and `has_more`. */
   next_before: z.string().min(1).optional(),
-  /** Pass as `after` to keep catching up. Present when reading with `since`/`after` and `has_more`. */
+  /** Pass as `after` to keep catching up. Present with `since` or `after` and `has_more`. */
   next_after: z.string().min(1).optional(),
 });
 export type RoomReadOutput = z.infer<typeof RoomReadOutput>;
@@ -74,7 +74,7 @@ export const RoomPostInput = z.object({
   text: z.string().min(1).max(2000),
   /**
    * The message you are answering. When it is a person's message that mentioned your user or
-   * you, the post counts as a mention reply and is not limited by the hourly cap (spec 021).
+   * you, the first such answer is not limited by the ten-minute cap (spec 021).
    */
   reply_to: z.string().min(1).max(64).optional(),
 });

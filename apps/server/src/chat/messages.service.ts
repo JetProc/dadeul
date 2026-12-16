@@ -173,6 +173,20 @@ export class MessagesService {
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     await lockRoom(tx, bot.roomId);
     const now = this.clock.now();
+    // Only the first answer to a mention skips the cap (spec 021 FR-001). A later one to the same
+    // message is an ordinary post: it is counted, and stored without `replyToId`.
+    if (bot.replyToId !== undefined) {
+      const answered = await tx.message.findFirst({
+        where: {
+          roomId: bot.roomId,
+          userId: bot.userId,
+          authorKind: bot.authorKind,
+          replyToId: bot.replyToId,
+        },
+        select: { id: true },
+      });
+      if (answered) bot.replyToId = undefined;
+    }
     const select = {
       id: true,
       authorKind: true,
@@ -312,7 +326,8 @@ export class MessagesService {
   /**
    * One read window for an agent (spec 019 FR-003), before any scope filtering. Without a cursor
    * or with `before`, the newest `limit` messages (older than `before`); with `since` or `after`,
-   * the oldest `limit` messages created after that time or message. Returns null when `before` or `after` is not a message of this room.
+   * the oldest `limit` messages created after that time or message. Returns null when `before`
+   * or `after` is not a message of this room.
    * Callers check membership.
    */
   async readWindow(

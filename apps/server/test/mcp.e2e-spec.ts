@@ -283,8 +283,10 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       });
       return roomId;
     }
+    let reader: Client | undefined;
     async function read(args: Record<string, unknown>) {
-      const client = await sdkClient(tokenA);
+      reader ??= await sdkClient(tokenA);
+      const client = reader;
       const res = await client.callTool({ name: 'room.read', arguments: args });
       return res as { isError?: boolean; structuredContent?: Read; content: unknown };
     }
@@ -422,8 +424,10 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         data: { roomId, userId: world.b.userId, authorKind: 'human', text: '사람 글', mentions },
       });
     }
+    let poster: Client | undefined;
     async function post(roomId: string, text = '민지가 금요일 괜찮대요', replyTo?: string) {
-      const client = await sdkClient(tokenA);
+      poster ??= await sdkClient(tokenA);
+      const client = poster;
       const res = await client.callTool({
         name: 'room.post',
         arguments: { room_id: roomId, text, ...(replyTo ? { reply_to: replyTo } : {}) },
@@ -447,7 +451,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect((await audit(roomId)).map((e) => e.kind)).toContain('post');
     });
 
-    it('US2.1, US2.2, US2.4 refuses the fourth AI post in a row, then caps, but lets a mention reply through', async () => {
+    it('US2.1, US2.2, US2.4 refuses a fourth AI post in a row, caps, lets one mention reply through', async () => {
       const roomId = await sharedRoom();
       await say(roomId);
       for (let i = 0; i < 3; i++)
@@ -475,6 +479,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         where: { id: reply.structuredContent?.message_id },
       });
       expect(row.replyToId).toBe(question.id);
+      // A second answer to the same mention is counted like any other post.
+      const again = await post(roomId, '다시 말하면 금요일이요', question.id);
+      expect(again.structuredContent?.rule).toBe('rate_limit');
       // Not a mention of A: still the cap.
       const other = await say(roomId);
       expect((await post(roomId, '저도요', other.id)).structuredContent?.rule).toBe('rate_limit');

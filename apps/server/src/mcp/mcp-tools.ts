@@ -25,7 +25,8 @@ export interface RoomAccess {
   isMember(userId: string, roomId: string): Promise<boolean>;
   /**
    * One scope-filtered read window for the user's agent, audited in the same transaction
-   * (spec 019, via `AgentRoomReader`). Null when the `before` or `after` message is not in the room.
+   * (spec 019, via `AgentRoomReader`). Null when the `before` or `after` message is not in the
+   * room.
    * Throws if the audit entry or the query fails.
    */
   readRoom(
@@ -66,13 +67,25 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
   },
   [Tools.RoomRead]: {
     title: '방 읽기 / Read room',
-    description: `Read messages in a room that the user's visibility settings let you see, oldest first. Omit cursors for the latest window, pass next_before as before to page back, or since (a time) and then next_after as after to catch up. Each call is recorded in the user's audit log. ${MESSAGE_NOTE}`,
+    description: [
+      "Read messages in a room that the user's visibility settings let you see, oldest first.",
+      'Omit cursors for the latest window, pass next_before as before to page back, or since',
+      '(a time) and then next_after as after to catch up.',
+      "Each call is recorded in the user's audit log.",
+      MESSAGE_NOTE,
+    ].join(' '),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   [Tools.RoomPost]: {
     title: '방에 쓰기 / Post to room',
-    description:
-      "Post a message to a room on the user's behalf, when the user asked you to. It shows as the user's AI speaking for them. The server checks it first: it may be held for the user's approval, or refused when AIs have spoken three times in a row since a person did or when you have posted three times in ten minutes (answers to messages that mention the user or you, passed as reply_to, do not count). Respect retry_after.",
+    description: [
+      "Post a message to a room on the user's behalf, when the user asked you to.",
+      "It shows as the user's AI speaking for them. The server checks it first: it may be held",
+      "for the user's approval, or refused when AIs have spoken three times in a row since a",
+      'person did, or when you have posted three times in ten minutes. The first answer to a',
+      'message that mentions the user or you, passed as reply_to, does not count toward the',
+      'ten-minute limit. Respect retry_after.',
+    ].join(' '),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   [Tools.CardUpdate]: {

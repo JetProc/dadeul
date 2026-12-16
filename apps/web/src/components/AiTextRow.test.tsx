@@ -14,7 +14,7 @@ describe('AiTextRow (spec 021 FR-006)', () => {
   it("marks an agent post as the owner's AI speaking for them, apart from people", () => {
     render(<AiTextRow message={{ ...base, answeredBy: 'agent' }} owner={owner} />);
     const row = screen.getByRole('article', { name: '가온의 AI의 메시지 · 대신 전함' });
-    expect(within(row).getByText('대신 전함')).toBeVisible();
+    expect(within(row).getByText('가온의 AI가 대신 전함')).toBeVisible();
     expect(row).toHaveAttribute('data-answered-by', 'agent');
   });
 
