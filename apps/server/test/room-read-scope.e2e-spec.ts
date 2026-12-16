@@ -21,8 +21,11 @@ describe.skipIf(!hasDatabase)('agent reading', () => {
     const settings = t.app.get(PrivacySettingsService);
     const db = t.app.get(PrismaService);
     const ownerId = a.userId;
-    const read = (target = roomId) =>
-      reader.read({ ownerId, agentId: 'agent', roomId }, target, { limit: 20 });
+    const read = async (target = roomId) => {
+      const page = await reader.read({ ownerId, agentId: 'agent', roomId }, target, { limit: 20 });
+      if (!page) throw new Error('no page');
+      return page;
+    };
     expect(Object.getOwnPropertyNames(AgentRoomReader.prototype)).toEqual(['constructor', 'read']);
     const kinds = ['chat', 'request', 'vote', 'confirmation', 'system', 'chat', 'chat'] as const;
     await db.message.createMany({

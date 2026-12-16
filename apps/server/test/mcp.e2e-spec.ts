@@ -164,6 +164,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           throw new AuditWriteFailedError();
         },
         isMember: async () => true,
+        readRoom: async () => {
+          throw new AuditWriteFailedError();
+        },
       },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -171,6 +174,11 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     const client = new Client({ name: 'audit-fail', version: '0.0.0' });
     await client.connect(clientSide);
     expect(await client.callTool({ name: 'rooms.list', arguments: {} })).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: 'unavailable' }],
+    });
+    // Spec 019 US2.3: a failed audit write delivers no messages.
+    expect(await client.callTool({ name: 'room.read', arguments: { room_id: 'r' } })).toEqual({
       isError: true,
       content: [{ type: 'text', text: 'unavailable' }],
     });
@@ -207,7 +215,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   it('US2.4 unimplemented tools say so; invalid input is rejected before running', async () => {
     const client = await sdkClient(tokenA);
     const before = await snapshot();
-    for (const name of ROOM_TOOLS) {
+    for (const name of ROOM_TOOLS.filter((n) => n !== 'room.read')) {
       const res = await client.callTool({ name, arguments: argsFor(name, world.rooms.shared) });
       expect(res, name).toEqual({
         isError: true,
@@ -233,6 +241,118 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     expect(message).not.toContain(world.rooms.onlyB);
     expect(message).not.toContain('not_found');
     expect(await snapshot()).toEqual(before);
+  });
+
+  describe('spec 019 room.read', () => {
+    type Read = {
+      messages: { id: string; text: string; kind: string; created_at: string }[];
+      has_more: boolean;
+      next_before?: string;
+      next_since?: string;
+    };
+    async function freshRoom(kinds: readonly string[], mentionAt = -1) {
+      const prisma = t.app.get(PrismaService);
+      const res = await http()
+        .post('/rooms')
+        .set('Authorization', `Bearer ${world.a.token}`)
+        .send({ name: '읽기 방' })
+        .expect(201);
+      const roomId: string = res.body.id;
+      await prisma.message.createMany({
+        data: kinds.map((kind, i) => ({
+          roomId,
+          kind: kind as 'chat',
+          authorKind: 'human' as const,
+          userId: world.a.userId,
+          text: `m${i}`,
+          createdAt: new Date(Date.UTC(2026, 11, 1, 0, 0, i)),
+          mentions: i === mentionAt ? [world.a.userId] : [],
+        })),
+      });
+      return roomId;
+    }
+    async function read(args: Record<string, unknown>) {
+      const client = await sdkClient(tokenA);
+      const res = await client.callTool({ name: 'room.read', arguments: args });
+      return res as { isError?: boolean; structuredContent?: Read; content: unknown };
+    }
+    const texts = (r: Read | undefined) => r?.messages.map((m) => m.text);
+    const auditReads = (roomId: string) =>
+      t.app.get(PrismaService).agentAuditEntry.findMany({
+        where: { roomId, ownerId: world.a.userId, kind: 'read' },
+        orderBy: { createdAt: 'asc' },
+      });
+
+    it('US1.1 returns only schedule signals and mentions by default, as data', async () => {
+      const roomId = await freshRoom(['chat', 'request', 'vote', 'chat', 'confirmation'], 3);
+      const res = await read({ room_id: roomId });
+      expect(res.isError).toBeFalsy();
+      expect(texts(res.structuredContent)).toEqual(['m1', 'm2', 'm3', 'm4']);
+      expect(res.structuredContent?.has_more).toBe(false);
+      expect(res.content).toEqual([{ type: 'text', text: JSON.stringify(res.structuredContent) }]);
+    });
+
+    it('US1.4 records exactly the delivered ids in one read entry', async () => {
+      const roomId = await freshRoom(['chat', 'request']);
+      const res = await read({ room_id: roomId });
+      const entries = await auditReads(roomId);
+      expect(entries.at(-1)?.refs).toEqual({
+        messageIds: res.structuredContent?.messages.map((m) => m.id),
+      });
+    });
+
+    it('US1.5 pages back with next_before without gaps or overlap', async () => {
+      const roomId = await freshRoom(Array.from({ length: 60 }, () => 'request'));
+      const first = await read({ room_id: roomId });
+      expect(first.structuredContent?.messages).toHaveLength(50);
+      expect(texts(first.structuredContent)?.[0]).toBe('m10');
+      expect(first.structuredContent?.has_more).toBe(true);
+      expect(first.structuredContent?.next_since).toBeUndefined();
+      const older = await read({ room_id: roomId, before: first.structuredContent?.next_before });
+      expect(texts(older.structuredContent)).toEqual(Array.from({ length: 10 }, (_, i) => `m${i}`));
+      expect(older.structuredContent?.has_more).toBe(false);
+      expect(older.structuredContent?.next_before).toBeUndefined();
+    });
+
+    it('US1.3 catches up with since and next_since over the unfiltered window', async () => {
+      const kinds = Array.from({ length: 60 }, (_, i) => (i % 2 ? 'request' : 'chat'));
+      const roomId = await freshRoom(kinds);
+      const res = await read({ room_id: roomId, since: '2026-12-01T00:00:04Z' });
+      // Window m5..m54 (50 messages), of which the odd ones pass the default scope.
+      expect(texts(res.structuredContent)?.[0]).toBe('m5');
+      expect(texts(res.structuredContent)?.at(-1)).toBe('m53');
+      expect(res.structuredContent?.messages).toHaveLength(25);
+      expect(res.structuredContent?.next_since).toBe('2026-12-01T00:00:54.000Z');
+      const next = await read({ room_id: roomId, since: res.structuredContent?.next_since });
+      expect(texts(next.structuredContent)).toEqual(['m55', 'm57', 'm59']);
+      expect(next.structuredContent?.has_more).toBe(false);
+    });
+
+    it('US1.6 rejects since with before, and a cursor from another room, without auditing', async () => {
+      const roomId = await freshRoom(['request']);
+      const other = await freshRoom(['request']);
+      const [foreign] = (await read({ room_id: other })).structuredContent?.messages ?? [];
+      const before = (await auditReads(roomId)).length;
+      expect(
+        await read({ room_id: roomId, since: '2026-12-01T00:00:00Z', before: foreign?.id }),
+      ).toEqual({ isError: true, content: [{ type: 'text', text: 'invalid_arguments' }] });
+      expect(await read({ room_id: roomId, before: foreign?.id })).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'not_found' }],
+      });
+      expect(await auditReads(roomId)).toHaveLength(before);
+    });
+
+    it('US2.1 a room the owner is not in looks missing and is not audited', async () => {
+      const prisma = t.app.get(PrismaService);
+      const where = { roomId: world.rooms.onlyB, ownerId: world.a.userId };
+      const before = await prisma.agentAuditEntry.count({ where });
+      expect(await read({ room_id: world.rooms.onlyB })).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'not_found' }],
+      });
+      expect(await prisma.agentAuditEntry.count({ where })).toBe(before);
+    });
   });
 
   describe('US4 transport protection', () => {
@@ -338,7 +458,11 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           scopes: ['rooms:read'],
           resource: '',
         },
-        { listRoomsAudited: async () => [], isMember: async () => true },
+        {
+          listRoomsAudited: async () => [],
+          isMember: async () => true,
+          readRoom: async () => null,
+        },
       );
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
       await server.connect(serverSide);

@@ -44,6 +44,9 @@ export type PostResult =
   /** Not posted: the proxy's card expired (D-16), or nothing was left after the check. */
   | { status: 'denied'; reason: 'card_expired' | 'empty' };
 
+/** A read window with the cursor for the next one in the same direction (spec 019). */
+export type ReadWindow = MessageHistoryPage & { next_before?: string; next_since?: string };
+
 /** A proxy or agent message with a known owner. */
 export type BotOutgoing = OutgoingMessage & { userId: string; authorKind: 'proxy' | 'agent' };
 
@@ -202,6 +205,48 @@ export class MessagesService {
         finding_count: findingCount,
       }),
     );
+  }
+
+  /**
+   * One read window for an agent (spec 019 FR-003), before any scope filtering. Without a cursor
+   * or with `before`, the newest `limit` messages (older than `before`); with `since`, the oldest
+   * `limit` messages created after it. Returns null when `before` is not a message of this room.
+   * Callers check membership.
+   */
+  async readWindow(
+    roomId: string,
+    limit: number,
+    cursor: { before?: string; since?: Date },
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<ReadWindow | null> {
+    if (cursor.since) {
+      const rows = await db.message.findMany({
+        where: { roomId, createdAt: { gt: cursor.since } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: limit + 1,
+      });
+      const window = rows.slice(0, limit);
+      const hasMore = rows.length > limit;
+      const last = window.at(-1);
+      return {
+        messages: window.map((m) => toChatMessage(m)),
+        has_more: hasMore,
+        ...(hasMore && last ? { next_since: last.createdAt.toISOString() } : {}),
+      };
+    }
+    if (cursor.before) {
+      const anchor = await db.message.findFirst({
+        where: { id: cursor.before, roomId },
+        select: { id: true },
+      });
+      if (!anchor) return null;
+    }
+    const page = await this.history(roomId, limit, cursor.before, db);
+    const first = page.messages[0];
+    return {
+      ...page,
+      ...(page.has_more && first ? { next_before: first.id } : {}),
+    };
   }
 
   /** A page of history, newest page first, returned oldest first. Callers check membership. */
