@@ -21,6 +21,7 @@ export const TOOL_SCOPES: Record<ToolName, Scope | null> = {
   [ToolName.RoomPost]: Scope.RoomsWrite,
   [ToolName.CardUpdate]: Scope.CardsWrite,
   [ToolName.RequestRespond]: Scope.RequestsWrite,
+  [ToolName.RequestVote]: Scope.RequestsWrite,
   [ToolName.ApprovalAsk]: Scope.ApprovalsWrite,
 };
 
@@ -29,7 +30,7 @@ export const SCOPE_LABELS: Record<Scope, string> = {
   [Scope.RoomsRead]: '내가 속한 방 목록과 방 내용 읽기',
   [Scope.RoomsWrite]: '방에 메시지 쓰기',
   [Scope.CardsWrite]: '위임 카드 보내기',
-  [Scope.RequestsWrite]: '약속 요청에 답하기',
+  [Scope.RequestsWrite]: '약속 요청에 답하고 대신 투표하기',
   [Scope.ApprovalsWrite]: '외부 행동 승인 요청하기',
 };
 

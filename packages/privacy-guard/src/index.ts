@@ -9,4 +9,5 @@ export * from './detectors/shared-text.js';
 export * from './detectors/span.js';
 export * from './output-filter.js';
 export * from './policy.js';
+export * from './proxy-vote.js';
 export * from './scope.js';

@@ -88,6 +88,11 @@ export class AgentRestController {
     return this.call(req, res, Tools.RequestRespond, { ...body(req), id: req.params.id });
   }
 
+  @Post('requests/:id/votes')
+  vote(@Req() req: Request, @Res() res: Response) {
+    return this.call(req, res, Tools.RequestVote, { ...body(req), request_id: req.params.id });
+  }
+
   private async call(
     req: Request,
     res: Response,

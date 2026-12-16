@@ -27,6 +27,8 @@ model User {
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
   heldMessages     HeldMessage[]
+  voteOptOuts      RequestVoteOptOut[]
+  voteNotices      AgentVoteNotice[]
 
   @@map("users")
 }
@@ -204,6 +206,8 @@ enum AgentAuditKind {
   denied
   /// The agent stored a delegation card with card.update (spec 014, 018 FR-002). Version only.
   card_update
+  /// The agent voted for its owner with request.vote (spec 024 US4.4). Request and candidate ids.
+  vote
 }
 
 /// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).
@@ -247,6 +251,9 @@ model OAuthClient {
   createdAt         DateTime        @default(now()) @map("created_at")
   /// CIMD only: when the document was last fetched. Refetched after the cache period.
   metadataFetchedAt DateTime?       @map("metadata_fetched_at")
+  /// Set when a connection is first made and on each authorization or token issue (013 FR-003a).
+  /// Null means the client was never connected.
+  lastUsedAt        DateTime?       @map("last_used_at")
   grants            AgentGrant[]
 
   @@index([kind, createdAt])
@@ -392,6 +399,8 @@ model SchedulingRequest {
   candidates      RequestCandidate[]
   votes           RequestVote[]
   responses       RequestResponse[]
+  voteOptOuts     RequestVoteOptOut[]
+  voteNotices     AgentVoteNotice[]
 
   @@index([roomId, createdAt])
   @@index([closedAt])
@@ -416,15 +425,53 @@ model RequestCandidate {
 }
 
 /// A member's own vote, one per request (spec 017 US2.1).
+/// Who cast a vote (spec 024 FR-003).
+enum VoteSource {
+  member
+  agent
+}
+
 model RequestVote {
-  requestId   String            @map("request_id")
-  userId      String            @map("user_id")
-  candidateId String            @map("candidate_id")
-  createdAt   DateTime          @default(now()) @map("created_at")
-  request     SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId     String            @map("request_id")
+  userId        String            @map("user_id")
+  candidateId   String            @map("candidate_id")
+  /// A member's own vote always replaces an agent's (spec 024 FR-005).
+  votedBy       VoteSource        @default(member) @map("voted_by")
+  /// The connection's provider id when `votedBy = agent`.
+  agentProvider String?           @map("agent_provider")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  request       SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@id([requestId, userId])
   @@map("request_votes")
+}
+
+/// The owner cancelled their AI's vote on this request: no more proxy votes on it (spec 024 FR-004).
+model RequestVoteOptOut {
+  requestId String            @map("request_id")
+  userId    String            @map("user_id")
+  createdAt DateTime          @default(now()) @map("created_at")
+  request   SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@map("request_vote_opt_outs")
+}
+
+/// Owner-only notice that their AI voted for them (spec 024 FR-008). Deleted with the request, the
+/// owner, and after 30 days like finished approvals (012 D-22).
+model AgentVoteNotice {
+  id          String            @id @default(cuid())
+  requestId   String            @map("request_id")
+  ownerId     String            @map("owner_id")
+  candidateId String            @map("candidate_id")
+  provider    String
+  createdAt   DateTime          @default(now()) @map("created_at")
+  request     SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  owner       User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@map("agent_vote_notices")
 }
 
 /// An agent's opinion on a request via request.respond (spec 017 S-05). Not used for candidates.

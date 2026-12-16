@@ -182,6 +182,67 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       expect(await prisma.oAuthClient.count({ where: { clientId: kept } })).toBe(1);
     });
 
+    it('FR-003a keeps a once-connected registration after disconnect, until 90 days unused', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const tokens = await connectAgent(t, a.token);
+      const prisma = t.app.get(PrismaService);
+      const client = await prisma.oAuthClient.findUniqueOrThrow({
+        where: { clientId: tokens.clientId },
+      });
+      expect(client.lastUsedAt).not.toBeNull();
+      await prisma.agentGrant.deleteMany({ where: { clientId: client.id } });
+      await prisma.oAuthClient.update({
+        where: { id: client.id },
+        data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+      });
+      const purge = async () => {
+        const real = await createTestApp();
+        try {
+          await real.app.get(ClientsService).purgeUnused();
+        } finally {
+          await real.app.close();
+          process.env.PUBLIC_BASE_URL = t.url;
+        }
+      };
+      await purge();
+      expect(await prisma.oAuthClient.count({ where: { id: client.id } })).toBe(1);
+
+      // The app reuses its old client_id: the consent page opens without registering again.
+      const { challenge } = pkcePair();
+      await http()
+        .get(`/oauth/authorize/request?${authorizeQuery(t, tokens.clientId, challenge)}`)
+        .set('Authorization', `Bearer ${a.token}`)
+        .expect(200);
+
+      await prisma.oAuthClient.update({
+        where: { id: client.id },
+        data: { lastUsedAt: new Date(Date.now() - 91 * 24 * 60 * 60 * 1000) },
+      });
+      await purge();
+      expect(await prisma.oAuthClient.count({ where: { id: client.id } })).toBe(0);
+    });
+
+    it('FR-003a refreshing tokens marks the client as used', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const tokens = await connectAgent(t, a.token);
+      const prisma = t.app.get(PrismaService);
+      const old = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+      await prisma.oAuthClient.update({
+        where: { clientId: tokens.clientId },
+        data: { lastUsedAt: old },
+      });
+      await tokenRequest({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh,
+        resource: `${t.url}/mcp`,
+        client_id: tokens.clientId,
+      }).expect(200);
+      const after = await prisma.oAuthClient.findUniqueOrThrow({
+        where: { clientId: tokens.clientId },
+      });
+      expect(after.lastUsedAt?.getTime()).toBeGreaterThan(old.getTime());
+    });
+
     it('limits CIMD fetches per host', async () => {
       const { challenge } = pkcePair();
       const statuses: number[] = [];
@@ -200,6 +261,67 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       }
       expect(statuses.slice(0, 10).every((s) => s === 302)).toBe(true);
       expect(statuses[10]).toBe(429);
+    });
+  });
+
+  describe('FR-003b unknown clients', () => {
+    const captureWarnings = async (run: () => Promise<void>) => {
+      const lines: string[] = [];
+      const spy = vi.spyOn(Logger.prototype, 'warn').mockImplementation((message: unknown) => {
+        lines.push(String(message));
+      });
+      try {
+        await run();
+      } finally {
+        spy.mockRestore();
+      }
+      return lines.join('\n');
+    };
+    const ADVICE =
+      '다들 연결이 오래돼 다시 추가가 필요해요. AI 앱에서 다들 연결을 지우고 다시 추가해 주세요.';
+
+    it('a forgotten DCR client_id gets the one-sentence advice, no redirect, and a short log', async () => {
+      const { challenge } = pkcePair();
+      const gone = 'dcr_forgottenclientid1234';
+      let res!: request.Response;
+      const log = await captureWarnings(async () => {
+        res = await http()
+          .get(`/oauth/authorize?${authorizeQuery(t, gone, challenge)}`)
+          .expect(400);
+      });
+      expect(res.text).toBe(ADVICE);
+      expect(res.headers.location).toBeUndefined();
+      expect(log).toContain('invalid_client kind=dcr id=dcr_forg');
+      expect(log).not.toContain(gone);
+      expect(log).not.toContain(challenge);
+    });
+
+    it('a failing CIMD document logs its host and reason but not the path', async () => {
+      const { challenge } = pkcePair();
+      const id = `${fx.base}/secret-path/missing.json`;
+      fx.routes.set('/secret-path/missing.json', { body: 'not json' });
+      let res!: request.Response;
+      const log = await captureWarnings(async () => {
+        res = await http()
+          .get(`/oauth/authorize?${authorizeQuery(t, id, challenge)}`)
+          .expect(400);
+      });
+      expect(res.text).toBe(ADVICE);
+      expect(log).toMatch(/invalid_client kind=cimd host=\S+ reason=\w+/);
+      expect(log).not.toContain('secret-path');
+    });
+
+    it('a missing or unrecognized client_id is logged by kind only', async () => {
+      const { challenge } = pkcePair();
+      const log = await captureWarnings(async () => {
+        await http()
+          .get(`/oauth/authorize?${authorizeQuery(t, 'weird-id-xyz', challenge)}`)
+          .expect(400);
+        await http().get('/oauth/authorize?response_type=code').expect(400);
+      });
+      expect(log).toContain('invalid_client kind=unrecognized');
+      expect(log).toContain('invalid_client kind=missing');
+      expect(log).not.toContain('weird-id-xyz');
     });
   });
 

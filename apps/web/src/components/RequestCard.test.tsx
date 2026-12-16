@@ -151,3 +151,39 @@ describe('RequestCard', () => {
     expect(await screen.findByText('승인 요청이 만료됐어요.')).toBeInTheDocument();
   });
 });
+
+describe('RequestCard AI proxy vote (spec 024)', () => {
+  const agentVoted = (base: RoomApi) => ({
+    getRequest: async (id: string) => {
+      const r = await base.getRequest(id);
+      const first = r.candidates[0];
+      if (!first) throw new Error('no candidate');
+      first.voters = ['u_me'];
+      first.votes = [{ user_id: 'u_me', by: 'agent' as const, provider_name: 'Claude' }];
+      return { ...r, my_vote: first.id, my_vote_by: 'agent' as const };
+    },
+    listVoteNotices: async () => [],
+  });
+
+  it('US1.2, US1.3 marks the AI vote and lets the owner cancel it', async () => {
+    const cleared: string[] = [];
+    const { api } = await setup((base) => ({
+      ...agentVoted(base),
+      clearVote: async (id: string) => {
+        cleared.push(id);
+        return base.clearVote(id);
+      },
+    }));
+    expect(await screen.findByText(/나간 구성원의 AI\(Claude\)가 대신 투표/)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('대신 투표했어요');
+    fireEvent.click(screen.getByRole('button', { name: 'AI 투표 취소' }));
+    await screen.findByText('송년회');
+    expect(cleared).toHaveLength(1);
+    expect(api).toBeDefined();
+  });
+
+  it('US3.1 lets the owner vote directly over the AI vote', async () => {
+    await setup(agentVoted);
+    expect(await screen.findByRole('button', { name: '직접 투표' })).toBeEnabled();
+  });
+});

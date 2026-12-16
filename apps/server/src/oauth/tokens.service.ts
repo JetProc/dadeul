@@ -124,6 +124,11 @@ export class TokensService {
               );
           }
           if (existing) await tx.agentGrant.delete({ where: { id: existing.id } });
+          // 013 FR-003a: a connected client is kept long after its connections end.
+          await tx.oAuthClient.update({
+            where: { id: input.clientRowId },
+            data: { lastUsedAt: this.clock.now() },
+          });
           await tx.agentGrant.create({
             data: {
               userId: input.userId,
@@ -311,6 +316,10 @@ export class TokensService {
   ): Promise<TokenResponse> {
     const access = randomSecret();
     const refresh = randomSecret();
+    await this.prisma.oAuthClient.updateMany({
+      where: { grants: { some: { id: grantId } } },
+      data: { lastUsedAt: this.clock.now() },
+    });
     await this.prisma.oAuthToken.createMany({
       data: [
         {

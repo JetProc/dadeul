@@ -36,6 +36,7 @@ const CONTRACT_ENDPOINTS = [
   'PUT /agent/rooms/{room_id}/card',
   'GET /agent/requests',
   'POST /agent/requests/{id}/responses',
+  'POST /agent/requests/{id}/votes',
 ];
 const TOKEN_FIELDS = [
   'access_token',
