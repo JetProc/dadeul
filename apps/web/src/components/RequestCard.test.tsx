@@ -60,6 +60,42 @@ describe('RequestCard', () => {
     expect(screen.queryByRole('button', { name: '요청 취소' })).not.toBeInTheDocument();
   });
 
+  it('offers 다시 요청 next to an expired approval and shows the new pending one', async () => {
+    let expired = true;
+    await setup(
+      (base) => ({
+        getRequest: async (id) => ({
+          ...(await base.getRequest(id)),
+          can_rerequest_approval: expired,
+        }),
+        listApprovals: async () =>
+          (await base.listApprovals()).map(
+            (a, i): ApprovalView => (expired && i === 0 ? { ...a, status: 'expired' } : a),
+          ),
+        rerequestApproval: async (id) => {
+          expired = false;
+          return base.rerequestApproval(id);
+        },
+      }),
+      true,
+    );
+    await screen.findByText('승인 요청이 만료됐어요');
+    fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+    expect(await screen.findByRole('button', { name: '승인' })).toBeInTheDocument();
+  });
+
+  it('hides 다시 요청 when the server does not allow it', async () => {
+    await setup(
+      (base) => ({
+        listApprovals: async () =>
+          (await base.listApprovals()).map((a): ApprovalView => ({ ...a, status: 'expired' })),
+      }),
+      true,
+    );
+    await screen.findByText('승인 요청이 만료됐어요');
+    expect(screen.queryByRole('button', { name: '다시 요청' })).not.toBeInTheDocument();
+  });
+
   it('says the approval expired only when it did', async () => {
     let expired = false;
     await setup(

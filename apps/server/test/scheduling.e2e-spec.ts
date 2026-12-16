@@ -207,6 +207,25 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     expect(as.status).toBe('expired');
     await http().post(`/approvals/${as.id}/approve`).set(auth(a)).expect(409);
     await http().get(`/requests/${id}/ics`).set(auth(a)).expect(403);
+
+    // S-08: only the member whose approval expired may ask again, up to the limit.
+    const viewA = await http().get(`/requests/${id}`).set(auth(a)).expect(200);
+    expect(viewA.body.can_rerequest_approval).toBe(true);
+    const viewC = await http().get(`/requests/${id}`).set(auth(c)).expect(200);
+    expect(viewC.body.can_rerequest_approval).toBe(false);
+    await http().post(`/requests/${id}/approval`).set(auth(c)).expect(409); // rejected
+    await http().post(`/requests/${id}/approval`).set(auth(b)).expect(409); // approved
+    await http().post(`/requests/${id}/approval`).set(auth(outsider)).expect(404);
+    const again = await http().post(`/requests/${id}/approval`).set(auth(a)).expect(201);
+    expect(again.body).toMatchObject({ status: 'pending', request_id: id });
+    expect(again.body.id).not.toBe(as.id);
+    await http().post(`/requests/${id}/approval`).set(auth(a)).expect(409); // one pending
+    const mineA = (await http().get('/approvals').set(auth(a))).body.filter(
+      (x: { request_id?: string }) => x.request_id === id,
+    );
+    expect(mineA.map((x: { status: string }) => x.status)).toEqual(['pending', 'expired']);
+    await http().post(`/approvals/${again.body.id}/approve`).set(auth(a)).expect(200);
+    await http().get(`/requests/${id}/ics`).set(auth(a)).expect(200);
   });
 
   it('FR-008 can_cancel matches the cancel check, including open requests without candidates', async () => {
@@ -221,6 +240,26 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
       .set(auth(a))
       .expect(200);
     expect(cancelled.body).toMatchObject({ status: 'cancelled', can_cancel: false });
+  });
+
+  it('S-08 caps re-requests at three per member per request', async () => {
+    const roomId = await room();
+    await card(b, roomId, day(4));
+    const created = await http().post(`/rooms/${roomId}/requests`).set(auth(a)).send(form());
+    const id: string = created.body.id;
+    await http()
+      .post(`/requests/${id}/confirm`)
+      .set(auth(a))
+      .send({ candidate_id: created.body.candidates[0].id })
+      .expect(200);
+    for (let i = 0; i < 3; i++) {
+      clock.advance(61 * 60 * 1000);
+      await http().post(`/requests/${id}/approval`).set(auth(b)).expect(201);
+    }
+    clock.advance(61 * 60 * 1000);
+    const view = await http().get(`/requests/${id}`).set(auth(b)).expect(200);
+    expect(view.body.can_rerequest_approval).toBe(false);
+    await http().post(`/requests/${id}/approval`).set(auth(b)).expect(409);
   });
 
   it('cancel and confirm racing leave exactly one outcome (room lock)', async () => {

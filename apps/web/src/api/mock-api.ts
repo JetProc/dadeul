@@ -168,6 +168,7 @@ export function createMockRoomApi(): MockRoomApi {
         })),
         can_confirm: true,
         can_cancel: true,
+        can_rerequest_approval: false,
         created_at: new Date().toISOString(),
       };
       requests.set(id, request);
@@ -234,6 +235,23 @@ export function createMockRoomApi(): MockRoomApi {
       r.can_cancel = false;
       changed(r);
       return structuredClone(r);
+    },
+
+    async rerequestApproval(id) {
+      const r = findRequest(id);
+      const approval: ApprovalView = {
+        id: `ap_${nextId++}`,
+        room_id: r.room_id,
+        kind: 'calendar.add',
+        summary: `${r.title} 캘린더에 추가`,
+        request_id: id,
+        status: 'pending',
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      };
+      approvals.set(approval.id, approval);
+      r.can_rerequest_approval = false;
+      changed(r);
+      return structuredClone(approval);
     },
 
     async decideApproval(id, approve) {
