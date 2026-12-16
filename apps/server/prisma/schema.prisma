@@ -189,6 +189,7 @@ enum AgentAuditKind {
   post
   redacted
   held
+  owner_rejected
   denied
 }
 

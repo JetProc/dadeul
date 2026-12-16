@@ -1,5 +1,6 @@
 import { checkOutput, type OutputDecision } from '@dadeul/privacy-guard';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import type { AuditFinding } from '../audit/audit-redaction.js';
 import { type BotOutgoing, MessagesService } from '../chat/messages.service.js';
 import { RoomsService } from '../chat/rooms.service.js';
@@ -50,6 +51,7 @@ export class HeldMessagesService {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(AuditService) private readonly audit: AuditService,
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(OutputGate) private readonly gate: OutputGate,
@@ -97,13 +99,25 @@ export class HeldMessagesService {
 
   async reject(ownerId: string, roomId: string, holdId: string): Promise<void> {
     await this.rooms.assertMember(ownerId, roomId);
-    await this.pendingHold(ownerId, roomId, holdId);
-    const now = this.clock.now();
-    const { count } = await this.prisma.heldMessage.updateMany({
-      where: { ...this.pendingWhere(ownerId, roomId, holdId), expiresAt: { gt: now } },
-      data: { status: 'rejected', text: null, findings: Prisma.DbNull, resolvedAt: now },
+    const hold = await this.pendingHold(ownerId, roomId, holdId);
+    await this.prisma.$transaction(async (tx) => {
+      const now = this.clock.now();
+      const { count } = await tx.heldMessage.updateMany({
+        where: { ...this.pendingWhere(ownerId, roomId, holdId), expiresAt: { gt: now } },
+        data: { status: 'rejected', text: null, findings: Prisma.DbNull, resolvedAt: now },
+      });
+      if (count === 0) throw refused('not_pending');
+      await this.audit.record(
+        {
+          kind: 'owner_rejected',
+          ownerId,
+          roomId,
+          holdId,
+          answerer: hold.authorKind as 'proxy' | 'agent',
+        },
+        tx,
+      );
     });
-    if (count === 0) throw refused('not_pending');
     this.log('held.rejected', roomId, holdId);
   }
 

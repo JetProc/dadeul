@@ -36,6 +36,7 @@ export type AuditRecord = Base &
     | { kind: 'proxy_input'; messageIds: readonly string[]; cardVersion: string }
     | { kind: 'post'; messageId: string }
     | { kind: 'redacted'; messageId: string; findings: readonly OutputFinding[] }
+    | { kind: 'owner_rejected'; holdId: string }
     | { kind: 'held'; holdId: string; findings: readonly OutputFinding[] }
     /** A refused read (A-05, attempt only) or a post refused by conversation order (012). */
     | { kind: 'denied'; action: 'read' | 'post'; rule?: string }
@@ -289,6 +290,7 @@ function refsOf(entry: AuditRecord): AuditRefs {
     case 'post':
     case 'redacted':
       return { messageIds: [entry.messageId] };
+    case 'owner_rejected':
     case 'held':
       return { holdId: entry.holdId };
     case 'denied':
