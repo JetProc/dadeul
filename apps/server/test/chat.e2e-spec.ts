@@ -1,6 +1,9 @@
 import type { ChatAck, ChatMessage, MessageHistoryPage, RoomDetail } from '@dadeul/room-protocol';
+import { Logger } from '@nestjs/common';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
+import { MessagesService } from '../src/chat/messages.service.js';
+import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import {
   collect,
@@ -250,5 +253,160 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
     const list = await as(junho.token).get('/rooms').expect(200);
     expect(list.body[0].last_message.text).toBe('메시지 5');
+  });
+});
+
+describe.skipIf(!hasDatabase)('chat failure logs (e2e, database)', () => {
+  let t: TestApp;
+  let lines: string[];
+  const sockets: Socket[] = [];
+  const http = () => request(t.app.getHttpServer());
+  // Synthetic values that a database or driver error could carry.
+  const body = 'SYNTH-BODY-7731';
+  const secretsIn = (logs: string, values: string[]) => values.filter((v) => logs.includes(v));
+  const prismaLike = (message: string) =>
+    Object.assign(new Error(message), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2002',
+      meta: { modelName: 'Room', driverAdapterError: { cause: { detail: message } } },
+    });
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+
+  beforeEach(() => {
+    lines = [];
+    const record = (...args: unknown[]) => {
+      lines.push(
+        args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack}` : String(a))).join(' '),
+      );
+    };
+    for (const level of ['log', 'error', 'warn', 'fatal'] as const) {
+      vi.spyOn(Logger.prototype, level).mockImplementation(record);
+      vi.spyOn(Logger, level).mockImplementation(record);
+    }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const s of sockets.splice(0)) s.close();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const entries = () => lines.map((line) => JSON.parse(line.slice(line.indexOf('{'))));
+
+  it('logs only allowlisted fields for unexpected HTTP failures and keeps the 500 body', async () => {
+    const { token } = await signIn(t);
+    const invite = 'SYNTHINVITE42';
+    vi.spyOn(RoomsService.prototype, 'join').mockRejectedValueOnce(
+      prismaLike(`Key (invite_code)=(${invite}) already exists; ${body}; token ${token}`),
+    );
+    const res = await http()
+      .post('/rooms/join')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ invite_code: invite })
+      .expect(500);
+    expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+
+    expect(entries()).toEqual([
+      {
+        event: 'chat.http_failed',
+        route: 'POST /rooms/join',
+        error: 'PrismaClientKnownRequestError',
+        prisma_code: 'P2002',
+      },
+    ]);
+    expect(secretsIn(lines.join('\n'), [invite, body, token, 'invite_code', ' at '])).toEqual([]);
+  });
+
+  it('leaves HTTP errors and their responses unchanged', async () => {
+    const owner = await signIn(t);
+    const stranger = await signIn(t);
+    const created = await http()
+      .post('/rooms')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: '합성 방' })
+      .expect(201);
+    const res = await http()
+      .get(`/rooms/${created.body.id}`)
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .expect(403);
+    expect(res.body).toEqual({
+      message: 'Not a member of this room',
+      error: 'Forbidden',
+      statusCode: 403,
+    });
+    await http().get('/rooms').expect(401);
+    expect(lines).toEqual([]);
+  });
+
+  it('logs the route pattern, never the raw path, query or a crafted error', async () => {
+    const { token } = await signIn(t);
+    const roomId = 'SYNTH-ROOMID-5521';
+    // A thrown value whose fields look like the allowlisted ones but carry user data.
+    const crafted = Object.assign(new Error(`history failed for ${roomId}: ${body}`), {
+      name: `PrismaClientKnownRequestError ${body}`,
+      code: `P2002 ${body}`,
+      route: `GET /rooms/${roomId}`,
+      event: body,
+    });
+    vi.spyOn(RoomsService.prototype, 'assertMember').mockRejectedValueOnce(crafted);
+    const res = await http()
+      .get(`/rooms/${roomId}/messages?before=${body}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(500);
+    expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+    expect(entries()).toEqual([
+      { event: 'chat.http_failed', route: 'GET /rooms/:roomId/messages', error: 'unknown' },
+    ]);
+    expect(secretsIn(lines.join('\n'), [roomId, body, token])).toEqual([]);
+  });
+
+  it('logs only allowlisted fields when a socket event fails', async () => {
+    const { token } = await signIn(t);
+    const created = await http()
+      .post('/rooms')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '합성 방' })
+      .expect(201);
+    const socket = await connectChat(t.url, token);
+    sockets.push(socket);
+    vi.spyOn(MessagesService.prototype, 'post').mockRejectedValueOnce(
+      Object.assign(prismaLike(`insert failed: ${body}`), { name: `Leak ${body}` }),
+    );
+    const ack = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+      room_id: created.body.id,
+      text: body,
+    });
+    expect(ack).toEqual({
+      ok: false,
+      error: { code: 'internal', message: 'Something went wrong' },
+    });
+    expect(entries()).toEqual([
+      { event: 'chat.event_failed', error: 'unknown', prisma_code: 'P2002' },
+    ]);
+    expect(secretsIn(lines.join('\n'), [body, token])).toEqual([]);
+  });
+
+  it('logs only allowlisted fields when joining rooms on connect fails', async () => {
+    const { token } = await signIn(t);
+    vi.spyOn(RealtimeService.prototype, 'subscribe').mockRejectedValueOnce(
+      prismaLike(`subscribe failed: ${body}`),
+    );
+    const socket = connectChat(t.url, token).catch(() => null);
+    await pause(500);
+    void socket.then((s) => s?.close());
+    expect(entries()).toEqual([
+      {
+        event: 'chat.connect_failed',
+        error: 'PrismaClientKnownRequestError',
+        prisma_code: 'P2002',
+      },
+    ]);
+    expect(secretsIn(lines.join('\n'), [body, token])).toEqual([]);
   });
 });
