@@ -96,7 +96,9 @@ export function maskEmail(email: string): string {
 export const UNKNOWN_PROVIDER_MESSAGE = '다들에 연결할 수 없는 AI 비서예요.';
 
 const FATAL_MESSAGE = {
-  invalid_client: '등록되지 않았거나 확인할 수 없는 에이전트예요.',
+  // 013 FR-003b: one sentence a non-developer can follow.
+  invalid_client:
+    '다들 연결이 오래돼 다시 추가가 필요해요. AI 앱에서 다들 연결을 지우고 다시 추가해 주세요.',
   invalid_redirect_uri: '에이전트가 등록하지 않은 주소로 돌아가려고 해요.',
 } as const;
 

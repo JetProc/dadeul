@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { randomSecret } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { OAuthClient } from '../generated/prisma/client.js';
@@ -9,6 +9,7 @@ import {
   CIMD_CACHE_SECONDS,
   CIMD_FETCHES_PER_HOST_PER_MINUTE,
   CIMD_FETCHES_PER_MINUTE,
+  CONNECTED_DCR_CLIENT_TTL_SECONDS,
   DCR_PER_ADDRESS_PER_HOUR,
   MAX_UNUSED_DCR_CLIENTS,
   UNUSED_DCR_CLIENT_TTL_SECONDS,
@@ -33,6 +34,7 @@ export interface DcrInput {
 /** Agent clients: CIMD documents (fetched and cached) and dynamic registrations (FR-003). */
 @Injectable()
 export class ClientsService {
+  private readonly logger = new Logger('OAuthClients');
   private readonly registrations = new Map<string, number[]>();
   private readonly cimdPerHost: RateLimiter;
   private readonly cimdTotal: RateLimiter;
@@ -77,7 +79,9 @@ export class ClientsService {
 
     this.takeRegistrationSlot(remoteAddress);
     const countUnused = () =>
-      this.prisma.oAuthClient.count({ where: { kind: 'dcr', grants: { none: {} } } });
+      this.prisma.oAuthClient.count({
+        where: { kind: 'dcr', grants: { none: {} }, lastUsedAt: null },
+      });
     let unused = await countUnused();
     if (unused >= MAX_UNUSED_DCR_CLIENTS) {
       // Clear stale registrations now rather than waiting for the hourly purge.
@@ -103,7 +107,11 @@ export class ClientsService {
    */
   async resolve(clientId: string): Promise<OAuthClient | null> {
     const existing = await this.prisma.oAuthClient.findUnique({ where: { clientId } });
-    if (!isCimdClientId(clientId)) return existing?.kind === 'dcr' ? existing : null;
+    if (!isCimdClientId(clientId)) {
+      if (existing?.kind === 'dcr') return existing;
+      this.logUnknown(clientId);
+      return null;
+    }
     const fresh =
       existing?.metadataFetchedAt &&
       this.clock.now().getTime() - existing.metadataFetchedAt.getTime() < CIMD_CACHE_SECONDS * 1000;
@@ -115,7 +123,10 @@ export class ClientsService {
     try {
       metadata = await this.cimd.fetch(clientId);
     } catch (error) {
-      if (error instanceof CimdError) return null;
+      if (error instanceof CimdError) {
+        this.logUnknown(clientId, error.reason);
+        return null;
+      }
       throw error;
     }
     const data = {
@@ -130,7 +141,23 @@ export class ClientsService {
     });
   }
 
-  /** Remove clients nobody is connected to: DCR after the unused period, CIMD after its cache. */
+  /**
+   * 013 FR-003b: why a client_id was not accepted, without secrets. DCR ids are cut to 8
+   * characters; for CIMD only the host is kept, never the path or query.
+   */
+  logUnknown(clientId: string | undefined, cimdReason?: string): void {
+    let detail: string;
+    if (clientId && isCimdClientId(clientId))
+      detail = `kind=cimd host=${new URL(clientId).host} reason=${cimdReason ?? 'unknown'}`;
+    else if (clientId?.startsWith('dcr_')) detail = `kind=dcr id=${clientId.slice(0, 8)}`;
+    else detail = clientId ? 'kind=unrecognized' : 'kind=missing';
+    this.logger.warn(`invalid_client ${detail}`);
+  }
+
+  /**
+   * Remove clients nobody is connected to: never-connected DCR after the unused period, DCR that
+   * was connected once after the long retention (013 FR-003a), CIMD after its cache.
+   */
   async purgeUnused(): Promise<void> {
     const now = this.clock.now().getTime();
     await this.prisma.oAuthClient.deleteMany({
@@ -139,7 +166,12 @@ export class ClientsService {
         OR: [
           {
             kind: 'dcr',
+            lastUsedAt: null,
             createdAt: { lt: new Date(now - UNUSED_DCR_CLIENT_TTL_SECONDS * 1000) },
+          },
+          {
+            kind: 'dcr',
+            lastUsedAt: { lt: new Date(now - CONNECTED_DCR_CLIENT_TTL_SECONDS * 1000) },
           },
           {
             kind: 'cimd',

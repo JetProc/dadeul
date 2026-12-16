@@ -10,6 +10,11 @@ export const CODE_TTL_SECONDS = 60;
  * that a burst of registrations cannot hold the global cap for long.
  */
 export const UNUSED_DCR_CLIENT_TTL_SECONDS = 60 * 60;
+/**
+ * A dynamically registered client that was ever connected is kept this long after its last use,
+ * because AI apps reuse the client_id they were issued (013 FR-003a).
+ */
+export const CONNECTED_DCR_CLIENT_TTL_SECONDS = 90 * 24 * 60 * 60;
 /** Cached CIMD documents are fetched again after this long. */
 export const CIMD_CACHE_SECONDS = 60 * 60;
 /** Dynamic registrations allowed per remote address per hour (D2). */

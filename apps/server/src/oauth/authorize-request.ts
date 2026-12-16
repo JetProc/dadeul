@@ -34,7 +34,10 @@ export async function checkAuthorizeRequest(
 ): Promise<AuthorizeCheck> {
   const clientId = single(query, 'client_id');
   const client = clientId ? await clients.resolve(clientId) : null;
-  if (!client) return { kind: 'fatal', reason: 'invalid_client' };
+  if (!client) {
+    if (!clientId) clients.logUnknown(undefined);
+    return { kind: 'fatal', reason: 'invalid_client' };
+  }
   const redirectUri = single(query, 'redirect_uri');
   if (!redirectUri || !client.redirectUris.includes(redirectUri))
     return { kind: 'fatal', reason: 'invalid_redirect_uri' };

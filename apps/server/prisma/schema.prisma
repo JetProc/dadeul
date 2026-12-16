@@ -245,6 +245,9 @@ model OAuthClient {
   createdAt         DateTime        @default(now()) @map("created_at")
   /// CIMD only: when the document was last fetched. Refetched after the cache period.
   metadataFetchedAt DateTime?       @map("metadata_fetched_at")
+  /// Set when a connection is first made and on each authorization or token issue (013 FR-003a).
+  /// Null means the client was never connected.
+  lastUsedAt        DateTime?       @map("last_used_at")
   grants            AgentGrant[]
 
   @@index([kind, createdAt])
