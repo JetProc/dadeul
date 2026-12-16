@@ -23,6 +23,7 @@ model User {
   identities  AuthIdentity[]
   handoffs    NativeHandoff[]
   auditEntries AgentAuditEntry[]
+  agentGrants AgentGrant[]
 
   @@map("users")
 }
@@ -193,4 +194,81 @@ model AgentAuditEntry {
   @@index([ownerId, roomId, createdAt])
   @@index([createdAt])
   @@map("agent_audit_entries")
+/// How an agent client registered (spec 013).
+enum OAuthClientKind {
+  cimd
+  dcr
+}
+
+/// An agent app (MCP client). Public metadata only: name and redirect URIs.
+model OAuthClient {
+  id                String          @id @default(cuid())
+  kind              OAuthClientKind
+  /// The CIMD document URL, or the id issued by dynamic registration.
+  clientId          String          @unique @map("client_id")
+  name              String
+  redirectUris      String[]        @map("redirect_uris")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  /// CIMD only: when the document was last fetched. Refetched after the cache period.
+  metadataFetchedAt DateTime?       @map("metadata_fetched_at")
+  grants            AgentGrant[]
+
+  @@index([kind, createdAt])
+  @@map("oauth_clients")
+}
+
+/// A user's consent for one agent client. Deleted on disconnect, token reuse or account deletion.
+model AgentGrant {
+  id        String      @id @default(cuid())
+  userId    String      @map("user_id")
+  clientId  String      @map("client_id")
+  scopes    String[]
+  createdAt DateTime    @default(now()) @map("created_at")
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client    OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  codes     OAuthCode[]
+  tokens    OAuthToken[]
+
+  @@index([userId])
+  @@index([clientId])
+  @@map("agent_grants")
+}
+
+/// One-time authorization code. Only a hash is stored.
+model OAuthCode {
+  id            String     @id @default(cuid())
+  codeHash      String     @unique @map("code_hash")
+  grantId       String     @map("grant_id")
+  codeChallenge String     @map("code_challenge")
+  redirectUri   String     @map("redirect_uri")
+  resource      String
+  expiresAt     DateTime   @map("expires_at")
+  consumedAt    DateTime?  @map("consumed_at")
+  grant         AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("oauth_codes")
+}
+
+enum OAuthTokenKind {
+  access
+  refresh
+}
+
+/// Access and refresh tokens. Only hashes are stored. A rotated refresh token keeps `revokedAt`
+/// until it expires so that its reuse can be detected.
+model OAuthToken {
+  id        String         @id @default(cuid())
+  tokenHash String         @unique @map("token_hash")
+  grantId   String         @map("grant_id")
+  kind      OAuthTokenKind
+  familyId  String         @map("family_id")
+  resource  String
+  expiresAt DateTime       @map("expires_at")
+  revokedAt DateTime?      @map("revoked_at")
+  grant     AgentGrant     @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@index([expiresAt])
+  @@map("oauth_tokens")
 }

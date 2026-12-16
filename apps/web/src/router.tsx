@@ -1,7 +1,9 @@
 import { createBrowserRouter } from 'react-router';
 import { withAuth } from './auth-routes';
+import { AgentConnectionsPage } from './pages/AgentConnectionsPage';
 import { ChatListPage } from './pages/ChatListPage';
 import { ChatRoomPage } from './pages/ChatRoomPage';
+import { ConnectAgentPage } from './pages/ConnectAgentPage';
 import { RoomLayout } from './pages/RoomLayout';
 
 export const chatRoutes = [
@@ -9,7 +11,11 @@ export const chatRoutes = [
   { path: '/rooms/:roomId', element: <ChatRoomPage /> },
 ];
 
-export const routes = [{ element: <RoomLayout />, children: chatRoutes }];
+export const routes = [
+  { element: <RoomLayout />, children: chatRoutes },
+  { path: '/connect-agent', element: <ConnectAgentPage /> },
+  { path: '/settings/agents', element: <AgentConnectionsPage /> },
+];
 
 export const appRoutes = withAuth(routes);
 

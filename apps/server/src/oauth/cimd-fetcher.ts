@@ -1,0 +1,227 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { request } from 'node:https';
+import type { LookupFunction } from 'node:net';
+import { BlockList, isIP } from 'node:net';
+import { z } from 'zod';
+import { isAllowedRedirectUri } from './redirect-uris.js';
+
+export const CIMD_MAX_BYTES = 64 * 1024;
+export const CIMD_TIMEOUT_MS = 5000;
+
+export const CIMD_FETCHER_OPTIONS = Symbol('CIMD_FETCHER_OPTIONS');
+
+export interface CimdFetcherOptions {
+  /** Ports allowed in CIMD URLs. Production: 443 only. */
+  allowedPorts?: number[];
+  /** Addresses exempt from the private-network block. Tests only (local HTTPS fixture). */
+  allowedAddresses?: string[];
+  /** Extra CA certificates to trust. Tests only. */
+  ca?: string;
+  /** DNS resolver. Tests map fixture host names to loopback. */
+  resolve?: (host: string) => Promise<{ address: string; family: number }[]>;
+  timeoutMs?: number;
+  maxBytes?: number;
+}
+
+export class CimdError extends Error {
+  constructor(readonly reason: string) {
+    super(`CIMD rejected: ${reason}`);
+    this.name = 'CimdError';
+  }
+}
+
+/** The part of a client ID metadata document this server uses. */
+export const ClientMetadataDocument = z.object({
+  client_id: z.string(),
+  client_name: z.string().min(1).max(200),
+  redirect_uris: z.array(z.string()).min(1).max(20),
+  token_endpoint_auth_method: z.literal('none').optional(),
+});
+export interface ClientMetadata {
+  clientId: string;
+  name: string;
+  redirectUris: string[];
+}
+
+/** Loopback, private, link-local, CGNAT, multicast and other non-public ranges. */
+const blocked = new BlockList();
+for (const [net, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 3],
+] as const)
+  blocked.addSubnet(net, prefix, 'ipv4');
+for (const [net, prefix] of [
+  ['::', 127],
+  ['64:ff9b::', 96],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+] as const)
+  blocked.addSubnet(net, prefix, 'ipv6');
+
+export function isPublicAddress(address: string): boolean {
+  // IPv4-mapped IPv6 (::ffff:a.b.c.d) is judged by its IPv4 address.
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (mapped?.[1]) return isPublicAddress(mapped[1]);
+  if (/^::ffff:/i.test(address)) return false;
+  const family = isIP(address);
+  if (family === 0) return false;
+  return !blocked.check(address, family === 4 ? 'ipv4' : 'ipv6');
+}
+
+/** Is `value` shaped like a CIMD client id: an HTTPS URL with a path? */
+export function isCimdClientId(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.pathname !== '/' && !url.hash && !url.username;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetches client ID metadata documents (spec 013 FR-003). HTTPS only, standard port only, every
+ * resolved address must be public and the connection is pinned to the checked address (no DNS
+ * rebinding), redirects are not followed, the body is capped at 64 KB and the whole fetch at 5 s.
+ */
+export class CimdFetcher {
+  private readonly allowedPorts: number[];
+  private readonly allowedAddresses: Set<string>;
+  private readonly timeoutMs: number;
+  private readonly maxBytes: number;
+
+  constructor(private readonly options: CimdFetcherOptions = {}) {
+    this.allowedPorts = options.allowedPorts ?? [443];
+    this.allowedAddresses = new Set(options.allowedAddresses ?? []);
+    this.timeoutMs = options.timeoutMs ?? CIMD_TIMEOUT_MS;
+    this.maxBytes = options.maxBytes ?? CIMD_MAX_BYTES;
+  }
+
+  async fetch(clientId: string): Promise<ClientMetadata> {
+    if (!isCimdClientId(clientId)) throw new CimdError('not_https_url');
+    const url = new URL(clientId);
+    const port = url.port ? Number(url.port) : 443;
+    if (!this.allowedPorts.includes(port)) throw new CimdError('port');
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const address = await this.resolveChecked(host);
+
+    const body = await this.get(url, port, address);
+    let json: unknown;
+    try {
+      json = JSON.parse(body);
+    } catch {
+      throw new CimdError('not_json');
+    }
+    const parsed = ClientMetadataDocument.safeParse(json);
+    if (!parsed.success) throw new CimdError('invalid_metadata');
+    if (parsed.data.client_id !== clientId) throw new CimdError('client_id_mismatch');
+    if (!parsed.data.redirect_uris.every(isAllowedRedirectUri))
+      throw new CimdError('invalid_redirect_uri');
+    return {
+      clientId,
+      name: parsed.data.client_name,
+      redirectUris: parsed.data.redirect_uris,
+    };
+  }
+
+  private async resolveChecked(host: string): Promise<{ address: string; family: number }> {
+    let addresses: { address: string; family: number }[];
+    if (isIP(host)) addresses = [{ address: host, family: isIP(host) }];
+    else {
+      try {
+        addresses = this.options.resolve
+          ? await this.options.resolve(host)
+          : await dnsLookup(host, { all: true, verbatim: true });
+      } catch {
+        throw new CimdError('dns');
+      }
+    }
+    if (addresses.length === 0) throw new CimdError('dns');
+    for (const a of addresses) {
+      if (!isPublicAddress(a.address) && !this.allowedAddresses.has(a.address))
+        throw new CimdError('private_address');
+    }
+    // biome-ignore lint/style/noNonNullAssertion: length checked above
+    return addresses[0]!;
+  }
+
+  private get(
+    url: URL,
+    port: number,
+    pinned: { address: string; family: number },
+  ): Promise<string> {
+    const lookup: LookupFunction = (_host, options, callback) => {
+      if (typeof options === 'object' && options.all)
+        (callback as (e: null, a: { address: string; family: number }[]) => void)(null, [pinned]);
+      else callback(null, pinned.address, pinned.family);
+    };
+    return new Promise((resolveBody, rejectBody) => {
+      let deadline: NodeJS.Timeout | undefined;
+      const resolve = (body: string) => {
+        clearTimeout(deadline);
+        resolveBody(body);
+      };
+      const reject = (error: CimdError) => {
+        clearTimeout(deadline);
+        rejectBody(error);
+      };
+      const req = request(
+        {
+          host: url.hostname.replace(/^\[|\]$/g, ''),
+          servername: isIP(url.hostname) ? undefined : url.hostname,
+          port,
+          path: `${url.pathname}${url.search}`,
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          lookup,
+          ca: this.options.ca,
+          timeout: this.timeoutMs,
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            reject(new CimdError('status'));
+            return;
+          }
+          const length = Number(res.headers['content-length'] ?? 0);
+          if (length > this.maxBytes) {
+            res.destroy();
+            reject(new CimdError('too_large'));
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let size = 0;
+          res.on('data', (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > this.maxBytes) {
+              res.destroy();
+              reject(new CimdError('too_large'));
+              return;
+            }
+            chunks.push(chunk);
+          });
+          res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+          res.on('error', () => reject(new CimdError('network')));
+        },
+      );
+      deadline = setTimeout(() => {
+        req.destroy();
+        reject(new CimdError('timeout'));
+      }, this.timeoutMs);
+      req.on('timeout', () => {
+        req.destroy();
+        reject(new CimdError('timeout'));
+      });
+      req.on('error', () => reject(new CimdError('network')));
+      req.end();
+    });
+  }
+}

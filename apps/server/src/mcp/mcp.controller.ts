@@ -1,0 +1,152 @@
+import { Readable } from 'node:stream';
+import type { ToolName } from '@dadeul/room-protocol';
+import { legacyStatelessFallback } from '@modelcontextprotocol/server';
+import { All, Controller, Inject, Logger, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { Public } from '../auth/auth.decorators.js';
+import { sha256 } from '../auth/crypto.js';
+import { webOrigins } from '../env.js';
+import { mcpResource, protectedResourceMetadataUrl } from '../oauth/oauth.config.js';
+import { type Scope, SUPPORTED_SCOPES, TOOL_SCOPES } from '../oauth/scopes.js';
+import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
+import { AGENT_AUDIT_LOG, type AgentAuditLog } from './agent-audit.js';
+import { createAgentMcpServer, MCP_PROTOCOL_VERSIONS, type RoomAccess } from './mcp-tools.js';
+import type { RateLimiter } from './rate-limiter.js';
+
+export const ROOM_ACCESS = Symbol('ROOM_ACCESS');
+export const MCP_RATE_LIMITER = Symbol('MCP_RATE_LIMITER');
+
+/**
+ * The remote MCP endpoint (spec 013 FR-001, FR-006, FR-010). Checks run in this order, each
+ * failing closed: query-string token, `Origin`, bearer token and its audience, rate limit,
+ * protocol version, scope of a tool call. Only then is the request handed to the MCP SDK.
+ * Logs carry no tokens, codes, emails or room names (constitution X).
+ */
+@Public()
+@Controller('mcp')
+export class McpController {
+  private readonly logger = new Logger('MCP');
+
+  constructor(
+    @Inject(TokensService) private readonly tokens: TokensService,
+    @Inject(ROOM_ACCESS) private readonly rooms: RoomAccess,
+    @Inject(AGENT_AUDIT_LOG) private readonly audit: AgentAuditLog,
+    @Inject(MCP_RATE_LIMITER) private readonly limiter: RateLimiter,
+  ) {}
+
+  @All()
+  async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
+    if ('access_token' in req.query) {
+      res.status(400).json({ error: 'invalid_request' });
+      return;
+    }
+    const origin = req.headers.origin;
+    if (origin !== undefined && !webOrigins().includes(origin)) {
+      res.status(403).json({ error: 'origin_not_allowed' });
+      return;
+    }
+
+    const authorization = req.headers.authorization;
+    const token = authorization?.startsWith('Bearer ')
+      ? authorization.slice('Bearer '.length).trim()
+      : undefined;
+    if (!token) {
+      this.challenge(res, undefined);
+      return;
+    }
+    const principal = await this.tokens.verifyAccess(token);
+    if (!principal || principal.resource !== mcpResource()) {
+      this.challenge(res, 'invalid_token');
+      return;
+    }
+
+    const wait = this.limiter.take(sha256(token));
+    if (wait > 0) {
+      res.status(429).setHeader('Retry-After', String(wait)).json({ error: 'rate_limited' });
+      return;
+    }
+
+    const version = req.headers['mcp-protocol-version'];
+    if (version !== undefined && !MCP_PROTOCOL_VERSIONS.includes(String(version))) {
+      res.status(400).json({ error: 'unsupported_protocol_version' });
+      return;
+    }
+
+    const body: unknown = req.body;
+    if (req.method === 'POST') {
+      const needed = requiredScope(body);
+      if (needed && !principal.scopes.includes(needed)) {
+        res
+          .status(403)
+          .setHeader(
+            'WWW-Authenticate',
+            `Bearer error="insufficient_scope", scope="${needed}", resource_metadata="${protectedResourceMetadataUrl()}"`,
+          )
+          .json({ error: 'insufficient_scope' });
+        return;
+      }
+    }
+
+    await this.dispatch(req, res, principal, body);
+  }
+
+  private async dispatch(
+    req: Request,
+    res: Response,
+    principal: AgentPrincipal,
+    body: unknown,
+  ): Promise<void> {
+    const handler = legacyStatelessFallback(
+      () => createAgentMcpServer(principal, this.rooms, this.audit),
+      (error) => this.logger.warn(`request failed: ${error.name}`),
+    );
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (value === undefined || key === 'content-length') continue;
+      headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+    }
+    const hasBody = req.method === 'POST';
+    const request = new globalThis.Request(new URL(req.originalUrl, 'http://localhost'), {
+      method: req.method,
+      headers,
+      body: hasBody ? JSON.stringify(body ?? null) : undefined,
+    });
+    const response = await handler(request, hasBody ? { parsedBody: body } : undefined);
+    res.status(response.status);
+    response.headers.forEach((value, key) => {
+      res.setHeader(key, value);
+    });
+    if (!response.body) {
+      res.end();
+      return;
+    }
+    const stream = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream);
+    req.on('close', () => stream.destroy());
+    stream.pipe(res);
+  }
+
+  private challenge(res: Response, error: 'invalid_token' | undefined): void {
+    const parts = [
+      ...(error ? [`error="${error}"`] : []),
+      `resource_metadata="${protectedResourceMetadataUrl()}"`,
+      `scope="${SUPPORTED_SCOPES.join(' ')}"`,
+    ];
+    res
+      .status(401)
+      .setHeader('WWW-Authenticate', `Bearer ${parts.join(', ')}`)
+      .json({
+        error: error ?? 'unauthorized',
+      });
+  }
+}
+
+/** The scope a JSON-RPC `tools/call` needs, if the body is one. */
+function requiredScope(body: unknown): Scope | undefined {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const message = body as { method?: unknown; params?: { name?: unknown } };
+  if (message.method !== 'tools/call') return undefined;
+  const name = message.params?.name;
+  return typeof name === 'string' && name in TOOL_SCOPES
+    ? TOOL_SCOPES[name as ToolName]
+    : undefined;
+}

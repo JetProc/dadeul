@@ -1,0 +1,44 @@
+import { ToolName } from '@dadeul/room-protocol';
+
+/** Smallest permission per tool group (spec 013 D5). */
+export const Scope = {
+  RoomsRead: 'rooms:read',
+  RoomsWrite: 'rooms:write',
+  CardsWrite: 'cards:write',
+  RequestsWrite: 'requests:write',
+  ApprovalsWrite: 'approvals:write',
+} as const;
+export type Scope = (typeof Scope)[keyof typeof Scope];
+
+export const SUPPORTED_SCOPES: readonly Scope[] = Object.values(Scope);
+
+/** The scope a token needs to call each tool. */
+export const TOOL_SCOPES: Record<ToolName, Scope> = {
+  [ToolName.RoomsList]: Scope.RoomsRead,
+  [ToolName.RoomRead]: Scope.RoomsRead,
+  [ToolName.RequestList]: Scope.RoomsRead,
+  [ToolName.RoomPost]: Scope.RoomsWrite,
+  [ToolName.CardUpdate]: Scope.CardsWrite,
+  [ToolName.RequestRespond]: Scope.RequestsWrite,
+  [ToolName.ApprovalAsk]: Scope.ApprovalsWrite,
+};
+
+/** Korean description of each scope for the consent screen. */
+export const SCOPE_LABELS: Record<Scope, string> = {
+  [Scope.RoomsRead]: '내가 속한 방 목록과 방 내용 읽기',
+  [Scope.RoomsWrite]: '방에 메시지 쓰기',
+  [Scope.CardsWrite]: '위임 카드 보내기',
+  [Scope.RequestsWrite]: '약속 요청에 답하기',
+  [Scope.ApprovalsWrite]: '외부 행동 승인 요청하기',
+};
+
+/**
+ * Parse a space-separated `scope` parameter. Missing means every supported scope; any unknown
+ * value makes the whole request invalid (returns null).
+ */
+export function parseScopes(raw: string | undefined): Scope[] | null {
+  if (raw === undefined || raw.trim() === '') return [...SUPPORTED_SCOPES];
+  const requested = [...new Set(raw.trim().split(/\s+/))];
+  if (!requested.every((s): s is Scope => (SUPPORTED_SCOPES as string[]).includes(s))) return null;
+  return requested;
+}
