@@ -14,14 +14,14 @@
   `sslip.io`를 쓴다. `dadeul.3-35-10-20.sslip.io`는 `3.35.10.20`으로 풀린다.
 - 웹은 `VITE_API_URL=/api`로 빌드되고 socket.io는 `/api/socket.io` 경로로 연결한다.
 
-| 파일 | 내용 |
-| --- | --- |
-| `compose.yaml` | postgres, server, web(Caddy) 서비스와 메모리 한도 |
-| `Dockerfile` | `server`, `web` 두 타깃. 서버는 기동 시 `prisma migrate deploy`를 먼저 실행 |
-| `Caddyfile` | HTTPS, 정적 파일, 프록시 규칙 |
+| 파일           | 내용                                                                           |
+| -------------- | ------------------------------------------------------------------------------ |
+| `compose.yaml` | postgres, server, web(Caddy) 서비스와 메모리 한도                              |
+| `Dockerfile`   | `server`, `web` 두 타깃. 서버는 기동 시 `prisma migrate deploy`를 먼저 실행    |
+| `Caddyfile`    | HTTPS, 정적 파일, 프록시 규칙                                                  |
 | `.env.example` | 비밀값 예시. 실제 값은 `deploy/.env`에만 둔다 (커밋 금지, `.gitignore`에 있음) |
-| `check.sh` | 배포 후 HTTPS, API, WebSocket, OAuth 메타데이터 점검 |
-| `backup.sh` | `pg_dump` 백업 (최근 14개 유지) |
+| `check.sh`     | 배포 후 HTTPS, API, WebSocket, OAuth 메타데이터 점검                           |
+| `backup.sh`    | `pg_dump` 백업 (최근 14개 유지)                                                |
 
 ## 1. 주인이 직접 할 일 (AWS 콘솔)
 
@@ -40,12 +40,12 @@
    - 스토리지: gp3 **20 GiB**
    - 키 페어: 위에서 만든 것
 6. **보안 그룹** (인바운드):
-   | 포트 | 소스 | 용도 |
-   | --- | --- | --- |
-   | 22/tcp | **내 IP만** | SSH |
-   | 80/tcp | 0.0.0.0/0, ::/0 | 인증서 발급(HTTP-01), HTTPS 리디렉션 |
-   | 443/tcp, 443/udp | 0.0.0.0/0, ::/0 | HTTPS, HTTP/3 |
-   5432(PostgreSQL)와 3000(서버)은 **열지 않는다**. compose는 두 포트를 호스트에 노출하지 않는다.
+   | 포트                                                                                           | 소스            | 용도                                 |
+   | ---------------------------------------------------------------------------------------------- | --------------- | ------------------------------------ |
+   | 22/tcp                                                                                         | **내 IP만**     | SSH                                  |
+   | 80/tcp                                                                                         | 0.0.0.0/0, ::/0 | 인증서 발급(HTTP-01), HTTPS 리디렉션 |
+   | 443/tcp, 443/udp                                                                               | 0.0.0.0/0, ::/0 | HTTPS, HTTP/3                        |
+   | 5432(PostgreSQL)와 3000(서버)은 **열지 않는다**. compose는 두 포트를 호스트에 노출하지 않는다. |
 7. **Elastic IP**: EC2 → Elastic IPs → 할당 → 인스턴스에 연결. 인스턴스를 재시작해도 주소(=sslip.io
    호스트 이름과 인증서)가 바뀌지 않는다. 연결된 상태로 두고, 인스턴스를 지우면 Elastic IP도 해제한다
    (공인 IPv4는 시간당 과금되며 크레딧에서 빠진다).
@@ -143,11 +143,11 @@ gunzip -c backups/<파일>.sql.gz | docker compose exec -T postgres psql -U dade
 
 ## 7. 메모리 예산 (2 GiB + 스왑 2 GiB)
 
-| 컨테이너 | 한도 | 로컬 측정 (유휴) |
-| --- | --- | --- |
-| postgres | 256 MiB (`shared_buffers=64MB`) | 약 50 MiB |
-| server | 384 MiB (`--max-old-space-size=256`) | 약 70 MiB |
-| web (Caddy) | 128 MiB | 약 50 MiB |
+| 컨테이너    | 한도                                 | 로컬 측정 (유휴) |
+| ----------- | ------------------------------------ | ---------------- |
+| postgres    | 256 MiB (`shared_buffers=64MB`)      | 약 50 MiB        |
+| server      | 384 MiB (`--max-old-space-size=256`) | 약 70 MiB        |
+| web (Caddy) | 128 MiB                              | 약 50 MiB        |
 
 ## 8. 로컬에서 같은 구성 확인
 
