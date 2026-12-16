@@ -7,14 +7,17 @@ import {
 import { type CallToolResult, McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
 import { TOOL_SCOPES } from '../oauth/scopes.js';
 import type { AgentPrincipal } from '../oauth/tokens.service.js';
-import type { AgentAuditLog } from './agent-audit.js';
 
 /** Protocol revisions served (spec 013 D1). 2026-07-28 waits for U2 (quickstart C1). */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25'];
 
 export interface RoomAccess {
-  /** Ids and names of the rooms the user is currently a member of. */
-  listRooms(userId: string): Promise<{ id: string; name: string }[]>;
+  /**
+   * Ids and names of the rooms the user is currently a member of, with one audit `read` entry per
+   * room recorded in the same transaction before anything is returned (spec 018, constitution
+   * VII). Throws if the entries cannot be stored.
+   */
+  listRoomsAudited(userId: string): Promise<{ id: string; name: string }[]>;
   isMember(userId: string, roomId: string): Promise<boolean>;
 }
 
@@ -73,6 +76,8 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
 export const NOT_FOUND = errorResult('not_found');
 export const NOT_IMPLEMENTED = errorResult('not_implemented');
 export const INSUFFICIENT_SCOPE = errorResult('insufficient_scope');
+/** Fixed text when the audit entry or the room query fails: nothing is delivered (fail closed). */
+export const UNAVAILABLE = errorResult('unavailable');
 
 function errorResult(code: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: code }] };
@@ -90,11 +95,7 @@ function roomOf(name: ToolName, args: Record<string, unknown>): string | undefin
  * `rooms.list` is implemented. Room arguments are checked against current membership before
  * anything else, and rooms outside it look exactly like rooms that do not exist (FR-008).
  */
-export function createAgentMcpServer(
-  principal: AgentPrincipal,
-  rooms: RoomAccess,
-  audit: AgentAuditLog,
-): McpServer {
+export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAccess): McpServer {
   const server = new McpServer(
     { name: 'dadeul', version: '0.0.0' },
     { supportedProtocolVersions: MCP_PROTOCOL_VERSIONS },
@@ -109,16 +110,15 @@ export function createAgentMcpServer(
     },
     async () => {
       if (!principal.scopes.includes(TOOL_SCOPES[Tools.RoomsList])) return INSUFFICIENT_SCOPE;
-      const list = await rooms.listRooms(principal.userId);
+      let list: { id: string; name: string }[];
+      try {
+        list = await rooms.listRoomsAudited(principal.userId);
+      } catch {
+        return UNAVAILABLE;
+      }
       const output: RoomsListOutput = {
         rooms: list.map((r) => ({ room_id: r.id, name: r.name })),
       };
-      await audit.recordToolResult({
-        userId: principal.userId,
-        grantId: principal.grantId,
-        tool: Tools.RoomsList,
-        roomIds: list.map((r) => r.id),
-      });
       return {
         content: [{ type: 'text', text: JSON.stringify(output) }],
         structuredContent: output,

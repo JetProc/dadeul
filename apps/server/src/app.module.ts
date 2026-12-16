@@ -8,6 +8,14 @@ import { OAuthModule } from './oauth/oauth.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
-  imports: [PrismaModule, AuthModule, HealthModule, ChatModule, AuditModule, OAuthModule, McpModule],
+  imports: [
+    PrismaModule,
+    AuthModule,
+    HealthModule,
+    ChatModule,
+    AuditModule,
+    OAuthModule,
+    McpModule,
+  ],
 })
 export class AppModule {}

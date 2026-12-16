@@ -1,9 +1,10 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module.js';
+import { AuditService } from '../audit/audit.service.js';
 import { ChatModule } from '../chat/chat.module.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AGENT_AUDIT_LOG, PendingAgentAuditLog } from './agent-audit.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
 import type { RoomAccess } from './mcp-tools.js';
 import { RateLimiter } from './rate-limiter.js';
@@ -13,21 +14,34 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
 
 /** Remote MCP server for members' agents (spec 013). */
 @Module({
-  imports: [OAuthModule, ChatModule],
+  imports: [OAuthModule, ChatModule, AuditModule],
   controllers: [McpController],
   providers: [
     {
       provide: ROOM_ACCESS,
-      inject: [PrismaService],
-      useFactory: (prisma: PrismaService): RoomAccess => ({
-        async listRooms(userId) {
-          const rows = await prisma.roomMember.findMany({
-            where: { userId },
-            select: { room: { select: { id: true, name: true } } },
-            orderBy: { joinedAt: 'asc' },
-          });
-          return rows.map((r) => r.room);
-        },
+      inject: [PrismaService, AuditService],
+      useFactory: (prisma: PrismaService, audit: AuditService): RoomAccess => ({
+        listRoomsAudited: (userId) =>
+          prisma.$transaction(async (tx) => {
+            const rows = await tx.roomMember.findMany({
+              where: { userId },
+              select: { room: { select: { id: true, name: true } } },
+              orderBy: { joinedAt: 'asc' },
+            });
+            // One read entry per room handed to the agent; `record` re-checks membership.
+            for (const { room } of rows)
+              await audit.record(
+                {
+                  kind: 'read',
+                  roomId: room.id,
+                  ownerId: userId,
+                  answerer: 'agent',
+                  messageIds: [],
+                },
+                tx,
+              );
+            return rows.map((r) => r.room);
+          }),
         async isMember(userId, roomId) {
           const row = await prisma.roomMember.findUnique({
             where: { roomId_userId: { roomId, userId } },
@@ -37,7 +51,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         },
       }),
     },
-    { provide: AGENT_AUDIT_LOG, useClass: PendingAgentAuditLog },
     {
       provide: MCP_RATE_LIMITER,
       inject: [CLOCK],

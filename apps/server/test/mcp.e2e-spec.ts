@@ -142,6 +142,48 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
   });
 
+  it('records one audit read entry per returned room before answering (018)', async () => {
+    const prisma = t.app.get(PrismaService);
+    const where = { ownerId: world.b.userId, kind: 'read' as const, answerer: 'agent' as const };
+    const before = await prisma.agentAuditEntry.findMany({ where, select: { roomId: true } });
+    await (await sdkClient(tokenB)).callTool({ name: 'rooms.list', arguments: {} });
+    const after = await prisma.agentAuditEntry.findMany({ where, select: { roomId: true } });
+    const added = after.map((e) => e.roomId).sort();
+    for (const e of before) added.splice(added.indexOf(e.roomId), 1);
+    expect(added).toEqual([world.rooms.shared, world.rooms.onlyB].sort());
+  });
+
+  it('delivers nothing when the audit entry cannot be stored (fail closed)', async () => {
+    const { createAgentMcpServer } = await import('../src/mcp/mcp-tools.js');
+    const { AuditWriteFailedError } = await import('../src/audit/audit.service.js');
+    const { InMemoryTransport } = await import('@modelcontextprotocol/server');
+    const server = createAgentMcpServer(
+      { userId: 'u', grantId: 'g', clientRowId: 'c', scopes: ['rooms:read'], resource: '' },
+      {
+        listRoomsAudited: async () => {
+          throw new AuditWriteFailedError();
+        },
+        isMember: async () => true,
+      },
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: 'audit-fail', version: '0.0.0' });
+    await client.connect(clientSide);
+    expect(await client.callTool({ name: 'rooms.list', arguments: {} })).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: 'unavailable' }],
+    });
+    await client.close();
+  });
+
+  it('does not let an agent token read the audit log', async () => {
+    await http()
+      .get(`/audit/rooms/${world.rooms.shared}/entries`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(401);
+  });
+
   it('US2.3 out-of-scope rooms look like missing rooms and nothing changes (SC-001)', async () => {
     const client = await sdkClient(tokenA);
     const before = await snapshot();
@@ -296,8 +338,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           scopes: ['rooms:read'],
           resource: '',
         },
-        { listRooms: async () => [], isMember: async () => true },
-        { recordToolResult: async () => {} },
+        { listRoomsAudited: async () => [], isMember: async () => true },
       );
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
       await server.connect(serverSide);

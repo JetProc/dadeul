@@ -9,7 +9,6 @@ import { webOrigins } from '../env.js';
 import { mcpResource, protectedResourceMetadataUrl } from '../oauth/oauth.config.js';
 import { type Scope, SUPPORTED_SCOPES, TOOL_SCOPES } from '../oauth/scopes.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
-import { AGENT_AUDIT_LOG, type AgentAuditLog } from './agent-audit.js';
 import { createAgentMcpServer, MCP_PROTOCOL_VERSIONS, type RoomAccess } from './mcp-tools.js';
 import type { RateLimiter } from './rate-limiter.js';
 
@@ -30,7 +29,6 @@ export class McpController {
   constructor(
     @Inject(TokensService) private readonly tokens: TokensService,
     @Inject(ROOM_ACCESS) private readonly rooms: RoomAccess,
-    @Inject(AGENT_AUDIT_LOG) private readonly audit: AgentAuditLog,
     @Inject(MCP_RATE_LIMITER) private readonly limiter: RateLimiter,
   ) {}
 
@@ -106,7 +104,7 @@ export class McpController {
     body: unknown,
   ): Promise<void> {
     const handler = legacyStatelessFallback(
-      () => createAgentMcpServer(principal, this.rooms, this.audit),
+      () => createAgentMcpServer(principal, this.rooms),
       (error) => this.logger.warn(`request failed: ${error.name}`),
     );
     const headers = new Headers();
