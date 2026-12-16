@@ -22,6 +22,7 @@ model User {
   sessions    Session[]
   identities  AuthIdentity[]
   handoffs    NativeHandoff[]
+  auditEntries AgentAuditEntry[]
 
   @@map("users")
 }
@@ -92,6 +93,7 @@ model Room {
   members   RoomMember[]
   messages  Message[]
   cards     DelegationCard[]
+  auditEntries AgentAuditEntry[]
 
   @@map("rooms")
 }
@@ -157,4 +159,38 @@ model DelegationCard {
   @@id([roomId, userId])
   @@index([validUntil])
   @@map("delegation_cards")
+}
+
+/// What an agent audit entry records (spec 018 FR-002).
+enum AgentAuditKind {
+  read
+  proxy_input
+  post
+  redacted
+  held
+  denied
+}
+
+/// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).
+/// References only, never copies of message text or card values (A-01, A-02). Owner-only data,
+/// deleted with the room, with the owner, when the owner leaves the room (A-03), and after 30 days
+/// (A-04).
+model AgentAuditEntry {
+  id        String            @id @default(cuid())
+  roomId    String            @map("room_id")
+  ownerId   String            @map("owner_id")
+  kind      AgentAuditKind
+  /// Who acted for the owner: their proxy or their real agent.
+  answerer  MessageAuthorKind
+  /// References: message ids and delegation card version. No content.
+  refs      Json
+  /// Labels and finding kinds for redacted/held, rule name for denied. No matched values.
+  snapshot  Json?
+  createdAt DateTime          @default(now()) @map("created_at")
+  room      Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  owner     User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, roomId, createdAt])
+  @@index([createdAt])
+  @@map("agent_audit_entries")
 }
