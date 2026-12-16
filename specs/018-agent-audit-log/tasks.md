@@ -10,9 +10,9 @@
 
 ## Phase 2 — 공통 선행 작업
 
-- [ ] T002 apps/server/prisma/schema.prisma — `AgentAuditEntry`, 방 삭제 cascade
-- [ ] T003 apps/server/src/audit/audit.service.ts — 기록 서비스, 실패 시 닫힘(A-08)
-- [ ] T004 apps/server/src/audit/audit-redaction.ts — 다른 방 구간 제거
+- [x] T002 apps/server/prisma/schema.prisma — `AgentAuditEntry`, 방 삭제 cascade
+- [x] T003 apps/server/src/audit/audit.service.ts — 기록 서비스, 실패 시 닫힘(A-08)
+- [x] T004 apps/server/src/audit/audit-redaction.ts — 다른 방 구간 제거
 
 ## Phase 3 — User Story 1 본 것 (P1)
 
@@ -29,22 +29,22 @@
 
 ## Phase 5 — User Story 3 주인만 본다 (P1)
 
-- [ ] T012 [P] [US3] US3.1 — apps/server/test/audit.e2e-spec.ts — 다른 구성원 조회 거부, 존재 여부 비노출(없는 ID와 같은 응답)
+- [x] T012 [P] [US3] US3.1 — apps/server/test/audit.e2e-spec.ts — 다른 구성원 조회 거부, 존재 여부 비노출(없는 ID와 같은 응답)
 - [ ] T013 [P] [US3] US3.2 — apps/server/test/audit.e2e-spec.ts — 에이전트 토큰 조회 처리(A-06), 숨긴 값 전달 0
-- [ ] T014 [P] [US3] US3.3 — apps/server/test/audit.e2e-spec.ts — 운영 로그 캡처에 본문·카드 값·일치 값 0
+- [x] T014 [P] [US3] US3.3 — apps/server/test/audit.e2e-spec.ts — 운영 로그 캡처에 본문·카드 값·일치 값 0
 
 ## Phase 6 — User Story 4 삭제 (P1)
 
-- [ ] T015 [P] [US4] US4.1 — apps/server/test/audit.e2e-spec.ts — 단건 삭제 후 내용 0, 방 메시지 유지
-- [ ] T016 [P] [US4] US4.2 — apps/server/test/audit.e2e-spec.ts — 방 일괄 삭제 범위가 그 방·그 주인뿐
+- [x] T015 [P] [US4] US4.1 — apps/server/test/audit.e2e-spec.ts — 단건 삭제 후 내용 0, 방 메시지 유지
+- [x] T016 [P] [US4] US4.2 — apps/server/test/audit.e2e-spec.ts — 방 일괄 삭제 범위가 그 방·그 주인뿐
 - [ ] T017 [P] [US4] US4.3 — apps/server/test/audit.e2e-spec.ts — 대기 보류 삭제 처리(A-07), 삭제 후 게시 0
-- [ ] T018 [US4] apps/server/src/audit/audit.controller.ts — 주인 전용 조회·삭제 API
+- [x] T018 [US4] apps/server/src/audit/audit.controller.ts — 주인 전용 조회·삭제 API
 
 ## Phase 7 — User Story 5 보관 (P2)
 
-- [ ] T019 [P] [US5] US5.1 — apps/server/test/audit.e2e-spec.ts — 방 삭제 후 항목 0
-- [ ] T020 [P] [US5] US5.2 — apps/server/test/audit.e2e-spec.ts — 퇴장 즉시 그 방 감사 항목 0건(A-03 a)
-- [ ] T021 [P] [US5] US5.3 — apps/server/test/audit.e2e-spec.ts — 30일 경과 항목 삭제(A-04, 시계 주입)
+- [x] T019 [P] [US5] US5.1 — apps/server/test/audit.e2e-spec.ts — 방 삭제 후 항목 0
+- [x] T020 [P] [US5] US5.2 — apps/server/test/audit.e2e-spec.ts — 퇴장 즉시 그 방 감사 항목 0건(A-03 a)
+- [x] T021 [P] [US5] US5.3 — apps/server/test/audit.e2e-spec.ts — 30일 경과 항목 삭제(A-04, 시계 주입)
 
 ## Phase N — 마무리
 

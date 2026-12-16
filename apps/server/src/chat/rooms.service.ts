@@ -1,5 +1,6 @@
 import type { RoomDetail, RoomSummary } from '@dadeul/room-protocol';
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import { randomSecret } from '../auth/crypto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toChatMessage } from './chat-room.js';
@@ -10,6 +11,7 @@ export class RoomsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   async create(userId: string, name: string): Promise<RoomDetail> {
@@ -70,7 +72,12 @@ export class RoomsService {
 
   async leave(userId: string, roomId: string): Promise<void> {
     await this.assertMember(userId, roomId);
-    await this.prisma.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
+    // Leaving deletes the owner's audit entries for this room at once (spec 018 A-03).
+    await this.prisma.$transaction(async (tx) => {
+      await tx.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
+      await this.audit.deleteRoomIn(tx, userId, roomId);
+    });
+    this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
   }
 
