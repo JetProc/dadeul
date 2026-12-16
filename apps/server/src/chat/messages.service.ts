@@ -227,3 +227,8 @@ export class MessagesService {
     };
   }
 }
+
+/** Keep the notice atomic with consent. The caller broadcasts only after commit. */
+export function storeSystemNotice(tx: Prisma.TransactionClient, roomId: string, text: string) {
+  return tx.message.create({ data: { roomId, kind: 'system', authorKind: 'system', text } });
+}

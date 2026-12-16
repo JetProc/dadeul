@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { toChatMessage } from '../chat/chat-room.js';
+import { storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -116,14 +117,11 @@ export class PrivacySettingsService {
       )
         await this.cards?.apply(tx, roomId, userId, levels);
       if (result.notifyMembers) {
-        const message = await tx.message.create({
-          data: {
-            roomId,
-            kind: 'system',
-            authorKind: 'system',
-            text: `${displayName ?? '구성원'} 님의 AI가 방 전체 대화를 읽도록 설정했어요.`,
-          },
-        });
+        const message = await storeSystemNotice(
+          tx,
+          roomId,
+          `${displayName ?? '구성원'} 님의 AI가 방 전체 대화를 읽도록 설정했어요.`,
+        );
         return { message, consentAt: data.fullRoomConsentAt };
       }
     });
