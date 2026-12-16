@@ -1,0 +1,60 @@
+# 작업 — 주인의 에이전트 감사 기록
+
+**Input**: `/specs/018-agent-audit-log/`의 spec.md와 plan.md
+
+**상태** — 초안. plan.md 헌법 점검 VIII이 보류이므로 구현 권한이 없다. 테스트 매핑 검토용이다.
+
+## Phase 1 — 준비
+
+- [ ] T001 A-01~A-08 결정을 spec.md `## Clarifications`에 기록한다.
+
+## Phase 2 — 공통 선행 작업
+
+- [ ] T002 apps/server/prisma/schema.prisma — `AgentAuditEntry`, 방 삭제 cascade
+- [ ] T003 apps/server/src/audit/audit.service.ts — 기록 서비스, 실패 시 닫힘(A-08)
+- [ ] T004 apps/server/src/audit/audit-redaction.ts — 다른 방 구간 제거
+
+## Phase 3 — User Story 1 본 것 (P1)
+
+- [ ] T005 [P] [US1] US1.1 — apps/server/test/audit.e2e-spec.ts — room.read 전달분만 기록, 걸러진 메시지 0건(010 의존)
+- [ ] T006 [P] [US1] US1.2 — apps/server/test/audit.e2e-spec.ts — 대리인 입력 기록에 비공개 부분 0건(#5 의존)
+- [ ] T007 [P] [US1] US1.3 — apps/server/test/audit.e2e-spec.ts — 거부된 읽기에 "본 것" 항목 0건(A-05)
+
+## Phase 4 — User Story 2 말한 것과 막은 것 (P1)
+
+- [ ] T008 [P] [US2] US2.1 — apps/server/test/audit.e2e-spec.ts — allow 게시 항목과 답변자
+- [ ] T009 [P] [US2] US2.2 — apps/server/test/audit.e2e-spec.ts — redact 결과·레이블, 가리기 전 원문 미표시(A-02)
+- [ ] T010 [P] [US2] US2.3 — apps/server/src/audit/audit-redaction.spec.ts 및 audit.e2e-spec.ts — 보류 항목에 다른 방 복사 원문 0건
+- [ ] T011 [P] [US2] US2.4 — apps/server/test/audit.e2e-spec.ts — 대화 질서 거부와 규칙 이름(012 의존)
+
+## Phase 5 — User Story 3 주인만 본다 (P1)
+
+- [ ] T012 [P] [US3] US3.1 — apps/server/test/audit.e2e-spec.ts — 다른 구성원 조회 거부, 존재 여부 비노출(없는 ID와 같은 응답)
+- [ ] T013 [P] [US3] US3.2 — apps/server/test/audit.e2e-spec.ts — 에이전트 토큰 조회 처리(A-06), 숨긴 값 전달 0
+- [ ] T014 [P] [US3] US3.3 — apps/server/test/audit.e2e-spec.ts — 운영 로그 캡처에 본문·카드 값·일치 값 0
+
+## Phase 6 — User Story 4 삭제 (P1)
+
+- [ ] T015 [P] [US4] US4.1 — apps/server/test/audit.e2e-spec.ts — 단건 삭제 후 내용 0, 방 메시지 유지
+- [ ] T016 [P] [US4] US4.2 — apps/server/test/audit.e2e-spec.ts — 방 일괄 삭제 범위가 그 방·그 주인뿐
+- [ ] T017 [P] [US4] US4.3 — apps/server/test/audit.e2e-spec.ts — 대기 보류 삭제 처리(A-07), 삭제 후 게시 0
+- [ ] T018 [US4] apps/server/src/audit/audit.controller.ts — 주인 전용 조회·삭제 API
+
+## Phase 7 — User Story 5 보관 (P2)
+
+- [ ] T019 [P] [US5] US5.1 — apps/server/test/audit.e2e-spec.ts — 방 삭제 후 항목 0
+- [ ] T020 [P] [US5] US5.2 — apps/server/test/audit.e2e-spec.ts — 퇴장 처리(A-03)
+- [ ] T021 [P] [US5] US5.3 — apps/server/test/audit.e2e-spec.ts — 30일 경과 항목 삭제(A-04, 시계 주입)
+
+## Phase N — 마무리
+
+- [ ] T022 010 T014, 011 T022·T023, 012 T026, 005 T008·T011을 이 명세 작업과 연결한다.
+- [ ] T023 보안 검토 체크리스트, `pnpm lint`, `pnpm typecheck`, `pnpm test`.
+
+## 의존성과 실행 순서
+
+T001 → T002 → T003·T004 → US3·US4(감사 자체) 먼저, US1·US2는 010·011·012·#5 호출 지점이 생긴 뒤 → US5.
+
+## 구현 전략
+
+US3·US4만으로 "주인만 보고 지운다"를 독립 검증할 수 있다. 호출 지점이 늘 때마다 SC-001 회귀 테스트에 경로를 추가한다.
