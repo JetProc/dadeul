@@ -49,6 +49,7 @@
 ## Phase N — 마무리
 
 - [ ] T022 010 T014, 011 T022·T023, 012 T026, 005 T008·T011을 이 명세 작업과 연결한다.
+- [ ] T024 `AgentAuditKind`에 `card_update`를 추가하고 014 T015에서 `card.update` 성공(카드 버전 참조)과 거부(`denied`)를 기록한다.
 - [ ] T023 보안 검토 체크리스트, `pnpm lint`, `pnpm typecheck`, `pnpm test`.
 
 ## 의존성과 실행 순서
