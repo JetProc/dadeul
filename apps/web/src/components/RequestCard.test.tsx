@@ -1,0 +1,62 @@
+import type { ApprovalView } from '@dadeul/room-protocol';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { createMockRoomApi, RoomApiProvider } from '../api';
+import type { RoomApi } from '../api/room-api';
+import { RequestCard } from './RequestCard';
+
+const input = {
+  title: '송년회',
+  date_from: '2026-12-20',
+  date_to: '2026-12-21',
+  duration_minutes: 60,
+  time_zone: 'Asia/Seoul',
+};
+
+async function setup(override: (api: RoomApi) => Partial<RoomApi> = () => ({}), confirm = false) {
+  const base = createMockRoomApi();
+  const api = { ...base, ...override(base) } as RoomApi;
+  const created = await api.createRequest('r_classmates', input);
+  const first = created.candidates[0];
+  if (confirm && first) await base.confirmRequest(created.id, first.id);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RoomApiProvider api={api}>
+        <RequestCard requestId={created.id} roomId="r_classmates" members={[]} />
+      </RoomApiProvider>
+    </QueryClientProvider>,
+  );
+  return { api };
+}
+
+describe('RequestCard', () => {
+  it('lets the requester cancel an open request', async () => {
+    await setup();
+    fireEvent.click(await screen.findByRole('button', { name: '요청 취소' }));
+    expect(await screen.findByText('취소됨')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '요청 취소' })).not.toBeInTheDocument();
+  });
+
+  it('says the approval expired only when it did', async () => {
+    let expired = false;
+    await setup(
+      (base) => ({
+        decideApproval: async () => {
+          throw new Error('409');
+        },
+        listApprovals: async () =>
+          (await base.listApprovals()).map(
+            (a): ApprovalView => (expired ? { ...a, status: 'expired' } : a),
+          ),
+      }),
+      true,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '승인' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('잠시 후 다시 시도해 주세요');
+    expired = true;
+    fireEvent.click(screen.getByRole('button', { name: '거절' }));
+    expect(await screen.findByText('승인 요청이 만료됐어요.')).toBeInTheDocument();
+  });
+});

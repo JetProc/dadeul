@@ -57,6 +57,8 @@ export interface RoomApi {
   vote(requestId: string, candidateId: string): Promise<RequestView>;
   /** Requester or room owner only (S-01). */
   confirmRequest(requestId: string, candidateId: string): Promise<RequestView>;
+  /** Requester or room owner only, while the request is still open or voting. */
+  cancelRequest(requestId: string): Promise<RequestView>;
   /** The signed-in user's own approvals (012). */
   listApprovals(): Promise<ApprovalView[]>;
   decideApproval(approvalId: string, approve: boolean): Promise<ApprovalView>;

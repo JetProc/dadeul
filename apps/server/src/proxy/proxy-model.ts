@@ -45,6 +45,11 @@ export function proxyPrompt(input: ProxyModelInput) {
   };
 }
 
+/** gpt-5 and o-series models reason before answering and accept a `reasoning` option. */
+export function isReasoningModel(model: string): boolean {
+  return /^(gpt-5|o\d)/.test(model);
+}
+
 /** OpenAI Responses API, not stored on the provider side (`store: false`, spec 015 P-02). */
 export class OpenAiProxyModel implements ProxyModel {
   constructor(
@@ -61,7 +66,10 @@ export class OpenAiProxyModel implements ProxyModel {
         model: this.model,
         ...proxyPrompt(input),
         store: false,
-        max_output_tokens: 400,
+        // Reasoning models spend output tokens on hidden reasoning first; keep that minimal and
+        // leave headroom so the visible answer is not cut to nothing.
+        ...(isReasoningModel(this.model) ? { reasoning: { effort: 'minimal' } } : {}),
+        max_output_tokens: 2000,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

@@ -246,6 +246,10 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
           body: { candidate_id: candidateId },
         }),
       ),
+    cancelRequest: (id) =>
+      call(() =>
+        apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+      ),
     listApprovals: () => call(() => apiFetch<ApprovalView[]>('/approvals')),
     decideApproval: (id, approve) =>
       call(() =>
