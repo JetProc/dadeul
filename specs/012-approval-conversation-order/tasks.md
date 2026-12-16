@@ -2,11 +2,11 @@
 
 **Input**: `/specs/012-approval-conversation-order/`의 spec.md와 plan.md
 
-**상태** — 초안. plan.md 헌법 점검 III·VI이 보류이므로 구현 권한이 없다. 테스트 매핑 검토용이다.
+**상태** — D-22와 D-27 수치 외 결정 완료(2026-12-16). 해당 수치에 의존하는 작업은 결정 전 구현하지 않는다.
 
 ## Phase 1 — 준비
 
-- [ ] T001 D-21~D-31과 plan.md의 `consumed` 상태 추가 여부를 spec.md `## Clarifications`에 기록한다.
+- [x] T001 D-21~D-31(D-22, D-27 수치 제외)과 plan.md의 `consumed` 상태 추가 여부를 spec.md `## Clarifications`에 기록한다.
 
 ## Phase 2 — 공통 선행 작업
 
@@ -32,24 +32,24 @@
 
 ## Phase 4 — User Story 2 봇 연속 발언 (P1)
 
-- [ ] T013 [P] [US2] US2.1 — packages/privacy-guard/src/conversation-order.test.ts — 세 번째 봇 발언 판정(D-25)
+- [ ] T013 [P] [US2] US2.1 — packages/privacy-guard/src/conversation-order.test.ts — 세 번째 봇 발언 allow, 네 번째 deny(D-25 a)
 - [ ] T014 [P] [US2] US2.2 — packages/privacy-guard/src/conversation-order.test.ts — 연속 세 번 뒤 다음 봇 발언 deny(bot_streak)
 - [ ] T015 [P] [US2] US2.3 — packages/privacy-guard/src/conversation-order.test.ts — 사람 메시지 후 초기화
-- [ ] T016 [P] [US2] US2.4 — packages/privacy-guard/src/conversation-order.test.ts — system 메시지 처리(D-26)
+- [ ] T016 [P] [US2] US2.4 — packages/privacy-guard/src/conversation-order.test.ts — system 메시지는 세지도 끊지도 않음(D-26 a)
 - [ ] T017 [P] [US2] US2.5 — packages/privacy-guard/src/conversation-order.test.ts — 같은 입력 반복 시 동일 결과, 입력 불변
 
 ## Phase 5 — User Story 3 빈도 제한 (P1)
 
-- [ ] T018 [P] [US3] US3.1 — packages/privacy-guard/src/conversation-order.test.ts — 창 안 한도 도달 후 deny(rate_limit), retryAfter 포함(D-27)
-- [ ] T019 [P] [US3] US3.2 — packages/privacy-guard/src/conversation-order.test.ts — 멘션 답 처리(D-28), 봇 상호 멘션으로 연속 규칙 우회 불가
-- [ ] T020 [P] [US3] US3.3 — packages/privacy-guard/src/conversation-order.test.ts — 창 경과 후 allow
-- [ ] T021 [P] [US3] US3.4 — apps/server/test/conversation-order.e2e-spec.ts — 방 간 독립
+- [ ] T018 [P] [US3] US3.1 — packages/privacy-guard/src/conversation-order.test.ts — 멘션·예외 없는 발언 deny(unmentioned_silent). 예외 ①② 창 안 상한 도달 후 deny(rate_limit), retryAfter 포함(D-27 수치는 인자 주입)
+- [ ] T019 [P] [US3] US3.2 — packages/privacy-guard/src/conversation-order.test.ts — 멘션 답은 빈도 면제(D-28 a), 봇 상호 멘션으로 연속 규칙 우회 불가. 예외 ③은 notify_owner이고 방 게시 0
+- [ ] T020 [P] [US3] US3.5 — packages/privacy-guard/src/conversation-order.test.ts — 창 경과 후 allow
+- [ ] T021 [P] [US3] US3.6 — apps/server/test/conversation-order.e2e-spec.ts — 방 간 독립
 
 ## Phase 6 — User Story 4 대표 답변 (P2)
 
-- [ ] T022 [P] [US4] US4.1 — packages/privacy-guard/src/conversation-order.test.ts — 대표 정확히 1명, 입력 순서를 바꿔도 동일(D-29)
+- [ ] T022 [P] [US4] US4.1 — packages/privacy-guard/src/conversation-order.test.ts — 대표 정확히 1명, 입력 순서를 바꿔도 동일(D-29 a)
 - [ ] T023 [P] [US4] US4.2 — packages/privacy-guard/src/conversation-order.test.ts — 비대표 답 deny(not_representative)
-- [ ] T024 [P] [US4] US4.3 — packages/privacy-guard/src/conversation-order.test.ts — 같은 질문 판정이 연결 ID로만 결정(D-30)
+- [ ] T024 [P] [US4] US4.3 — packages/privacy-guard/src/conversation-order.test.ts — 같은 질문 판정이 연결 ID로만 결정(D-30 a)
 
 ## Phase 7 — User Story 5 서버 연결 (P1)
 
