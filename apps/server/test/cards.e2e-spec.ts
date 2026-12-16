@@ -123,6 +123,12 @@ describe.skipIf(!hasDatabase)('card.update (spec 014, e2e, database)', () => {
     expect(denied.map((e) => (e.snapshot as { rule?: string }).rule)).toEqual(
       expect.arrayContaining(['room_mismatch', 'expired', 'validity_too_long']),
     );
+    for (const e of denied) expect(e.snapshot).toMatchObject({ action: 'card_update' });
+    // valid_until must be a strict ISO 8601 time with an offset; the SDK rejects others first.
+    const bad = await update(roomId, card(roomId, { valid_until: '2026-13-45 25:00' }));
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad)).not.toContain('2026-13-45');
+    expect(await row(roomId)).toEqual(before);
   });
 
   it('records card_update with the version only (018)', async () => {

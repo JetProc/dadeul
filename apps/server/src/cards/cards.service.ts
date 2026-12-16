@@ -76,7 +76,8 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     if (refusal) {
       await this.audit.record({
         kind: 'denied',
-        action: 'post',
+        // Not a refused message (018 FR-002): the owner sees a refused card.
+        action: 'card_update',
         rule: refusal,
         roomId,
         ownerId,

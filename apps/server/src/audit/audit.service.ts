@@ -41,7 +41,7 @@ export type AuditRecord = Base &
     | { kind: 'owner_rejected'; holdId: string }
     | { kind: 'held'; holdId: string; findings: readonly OutputFinding[] }
     /** A refused read (A-05, attempt only) or a post refused by conversation order (012). */
-    | { kind: 'denied'; action: 'read' | 'post'; rule?: string }
+    | { kind: 'denied'; action: 'read' | 'post' | 'card_update'; rule?: string }
   );
 
 export interface AuditRefs {
@@ -52,7 +52,7 @@ export interface AuditRefs {
 
 export interface AuditSnapshot {
   findings?: AuditFinding[];
-  action?: 'read' | 'post';
+  action?: 'read' | 'post' | 'card_update';
   rule?: string;
 }
 
