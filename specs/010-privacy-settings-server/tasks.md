@@ -60,7 +60,7 @@
 - [ ] T022 [P] [US4] US4.1 — apps/server/test/privacy-settings.e2e-spec.ts — 방장 금지 저장 후 모든 구성원 읽기에 즉시 반영
 - [ ] T023 [P] [US4] US4.2 — apps/server/test/privacy-settings.e2e-spec.ts — 비방장 변경 거부
 - [ ] T024 [P] [US4] US4.3 — apps/server/test/privacy-settings.e2e-spec.ts — 금지 해제 후 알림 없이 full_room이 유효해지는 경우 0건(D-04)
-- [ ] T025 [US4] apps/server/src/privacy/room-policy.controller.ts — 금지 변경 API(D-01 a, D-04 a. 방장 지정 승계, 방장 없는 방에서 구성원 누구나 금지)
+- [ ] T025 [US4] apps/server/src/privacy/room-policy.controller.ts — 금지 변경 API(D-01 a, D-04 a. 방장 지정 승계, 방장 없는 방에서 구성원 누구나 금지, 해제는 금지를 켠 구성원만이며 그가 나가면 새 방장까지 유지)
 
 ## Phase 7 — User Story 5 웹 설정 화면 (P2)
 
