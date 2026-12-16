@@ -1,14 +1,23 @@
+import type { OutputDecision } from '@dadeul/privacy-guard';
 import type {
   AuthorKind,
   ChatMessage,
   MessageHistoryPage,
   MessageKind,
 } from '@dadeul/room-protocol';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import { toAuditFindings } from '../audit/audit-redaction.js';
+import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { HoldExpiry } from '../privacy/hold-expiry.js';
+import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { toChatMessage } from './chat-room.js';
 import { RealtimeService } from './realtime.service.js';
+
+/** A held message expires this long after it was held (spec 011 D-14). */
+export const HOLD_TTL_MS = 60 * 60 * 1000;
 
 /** A message about to be said in a room, by anyone: a person, a proxy, an agent or the server. */
 export interface OutgoingMessage {
@@ -25,32 +34,174 @@ export interface OutgoingMessage {
   clientId?: string;
 }
 
+/**
+ * What the speaker learns. A held message tells a proxy or agent only that it was held: no
+ * finding kinds, positions or values, and no hold id (spec 011 D-17 a).
+ */
+export type PostResult =
+  | { status: 'posted'; message: ChatMessage }
+  | { status: 'held' }
+  /** Not posted: the proxy's card expired (D-16), or nothing was left after the check. */
+  | { status: 'denied'; reason: 'card_expired' | 'empty' };
+
+/** A proxy or agent message with a known owner. */
+export type BotOutgoing = OutgoingMessage & { userId: string; authorKind: 'proxy' | 'agent' };
+
 @Injectable()
 export class MessagesService {
+  private readonly logger = new Logger('MessagesService');
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
+    @Inject(OutputGate) private readonly gate: OutputGate,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   /**
-   * The single path every message takes into a room: persist, then deliver to members.
-   * Callers check permissions first. The output filter (#9) hooks in here, before persisting, so
-   * nothing it blocks is stored or delivered.
+   * The single path every message takes into a room: check, persist, then deliver to members.
+   * Callers check permissions first (and, once spec 012 lands, conversation order). Proxy and
+   * agent messages go through the output filter before anything is stored (spec 011 FR-001);
+   * people's and the server's messages do not. Throws `OutputGateFailedError` or
+   * `AuditWriteFailedError` when nothing may be posted (fail closed).
    */
-  async post(outgoing: OutgoingMessage): Promise<ChatMessage> {
-    const stored = await this.prisma.message.create({
-      data: {
-        roomId: outgoing.roomId,
-        userId: outgoing.userId,
-        authorKind: outgoing.authorKind,
-        kind: outgoing.kind ?? 'chat',
-        text: outgoing.text,
-        mentions: outgoing.mentions ?? [],
-      },
+  async post(outgoing: OutgoingMessage): Promise<PostResult> {
+    if (outgoing.authorKind === 'human' || outgoing.authorKind === 'system') {
+      const stored = await this.prisma.message.create({
+        data: this.rowOf(outgoing, outgoing.text),
+      });
+      return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
+    }
+    if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
+    const bot = outgoing as BotOutgoing;
+    const result = await this.gate.check(
+      { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
+      bot.text,
+    );
+    if (result.outcome === 'card_expired') {
+      this.logDecision(bot, 'denied_card_expired', 0);
+      return { status: 'denied', reason: 'card_expired' };
+    }
+    const { decision } = result;
+    if (decision.action === 'needs_approval') {
+      await this.hold(bot, decision);
+      return { status: 'held' };
+    }
+    const stored = await this.prisma.$transaction((tx) => this.persistChecked(tx, bot, decision));
+    if (!stored) return { status: 'denied', reason: 'empty' };
+    return { status: 'posted', message: this.deliver(stored, bot.clientId) };
+  }
+
+  /**
+   * Store a checked proxy or agent message whose decision is `allow` or `redact` (or an approved
+   * hold) inside `tx`, with its audit entry for every post (spec 018). Returns null, and
+   * stores nothing, when the checked text is empty. Call `deliver` after the transaction commits.
+   */
+  async persistChecked(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    decision: OutputDecision,
+  ): Promise<Prisma.MessageGetPayload<object> | null> {
+    if (decision.text.trim() === '') {
+      this.logDecision(bot, 'denied_empty', decision.findings.length);
+      return null;
+    }
+    const labels = protectionLabels(decision.findings);
+    const stored = await tx.message.create({
+      data: { ...this.rowOf(bot, decision.text), protectionLabels: labels },
     });
-    const message = toChatMessage(stored, outgoing.clientId);
+    await this.audit.record(
+      {
+        kind: labels.length > 0 ? 'redacted' : 'post',
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        answerer: bot.authorKind,
+        messageId: stored.id,
+        findings: decision.findings,
+      },
+      tx,
+    );
+    this.logDecision(bot, labels.length > 0 ? 'redact' : 'allow', decision.findings.length, {
+      message_id: stored.id,
+    });
+    return stored;
+  }
+
+  /** Send a stored message to the room's members. */
+  deliver(stored: Prisma.MessageGetPayload<object>, clientId?: string): ChatMessage {
+    const message = toChatMessage(stored, clientId);
     this.realtime.broadcast(message);
     return message;
+  }
+
+  /** Keep a `needs_approval` message for its owner only (spec 011 FR-003). Nothing is sent. */
+  private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<void> {
+    const now = this.clock.now();
+    const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
+    const holdId = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.heldMessage.create({
+        data: {
+          roomId: bot.roomId,
+          ownerId: bot.userId,
+          authorKind: bot.authorKind,
+          kind: bot.kind ?? 'chat',
+          mentions: bot.mentions ?? [],
+          // The candidate with phone numbers, addresses and account numbers already replaced
+          // (005 US2.2); findings without spans or values, for the owner's review.
+          text: decision.text,
+          findings: toAuditFindings(decision.findings) as unknown as Prisma.InputJsonValue,
+          createdAt: now,
+          expiresAt,
+        },
+        select: { id: true },
+      });
+      await this.audit.record(
+        {
+          kind: 'held',
+          roomId: bot.roomId,
+          ownerId: bot.userId,
+          answerer: bot.authorKind,
+          holdId: row.id,
+          findings: decision.findings,
+        },
+        tx,
+      );
+      return row.id;
+    });
+    this.expiry.schedule(expiresAt);
+    this.logDecision(bot, 'needs_approval', decision.findings.length, { hold_id: holdId });
+  }
+
+  private rowOf(outgoing: OutgoingMessage, text: string) {
+    return {
+      roomId: outgoing.roomId,
+      userId: outgoing.userId,
+      authorKind: outgoing.authorKind,
+      kind: outgoing.kind ?? 'chat',
+      text,
+      mentions: outgoing.mentions ?? [],
+    };
+  }
+
+  /** Ids, decision and a count only; never text, matched values or card values (constitution X). */
+  private logDecision(
+    bot: BotOutgoing,
+    action: string,
+    findingCount: number,
+    ids: { message_id?: string; hold_id?: string } = {},
+  ): void {
+    this.logger.log(
+      JSON.stringify({
+        event: 'output_gate.decision',
+        room_id: bot.roomId,
+        ...ids,
+        author_kind: bot.authorKind,
+        action,
+        finding_count: findingCount,
+      }),
+    );
   }
 
   /** A page of history, newest page first, returned oldest first. Callers check membership. */
@@ -75,4 +226,9 @@ export class MessagesService {
       has_more: hasMore,
     };
   }
+}
+
+/** Keep the notice atomic with consent. The caller broadcasts only after commit. */
+export function storeSystemNotice(tx: Prisma.TransactionClient, roomId: string, text: string) {
+  return tx.message.create({ data: { roomId, kind: 'system', authorKind: 'system', text } });
 }

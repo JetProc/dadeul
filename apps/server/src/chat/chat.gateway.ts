@@ -75,7 +75,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   ): Promise<ChatAck<ChatMessage>> {
     return this.handle(socket, SendMessageInput, body, async (userId, input) => {
       if (!(await this.rooms.isMember(userId, input.room_id))) return forbidden;
-      const message = await this.messages.post({
+      const result = await this.messages.post({
         roomId: input.room_id,
         userId,
         authorKind: 'human',
@@ -84,7 +84,9 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         mentions: await this.rooms.filterMembers(input.room_id, input.mentions),
         clientId: input.client_id,
       });
-      return { ok: true, data: message };
+      // People's messages are not filtered (spec 011 US1.3), so they are always posted.
+      if (result.status !== 'posted') throw new Error('Human message was not posted');
+      return { ok: true, data: result.message };
     });
   }
 

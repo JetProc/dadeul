@@ -90,6 +90,72 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
   const list = (token: string, roomId: string) =>
     http().get(`/audit/rooms/${roomId}/entries`).set(auth(token)).expect(200);
 
+  it.each(['direct', 'expired', 'audit-deleted'])(
+    'T025 records only direct owner rejection (%s)',
+    async (mode) => {
+      const { a, roomId } = await setup();
+      const hold = await prisma.heldMessage.create({
+        data: {
+          roomId,
+          ownerId: a.userId,
+          authorKind: 'proxy',
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + 3600000),
+          text: '합성 비공개',
+          findings: [{ kind: 'disclosure' }],
+        },
+      });
+      if (mode === 'expired') now = hold.expiresAt;
+      // Deleting a pending audit entry also resolves the hold without an explicit rejection.
+      if (mode === 'audit-deleted') {
+        await audit.record({
+          kind: 'held',
+          roomId,
+          ownerId: a.userId,
+          answerer: 'proxy',
+          holdId: hold.id,
+          findings: [],
+        });
+        await http().delete(`/audit/rooms/${roomId}/entries`).set(auth(a.token)).expect(204);
+      }
+      const reject = () =>
+        http().post(`/rooms/${roomId}/held/${hold.id}/reject`).set(auth(a.token));
+      if (mode === 'direct') {
+        const failure = vi
+          .spyOn(audit, 'record')
+          .mockRejectedValueOnce(new AuditWriteFailedError());
+        try {
+          await reject().expect(500);
+        } finally {
+          failure.mockRestore();
+        }
+        expect(
+          await prisma.heldMessage.findUniqueOrThrow({ where: { id: hold.id } }),
+        ).toMatchObject({ status: 'pending', text: hold.text, findings: hold.findings });
+      }
+      const responses = await Promise.all([reject(), reject()]);
+      expect(responses.map((r) => r.status).sort()).toEqual(
+        mode === 'direct' ? [204, 409] : [409, 409],
+      );
+      expect(await prisma.message.count({ where: { roomId } })).toBe(1); // setup message only
+      expect(await prisma.heldMessage.findUniqueOrThrow({ where: { id: hold.id } })).toMatchObject({
+        status: mode === 'expired' ? 'expired' : 'rejected',
+        text: null,
+        findings: null,
+      });
+      const entries = await prisma.agentAuditEntry.findMany({ where: { roomId } });
+      expect(entries).toHaveLength(mode === 'direct' ? 1 : 0);
+      if (mode === 'direct')
+        expect(entries[0]).toMatchObject({
+          kind: 'owner_rejected',
+          ownerId: a.userId,
+          answerer: 'proxy',
+          refs: { holdId: hold.id },
+          snapshot: null,
+        });
+    },
+  );
+
   it('shows the owner a read entry by reference, and marks deleted messages (A-01)', async () => {
     const { a, roomId, messageId } = await setup();
     await audit.record({
