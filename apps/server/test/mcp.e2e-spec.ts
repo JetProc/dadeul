@@ -176,6 +176,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         post: async () => {
           throw new AuditWriteFailedError();
         },
+        updateCard: async () => {
+          throw new AuditWriteFailedError();
+        },
       },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -227,7 +230,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   it('US2.4 unimplemented tools say so; invalid input is rejected before running', async () => {
     const client = await sdkClient(tokenA);
     const before = await snapshot();
-    for (const name of ROOM_TOOLS.filter((n) => n !== 'room.read' && n !== 'room.post')) {
+    const done = ['room.read', 'room.post', 'card.update'];
+    for (const name of ROOM_TOOLS.filter((n) => !done.includes(n))) {
       const res = await client.callTool({ name, arguments: argsFor(name, world.rooms.shared) });
       expect(res, name).toEqual({
         isError: true,
@@ -614,6 +618,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           isMember: async () => true,
           readRoom: async () => null,
           post: async () => null,
+          updateCard: async () => ({ ok: false, code: 'not_found' }),
         },
       );
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

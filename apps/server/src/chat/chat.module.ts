@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module.js';
+import { CardsController } from '../cards/cards.controller.js';
+import { CardsService } from '../cards/cards.service.js';
 import { CLOCK, systemClock } from '../common/clock.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { HeldMessagesController } from '../privacy/held-messages.controller.js';
@@ -8,7 +10,7 @@ import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputContextBuilder } from '../privacy/output-context.js';
 import { OutputGate } from '../privacy/output-gate.js';
 import { PrivacySettingsController } from '../privacy/privacy-settings.controller.js';
-import { PrivacySettingsService } from '../privacy/privacy-settings.service.js';
+import { CardLevelsChanged, PrivacySettingsService } from '../privacy/privacy-settings.service.js';
 import { RoomPolicyController } from '../privacy/room-policy.controller.js';
 import { ChatGateway } from './chat.gateway.js';
 import { MessagesService } from './messages.service.js';
@@ -24,6 +26,7 @@ import { RoomsService } from './rooms.service.js';
     HeldMessagesController,
     PrivacySettingsController,
     RoomPolicyController,
+    CardsController,
   ],
   providers: [
     PrivacySettingsService,
@@ -36,8 +39,10 @@ import { RoomsService } from './rooms.service.js';
     OutputGate,
     HeldMessagesService,
     HoldExpiry,
+    CardsService,
+    { provide: CardLevelsChanged, useExisting: CardsService },
     { provide: CLOCK, useValue: systemClock },
   ],
-  exports: [AgentRoomReader, MessagesService, RoomsService],
+  exports: [AgentRoomReader, MessagesService, RoomsService, CardsService],
 })
 export class ChatModule {}

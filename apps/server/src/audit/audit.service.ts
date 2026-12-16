@@ -35,11 +35,13 @@ export type AuditRecord = Base &
     | { kind: 'read'; messageIds: readonly string[] }
     | { kind: 'proxy_input'; messageIds: readonly string[]; cardVersion: string }
     | { kind: 'post'; messageId: string }
+    /** The agent stored a delegation card (spec 014); the card version, never its values. */
+    | { kind: 'card_update'; cardVersion: string }
     | { kind: 'redacted'; messageId: string; findings: readonly OutputFinding[] }
     | { kind: 'owner_rejected'; holdId: string }
     | { kind: 'held'; holdId: string; findings: readonly OutputFinding[] }
     /** A refused read (A-05, attempt only) or a post refused by conversation order (012). */
-    | { kind: 'denied'; action: 'read' | 'post'; rule?: string }
+    | { kind: 'denied'; action: 'read' | 'post' | 'card_update'; rule?: string }
   );
 
 export interface AuditRefs {
@@ -50,7 +52,7 @@ export interface AuditRefs {
 
 export interface AuditSnapshot {
   findings?: AuditFinding[];
-  action?: 'read' | 'post';
+  action?: 'read' | 'post' | 'card_update';
   rule?: string;
 }
 
@@ -290,6 +292,8 @@ function refsOf(entry: AuditRecord): AuditRefs {
     case 'post':
     case 'redacted':
       return { messageIds: [entry.messageId] };
+    case 'card_update':
+      return { cardVersion: entry.cardVersion };
     case 'owner_rejected':
     case 'held':
       return { holdId: entry.holdId };

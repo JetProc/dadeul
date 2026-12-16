@@ -101,6 +101,18 @@ export const CardUpdateInput = z.object({
 });
 export type CardUpdateInput = z.infer<typeof CardUpdateInput>;
 
+/**
+ * A stored card, by field name only (spec 014 contract). Values are never echoed: `public_fields`
+ * may be said in the room by the proxy, `private_fields` stay on the server.
+ */
+export const CardUpdateOutput = z.object({
+  room_id: RoomId,
+  valid_until: z.string().min(1),
+  public_fields: z.array(z.string()),
+  private_fields: z.array(z.string()),
+});
+export type CardUpdateOutput = z.infer<typeof CardUpdateOutput>;
+
 export const RequestListInput = z.object({
   room_id: RoomId.optional(),
   status: z.enum(['open', 'closed']).optional(),

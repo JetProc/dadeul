@@ -194,6 +194,8 @@ enum AgentAuditKind {
   held
   owner_rejected
   denied
+  /// The agent stored a delegation card with card.update (spec 014, 018 FR-002). Version only.
+  card_update
 }
 
 /// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).
