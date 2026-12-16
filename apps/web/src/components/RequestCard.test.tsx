@@ -187,3 +187,32 @@ describe('RequestCard AI proxy vote (spec 024)', () => {
     expect(await screen.findByRole('button', { name: '직접 투표' })).toBeEnabled();
   });
 });
+
+describe('RequestCard vote and confirmation messages', () => {
+  it('US2.2 shows the confirmed time once when the vote card and confirmation card are both in the log', async () => {
+    const api = createMockRoomApi();
+    const created = await api.createRequest('r_classmates', input);
+    const first = created.candidates[0];
+    if (!first) throw new Error('no candidate');
+    await api.confirmRequest(created.id, first.id);
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RoomApiProvider api={api}>
+          <RequestCard requestId={created.id} roomId="r_classmates" members={[]} card="vote" />
+          <RequestCard
+            requestId={created.id}
+            roomId="r_classmates"
+            members={[]}
+            card="confirmation"
+          />
+        </RoomApiProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('내 캘린더에 추가할까요?')).toBeInTheDocument();
+    expect(screen.getAllByText('내 캘린더에 추가할까요?')).toHaveLength(1);
+    expect(screen.getAllByRole('region')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: '투표' })).not.toBeInTheDocument();
+  });
+});

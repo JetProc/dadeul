@@ -363,7 +363,14 @@ function RoomView({
       case 'confirmation':
         return <ConfirmationCard message={message} />;
       case 'request-card':
-        return <RequestCard requestId={message.requestId} roomId={roomId} members={members} />;
+        return (
+          <RequestCard
+            requestId={message.requestId}
+            roomId={roomId}
+            members={members}
+            card={message.card}
+          />
+        );
     }
   };
 
