@@ -1,5 +1,6 @@
 import type { OutputFinding } from '@dadeul/privacy-guard';
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -64,8 +65,6 @@ export class AuditWriteFailedError extends Error {
   }
 }
 
-type Db = Pick<PrismaService, 'agentAuditEntry'> | Prisma.TransactionClient;
-
 /** The owner's record of what their agent and proxy saw and said (spec 018, constitution VII). */
 @Injectable()
 export class AuditService implements OnModuleInit, OnModuleDestroy {
@@ -77,10 +76,14 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
+  /** Purge once at start-up, then hourly (A-04). */
   onModuleInit(): void {
-    this.timer = setInterval(() => {
+    clearInterval(this.timer);
+    const purge = () => {
       this.purgeExpired().catch((error: unknown) => this.logFailure('audit.purge_failed', error));
-    }, PURGE_INTERVAL_MS);
+    };
+    purge();
+    this.timer = setInterval(purge, PURGE_INTERVAL_MS);
     this.timer.unref();
   }
 
@@ -90,11 +93,33 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Store one entry. Pass `tx` to write inside the caller's transaction, so the delivery and its
-   * record commit together. Throws `AuditWriteFailedError` on any failure.
+   * record commit together. Throws `AuditWriteFailedError` on any failure, including when the
+   * owner is no longer a member of the room (A-03: nothing is kept for rooms they left).
    */
   async record(entry: AuditRecord, tx?: Prisma.TransactionClient): Promise<string> {
-    const db: Db = tx ?? this.prisma;
+    if (tx) return this.recordIn(tx, entry);
     try {
+      return await this.prisma.$transaction((t) => this.recordIn(t, entry));
+    } catch (error) {
+      if (error instanceof AuditWriteFailedError) throw error;
+      this.logFailure('audit.record_failed', error, { kind: entry.kind });
+      throw new AuditWriteFailedError();
+    }
+  }
+
+  private async recordIn(db: Prisma.TransactionClient, entry: AuditRecord): Promise<string> {
+    try {
+      // FOR SHARE blocks a concurrent leave until this transaction ends, so an entry cannot be
+      // written after the leave has deleted the room's entries.
+      const member = await db.$queryRaw<unknown[]>`
+        SELECT 1 FROM room_members WHERE room_id = ${entry.roomId} AND user_id = ${entry.ownerId}
+        FOR SHARE`;
+      if (member.length === 0) {
+        this.logger.error(
+          JSON.stringify({ event: 'audit.record_failed', kind: entry.kind, reason: 'not_member' }),
+        );
+        throw new AuditWriteFailedError();
+      }
       const row = await db.agentAuditEntry.create({
         data: {
           roomId: entry.roomId,
@@ -118,15 +143,28 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
       );
       return row.id;
     } catch (error) {
+      if (error instanceof AuditWriteFailedError) throw error;
       this.logFailure('audit.record_failed', error, { kind: entry.kind });
       throw new AuditWriteFailedError();
     }
   }
 
+  /**
+   * 403 unless the caller is a member of the room. Unknown rooms get the same answer, like the
+   * rooms API, so room ids cannot be probed.
+   */
+  async assertMember(userId: string, roomId: string): Promise<void> {
+    const member = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+    });
+    if (!member) throw new ForbiddenException('Not a member of this room');
+  }
+
   /** The owner's entries in one room within the retention window, newest first. */
   async listForOwner(ownerId: string, roomId: string) {
+    await this.assertMember(ownerId, roomId);
     const rows = await this.prisma.agentAuditEntry.findMany({
-      where: { ownerId, roomId, createdAt: { gte: this.cutoff() } },
+      where: { ownerId, roomId, createdAt: { gt: this.cutoff() } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     const messageIds = rows.flatMap((r) => (r.refs as AuditRefs).messageIds ?? []);
@@ -166,19 +204,34 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
     return count > 0;
   }
 
-  /** Delete all of the owner's entries in one room (US4.2, and on leaving the room, A-03). */
-  async deleteRoom(ownerId: string, roomId: string, tx?: Prisma.TransactionClient): Promise<void> {
-    const db: Db = tx ?? this.prisma;
-    await db.agentAuditEntry.deleteMany({ where: { ownerId, roomId } });
+  /** Owner's bulk delete for one room they are in (US4.2). */
+  async deleteRoom(ownerId: string, roomId: string): Promise<void> {
+    await this.assertMember(ownerId, roomId);
+    await this.prisma.agentAuditEntry.deleteMany({ where: { ownerId, roomId } });
+    this.logRoomDeleted(ownerId, roomId);
+  }
+
+  /**
+   * Delete inside the caller's transaction (leaving a room, A-03). The caller calls
+   * `logRoomDeleted` after the transaction commits.
+   */
+  async deleteRoomIn(tx: Prisma.TransactionClient, ownerId: string, roomId: string): Promise<void> {
+    await tx.agentAuditEntry.deleteMany({ where: { ownerId, roomId } });
+  }
+
+  logRoomDeleted(ownerId: string, roomId: string): void {
     this.logger.log(
       JSON.stringify({ event: 'audit.room_deleted', room_id: roomId, owner_id: ownerId }),
     );
   }
 
-  /** Delete entries older than the retention window (A-04). Returns how many were removed. */
+  /**
+   * Delete entries 30 days old or older (A-04), the same boundary the list uses. Returns how
+   * many were removed.
+   */
   async purgeExpired(): Promise<number> {
     const { count } = await this.prisma.agentAuditEntry.deleteMany({
-      where: { createdAt: { lt: this.cutoff() } },
+      where: { createdAt: { lte: this.cutoff() } },
     });
     return count;
   }

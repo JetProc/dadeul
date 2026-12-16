@@ -75,8 +75,9 @@ export class RoomsService {
     // Leaving deletes the owner's audit entries for this room at once (spec 018 A-03).
     await this.prisma.$transaction(async (tx) => {
       await tx.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
-      await this.audit.deleteRoom(userId, roomId, tx);
+      await this.audit.deleteRoomIn(tx, userId, roomId);
     });
+    this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
   }
 

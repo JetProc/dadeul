@@ -297,4 +297,61 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
     expect(logs.lines.join('\n')).not.toContain(missingRoom);
     expect(logs.lines.join('\n')).not.toContain(a.userId);
   });
+
+  it('refuses to record for someone who left the room (A-03)', async () => {
+    const { a, roomId, messageId } = await setup();
+    await http().post(`/rooms/${roomId}/leave`).set(auth(a.token)).expect(204);
+    await expect(
+      audit.record({ kind: 'post', roomId, ownerId: a.userId, answerer: 'agent', messageId }),
+    ).rejects.toBeInstanceOf(AuditWriteFailedError);
+    expect(await prisma.agentAuditEntry.count({ where: { roomId, ownerId: a.userId } })).toBe(0);
+  });
+
+  it('answers non-members and unknown rooms with the same 403 (FR-003)', async () => {
+    const { roomId } = await setup();
+    const outsider = await signIn(t);
+    for (const req of [
+      (id: string) => http().get(`/audit/rooms/${id}/entries`),
+      (id: string) => http().delete(`/audit/rooms/${id}/entries`),
+    ]) {
+      const foreign = await req(roomId).set(auth(outsider.token)).expect(403);
+      const unknown = await req('synthetic-no-such-room').set(auth(outsider.token)).expect(403);
+      expect(foreign.body).toEqual(unknown.body);
+    }
+  });
+
+  it('hides and purges entries exactly 30 days old, and purges at start-up (A-04)', async () => {
+    const { a, roomId, messageId } = await setup();
+    const start = new Date();
+    now = start;
+    const id = await audit.record({
+      kind: 'post',
+      roomId,
+      ownerId: a.userId,
+      answerer: 'agent',
+      messageId,
+    });
+    now = new Date(start.getTime() + AUDIT_RETENTION_DAYS * DAY_MS);
+    expect((await list(a.token, roomId)).body).toEqual([]);
+
+    audit.onModuleInit();
+    await vi.waitFor(async () => {
+      expect(await prisma.agentAuditEntry.count({ where: { id } })).toBe(0);
+    });
+  });
+
+  it('logs a room deletion only after the leave commits', async () => {
+    const { a, roomId } = await setup();
+    logs.lines = [];
+    await prisma
+      .$transaction(async (tx) => {
+        await audit.deleteRoomIn(tx, a.userId, roomId);
+        throw new Error('synthetic rollback');
+      })
+      .catch(() => undefined);
+    expect(logs.lines.join('\n')).not.toContain('audit.room_deleted');
+
+    await http().post(`/rooms/${roomId}/leave`).set(auth(a.token)).expect(204);
+    expect(logs.lines.join('\n')).toContain('audit.room_deleted');
+  });
 });
