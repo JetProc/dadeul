@@ -331,6 +331,7 @@ describe('US3 public, unexpired data only', () => {
     expect(JSON.stringify(result)).not.toContain('비밀 일정');
   });
 
+  // All 1,000 candidate computations can exceed Vitest's 5s default on CI.
   it('SC-002 never outputs hidden markers across 1,000 random cards', () => {
     let seed = 20261216;
     const rand = () => {
@@ -370,7 +371,7 @@ describe('US3 public, unexpired data only', () => {
       const out = JSON.stringify(run(members));
       for (const m of markers) expect(out).not.toContain(m);
     }
-  });
+  }, 15_000);
 
   it('US3.5 lets a public busy window override free time', () => {
     const result = run([
