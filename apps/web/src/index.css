@@ -34,6 +34,13 @@
    */
   --color-guard-chip: #2f7c57;
   --color-sub-chip: #686f7d;
+  /*
+   * Text-on-brand only, same hue and saturation as --color-brand (spec 009 FR-005).
+   * My bubble keeps --color-brand and uses a near-black brand text: #300c03 on #f2694a is 5.85:1.
+   * The list avatar lowers --color-brand-ink just enough: #bc472c on --color-brand-soft is 4.53:1.
+   */
+  --color-on-brand: #300c03;
+  --color-brand-ink-soft: #bc472c;
   /* Person avatar colors, assigned per room member. */
   --color-person-1: #8c7ae6;
   --color-person-2: #4c9aff;

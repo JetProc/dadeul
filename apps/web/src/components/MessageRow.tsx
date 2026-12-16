@@ -27,7 +27,7 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
 export function MyMessageRow({ message }: { message: TextMessage }) {
   return (
     <article aria-label="내 메시지" className="flex justify-end">
-      <p className={`${bubbleBase} rounded-[14px_4px_14px_14px] bg-brand text-white`}>
+      <p className={`${bubbleBase} rounded-[14px_4px_14px_14px] bg-brand text-on-brand`}>
         <MessageText text={message.text} />
       </p>
     </article>
