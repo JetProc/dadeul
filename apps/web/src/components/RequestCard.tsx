@@ -81,7 +81,7 @@ export function RequestCard({
       {confirmed ? (
         <>
           <p className="text-[13px]">{when.format(new Date(confirmed.start))}</p>
-          <CalendarApproval requestId={requestId} />
+          <CalendarApproval requestId={requestId} canRerequest={request.can_rerequest_approval} />
         </>
       ) : (
         <ul>
@@ -146,13 +146,20 @@ export function RequestCard({
 }
 
 /** The signed-in member's own calendar approval and, once approved, the ICS file (US2.3–2.5). */
-function CalendarApproval({ requestId }: { requestId: string }) {
+function CalendarApproval({
+  requestId,
+  canRerequest,
+}: {
+  requestId: string;
+  canRerequest: boolean;
+}) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
   const key = [...api.scope, 'approvals'];
   const { data } = useQuery({ queryKey: key, queryFn: () => api.listApprovals() });
   const mine = data?.find((a) => a.request_id === requestId && a.kind === 'calendar.add');
   const [error, setError] = useState<string | null>(null);
+  const [rerequesting, setRerequesting] = useState(false);
   if (!mine) return null;
   const decide = (approve: boolean) =>
     api.decideApproval(mine.id, approve).then(
@@ -173,6 +180,21 @@ function CalendarApproval({ requestId }: { requestId: string }) {
         );
       },
     );
+  const rerequest = () => {
+    if (rerequesting) return;
+    setRerequesting(true);
+    api.rerequestApproval(requestId).then(
+      (next) => {
+        setError(null);
+        setRerequesting(false);
+        queryClient.setQueryData<ApprovalView[]>(key, (list) => [next, ...(list ?? [])]);
+      },
+      () => {
+        setRerequesting(false);
+        setError('다시 요청하지 못했어요.');
+      },
+    );
+  };
   const download = () =>
     api.downloadIcs(requestId).then(
       (blob) => {
@@ -210,8 +232,18 @@ function CalendarApproval({ requestId }: { requestId: string }) {
           캘린더 파일(ICS) 받기
         </button>
       ) : (
-        <p className="text-sub">
+        <p className="flex flex-wrap items-center gap-2 text-sub">
           {mine.status === 'rejected' ? '캘린더 추가를 거절했어요' : '승인 요청이 만료됐어요'}
+          {mine.status === 'expired' && canRerequest ? (
+            <button
+              type="button"
+              disabled={rerequesting}
+              onClick={rerequest}
+              className="min-h-9 rounded-lg border border-line px-2.5 font-semibold text-ink disabled:opacity-60"
+            >
+              다시 요청
+            </button>
+          ) : null}
         </p>
       )}
       {error ? <p role="alert">{error}</p> : null}

@@ -26,6 +26,8 @@ import { type CandidateCard, CandidateRequestError, computeCandidates } from './
 
 /** Approval lifetime (spec 012 D-22). */
 export const APPROVAL_TTL_MS = 60 * 60 * 1000;
+/** Re-requests of an expired calendar approval per member per request (S-08). */
+export const MAX_APPROVAL_REREQUESTS = 3;
 /** Requests, candidates and votes go 30 days after confirming or cancelling (S-07). */
 export const CLOSED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
@@ -149,6 +151,10 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       voters: request.votes.filter((v) => v.candidateId === c.id).map((v) => v.userId),
     }));
     const mine = request.votes.find((v) => v.userId === userId);
+    const rerequest =
+      request.status === 'confirmed'
+        ? await this.rerequestCheck(this.prisma, userId, requestId, this.clock.now())
+        : 'not_confirmed';
     // Same rule as the confirm and cancel permission checks (S-01, FR-008).
     const mayClose = request.requesterId === userId || request.room.ownerId === userId;
     return {
@@ -168,6 +174,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       ...(request.confirmedId ? { confirmed_candidate_id: request.confirmedId } : {}),
       can_confirm: request.status === 'voting' && mayClose,
       can_cancel: (request.status === 'open' || request.status === 'voting') && mayClose,
+      can_rerequest_approval: rerequest === 'ok',
       ...(mine ? { my_vote: mine.candidateId } : {}),
       created_at: request.createdAt.toISOString(),
     };
@@ -250,6 +257,53 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     });
     this.event(request.roomId, requestId, 'cancelled');
     return this.view(userId, requestId);
+  }
+
+  /**
+   * The member asks again after their own calendar approval expired (S-08). A new row with a fresh
+   * TTL; expired rows stay as the record. At most MAX_APPROVAL_REREQUESTS per member per request.
+   */
+  async rerequestApproval(userId: string, requestId: string): Promise<ApprovalView> {
+    const request = await this.memberRequest(userId, requestId);
+    const now = this.clock.now();
+    const created = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, request.roomId);
+      const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
+      if (current.status !== 'confirmed') throw new ConflictException('not_confirmed');
+      const check = await this.rerequestCheck(tx, userId, requestId, now);
+      if (check !== 'ok') throw new ConflictException(check);
+      return tx.approval.create({
+        data: {
+          ownerId: userId,
+          roomId: request.roomId,
+          kind: 'calendar.add',
+          summary: `${current.title} 캘린더에 추가`,
+          requestId,
+          expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
+        },
+      });
+    });
+    await this.expireApprovals();
+    this.event(request.roomId, requestId, 'confirmed');
+    return toApprovalView(created);
+  }
+
+  /** Whether the member's own calendar approvals for a request allow a re-request (S-08). */
+  private async rerequestCheck(
+    db: Db,
+    userId: string,
+    requestId: string,
+    now: Date,
+  ): Promise<'ok' | 'not_expired' | 'limit'> {
+    const rows = await db.approval.findMany({
+      where: { ownerId: userId, requestId, kind: 'calendar.add' },
+      select: { status: true, expiresAt: true },
+    });
+    const expired = (r: (typeof rows)[number]) =>
+      r.status === 'expired' || (r.status === 'pending' && r.expiresAt <= now);
+    if (rows.length === 0 || !rows.every(expired)) return 'not_expired';
+    if (rows.length > MAX_APPROVAL_REREQUESTS) return 'limit';
+    return 'ok';
   }
 
   /** The caller's own approvals, newest first. Expired ones are marked as such on read. */

@@ -67,6 +67,13 @@ export class SchedulingController {
       .send(body);
   }
 
+  /** Ask again after the caller's own calendar approval expired (017 S-08). */
+  @Post('requests/:id/approval')
+  @HttpCode(201)
+  rerequestApproval(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
+    return this.scheduling.rerequestApproval(auth.userId, id);
+  }
+
   @Get('approvals')
   approvals(@CurrentUser() auth: AuthUser) {
     return this.scheduling.approvals(auth.userId);

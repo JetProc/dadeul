@@ -59,6 +59,8 @@ export interface RoomApi {
   confirmRequest(requestId: string, candidateId: string): Promise<RequestView>;
   /** Requester or room owner only, while the request is still open or voting. */
   cancelRequest(requestId: string): Promise<RequestView>;
+  /** Ask again after the caller's own calendar approval expired (017 S-08). */
+  rerequestApproval(requestId: string): Promise<ApprovalView>;
   /** The signed-in user's own approvals (012). */
   listApprovals(): Promise<ApprovalView[]>;
   decideApproval(approvalId: string, approve: boolean): Promise<ApprovalView>;

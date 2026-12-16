@@ -58,6 +58,8 @@ export const RequestView = z.object({
   can_confirm: z.boolean(),
   /** Requester or room owner while open or voting; same rule as the cancel endpoint (FR-008). */
   can_cancel: z.boolean(),
+  /** The viewer's own calendar approval expired and may be asked again (017 S-08). */
+  can_rerequest_approval: z.boolean(),
   my_vote: z.string().optional(),
   created_at: z.string(),
 });

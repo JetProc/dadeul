@@ -250,6 +250,10 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
       call(() =>
         apiFetch<RequestView>(`/requests/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
       ),
+    rerequestApproval: (id) =>
+      call(() =>
+        apiFetch<ApprovalView>(`/requests/${encodeURIComponent(id)}/approval`, { method: 'POST' }),
+      ),
     listApprovals: () => call(() => apiFetch<ApprovalView[]>('/approvals')),
     decideApproval: (id, approve) =>
       call(() =>
