@@ -2,11 +2,11 @@
 
 **Input**: `/specs/012-approval-conversation-order/`의 spec.md와 plan.md
 
-**상태** — 결정 완료(2026-12-16). D-22의 결정 후 보관 기간만 미결정이다.
+**상태** — 결정 완료(2026-12-16).
 
 ## Phase 1 — 준비
 
-- [x] T001 D-21~D-31(D-22 결정 후 보관 기간 제외)과 plan.md의 `consumed` 상태 추가 여부를 spec.md `## Clarifications`에 기록한다.
+- [x] T001 D-21~D-31과 plan.md의 `consumed` 상태 추가 여부를 spec.md `## Clarifications`에 기록한다.
 
 ## Phase 2 — 공통 선행 작업
 
