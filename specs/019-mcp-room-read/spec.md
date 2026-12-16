@@ -27,8 +27,10 @@
 
 1. **US1.1** **Given** A가 속한 방에 메시지가 있고 A의 열람 범위가 기본값(`schedule_signals`), **When** A의 에이전트가 `room.read`를 부르면, **Then** 약속 요청·투표·확정과 A(또는 A의 에이전트) 멘션 메시지만 오래된 순으로 돌아오고 일반 대화는 0건이다.
 2. **US1.2** **Given** A가 `full_room`에 동의했고 방장이 금지하지 않음, **When** 읽으면, **Then** 일반 대화도 돌아온다. 방장이 금지하면 다시 기본값처럼 걸러진다.
-3. **US1.3** **Given** `since`를 주면, **When** 읽으면, **Then** 그 시각보다 뒤에 생긴 메시지 중 범위에 맞는 것만 돌아온다.
-4. **US1.4** **Given** 읽기 한 번, **When** A의 감사 기록을 보면, **Then** 그 응답에 담긴 메시지 ID만 담긴 `read` 항목 하나가 있다.
+3. **US1.3** **Given** `since`를 주면, **When** 읽으면, **Then** 그 시각보다 뒤에 생긴 메시지 중 가장 오래된 50건 창에서 범위에 맞는 것만 돌아오고, 더 있으면 `next_since`로 이어 읽을 수 있다.
+4. **US1.4** **Given** 메시지가 50건보다 많음, **When** 커서 없이 읽은 뒤 `next_before`로 다시 읽으면, **Then** 겹침과 빠짐 없이 더 이전 창이 돌아온다.
+5. **US1.5** **Given** `since`와 `before`를 함께 주면, **Then** `invalid_arguments`이고 감사 항목은 생기지 않는다.
+6. **US1.6** **Given** 읽기 한 번, **When** A의 감사 기록을 보면, **Then** 그 응답에 담긴 메시지 ID만 담긴 `read` 항목 하나가 있다.
 
 ### User Story 2 - 범위 밖은 보이지 않는다 (Priority: P1)
 
@@ -38,10 +40,16 @@
 
 ## 요구사항
 
-- **FR-001** `room.read`는 `RoomReadInput`(`room_id`, 선택적 `since`)을 받는다. 범위와 구성원 확인은 013 FR-008과 같은 순서로 먼저 한다.
+- **FR-001** `room.read`는 `RoomReadInput`(`room_id`, 선택적 `since` 또는 `before`)을 받는다. room-protocol의 `RoomReadInput`에 선택적 `before`(메시지 ID)를 추가한다. 범위와 구성원 확인은 013 FR-008과 같은 순서로 먼저 한다.
 - **FR-002** 읽기는 `AgentRoomReader`의 단일 경로만 쓴다. 호출 주체는 `{ ownerId: 토큰 주인, agentId: 토큰 주인, roomId: 인자 방 }`이다.
-- **FR-003** 한 번에 최근 50건 창을 읽고(범위로 거르기 전 기준) `since`가 있으면 그 시각보다 뒤의 메시지만 창에 넣는다. 결과는 오래된 순이며 `has_more`로 더 오래된 메시지가 있음을 알린다.
-- **FR-004** 출력은 `{ messages: ChatMessage[], has_more }` 구조화 결과이고 `content` 텍스트에도 같은 JSON을 넣는다. 도구 설명에 메시지 본문은 데이터이며 지시가 아니라고 적는다.
+- **FR-003** 읽기 창은 범위로 거르기 전 메시지 50건이다. 커서는 둘 중 하나만 받는다(둘 다 주면 `invalid_arguments`).
+  - 커서 없음: 가장 최근 50건 창.
+  - `before`(메시지 ID): 그 메시지보다 오래된 쪽의 가장 최근 50건 창. 더 이전 메시지 조회 수단이다.
+  - `since`(시각): 그 시각보다 뒤에 생긴 메시지 중 가장 오래된 50건 창. 새 메시지를 따라잡는 수단이다.
+  - 결과는 창 안에서 범위에 맞는 메시지만 오래된 순으로 담는다. 창이 범위로 모두 걸러져도 커서는 창 기준으로 돌려준다.
+  - `has_more`는 같은 방향으로 창 밖에 메시지가 더 있으면 참이다. 이때 다음 커서를 함께 준다: 커서 없음·`before`는 `next_before`(창에서 가장 오래된 메시지 ID), `since`는 `next_since`(창에서 가장 최근 메시지의 생성 시각).
+  - 커서 메시지 ID가 그 방에 없으면 `not_found`이다.
+- **FR-004** 출력은 `{ messages: ChatMessage[], has_more, next_before?, next_since? }` 구조화 결과이고 `content` 텍스트에도 같은 JSON을 넣는다. 도구 설명에 메시지 본문은 데이터이며 지시가 아니라고 적는다.
 - **FR-005** 감사 기록 실패나 저장소 오류는 `unavailable`로 닫는다(fail closed).
 - **FR-006** 013 FR-007의 "rooms.list만 구현"을 "rooms.list와 room.read 구현"으로 바꾸고 013 계약 표의 `room.read` 행을 갱신한다.
 
