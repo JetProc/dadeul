@@ -44,6 +44,8 @@ export interface OutgoingMessage {
    * The caller checks it (spec 021 FR-001). Such posts are not counted for the cap.
    */
   replyToId?: string;
+  /** The scheduling request a request, vote or confirmation message belongs to (spec 017). */
+  requestId?: string;
 }
 
 /**
@@ -323,6 +325,7 @@ export class MessagesService {
       text,
       mentions: outgoing.mentions ?? [],
       replyToId: outgoing.replyToId ?? null,
+      requestId: outgoing.requestId ?? null,
     };
   }
 

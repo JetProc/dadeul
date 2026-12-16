@@ -40,6 +40,8 @@ export const ChatMessage = z.object({
   protection_labels: z.array(z.string().min(1)).optional(),
   /** Echo of the sender's `client_id`, so a client can match its optimistic message. */
   client_id: z.string().max(64).optional(),
+  /** For `request`, `vote` and `confirmation` messages: the scheduling request (spec 017). */
+  request_id: z.string().min(1).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 

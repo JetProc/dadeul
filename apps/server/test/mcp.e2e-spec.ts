@@ -179,6 +179,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         updateCard: async () => {
           throw new AuditWriteFailedError();
         },
+        listRequests: async () => [],
+        respondRequest: async () => false,
       },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -230,7 +232,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   it('US2.4 unimplemented tools say so; invalid input is rejected before running', async () => {
     const client = await sdkClient(tokenA);
     const before = await snapshot();
-    const done = ['room.read', 'room.post', 'card.update'];
+    const done = ['room.read', 'room.post', 'card.update', 'request.list'];
     for (const name of ROOM_TOOLS.filter((n) => !done.includes(n))) {
       const res = await client.callTool({ name, arguments: argsFor(name, world.rooms.shared) });
       expect(res, name).toEqual({
@@ -239,7 +241,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       });
     }
     const listAll = await client.callTool({ name: 'request.list', arguments: {} });
-    expect(listAll.isError).toBe(true);
+    // Spec 017 S-06: without a room it lists requests across the user's rooms.
+    expect(listAll.isError).toBeFalsy();
 
     const invalid = await http()
       .post('/mcp')
@@ -619,6 +622,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           readRoom: async () => null,
           post: async () => null,
           updateCard: async () => ({ ok: false, code: 'not_found' }),
+          listRequests: async () => [],
+          respondRequest: async () => false,
         },
       );
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

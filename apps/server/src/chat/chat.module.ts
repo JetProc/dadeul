@@ -14,6 +14,8 @@ import { CardLevelsChanged, PrivacySettingsService } from '../privacy/privacy-se
 import { RoomPolicyController } from '../privacy/room-policy.controller.js';
 import { PROXY_MODEL, proxyModelFromEnv } from '../proxy/proxy-model.js';
 import { ProxyRuntime } from '../proxy/proxy-runtime.js';
+import { SchedulingController } from '../scheduling/scheduling.controller.js';
+import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { ChatGateway } from './chat.gateway.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -29,6 +31,7 @@ import { RoomsService } from './rooms.service.js';
     PrivacySettingsController,
     RoomPolicyController,
     CardsController,
+    SchedulingController,
   ],
   providers: [
     PrivacySettingsService,
@@ -44,9 +47,10 @@ import { RoomsService } from './rooms.service.js';
     CardsService,
     ProxyRuntime,
     { provide: PROXY_MODEL, useFactory: () => proxyModelFromEnv() },
+    SchedulingService,
     { provide: CardLevelsChanged, useExisting: CardsService },
     { provide: CLOCK, useValue: systemClock },
   ],
-  exports: [AgentRoomReader, MessagesService, RoomsService, CardsService],
+  exports: [AgentRoomReader, MessagesService, RoomsService, CardsService, SchedulingService],
 })
 export class ChatModule {}

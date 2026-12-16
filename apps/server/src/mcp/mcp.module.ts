@@ -8,6 +8,7 @@ import { CLOCK, type Clock } from '../common/clock.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
+import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_READ_WINDOW, type RoomAccess } from './mcp-tools.js';
 import { RateLimiter } from './rate-limiter.js';
@@ -22,13 +23,21 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
   providers: [
     {
       provide: ROOM_ACCESS,
-      inject: [PrismaService, AuditService, AgentRoomReader, MessagesService, CardsService],
+      inject: [
+        PrismaService,
+        AuditService,
+        AgentRoomReader,
+        MessagesService,
+        CardsService,
+        SchedulingService,
+      ],
       useFactory: (
         prisma: PrismaService,
         audit: AuditService,
         reader: AgentRoomReader,
         messages: MessagesService,
         cards: CardsService,
+        scheduling: SchedulingService,
       ): RoomAccess => ({
         listRoomsAudited: (userId) =>
           prisma.$transaction(async (tx) => {
@@ -60,6 +69,12 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         },
         // The agent is mentioned by its owner's id in M1 (spec 019 FR-002).
         updateCard: (userId, input) => cards.update(userId, input),
+        listRequests: (userId, input) =>
+          scheduling.listForAgent(userId, {
+            ...(input.room_id ? { roomId: input.room_id } : {}),
+            ...(input.status ? { status: input.status } : {}),
+          }),
+        respondRequest: (userId, input) => scheduling.respond(userId, input.id, input.answer),
         readRoom: (userId, roomId, cursor) =>
           reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
             limit: ROOM_READ_WINDOW,

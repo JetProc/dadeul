@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@dadeul/room-protocol';
+import type { ChatMessage, RoomEvent } from '@dadeul/room-protocol';
 import { ChatEvent } from '@dadeul/room-protocol';
 import { Injectable } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
@@ -42,6 +42,11 @@ export class RealtimeService {
       if (initial.userId === userId) initial.left.add(roomId);
     }
     this.server?.in(userRoom(userId)).socketsLeave(chatRoom(roomId));
+  }
+
+  /** A room event with ids and status only (spec 017 FR-006). */
+  emitEvent(roomId: string, event: RoomEvent): void {
+    this.server?.to(chatRoom(roomId)).emit(event.type, event);
   }
 
   broadcast(message: ChatMessage): void {

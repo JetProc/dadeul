@@ -100,6 +100,8 @@ model Room {
   cards             DelegationCard[]
   auditEntries      AgentAuditEntry[]
   heldMessages      HeldMessage[]
+  requests          SchedulingRequest[]
+  approvals         Approval[]
 
   @@map("rooms")
 }
@@ -160,6 +162,8 @@ model Message {
   /// Same-room message an agent answered because it mentioned the agent's owner (spec 021 FR-001).
   /// Set only for such mention replies, which the conversation-order cap does not count.
   replyToId  String?           @map("reply_to_id")
+  /// The scheduling request a request, vote or confirmation message belongs to (spec 017).
+  requestId  String?           @map("request_id")
   createdAt  DateTime          @default(now()) @map("created_at")
   room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -334,4 +338,107 @@ model HeldMessage {
   @@index([ownerId, roomId, status])
   @@index([status, expiresAt])
   @@map("held_messages")
+}
+
+/// Scheduling request state (spec 017 FR-001): open → voting → confirmed | cancelled.
+enum RequestStatus {
+  open
+  voting
+  confirmed
+  cancelled
+}
+
+/// A planning request in a room (spec 017). Deleted with the room, or 30 days after it is
+/// confirmed or cancelled (S-07).
+model SchedulingRequest {
+  id              String             @id @default(cuid())
+  roomId          String             @map("room_id")
+  requesterId     String             @map("requester_id")
+  title           String
+  dateFrom        String             @map("date_from")
+  dateTo          String             @map("date_to")
+  durationMinutes Int                @map("duration_minutes")
+  windowStart     String?            @map("window_start")
+  windowEnd       String?            @map("window_end")
+  timeZone        String             @map("time_zone")
+  status          RequestStatus      @default(open)
+  confirmedId     String?            @map("confirmed_id")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  closedAt        DateTime?          @map("closed_at")
+  room            Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  candidates      RequestCandidate[]
+  votes           RequestVote[]
+  responses       RequestResponse[]
+
+  @@index([roomId, createdAt])
+  @@index([closedAt])
+  @@map("scheduling_requests")
+}
+
+/// One of up to three candidate slots from spec 016, with member ids per status.
+model RequestCandidate {
+  id          String            @id @default(cuid())
+  requestId   String            @map("request_id")
+  rank        Int
+  start       String
+  end         String
+  free        String[]
+  tentative   String[]
+  unavailable String[]
+  unknown     String[]
+  request     SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, rank])
+  @@map("request_candidates")
+}
+
+/// A member's own vote, one per request (spec 017 US2.1).
+model RequestVote {
+  requestId   String            @map("request_id")
+  userId      String            @map("user_id")
+  candidateId String            @map("candidate_id")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  request     SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@map("request_votes")
+}
+
+/// An agent's opinion on a request via request.respond (spec 017 S-05). Not used for candidates.
+model RequestResponse {
+  requestId String            @map("request_id")
+  userId    String            @map("user_id")
+  answer    Json
+  createdAt DateTime          @default(now()) @map("created_at")
+  request   SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@map("request_responses")
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+  expired
+  consumed
+}
+
+/// An external action waiting for its owner's explicit approval (spec 012 FR-001). Expires an
+/// hour after creation; finished records are kept at most 30 days (D-22).
+model Approval {
+  id        String         @id @default(cuid())
+  ownerId   String         @map("owner_id")
+  roomId    String         @map("room_id")
+  kind      String
+  summary   String
+  requestId String?        @map("request_id")
+  status    ApprovalStatus @default(pending)
+  createdAt DateTime       @default(now()) @map("created_at")
+  expiresAt DateTime       @map("expires_at")
+  decidedAt DateTime?      @map("decided_at")
+  room      Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, status])
+  @@map("approvals")
 }
