@@ -46,6 +46,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # Empty = the server's default model (spec 015 FR-006).
       OPENAI_MODEL: ${OPENAI_MODEL:-}
+      # AI connection allow list (spec 022). Empty = built-in default (Claude only).
+      AGENT_PROVIDERS: ${AGENT_PROVIDERS:-}
       # Never on staging. The server also ignores it when NODE_ENV=production.
       DEV_AUTH: "0"
       NODE_OPTIONS: --max-old-space-size=256
