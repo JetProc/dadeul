@@ -726,7 +726,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       const migrations = readdirSync(dir)
         .filter((name) => /^\d+_/.test(name))
         .sort();
-      const target = '20261222000000_ai_connection_policy';
+      const target = '20261220000300_ai_connection_policy';
       /** Split a migration into statements, keeping `DO $$ ... $$` blocks whole. */
       function statements(sql: string): string[] {
         const out: string[] = [];
