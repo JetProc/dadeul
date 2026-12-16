@@ -22,15 +22,21 @@ const when = new Intl.DateTimeFormat('ko-KR', {
  * A live vote or confirmation card for a scheduling request (spec 017 FR-007). Computed
  * availability shows only what members share (S-03); votes are shown with names. Only the
  * requester or room owner sees the confirm buttons (S-01).
+ *
+ * The room log holds both the `vote` message and, after confirming, the `confirmation` message
+ * for the same request (US1.2, US2.2). Only the confirmation card shows the confirmed time and
+ * the calendar approval; the vote card stays the vote record, so the result is not shown twice.
  */
 export function RequestCard({
   requestId,
   roomId,
   members,
+  card = 'confirmation',
 }: {
   requestId: string;
   roomId: string;
   members: Member[];
+  card?: 'vote' | 'confirmation';
 }) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
@@ -64,7 +70,10 @@ export function RequestCard({
   if (!request) return <p className="text-center text-[11px] text-sub">약속 카드를 불러오는 중</p>;
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? '나간 구성원';
   const titleId = `${requestId}-title`;
-  const confirmed = request.candidates.find((c) => c.id === request.confirmed_candidate_id);
+  const confirmed =
+    card === 'confirmation'
+      ? request.candidates.find((c) => c.id === request.confirmed_candidate_id)
+      : undefined;
 
   return (
     <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-3">
