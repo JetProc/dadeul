@@ -6,7 +6,7 @@
 
 ## Phase 1 — 준비
 
-- [ ] T001 D-01~D-07 결정을 spec.md `## Clarifications`에 기록하고 미결정 표식을 제거한다.
+- [x] T001 D-01~D-07 결정을 spec.md `## Clarifications`에 기록하고 미결정 표식을 제거한다.
 
 ## Phase 2 — 공통 선행 작업
 
@@ -39,7 +39,7 @@
 
 ### 구현
 
-- [ ] T015 [US2] apps/server/src/privacy/agent-room-reader.ts — 구성원 확인 → 설정·정책 → history → `filterForScope`(T003 의존, D-05 결정 필요)
+- [ ] T015 [US2] apps/server/src/privacy/agent-room-reader.ts — 구성원 확인 → 설정·정책 → history → `filterForScope`(T003 의존, D-05 b)
 
 ## Phase 5 — User Story 3 전체 열람 동의와 알림 (P1)
 
@@ -53,14 +53,14 @@
 
 ### 구현
 
-- [ ] T021 [US3] apps/server/src/privacy/privacy-settings.service.ts — 설정 갱신과 시스템 메시지를 한 트랜잭션에서 저장 후 브로드캐스트(D-02, D-03 결정 필요)
+- [ ] T021 [US3] apps/server/src/privacy/privacy-settings.service.ts — 설정 갱신과 시스템 메시지를 한 트랜잭션에서 저장 후 브로드캐스트(D-02 a, D-03 a)
 
 ## Phase 6 — User Story 4 방장 금지 (P2)
 
 - [ ] T022 [P] [US4] US4.1 — apps/server/test/privacy-settings.e2e-spec.ts — 방장 금지 저장 후 모든 구성원 읽기에 즉시 반영
 - [ ] T023 [P] [US4] US4.2 — apps/server/test/privacy-settings.e2e-spec.ts — 비방장 변경 거부
 - [ ] T024 [P] [US4] US4.3 — apps/server/test/privacy-settings.e2e-spec.ts — 금지 해제 후 알림 없이 full_room이 유효해지는 경우 0건(D-04)
-- [ ] T025 [US4] apps/server/src/privacy/room-policy.controller.ts — 금지 변경 API(D-01, D-04 결정 필요)
+- [ ] T025 [US4] apps/server/src/privacy/room-policy.controller.ts — 금지 변경 API(D-01 a, D-04 a. 방장 퇴장 처리 결정 필요)
 
 ## Phase 7 — User Story 5 웹 설정 화면 (P2)
 
@@ -68,7 +68,7 @@
 - [ ] T027 [P] [US5] US5.2 — apps/web/src/pages/RoomPrivacySettingsPage.test.tsx — 동의 미확인 시 요청 0건, 확인 전 알림 안내 표시
 - [ ] T028 [P] [US5] US5.3 — apps/web/src/pages/RoomPrivacySettingsPage.test.tsx — 금지 시 full_room 비활성·사유 표시, 방장에게만 토글
 - [ ] T029 [P] [US5] US5.4 — apps/web/src/pages/RoomPrivacySettingsPage.test.tsx — 키보드만으로 전체 조작, 접근 가능한 이름
-- [ ] T030 [US5] apps/web/src/pages/RoomPrivacySettingsPage.tsx와 라우트(D-07 결정 필요)
+- [ ] T030 [US5] apps/web/src/pages/RoomPrivacySettingsPage.tsx와 라우트(D-07 a)
 
 ## Phase N — 마무리
 
