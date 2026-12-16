@@ -22,3 +22,6 @@ web-build/
 .DS_Store
 .idea/
 *.log
+
+# staging database dumps
+deploy/backups/

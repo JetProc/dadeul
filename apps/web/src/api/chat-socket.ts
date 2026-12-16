@@ -3,8 +3,20 @@ import { API_URL, getSessionToken } from './http';
 
 let socket: Socket | null = null;
 
+/**
+ * socket.io reads a URL path as a namespace, so a same-origin path prefix such as `/api` (the
+ * staging reverse proxy) becomes the transport `path` instead: `/api/socket.io`.
+ */
+export function socketTarget(apiUrl: string): { url: string | undefined; path?: string } {
+  if (apiUrl.startsWith('/'))
+    return { url: undefined, path: `${apiUrl.replace(/\/$/, '')}/socket.io` };
+  return { url: apiUrl };
+}
+
 function createSocket(autoConnect: boolean): Socket {
-  return io(API_URL, {
+  const { url, path } = socketTarget(API_URL);
+  return io(url, {
+    ...(path ? { path } : {}),
     autoConnect,
     transports: ['websocket'],
     withCredentials: true,
