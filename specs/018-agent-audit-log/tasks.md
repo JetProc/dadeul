@@ -50,6 +50,8 @@
 
 - [ ] T022 010 T014, 011 T022·T023, 012 T026, 005 T008·T011을 이 명세 작업과 연결한다.
 - [ ] T024 `AgentAuditKind`에 `card_update`를 추가하고 014 T015에서 `card.update` 성공(카드 버전 참조)과 거부(`denied`)를 기록한다.
+- [ ] T025 [US2] US2.5 — apps/server/test/audit.e2e-spec.ts에서 직접 거절 시 게시 0건, `owner_rejected` 1건, 거절 항목의 원문·탐지 결과 0건을 검증한다. 1시간 자동 만료와 015 P-06 자동 폐기는 주인 거절 0건인지 확인한다.
+- [ ] T026 [US2] FR-002a — T025 이후 `AgentAuditKind`에 `owner_rejected`를 추가하고 011에서 주인 거절로 대기 상태가 종료될 때만 기록한다. 만료 후 거절 요청이나 중복 요청으로 기록이 추가되지 않는지 검증한다.
 - [ ] T023 보안 검토 체크리스트, `pnpm lint`, `pnpm typecheck`, `pnpm test`.
 
 ## 의존성과 실행 순서
