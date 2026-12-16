@@ -84,6 +84,40 @@ describe('RequestCard', () => {
     expect(await screen.findByRole('button', { name: '승인' })).toBeInTheDocument();
   });
 
+  it('sends one re-request on a double click and shows no error', async () => {
+    let calls = 0;
+    let release: () => void = () => {};
+    await setup(
+      (base) => ({
+        getRequest: async (id) => ({
+          ...(await base.getRequest(id)),
+          can_rerequest_approval: calls === 0,
+        }),
+        listApprovals: async () =>
+          (await base.listApprovals()).map(
+            (a, i): ApprovalView => (calls === 0 && i === 0 ? { ...a, status: 'expired' } : a),
+          ),
+        rerequestApproval: async (id) => {
+          calls += 1;
+          await new Promise<void>((r) => {
+            release = r;
+          });
+          return base.rerequestApproval(id);
+        },
+      }),
+      true,
+    );
+    await screen.findByText('승인 요청이 만료됐어요');
+    const button = screen.getByRole('button', { name: '다시 요청' });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    release();
+    expect(await screen.findByRole('button', { name: '승인' })).toBeInTheDocument();
+    expect(calls).toBe(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('hides 다시 요청 when the server does not allow it', async () => {
     await setup(
       (base) => ({

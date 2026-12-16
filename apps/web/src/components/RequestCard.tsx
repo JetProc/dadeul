@@ -159,6 +159,7 @@ function CalendarApproval({
   const { data } = useQuery({ queryKey: key, queryFn: () => api.listApprovals() });
   const mine = data?.find((a) => a.request_id === requestId && a.kind === 'calendar.add');
   const [error, setError] = useState<string | null>(null);
+  const [rerequesting, setRerequesting] = useState(false);
   if (!mine) return null;
   const decide = (approve: boolean) =>
     api.decideApproval(mine.id, approve).then(
@@ -179,14 +180,21 @@ function CalendarApproval({
         );
       },
     );
-  const rerequest = () =>
+  const rerequest = () => {
+    if (rerequesting) return;
+    setRerequesting(true);
     api.rerequestApproval(requestId).then(
       (next) => {
         setError(null);
+        setRerequesting(false);
         queryClient.setQueryData<ApprovalView[]>(key, (list) => [next, ...(list ?? [])]);
       },
-      () => setError('다시 요청하지 못했어요.'),
+      () => {
+        setRerequesting(false);
+        setError('다시 요청하지 못했어요.');
+      },
     );
+  };
   const download = () =>
     api.downloadIcs(requestId).then(
       (blob) => {
@@ -229,8 +237,9 @@ function CalendarApproval({
           {mine.status === 'expired' && canRerequest ? (
             <button
               type="button"
+              disabled={rerequesting}
               onClick={rerequest}
-              className="min-h-9 rounded-lg border border-line px-2.5 font-semibold text-ink"
+              className="min-h-9 rounded-lg border border-line px-2.5 font-semibold text-ink disabled:opacity-60"
             >
               다시 요청
             </button>
