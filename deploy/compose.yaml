@@ -42,6 +42,8 @@ services:
       TRUST_PROXY_HOPS: "1"
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      # Proxy model key (spec 015 FR-006). Empty = no model calls, fixed fallback reply.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # Never on staging. The server also ignores it when NODE_ENV=production.
       DEV_AUTH: "0"
       NODE_OPTIONS: --max-old-space-size=256
@@ -60,7 +62,6 @@ services:
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
-      - "${HTTPS_PORT:-443}:443/udp"
     volumes:
       - caddy-data:/data
       - caddy-config:/config
