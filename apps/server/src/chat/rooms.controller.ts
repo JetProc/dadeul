@@ -17,6 +17,7 @@ import {
   Query,
   UseFilters,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
@@ -62,8 +63,17 @@ export class RoomsController {
 
   @Post(':roomId/leave')
   @HttpCode(204)
-  async leave(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string): Promise<void> {
-    await this.rooms.leave(auth.userId, roomId);
+  async leave(
+    @CurrentUser() auth: AuthUser,
+    @Param('roomId') roomId: string,
+    @Body(
+      new ZodValidationPipe(
+        z.strictObject({ successorId: z.string().min(1).optional() }).optional(),
+      ),
+    )
+    input?: { successorId?: string },
+  ): Promise<void> {
+    await this.rooms.leave(auth.userId, roomId, input?.successorId);
   }
 
   /** History over HTTP, same as the `message.history` socket event. */
