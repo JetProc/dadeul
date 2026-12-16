@@ -26,14 +26,13 @@ privacy-guard에 세 순수 모듈을 추가한다. (1) `approval.ts` — 승인
 
 ```ts
 // approval.ts
-type ApprovalStatus =
-  "pending" | "approved" | "rejected" | "expired" | "consumed";
+type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'consumed';
 type ApprovalActor =
-  | { kind: "owner_button"; userId: string }
-  | { kind: "agent" | "member" | "vote" | "standing_rule"; id: string };
+  | { kind: 'owner_button'; userId: string }
+  | { kind: 'agent' | 'member' | 'vote' | 'standing_rule'; id: string };
 function transitionApproval(
   a: Approval,
-  event: "approve" | "reject" | "consume",
+  event: 'approve' | 'reject' | 'consume',
   actor: ApprovalActor,
   now: Date,
 ):
@@ -41,17 +40,17 @@ function transitionApproval(
   | {
       ok: false;
       reason:
-        | "not_owner"
-        | "not_button"
-        | "expired"
-        | "not_pending"
-        | "not_approved"
-        | "action_mismatch";
+        | 'not_owner'
+        | 'not_button'
+        | 'expired'
+        | 'not_pending'
+        | 'not_approved'
+        | 'action_mismatch';
     };
 
 // conversation-order.ts
 interface OrderMessage {
-  authorKind: "human" | "proxy" | "agent" | "system";
+  authorKind: 'human' | 'proxy' | 'agent' | 'system';
   ownerId: string | null;
   mentions: readonly string[];
   at: string;
@@ -63,10 +62,10 @@ function evaluateConversationOrder(
   limits: OrderLimits,
   now: Date,
 ):
-  | { action: "allow" }
+  | { action: 'allow' }
   | {
-      action: "deny";
-      rule: "bot_streak" | "rate_limit" | "not_representative";
+      action: 'deny';
+      rule: 'bot_streak' | 'rate_limit' | 'not_representative';
       retryAfter?: string;
     };
 function pickRepresentative(
