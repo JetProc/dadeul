@@ -211,9 +211,11 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
 
   it('cancel and confirm racing leave exactly one outcome (room lock)', async () => {
     const roomId = await room();
+    await card(b, roomId, day(4));
     const created = await http().post(`/rooms/${roomId}/requests`).set(auth(a)).send(form());
     const id: string = created.body.id;
     const pick = (created.body.candidates as { id: string }[])[0];
+    expect(pick).toBeDefined();
     const [conf, canc] = await Promise.all([
       http().post(`/requests/${id}/confirm`).set(auth(a)).send({ candidate_id: pick?.id }),
       http().post(`/requests/${id}/cancel`).set(auth(a)),
