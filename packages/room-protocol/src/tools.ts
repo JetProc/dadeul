@@ -36,13 +36,18 @@ export type RoomsListOutput = z.infer<typeof RoomsListOutput>;
 export const RoomReadInput = z.object({
   room_id: RoomId,
   /**
-   * Catch up: the oldest window of messages created after this time. Use `next_since` from the
-   * previous result. Do not combine with `before`.
+   * Start catching up: the oldest window of messages created after this time. Continue with
+   * `after`. Use only one of `since`, `before` and `after`.
    */
   since: Timestamp.optional(),
   /**
+   * Keep catching up: the oldest window of messages after this message id. Use `next_after` from
+   * the previous result. Use only one of `since`, `before` and `after`.
+   */
+  after: z.string().min(1).max(64).optional(),
+  /**
    * Page back: the window of messages older than this message id. Use `next_before` from the
-   * previous result. Do not combine with `since`. Omit both for the most recent window.
+   * previous result. Use only one cursor; omit all for the most recent window.
    */
   before: z.string().min(1).max(64).optional(),
 });
@@ -58,8 +63,8 @@ export const RoomReadOutput = z.object({
   has_more: z.boolean(),
   /** Pass as `before` to read the older window. Present when paging back and `has_more`. */
   next_before: z.string().min(1).optional(),
-  /** Pass as `since` to keep catching up. Present when reading with `since` and `has_more`. */
-  next_since: z.string().min(1).optional(),
+  /** Pass as `after` to keep catching up. Present when reading with `since`/`after` and `has_more`. */
+  next_after: z.string().min(1).optional(),
 });
 export type RoomReadOutput = z.infer<typeof RoomReadOutput>;
 

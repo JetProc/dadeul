@@ -248,7 +248,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       messages: { id: string; text: string; kind: string; created_at: string }[];
       has_more: boolean;
       next_before?: string;
-      next_since?: string;
+      next_after?: string;
     };
     async function freshRoom(kinds: readonly string[], mentionAt = -1) {
       const prisma = t.app.get(PrismaService);
@@ -307,14 +307,14 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect(first.structuredContent?.messages).toHaveLength(50);
       expect(texts(first.structuredContent)?.[0]).toBe('m10');
       expect(first.structuredContent?.has_more).toBe(true);
-      expect(first.structuredContent?.next_since).toBeUndefined();
+      expect(first.structuredContent?.next_after).toBeUndefined();
       const older = await read({ room_id: roomId, before: first.structuredContent?.next_before });
       expect(texts(older.structuredContent)).toEqual(Array.from({ length: 10 }, (_, i) => `m${i}`));
       expect(older.structuredContent?.has_more).toBe(false);
       expect(older.structuredContent?.next_before).toBeUndefined();
     });
 
-    it('US1.3 catches up with since and next_since over the unfiltered window', async () => {
+    it('US1.3 catches up with since and next_after over the unfiltered window', async () => {
       const kinds = Array.from({ length: 60 }, (_, i) => (i % 2 ? 'request' : 'chat'));
       const roomId = await freshRoom(kinds);
       const res = await read({ room_id: roomId, since: '2026-12-01T00:00:04Z' });
@@ -322,10 +322,40 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect(texts(res.structuredContent)?.[0]).toBe('m5');
       expect(texts(res.structuredContent)?.at(-1)).toBe('m53');
       expect(res.structuredContent?.messages).toHaveLength(25);
-      expect(res.structuredContent?.next_since).toBe('2026-12-01T00:00:54.000Z');
-      const next = await read({ room_id: roomId, since: res.structuredContent?.next_since });
+      expect(res.structuredContent?.next_after).toBeDefined();
+      const next = await read({ room_id: roomId, after: res.structuredContent?.next_after });
       expect(texts(next.structuredContent)).toEqual(['m55', 'm57', 'm59']);
       expect(next.structuredContent?.has_more).toBe(false);
+    });
+
+    it('US1.3 loses no message created in the same millisecond across windows', async () => {
+      const prisma = t.app.get(PrismaService);
+      const res = await http()
+        .post('/rooms')
+        .set('Authorization', `Bearer ${world.a.token}`)
+        .send({ name: '같은 시각 방' })
+        .expect(201);
+      const roomId: string = res.body.id;
+      const at = new Date(Date.UTC(2026, 11, 2));
+      await prisma.message.createMany({
+        data: Array.from({ length: 55 }, (_, i) => ({
+          roomId,
+          kind: 'request' as const,
+          authorKind: 'human' as const,
+          userId: world.a.userId,
+          text: `s${i}`,
+          createdAt: at,
+        })),
+      });
+      const first = await read({ room_id: roomId, since: '2026-12-01T00:00:00Z' });
+      const second = await read({ room_id: roomId, after: first.structuredContent?.next_after });
+      const seen = [
+        ...(texts(first.structuredContent) ?? []),
+        ...(texts(second.structuredContent) ?? []),
+      ];
+      expect(seen).toHaveLength(55);
+      expect(new Set(seen).size).toBe(55);
+      expect(second.structuredContent?.has_more).toBe(false);
     });
 
     it('US1.6 rejects since with before, and a cursor from another room, without auditing', async () => {
