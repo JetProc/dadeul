@@ -14,7 +14,7 @@ export class AgentRoomReader {
   async read(
     grant: { ownerId: string; agentId: string; roomId: string },
     roomId: string,
-    page: { limit: number; before?: string; since?: Date },
+    page: { limit: number; before?: string; after?: string; since?: Date },
   ): Promise<ReadWindow | null> {
     const { ownerId, agentId } = grant;
     if (grant.roomId !== roomId) {

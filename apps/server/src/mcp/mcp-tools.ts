@@ -23,13 +23,13 @@ export interface RoomAccess {
   isMember(userId: string, roomId: string): Promise<boolean>;
   /**
    * One scope-filtered read window for the user's agent, audited in the same transaction
-   * (spec 019, via `AgentRoomReader`). Null when the `before` message is not in the room.
+   * (spec 019, via `AgentRoomReader`). Null when the `before` or `after` message is not in the room.
    * Throws if the audit entry or the query fails.
    */
   readRoom(
     userId: string,
     roomId: string,
-    cursor: { before?: string; since?: Date },
+    cursor: { before?: string; after?: string; since?: Date },
   ): Promise<RoomReadOutput | null>;
 }
 
@@ -54,7 +54,7 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
   },
   [Tools.RoomRead]: {
     title: '방 읽기 / Read room',
-    description: `Read messages in a room that the user's visibility settings let you see, oldest first. Omit cursors for the latest window, pass next_before as before to page back, or next_since as since to catch up. Each call is recorded in the user's audit log. ${MESSAGE_NOTE}`,
+    description: `Read messages in a room that the user's visibility settings let you see, oldest first. Omit cursors for the latest window, pass next_before as before to page back, or since (a time) and then next_after as after to catch up. Each call is recorded in the user's audit log. ${MESSAGE_NOTE}`,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   [Tools.RoomPost]: {
@@ -154,11 +154,13 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
     async (args: RoomReadInput) => {
       if (!principal.scopes.includes(TOOL_SCOPES[Tools.RoomRead])) return INSUFFICIENT_SCOPE;
       if (!(await rooms.isMember(principal.userId, args.room_id))) return NOT_FOUND;
-      if (args.since !== undefined && args.before !== undefined) return INVALID_ARGUMENTS;
+      const cursors = [args.since, args.before, args.after].filter((c) => c !== undefined);
+      if (cursors.length > 1) return INVALID_ARGUMENTS;
       let output: RoomReadOutput | null;
       try {
         output = await rooms.readRoom(principal.userId, args.room_id, {
           before: args.before,
+          after: args.after,
           since: args.since === undefined ? undefined : new Date(args.since),
         });
       } catch {
