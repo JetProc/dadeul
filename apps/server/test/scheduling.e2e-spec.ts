@@ -209,6 +209,29 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     await http().get(`/requests/${id}/ics`).set(auth(a)).expect(403);
   });
 
+  it('cancel and confirm racing leave exactly one outcome (room lock)', async () => {
+    const roomId = await room();
+    await card(b, roomId, day(4));
+    const created = await http().post(`/rooms/${roomId}/requests`).set(auth(a)).send(form());
+    const id: string = created.body.id;
+    const pick = (created.body.candidates as { id: string }[])[0];
+    expect(pick).toBeDefined();
+    const [conf, canc] = await Promise.all([
+      http().post(`/requests/${id}/confirm`).set(auth(a)).send({ candidate_id: pick?.id }),
+      http().post(`/requests/${id}/cancel`).set(auth(a)),
+    ]);
+    expect([conf.status, canc.status].sort()).toEqual([200, 409]);
+    const row = await t.app
+      .get(PrismaService)
+      .schedulingRequest.findUniqueOrThrow({ where: { id } });
+    expect(row.status).toBe(conf.status === 200 ? 'confirmed' : 'cancelled');
+    const approvals = await t.app.get(PrismaService).approval.count({ where: { requestId: id } });
+    expect(approvals > 0).toBe(row.status === 'confirmed');
+    // Plain members cannot cancel; a closed request cannot be cancelled again.
+    await http().post(`/requests/${id}/cancel`).set(auth(c)).expect(403);
+    await http().post(`/requests/${id}/cancel`).set(auth(a)).expect(409);
+  });
+
   it('US2.6 shows a member who hides time as private, with their own vote', async () => {
     const roomId = await room();
     await card(b, roomId, day(4));

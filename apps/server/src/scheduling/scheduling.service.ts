@@ -231,13 +231,21 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   /** The requester or room owner may cancel an unconfirmed request. */
   async cancel(userId: string, requestId: string): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: request.roomId } });
-    if (request.requesterId !== userId && room.ownerId !== userId) throw new ForbiddenException();
-    if (request.status !== 'open' && request.status !== 'voting')
-      throw new ConflictException('closed');
-    await this.prisma.schedulingRequest.update({
-      where: { id: requestId },
-      data: { status: 'cancelled', closedAt: this.clock.now() },
+    await this.prisma.$transaction(async (tx) => {
+      // Same room lock as confirm, so a cancel cannot overwrite a concurrent confirmation.
+      await lockRoom(tx, request.roomId);
+      const current = await tx.schedulingRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        include: { room: { select: { ownerId: true } } },
+      });
+      if (current.requesterId !== userId && current.room.ownerId !== userId)
+        throw new ForbiddenException();
+      if (current.status !== 'open' && current.status !== 'voting')
+        throw new ConflictException('closed');
+      await tx.schedulingRequest.update({
+        where: { id: requestId },
+        data: { status: 'cancelled', closedAt: this.clock.now() },
+      });
     });
     this.event(request.roomId, requestId, 'cancelled');
     return this.view(userId, requestId);
@@ -527,7 +535,8 @@ export function toIcs(e: {
       .toISOString()
       .replace(/[-:]/g, '')
       .replace(/\.\d{3}/, '');
-  const esc = (s: string) => s.replace(/[;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+  // RFC 5545 3.3.11: backslash first, then ; and , and every line break (CRLF, LF or lone CR).
+  const esc = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r\n|\r|\n/g, '\\n');
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',

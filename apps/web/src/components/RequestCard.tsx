@@ -131,6 +131,16 @@ export function RequestCard({
           })}
         </ul>
       )}
+      {request.can_confirm && (request.status === 'open' || request.status === 'voting') ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => act(() => api.cancelRequest(requestId))}
+          className="mt-2 min-h-9 px-2 text-[12px] text-sub disabled:opacity-60"
+        >
+          요청 취소
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -150,7 +160,18 @@ function CalendarApproval({ requestId }: { requestId: string }) {
         queryClient.setQueryData<ApprovalView[]>(key, (list) =>
           list?.map((a) => (a.id === next.id ? next : a)),
         ),
-      () => setError('처리하지 못했어요. 승인 요청은 1시간 뒤 만료돼요.'),
+      async () => {
+        // The server answers 409 for both expired and already decided; read the fresh state.
+        const list = await queryClient
+          .fetchQuery({ queryKey: key, queryFn: () => api.listApprovals(), staleTime: 0 })
+          .catch(() => undefined);
+        const fresh = list?.find((a) => a.id === mine.id);
+        setError(
+          fresh?.status === 'expired'
+            ? '승인 요청이 만료됐어요.'
+            : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        );
+      },
     );
   const download = () =>
     api.downloadIcs(requestId).then(

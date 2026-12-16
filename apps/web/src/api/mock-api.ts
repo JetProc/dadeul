@@ -225,6 +225,14 @@ export function createMockRoomApi(): MockRoomApi {
       return [...approvals.values()].map((a) => structuredClone(a));
     },
 
+    async cancelRequest(id) {
+      const r = findRequest(id);
+      r.status = 'cancelled';
+      r.can_confirm = false;
+      changed(r);
+      return structuredClone(r);
+    },
+
     async decideApproval(id, approve) {
       const a = approvals.get(id);
       if (a?.status !== 'pending' || !a) throw new Error('not pending');
