@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { ClientsService } from '../src/oauth/clients.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   authorizeQuery,
@@ -154,6 +155,48 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         )
         .expect(400);
       expect(other.headers.location).toBeUndefined();
+    });
+  });
+
+  describe('registration limits', () => {
+    it('removes unused dynamic registrations after an hour', async () => {
+      // Backdate rather than move a clock, so the purge cannot touch other specs' rows.
+      const kept = await registerAgent(t);
+      const clientId = await registerAgent(t);
+      const prisma = t.app.get(PrismaService);
+      await prisma.oAuthClient.update({
+        where: { clientId },
+        data: { createdAt: new Date(Date.now() - 61 * 60 * 1000) },
+      });
+      const real = await createTestApp();
+      try {
+        await real.app.get(ClientsService).purgeUnused();
+      } finally {
+        await real.app.close();
+        process.env.PUBLIC_BASE_URL = t.url;
+      }
+      expect(await prisma.oAuthClient.count({ where: { clientId } })).toBe(0);
+      expect(await prisma.oAuthClient.count({ where: { clientId: kept } })).toBe(1);
+    });
+
+    it('limits CIMD fetches per host', async () => {
+      const { challenge } = pkcePair();
+      const statuses: number[] = [];
+      for (let i = 0; i < 11; i++) {
+        const id = `${fx.base}/limit/${i}.json`;
+        fx.routes.set(`/limit/${i}.json`, {
+          body: JSON.stringify({
+            client_id: id,
+            client_name: 'x',
+            redirect_uris: [TEST_REDIRECT_URI],
+          }),
+        });
+        statuses.push(
+          (await http().get(`/oauth/authorize?${authorizeQuery(t, id, challenge)}`)).status,
+        );
+      }
+      expect(statuses.slice(0, 10).every((s) => s === 302)).toBe(true);
+      expect(statuses[10]).toBe(429);
     });
   });
 
@@ -407,9 +450,12 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       await callMcp(refreshed.body.access_token).expect(200);
     });
 
-    it('reconnecting the same client replaces the earlier connection', async () => {
+    it('reconnecting the same client replaces the earlier connection only once the code is exchanged', async () => {
       const a = await signIn(t, undefined, '가나');
       const first = await connectAgent(t, a.token);
+      // Approving alone leaves the existing connection working.
+      await decide(t, a.token, authorizeQuery(t, first.clientId, pkcePair().challenge), true);
+      await callMcp(first.access).expect(200);
       const second = await connectAgent(t, a.token, { clientId: first.clientId });
       await callMcp(first.access).expect(401);
       await callMcp(second.access).expect(200);

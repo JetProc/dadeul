@@ -12,6 +12,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
+import { configureHttp } from '../src/http-setup.js';
 import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
 
 /** True when a database is available; database-backed e2e specs are skipped otherwise. */
@@ -39,6 +40,7 @@ export async function createTestApp(
   if (options.cimd) builder = builder.overrideProvider(CIMD_FETCHER_OPTIONS).useValue(options.cimd);
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication();
+  configureHttp(app);
   await app.listen(0);
   const url = (await app.getUrl()).replace('[::1]', 'localhost').replace('127.0.0.1', 'localhost');
   // Issuer and MCP resource follow the test server's address.

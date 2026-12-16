@@ -43,8 +43,8 @@ export interface ClientMetadata {
   redirectUris: string[];
 }
 
-/** Loopback, private, link-local, CGNAT, multicast and other non-public ranges. */
-const blocked = new BlockList();
+/** IPv4 ranges that are not ordinary public unicast (RFC 6890 special-purpose and friends). */
+const blockedV4 = new BlockList();
 for (const [net, prefix] of [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
@@ -53,28 +53,43 @@ for (const [net, prefix] of [
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
   ['224.0.0.0', 3],
 ] as const)
-  blocked.addSubnet(net, prefix, 'ipv4');
+  blockedV4.addSubnet(net, prefix, 'ipv4');
+
+/**
+ * IPv6 is an allow list: only global unicast 2000::/3, minus ranges that are special-purpose or
+ * embed or tunnel to another address (Teredo 2001::/32, ORCHID and other 2001:0::/23 blocks,
+ * documentation 2001:db8::/32, 6to4 2002::/16, 3fff::/20). Everything else, including
+ * ::a.b.c.d, ::ffff:a.b.c.d, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, ULA and link-local, is
+ * outside 2000::/3 and so refused.
+ */
+const globalV6 = new BlockList();
+globalV6.addSubnet('2000::', 3, 'ipv6');
+const blockedV6 = new BlockList();
 for (const [net, prefix] of [
-  ['::', 127],
-  ['64:ff9b::', 96],
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['ff00::', 8],
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
 ] as const)
-  blocked.addSubnet(net, prefix, 'ipv6');
+  blockedV6.addSubnet(net, prefix, 'ipv6');
 
 export function isPublicAddress(address: string): boolean {
-  // IPv4-mapped IPv6 (::ffff:a.b.c.d) is judged by its IPv4 address.
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-  if (mapped?.[1]) return isPublicAddress(mapped[1]);
-  if (/^::ffff:/i.test(address)) return false;
   const family = isIP(address);
-  if (family === 0) return false;
-  return !blocked.check(address, family === 4 ? 'ipv4' : 'ipv6');
+  if (family === 4) return !blockedV4.check(address, 'ipv4');
+  if (family === 6) {
+    // Node's BlockList matches IPv4-mapped forms against IPv4 rules, so judge by the text first.
+    if (address.includes('.')) return false;
+    return globalV6.check(address, 'ipv6') && !blockedV6.check(address, 'ipv6');
+  }
+  return false;
 }
 
 /** Is `value` shaped like a CIMD client id: an HTTPS URL with a path? */

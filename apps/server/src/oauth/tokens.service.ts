@@ -47,8 +47,8 @@ export class TokensService {
   ) {}
 
   /**
-   * The owner approved the client: replace any earlier connection between the two (its tokens go
-   * with it) and issue a one-time code.
+   * The owner approved the client: issue a one-time code on a new, not yet active connection. An
+   * earlier connection to the same client keeps working until this code is exchanged.
    */
   async approve(input: {
     userId: string;
@@ -60,9 +60,6 @@ export class TokensService {
   }): Promise<string> {
     const code = randomSecret();
     await this.prisma.$transaction(async (tx) => {
-      await tx.agentGrant.deleteMany({
-        where: { userId: input.userId, clientId: input.clientRowId },
-      });
       await tx.agentGrant.create({
         data: {
           userId: input.userId,
@@ -114,6 +111,10 @@ export class TokensService {
       data: { consumedAt: this.clock.now() },
     });
     if (consumed.count !== 1) throw new TokenError('invalid_grant');
+    // The new connection replaces any earlier one between this user and client (spec edge case).
+    await this.prisma.agentGrant.deleteMany({
+      where: { userId: row.grant.userId, clientId: row.grant.clientId, id: { not: row.grantId } },
+    });
     return this.issue(row.grantId, row.grant.scopes as Scope[], row.resource, randomSecret(12));
   }
 
@@ -184,8 +185,9 @@ export class TokensService {
 
   /** The owner's connections, for the management screen. */
   listForUser(userId: string) {
+    // Connections whose code was never exchanged have no tokens and are not shown.
     return this.prisma.agentGrant.findMany({
-      where: { userId },
+      where: { userId, tokens: { some: {} } },
       include: { client: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -202,6 +204,10 @@ export class TokensService {
     const now = this.clock.now();
     await this.prisma.oAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
     await this.prisma.oAuthToken.deleteMany({ where: { expiresAt: { lte: now } } });
+    // Approvals whose code expired unused, and connections whose tokens all expired.
+    await this.prisma.agentGrant.deleteMany({
+      where: { codes: { none: {} }, tokens: { none: {} } },
+    });
   }
 
   private async issue(

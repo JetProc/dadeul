@@ -108,7 +108,28 @@ describe('CimdFetcher (US1.2)', () => {
       '0.0.0.0',
     ])
       expect(isPublicAddress(a), a).toBe(false);
-    for (const a of ['93.184.216.34', '2606:4700::1111']) expect(isPublicAddress(a), a).toBe(true);
+    for (const a of [
+      '192.88.99.1',
+      '192.0.2.1',
+      '198.51.100.7',
+      '203.0.113.9',
+      '2002:7f00:1::1',
+      '::127.0.0.1',
+      '::10.0.0.1',
+      '64:ff9b::7f00:1',
+      '64:ff9b:1::a00:1',
+      '2001::1',
+      '2001:db8::1',
+      '100::1',
+      '::',
+      'fc00::1',
+      'ff02::1',
+      '3fff::1',
+      'not-an-ip',
+    ])
+      expect(isPublicAddress(a), a).toBe(false);
+    for (const a of ['93.184.216.34', '2606:4700::1111', '2001:4860:4860::8888'])
+      expect(isPublicAddress(a), a).toBe(true);
     expect(isCimdClientId('https://agent.example/client.json')).toBe(true);
     expect(isCimdClientId('https://agent.example')).toBe(false);
     expect(isCimdClientId('dcr_abc')).toBe(false);

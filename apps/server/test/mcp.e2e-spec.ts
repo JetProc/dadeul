@@ -269,7 +269,51 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .set('Authorization', `Bearer ${readOnly.access}`)
         .send(rpc('tools/call', { name: 'rooms.list', arguments: {} }))
         .expect(200);
+      // A JSON-RPC batch must not slip past the scope check (2025-11-25 has no batching).
+      const batch = await http()
+        .post('/mcp')
+        .set(MCP_HEADERS)
+        .set('Authorization', `Bearer ${readOnly.access}`)
+        .send([
+          rpc('tools/call', {
+            name: 'room.post',
+            arguments: { room_id: world.rooms.shared, text: 'x' },
+          }),
+        ])
+        .expect(400);
+      expect(batch.body.error.code).toBe(-32600);
       tokenB = (await connectAgent(t, world.b.token)).access;
+    });
+
+    it('checks the scope inside every tool handler as well', async () => {
+      const { createAgentMcpServer } = await import('../src/mcp/mcp-tools.js');
+      const { InMemoryTransport } = await import('@modelcontextprotocol/server');
+      const server = createAgentMcpServer(
+        {
+          userId: world.a.userId,
+          grantId: 'g',
+          clientRowId: 'c',
+          scopes: ['rooms:read'],
+          resource: '',
+        },
+        { listRooms: async () => [], isMember: async () => true },
+        { recordToolResult: async () => {} },
+      );
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverSide);
+      const client = new Client({ name: 'scope-check', version: '0.0.0' });
+      await client.connect(clientSide);
+      const post = await client.callTool({
+        name: 'room.post',
+        arguments: { room_id: world.rooms.shared, text: 'x' },
+      });
+      expect(post).toEqual({
+        isError: true,
+        content: [{ type: 'text', text: 'insufficient_scope' }],
+      });
+      const list = await client.callTool({ name: 'rooms.list', arguments: {} });
+      expect(list.isError).toBeFalsy();
+      await client.close();
     });
 
     it('US4.4 limits calls per token for a while', async () => {

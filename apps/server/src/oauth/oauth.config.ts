@@ -5,12 +5,18 @@ export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** Authorization codes are single-use and short-lived. */
 export const CODE_TTL_SECONDS = 60;
-/** A dynamically registered client with no connection is removed after this long (D2, D5). */
-export const UNUSED_DCR_CLIENT_TTL_SECONDS = REFRESH_TOKEN_TTL_SECONDS;
+/**
+ * A dynamically registered client nobody has connected is removed after this long (D2). Short, so
+ * that a burst of registrations cannot hold the global cap for long.
+ */
+export const UNUSED_DCR_CLIENT_TTL_SECONDS = 60 * 60;
 /** Cached CIMD documents are fetched again after this long. */
 export const CIMD_CACHE_SECONDS = 60 * 60;
 /** Dynamic registrations allowed per remote address per hour (D2). */
 export const DCR_PER_ADDRESS_PER_HOUR = 10;
+/** CIMD document fetches allowed per document host, and in total, per minute. */
+export const CIMD_FETCHES_PER_HOST_PER_MINUTE = 10;
+export const CIMD_FETCHES_PER_MINUTE = 60;
 /** Upper bound on registered clients that have never been connected (D2). */
 export const MAX_UNUSED_DCR_CLIENTS = 1000;
 

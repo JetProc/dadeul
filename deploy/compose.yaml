@@ -36,6 +36,10 @@ services:
       PORT: "3000"
       DATABASE_URL: postgresql://dadeul:${POSTGRES_PASSWORD}@postgres:5432/dadeul
       WEB_ORIGINS: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in deploy/.env}
+      # Issuer and MCP resource of the agent OAuth server (spec 013).
+      PUBLIC_BASE_URL: ${PUBLIC_ORIGIN}
+      # Caddy is the one proxy in front: trust its X-Forwarded-For for per-address limits.
+      TRUST_PROXY_HOPS: "1"
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       # Never on staging. The server also ignores it when NODE_ENV=production.

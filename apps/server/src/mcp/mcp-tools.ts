@@ -5,6 +5,7 @@ import {
   ToolName as Tools,
 } from '@dadeul/room-protocol';
 import { type CallToolResult, McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
+import { TOOL_SCOPES } from '../oauth/scopes.js';
 import type { AgentPrincipal } from '../oauth/tokens.service.js';
 import type { AgentAuditLog } from './agent-audit.js';
 
@@ -71,6 +72,7 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
 /** Fixed error results. They never contain input values or room names. */
 export const NOT_FOUND = errorResult('not_found');
 export const NOT_IMPLEMENTED = errorResult('not_implemented');
+export const INSUFFICIENT_SCOPE = errorResult('insufficient_scope');
 
 function errorResult(code: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: code }] };
@@ -106,6 +108,7 @@ export function createAgentMcpServer(
       outputSchema: RoomsListOutput,
     },
     async () => {
+      if (!principal.scopes.includes(TOOL_SCOPES[Tools.RoomsList])) return INSUFFICIENT_SCOPE;
       const list = await rooms.listRooms(principal.userId);
       const output: RoomsListOutput = {
         rooms: list.map((r) => ({ room_id: r.id, name: r.name })),
@@ -129,6 +132,8 @@ export function createAgentMcpServer(
       name,
       { ...TOOL_INFO[name], inputSchema: ToolInputSchemas[name] },
       async (args: Record<string, unknown>) => {
+        // The HTTP layer already answers 403; this keeps every path behind the same check.
+        if (!principal.scopes.includes(TOOL_SCOPES[name])) return INSUFFICIENT_SCOPE;
         // No planning requests exist yet, so no request id can be in scope.
         if (name === Tools.RequestRespond) return NOT_FOUND;
         const roomId = roomOf(name, args);

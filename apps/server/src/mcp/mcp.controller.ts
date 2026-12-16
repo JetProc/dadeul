@@ -73,6 +73,15 @@ export class McpController {
     }
 
     const body: unknown = req.body;
+    // 2025-11-25 has no JSON-RPC batching; refusing arrays also keeps the scope check below whole.
+    if (Array.isArray(body)) {
+      res.status(400).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Batch requests are not supported' },
+      });
+      return;
+    }
     if (req.method === 'POST') {
       const needed = requiredScope(body);
       if (needed && !principal.scopes.includes(needed)) {
