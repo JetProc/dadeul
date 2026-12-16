@@ -68,7 +68,7 @@
 ### 기능 요구사항
 
 - **FR-001**: 에이전트·대리인에게 방 데이터를 전달하는 모든 서버 경로와 봇 게시 경로는 같은 서비스로 감사 항목을 남긴다(US1, US2).
-- **FR-002**: 감사 항목은 주인, 방, 종류(read·proxy_input·post·redacted·held·denied·card_update·owner_rejected), 답변자, 시각, 내용 참조(메시지 ID, 카드 버전)를 가진다. 원문 사본은 남기지 않는다(A-01). `card_update`는 에이전트가 [014](../014-delegation-card-ingest/spec.md)의 `card.update`로 카드를 저장한 사실이며 참조는 카드 버전만 남기고 카드 원문과 항목 값은 남기지 않는다. 거부된 `card.update`는 `denied`(action `post`, rule은 오류 코드)로 내용 없이 기록한다.
+- **FR-002**: 감사 항목은 주인, 방, 종류(read·proxy_input·post·redacted·held·denied·card_update·owner_rejected), 답변자, 시각, 내용 참조(메시지 ID, 카드 버전)를 가진다. 원문 사본은 남기지 않는다(A-01). `card_update`는 에이전트가 [014](../014-delegation-card-ingest/spec.md)의 `card.update`로 카드를 저장한 사실이며 참조는 카드 버전만 남기고 카드 원문과 항목 값은 남기지 않는다. 거부된 `card.update`는 `denied`(action `card_update`, rule은 오류 코드)로 내용 없이 기록해 메시지 게시 거부(action `post`)와 구분한다.
 - **FR-002a**: 011 US2.4에서 주인이 직접 거절한 경우에만 `owner_rejected`로 기록한다. 거절 항목에는 기본 감사 정보와 필요한 참조 외에 발언 원문이나 탐지 결과를 저장하지 않는다. 보류 원문과 탐지 결과는 거절·만료 즉시 삭제한다. 시스템 만료(D-14), 대리인 답의 자동 폐기(015 P-06), 서버의 규칙 위반 거부(`denied`)는 주인 거절로 기록하지 않는다.
 - **FR-003**: 열람·삭제는 주인 본인의 인증된 사람 세션만 할 수 있다(US3, US4).
 - **FR-004**: 다른 방 원문과 카드 비공개 부분 중 주인 외 사람의 값은 감사 항목에 저장하지 않는다(005, 헌법 II).
