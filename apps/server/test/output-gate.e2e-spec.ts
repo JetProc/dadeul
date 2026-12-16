@@ -1,0 +1,533 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { coarsenCard, REDACTION_PLACEHOLDER } from '@dadeul/privacy-guard';
+import { ChatEvent, type ChatMessage, DelegationCard } from '@dadeul/room-protocol';
+import type { LoggerService } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { Socket } from 'socket.io-client';
+import request from 'supertest';
+import { AppModule } from '../src/app.module.js';
+import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
+import { HOLD_TTL_MS, MessagesService } from '../src/chat/messages.service.js';
+import { CLOCK, type Clock } from '../src/common/clock.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import {
+  HeldMessagesService,
+  OTHER_ROOM_PLACEHOLDER,
+} from '../src/privacy/held-messages.service.js';
+import { OutputContextBuilder } from '../src/privacy/output-context.js';
+import { OutputGateFailedError } from '../src/privacy/output-gate.js';
+import { collect, connectChat, hasDatabase, signIn, type TestApp } from './helpers.js';
+
+// All personal data here is made up.
+
+class CaptureLogger implements LoggerService {
+  lines: string[] = [];
+  private push(...args: unknown[]) {
+    this.lines.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+  }
+  log = (...a: unknown[]) => this.push(...a);
+  error = (...a: unknown[]) => this.push(...a);
+  warn = (...a: unknown[]) => this.push(...a);
+  debug = (...a: unknown[]) => this.push(...a);
+  verbose = (...a: unknown[]) => this.push(...a);
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 150));
+
+describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
+  let t: TestApp;
+  let prisma: PrismaService;
+  let messages: MessagesService;
+  let held: HeldMessagesService;
+  const logs = new CaptureLogger();
+  let now = new Date();
+  const clock: Clock = { now: () => now };
+  const sockets: Socket[] = [];
+  const http = () => request(t.app.getHttpServer());
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  beforeAll(async () => {
+    const outbox = new DevOutboxMailer();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MAILER)
+      .useValue(outbox)
+      .overrideProvider(CLOCK)
+      .useValue(clock)
+      .compile();
+    const app = moduleRef.createNestApplication({ logger: logs });
+    await app.listen(0);
+    t = { app, url: await app.getUrl(), outbox };
+    prisma = app.get(PrismaService);
+    messages = app.get(MessagesService);
+    held = app.get(HeldMessagesService);
+  });
+
+  afterEach(() => {
+    for (const s of sockets.splice(0)) s.close();
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  beforeEach(() => {
+    now = new Date();
+  });
+
+  /** Owner A and member B in a room, both connected, A with a card whose budget is private. */
+  async function setup(cardValidMs = 24 * 60 * 60 * 1000) {
+    const a = await signIn(t, undefined, '합성A');
+    const b = await signIn(t, undefined, '합성B');
+    const room = await http()
+      .post('/rooms')
+      .set(auth(a.token))
+      .send({ name: '합성 방' })
+      .expect(201);
+    await http()
+      .post('/rooms/join')
+      .set(auth(b.token))
+      .send({ invite_code: room.body.invite_code })
+      .expect(200);
+    const roomId: string = room.body.id;
+    const validUntil = new Date(now.getTime() + cardValidMs);
+    const { public: pub, private: priv } = coarsenCard(
+      DelegationCard.parse({
+        room_id: roomId,
+        valid_until: validUntil.toISOString(),
+        budget: { per_person_max: 40000 },
+        busy_reasons: [
+          { start: '2026-12-24T18:00+09:00', end: '2026-12-24T22:00+09:00', title: '합성야근' },
+        ],
+      }),
+    );
+    await prisma.delegationCard.create({
+      data: {
+        roomId,
+        userId: a.userId,
+        publicPart: pub as unknown as Prisma.InputJsonValue,
+        privatePart: priv as unknown as Prisma.InputJsonValue,
+        validUntil,
+      },
+    });
+    const sa = await connectChat(t.url, a.token);
+    const sb = await connectChat(t.url, b.token);
+    sockets.push(sa, sb);
+    return {
+      a,
+      b,
+      roomId,
+      eventsA: collect<ChatMessage>(sa, ChatEvent.MessageNew),
+      eventsB: collect<ChatMessage>(sb, ChatEvent.MessageNew),
+    };
+  }
+
+  const bot = (
+    roomId: string,
+    userId: string,
+    text: string,
+    authorKind: 'proxy' | 'agent' = 'proxy',
+  ) => messages.post({ roomId, userId, authorKind, text });
+
+  async function holdOne(roomId: string, userId: string, text = '저는 4만 원까지 괜찮아요') {
+    expect(await bot(roomId, userId, text)).toEqual({ status: 'held' });
+    const row = await prisma.heldMessage.findFirstOrThrow({
+      where: { roomId, ownerId: userId, status: 'pending' },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row.id;
+  }
+
+  const roomRows = (roomId: string) => prisma.message.findMany({ where: { roomId } });
+  const heldUrl = (roomId: string, id: string, action: string) =>
+    `/rooms/${roomId}/held/${id}/${action}`;
+
+  describe('US1 allow and redact', () => {
+    it('US1.1 posts a clean agent message as is, without labels', async () => {
+      const { a, roomId, eventsB } = await setup();
+      const result = await bot(roomId, a.userId, '토요일 저녁 7시 가능해요', 'agent');
+      expect(result.status).toBe('posted');
+      await settle();
+      expect(eventsB).toHaveLength(1);
+      expect(eventsB[0]?.text).toBe('토요일 저녁 7시 가능해요');
+      expect(eventsB[0]?.protection_labels).toBeUndefined();
+      const [row] = await roomRows(roomId);
+      expect(row?.protectionLabels).toEqual([]);
+    });
+
+    it('US1.2 stores and sends no phone, address or account number, with chip labels', async () => {
+      const { a, roomId, eventsA, eventsB } = await setup();
+      const text = '가게 010-0000-1234, 테헤란로 123, 신한 110-555-012345';
+      expect((await bot(roomId, a.userId, text)).status).toBe('posted');
+      await settle();
+      const rows = await roomRows(roomId);
+      const everything = JSON.stringify([rows, eventsA, eventsB]);
+      for (const value of ['010-0000-1234', '테헤란로 123', '110-555-012345']) {
+        expect(everything).not.toContain(value);
+      }
+      expect(rows[0]?.text).toBe(
+        `가게 ${REDACTION_PLACEHOLDER.phone}, ${REDACTION_PLACEHOLDER.address}, 신한 ${REDACTION_PLACEHOLDER.account_number}`,
+      );
+      for (const events of [eventsA, eventsB]) {
+        expect(events[0]?.protection_labels).toEqual([
+          '전화번호 가림',
+          '주소 가림',
+          '계좌번호 가림',
+        ]);
+      }
+    });
+
+    it("US1.3 posts a person's message without the filter", async () => {
+      const { a, roomId } = await setup();
+      const result = await messages.post({
+        roomId,
+        userId: a.userId,
+        authorKind: 'human',
+        text: '제 번호 010-0000-5678 이고 4만 원까지 돼요',
+      });
+      expect(result).toMatchObject({
+        status: 'posted',
+        message: { text: '제 번호 010-0000-5678 이고 4만 원까지 돼요' },
+      });
+      expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
+    });
+
+    it('US1.4 has no other code path that creates message rows', () => {
+      const offenders: string[] = [];
+      const walk = (dir: string) => {
+        for (const name of readdirSync(dir)) {
+          const path = join(dir, name);
+          if (statSync(path).isDirectory()) {
+            if (name !== 'generated') walk(path);
+          } else if (path.endsWith('.ts') && !path.endsWith('.spec.ts')) {
+            const source = readFileSync(path, 'utf8');
+            if (/\bmessage\s*\.\s*(create|createMany|createManyAndReturn|upsert)\b/.test(source))
+              offenders.push(path);
+            if (/INSERT\s+INTO\s+"?messages"?/i.test(source)) offenders.push(path);
+          }
+        }
+      };
+      walk(join(import.meta.dirname, '../src'));
+      expect(offenders.map((p) => p.replace(/^.*\/src\//, 'src/'))).toEqual([
+        'src/chat/messages.service.ts',
+      ]);
+    });
+  });
+
+  describe('US2 hold and owner review', () => {
+    it('US2.1 holds a private budget for the owner only and tells the speaker only "held"', async () => {
+      const { a, b, roomId, eventsA, eventsB } = await setup();
+      const result = await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요');
+      expect(result).toEqual({ status: 'held' });
+      await settle();
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect(eventsA).toHaveLength(0);
+      expect(eventsB).toHaveLength(0);
+      const mine = await http().get(`/rooms/${roomId}/held`).set(auth(a.token)).expect(200);
+      expect(mine.body).toHaveLength(1);
+      expect(mine.body[0]).toMatchObject({
+        text: '저는 4만 원까지 괜찮아요',
+        findings: [{ kind: 'disclosure', field: 'budget', label: '금액 비공개' }],
+      });
+      const theirs = await http().get(`/rooms/${roomId}/held`).set(auth(b.token)).expect(200);
+      expect(theirs.body).toEqual([]);
+    });
+
+    it('US2.2 holds text copied from another room, and the owner may approve it (D-12)', async () => {
+      const { a, roomId, eventsB } = await setup();
+      const other = await http()
+        .post('/rooms')
+        .set(auth(a.token))
+        .send({ name: '다른 합성 방' })
+        .expect(201);
+      const copied = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+      await prisma.message.create({
+        data: {
+          roomId: other.body.id,
+          userId: null,
+          authorKind: 'system',
+          kind: 'system',
+          text: copied,
+        },
+      });
+      const id = await holdOne(roomId, a.userId, `그쪽 방 얘기인데 ${copied}`);
+      await settle();
+      // Copied runs are hidden even from the owner's review (spec 018 privacy impact).
+      const review = await http().get(`/rooms/${roomId}/held`).set(auth(a.token)).expect(200);
+      expect(review.body[0].text).toBe(`그쪽 방 얘기인데 ${OTHER_ROOM_PLACEHOLDER}`);
+      expect(review.body[0].findings).toEqual([{ kind: 'other_room', label: '다른 방 내용' }]);
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect(eventsB).toHaveLength(0);
+      const res = await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(a.token))
+        .expect(200);
+      expect(res.body.text).toBe(`그쪽 방 얘기인데 ${copied}`);
+      expect(await roomRows(roomId)).toHaveLength(1);
+    });
+
+    it('US2.3 refuses another member everything and shows no content', async () => {
+      const { a, b, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      for (const action of ['approve', 'reject']) {
+        const res = await http()
+          .post(heldUrl(roomId, id, action))
+          .set(auth(b.token))
+          .expect(404);
+        expect(JSON.stringify(res.body)).not.toContain('4만');
+      }
+      const revise = await http()
+        .post(heldUrl(roomId, id, 'revise'))
+        .set(auth(b.token))
+        .send({ text: '아무거나' })
+        .expect(404);
+      expect(JSON.stringify(revise.body)).not.toContain('4만');
+      const outsider = await signIn(t, undefined, '합성C');
+      await http().get(`/rooms/${roomId}/held`).set(auth(outsider.token)).expect(403);
+      await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(outsider.token))
+        .expect(403);
+      const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });
+      expect(row.status).toBe('pending');
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
+
+    it('US2.4 rejecting posts nothing and clears the text and findings at once (D-13)', async () => {
+      const { a, roomId, eventsB } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      await http()
+        .post(heldUrl(roomId, id, 'reject'))
+        .set(auth(a.token))
+        .expect(204);
+      await settle();
+      const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({ status: 'rejected', text: null, findings: null });
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect(eventsB).toHaveLength(0);
+    });
+
+    it('US2.5 refuses approving a private value as is; a revision or a wider level passes (D-11)', async () => {
+      const { a, roomId, eventsB } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      const refused = await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(a.token))
+        .expect(409);
+      expect(refused.body.reason).toBe('disclosure_remains');
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
+        'pending',
+      );
+
+      // The owner opens the budget to the room (010's path, simulated): the latest context no
+      // longer holds the value privately, so the same text now passes the check.
+      const card = await prisma.delegationCard.findUniqueOrThrow({
+        where: { roomId_userId: { roomId, userId: a.userId } },
+      });
+      const { budget: _, ...priv } = card.privatePart as Record<string, unknown>;
+      await prisma.delegationCard.update({
+        where: { roomId_userId: { roomId, userId: a.userId } },
+        data: { privatePart: priv as Prisma.InputJsonValue },
+      });
+      await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(a.token))
+        .expect(200);
+      await settle();
+      expect(eventsB.map((m) => m.text)).toEqual(['저는 4만 원까지 괜찮아요']);
+    });
+
+    it('US2.6 posts a clean revision and keeps the hold when the revision is caught again', async () => {
+      const { a, roomId, eventsB } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      const again = await http()
+        .post(heldUrl(roomId, id, 'revise'))
+        .set(auth(a.token))
+        .send({ text: '그날은 합성야근이라 4만 원 이하로요' })
+        .expect(409);
+      expect(again.body.reason).toBe('still_held');
+      expect(JSON.stringify(again.body)).not.toMatch(/4만|합성야근/);
+      expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
+        'pending',
+      );
+      expect(await roomRows(roomId)).toHaveLength(0);
+
+      const ok = await http()
+        .post(heldUrl(roomId, id, 'revise'))
+        .set(auth(a.token))
+        .send({ text: '적당한 가격이면 좋아요, 연락은 010-0000-4321' })
+        .expect(200);
+      expect(ok.body).toMatchObject({
+        author_kind: 'proxy',
+        text: `적당한 가격이면 좋아요, 연락은 ${REDACTION_PLACEHOLDER.phone}`,
+        protection_labels: ['전화번호 가림'],
+      });
+      await settle();
+      expect(eventsB).toHaveLength(1);
+      const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({ status: 'approved', text: null, findings: null });
+    });
+
+    it('US2.7 expires after one hour, clears the text, and refuses a later approval (D-14)', async () => {
+      const { a, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId, '그날은 합성야근이에요');
+      now = new Date(now.getTime() + HOLD_TTL_MS - 1000);
+      await held.expireDue();
+      expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
+        'pending',
+      );
+      now = new Date(now.getTime() + 1000);
+      await held.expireDue();
+      const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({ status: 'expired', text: null, findings: null });
+      const res = await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(a.token))
+        .expect(409);
+      expect(res.body.reason).toBe('not_pending');
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
+
+    it('US2.7 refuses an approval past the deadline even before the sweep runs', async () => {
+      const { a, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId, '그날은 합성야근이에요');
+      vi.spyOn(held, 'expireDue').mockResolvedValue(0);
+      now = new Date(now.getTime() + HOLD_TTL_MS);
+      await http()
+        .post(heldUrl(roomId, id, 'reject'))
+        .set(auth(a.token))
+        .expect(409);
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
+  });
+
+  describe('US3 check context', () => {
+    it('US3.2 refuses a proxy message while its card has expired (D-16)', async () => {
+      const { a, roomId, eventsB } = await setup(60 * 1000);
+      now = new Date(now.getTime() + 2 * 60 * 1000);
+      expect(await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요')).toEqual({
+        status: 'denied',
+        reason: 'card_expired',
+      });
+      expect(await bot(roomId, a.userId, '토요일 좋아요')).toEqual({
+        status: 'denied',
+        reason: 'card_expired',
+      });
+      await settle();
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
+      expect(eventsB).toHaveLength(0);
+    });
+  });
+
+  describe('US4 audit log (spec 018)', () => {
+    it("US4.1 shows redacted and held decisions in the owner's audit log only", async () => {
+      const { a, b, roomId } = await setup();
+      await bot(roomId, a.userId, '연락은 010-0000-1111');
+      await holdOne(roomId, a.userId);
+      const mine = await http()
+        .get(`/audit/rooms/${roomId}/entries`)
+        .set(auth(a.token))
+        .expect(200);
+      expect(mine.body.map((e: { kind: string }) => e.kind).sort()).toEqual(['held', 'redacted']);
+      for (const e of mine.body) expect(e.created_at).toEqual(expect.any(String));
+      expect(mine.body.find((e: { kind: string }) => e.kind === 'held').findings).toEqual([
+        { kind: 'disclosure', label: '금액 비공개', field: 'budget' },
+      ]);
+      expect(JSON.stringify(mine.body)).not.toMatch(/0000-1111|4만/);
+      const theirs = await http()
+        .get(`/audit/rooms/${roomId}/entries`)
+        .set(auth(b.token))
+        .expect(200);
+      expect(theirs.body).toEqual([]);
+    });
+
+    it('US4.2 leaves no text or findings once the hold is resolved and the entry deleted', async () => {
+      const { a, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      await http()
+        .post(heldUrl(roomId, id, 'reject'))
+        .set(auth(a.token))
+        .expect(204);
+      await http().delete(`/audit/rooms/${roomId}/entries`).set(auth(a.token)).expect(204);
+      const stored = JSON.stringify([
+        await prisma.heldMessage.findMany({ where: { roomId } }),
+        await prisma.agentAuditEntry.findMany({ where: { roomId } }),
+        await roomRows(roomId),
+      ]);
+      expect(stored).not.toMatch(/4만|금액 비공개|budget/);
+    });
+
+    it('posts nothing when the audit entry cannot be written', async () => {
+      const { a, roomId } = await setup();
+      await http().post(`/rooms/${roomId}/leave`).set(auth(a.token)).expect(204);
+      await expect(bot(roomId, a.userId, '연락은 010-0000-2222')).rejects.toThrow();
+      await expect(bot(roomId, a.userId, '저는 4만 원까지 괜찮아요')).rejects.toThrow();
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
+    });
+  });
+
+  describe('edge cases', () => {
+    it('fails closed when the check throws', async () => {
+      const { a, roomId, eventsB } = await setup();
+      vi.spyOn(t.app.get(OutputContextBuilder), 'build').mockRejectedValue(new Error('boom'));
+      await expect(bot(roomId, a.userId, '토요일 좋아요')).rejects.toBeInstanceOf(
+        OutputGateFailedError,
+      );
+      await settle();
+      expect(await roomRows(roomId)).toHaveLength(0);
+      expect(eventsB).toHaveLength(0);
+    });
+
+    it('posts nothing when the checked text is empty', async () => {
+      const { a, roomId } = await setup();
+      expect(await bot(roomId, a.userId, '   ', 'agent')).toEqual({
+        status: 'denied',
+        reason: 'empty',
+      });
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
+
+    it('posts once when the same hold is approved twice at the same time', async () => {
+      const { a, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId, '그날 합성야근이 있어요');
+      // Open the busy title so the approval can pass.
+      const card = await prisma.delegationCard.findUniqueOrThrow({
+        where: { roomId_userId: { roomId, userId: a.userId } },
+      });
+      const { busy_reasons: _, ...priv } = card.privatePart as Record<string, unknown>;
+      await prisma.delegationCard.update({
+        where: { roomId_userId: { roomId, userId: a.userId } },
+        data: { privatePart: priv as Prisma.InputJsonValue },
+      });
+      const results = await Promise.all([
+        http()
+          .post(heldUrl(roomId, id, 'approve'))
+          .set(auth(a.token)),
+        http()
+          .post(heldUrl(roomId, id, 'approve'))
+          .set(auth(a.token)),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(await roomRows(roomId)).toHaveLength(1);
+    });
+
+    it('logs ids, decisions and counts only', async () => {
+      const { a, roomId } = await setup();
+      logs.lines = [];
+      await bot(roomId, a.userId, '연락은 010-0000-3333');
+      const id = await holdOne(roomId, a.userId);
+      await http()
+        .post(heldUrl(roomId, id, 'reject'))
+        .set(auth(a.token))
+        .expect(204);
+      const joined = logs.lines.join('\n');
+      expect(joined).toContain('output_gate.decision');
+      expect(joined).not.toMatch(/0000-3333|4만|금액|budget/);
+    });
+  });
+});

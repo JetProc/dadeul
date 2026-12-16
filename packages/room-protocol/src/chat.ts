@@ -33,6 +33,11 @@ export const ChatMessage = z.object({
   mentions: z.array(z.string().min(1)),
   /** ISO 8601 in UTC, e.g. `2026-12-15T09:30:00.000Z`. */
   created_at: z.iso.datetime(),
+  /**
+   * Labels for the green "server protected" chip, present when the server's output filter
+   * replaced text in a proxy or agent message (spec 011).
+   */
+  protection_labels: z.array(z.string().min(1)).optional(),
   /** Echo of the sender's `client_id`, so a client can match its optimistic message. */
   client_id: z.string().max(64).optional(),
 });

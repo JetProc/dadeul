@@ -14,6 +14,9 @@ export function toChatMessage(message: Message, clientId?: string): ChatMessage 
     text: message.text,
     mentions: message.mentions,
     created_at: message.createdAt.toISOString(),
+    ...(message.protectionLabels.length > 0
+      ? { protection_labels: [...message.protectionLabels] }
+      : {}),
     ...(clientId ? { client_id: clientId } : {}),
   };
 }
