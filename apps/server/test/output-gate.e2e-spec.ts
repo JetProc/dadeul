@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
 import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
 import { HOLD_TTL_MS, MessagesService } from '../src/chat/messages.service.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
@@ -16,6 +17,7 @@ import {
   HeldMessagesService,
   OTHER_ROOM_PLACEHOLDER,
 } from '../src/privacy/held-messages.service.js';
+import { HoldExpiry } from '../src/privacy/hold-expiry.js';
 import { OutputContextBuilder } from '../src/privacy/output-context.js';
 import { OutputGateFailedError } from '../src/privacy/output-gate.js';
 import { collect, connectChat, hasDatabase, signIn, type TestApp } from './helpers.js';
@@ -371,16 +373,40 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(row).toMatchObject({ status: 'approved', text: null, findings: null });
     });
 
+    it('clears the pending text at its deadline without an owner request', async () => {
+      const { a, roomId } = await setup();
+      const expiry = t.app.get(HoldExpiry);
+      expiry.onModuleDestroy();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await expiry.onModuleInit();
+        const id = await holdOne(roomId, a.userId);
+        now = new Date(now.getTime() + HOLD_TTL_MS);
+        await vi.advanceTimersByTimeAsync(HOLD_TTL_MS);
+        await vi.waitFor(async () =>
+          expect(await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).toMatchObject({
+            status: 'expired',
+            text: null,
+            findings: null,
+          }),
+        );
+      } finally {
+        expiry.onModuleDestroy();
+        vi.useRealTimers();
+        await expiry.onModuleInit();
+      }
+    });
+
     it('US2.7 expires after one hour, clears the text, and refuses a later approval (D-14)', async () => {
       const { a, roomId } = await setup();
       const id = await holdOne(roomId, a.userId, '그날은 합성야근이에요');
       now = new Date(now.getTime() + HOLD_TTL_MS - 1000);
-      await held.expireDue();
+      await t.app.get(HoldExpiry).expireDue();
       expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
         'pending',
       );
       now = new Date(now.getTime() + 1000);
-      await held.expireDue();
+      await t.app.get(HoldExpiry).expireDue();
       const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });
       expect(row).toMatchObject({ status: 'expired', text: null, findings: null });
       const res = await http()
@@ -394,7 +420,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
     it('US2.7 refuses an approval past the deadline even before the sweep runs', async () => {
       const { a, roomId } = await setup();
       const id = await holdOne(roomId, a.userId, '그날은 합성야근이에요');
-      vi.spyOn(held, 'expireDue').mockResolvedValue(0);
+      vi.spyOn(t.app.get(HoldExpiry), 'expireDue').mockResolvedValue(0);
       now = new Date(now.getTime() + HOLD_TTL_MS);
       await http()
         .post(heldUrl(roomId, id, 'reject'))
@@ -405,6 +431,18 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
   });
 
   describe('US3 check context', () => {
+    it('blocks agent approval and revision after the private card expires', async () => {
+      const { a, roomId, eventsB } = await setup(10000);
+      const text = '저는 4만 원까지 괜찮아요';
+      expect(await bot(roomId, a.userId, text, 'agent')).toEqual({ status: 'held' });
+      const { id } = await prisma.heldMessage.findFirstOrThrow({ where: { roomId } });
+      now = new Date(now.getTime() + 11000);
+      await expect(held.approve(a.userId, roomId, id)).rejects.toThrow();
+      await expect(held.revise(a.userId, roomId, id, text)).rejects.toThrow();
+      await settle();
+      expect(eventsB).toHaveLength(0);
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
     it('US3.2 refuses a proxy message while its card has expired (D-16)', async () => {
       const { a, roomId, eventsB } = await setup(60 * 1000);
       now = new Date(now.getTime() + 2 * 60 * 1000);
@@ -424,6 +462,26 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
   });
 
   describe('US4 audit log (spec 018)', () => {
+    it.each(['one', 'room'])('rejects pending holds on audit deletion (%s)', async (mode) => {
+      const { a, roomId, eventsB } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      const entry = await prisma.agentAuditEntry.findFirstOrThrow({
+        where: { roomId, kind: 'held' },
+      });
+      await http()
+        .delete(mode === 'one' ? `/audit/entries/${entry.id}` : `/audit/rooms/${roomId}/entries`)
+        .set(auth(a.token))
+        .expect(204);
+      await expect(held.revise(a.userId, roomId, id, '수정 완료')).rejects.toThrow();
+      expect(await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'rejected',
+        text: null,
+        findings: null,
+      });
+      await settle();
+      expect(eventsB).toHaveLength(0);
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
     it("US4.1 shows redacted and held decisions in the owner's audit log only", async () => {
       const { a, b, roomId } = await setup();
       await bot(roomId, a.userId, '연락은 010-0000-1111');
@@ -461,9 +519,23 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(stored).not.toMatch(/4만|금액 비공개|budget/);
     });
 
+    it('rolls back a clean agent post if the audit insert fails', async () => {
+      const { a, roomId, eventsB } = await setup();
+      vi.spyOn(t.app.get(AuditService), 'record').mockRejectedValueOnce(
+        new AuditWriteFailedError(),
+      );
+      await expect(bot(roomId, a.userId, '안녕', 'agent')).rejects.toBeInstanceOf(
+        AuditWriteFailedError,
+      );
+      await settle();
+      expect(eventsB).toHaveLength(0);
+      expect(await roomRows(roomId)).toHaveLength(0);
+    });
+
     it('posts nothing when the audit entry cannot be written', async () => {
       const { a, roomId } = await setup();
       await http().post(`/rooms/${roomId}/leave`).set(auth(a.token)).expect(204);
+      await expect(bot(roomId, a.userId, '안녕', 'agent')).rejects.toThrow();
       await expect(bot(roomId, a.userId, '연락은 010-0000-2222')).rejects.toThrow();
       await expect(bot(roomId, a.userId, '저는 4만 원까지 괜찮아요')).rejects.toThrow();
       expect(await roomRows(roomId)).toHaveLength(0);

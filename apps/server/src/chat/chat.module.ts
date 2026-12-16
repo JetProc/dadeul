@@ -3,6 +3,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { CLOCK, systemClock } from '../common/clock.js';
 import { HeldMessagesController } from '../privacy/held-messages.controller.js';
 import { HeldMessagesService } from '../privacy/held-messages.service.js';
+import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputContextBuilder } from '../privacy/output-context.js';
 import { OutputGate } from '../privacy/output-gate.js';
 import { ChatGateway } from './chat.gateway.js';
@@ -23,6 +24,7 @@ import { RoomsService } from './rooms.service.js';
     OutputContextBuilder,
     OutputGate,
     HeldMessagesService,
+    HoldExpiry,
     { provide: CLOCK, useValue: systemClock },
   ],
   exports: [MessagesService, RoomsService],

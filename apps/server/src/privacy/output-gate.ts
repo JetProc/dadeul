@@ -15,7 +15,7 @@ export class OutputGateFailedError extends Error {
 
 export type GateResult =
   | { outcome: 'decided'; decision: OutputDecision }
-  /** A proxy whose card has expired may not speak (D-16 a). */
+  /** An expired card cannot provide a safe disclosure check (D-16 a). */
   | { outcome: 'card_expired' };
 
 /** Kinds replaced in place; only their labels go on the "server protected" chip. */
@@ -46,7 +46,7 @@ export class OutputGate {
   ): Promise<GateResult> {
     try {
       const { context, cardExpired } = await this.contexts.build(speaker);
-      if (cardExpired && speaker.authorKind === 'proxy') return { outcome: 'card_expired' };
+      if (cardExpired) return { outcome: 'card_expired' };
       return { outcome: 'decided', decision: checkOutput(text, context) };
     } catch (error) {
       const e = (typeof error === 'object' && error !== null ? error : {}) as Record<

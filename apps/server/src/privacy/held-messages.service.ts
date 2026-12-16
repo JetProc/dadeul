@@ -1,23 +1,15 @@
 import { checkOutput, type OutputDecision } from '@dadeul/privacy-guard';
-import {
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  type OnModuleDestroy,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { AuditFinding } from '../audit/audit-redaction.js';
 import { type BotOutgoing, MessagesService } from '../chat/messages.service.js';
 import { RoomsService } from '../chat/rooms.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { type HeldMessage, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { HoldExpiry } from './hold-expiry.js';
 import { OutputContextBuilder } from './output-context.js';
 import { OutputGate, OutputGateFailedError } from './output-gate.js';
 
-const SWEEP_INTERVAL_MS = 60 * 1000;
 /** Shown to the owner in place of text copied from another room. */
 export const OTHER_ROOM_PLACEHOLDER = '[다른 방 내용]';
 
@@ -53,9 +45,8 @@ export type HoldRefusal =
  * and the held text and findings are cleared in the same update (FR-007).
  */
 @Injectable()
-export class HeldMessagesService implements OnModuleInit, OnModuleDestroy {
+export class HeldMessagesService {
   private readonly logger = new Logger('HeldMessagesService');
-  private timer: NodeJS.Timeout | undefined;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -63,40 +54,14 @@ export class HeldMessagesService implements OnModuleInit, OnModuleDestroy {
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(OutputGate) private readonly gate: OutputGate,
     @Inject(OutputContextBuilder) private readonly contexts: OutputContextBuilder,
+    @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
-
-  onModuleInit(): void {
-    clearInterval(this.timer);
-    const sweep = () => {
-      this.expireDue().catch(() =>
-        this.logger.error(JSON.stringify({ event: 'held.expire_failed' })),
-      );
-    };
-    sweep();
-    this.timer = setInterval(sweep, SWEEP_INTERVAL_MS);
-    this.timer.unref();
-  }
-
-  onModuleDestroy(): void {
-    clearInterval(this.timer);
-  }
-
-  /** Expire and clear every pending hold past its deadline (D-14). Returns how many. */
-  async expireDue(): Promise<number> {
-    const now = this.clock.now();
-    const { count } = await this.prisma.heldMessage.updateMany({
-      where: { status: 'pending', expiresAt: { lte: now } },
-      data: { status: 'expired', text: null, findings: Prisma.DbNull, resolvedAt: now },
-    });
-    if (count > 0) this.logger.log(JSON.stringify({ event: 'held.expired', count }));
-    return count;
-  }
 
   /** The owner's pending holds in one room, oldest first (the in-app badge, D-18 b). */
   async listPending(ownerId: string, roomId: string): Promise<HeldMessageView[]> {
     await this.rooms.assertMember(ownerId, roomId);
-    await this.expireDue();
+    await this.expiry.expireDue();
     const rows = await this.prisma.heldMessage.findMany({
       where: { ownerId, roomId, status: 'pending', expiresAt: { gt: this.clock.now() } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -199,7 +164,7 @@ export class HeldMessagesService implements OnModuleInit, OnModuleDestroy {
 
   /** 404 for unknown ids and other people's holds alike; 409 once it is no longer pending. */
   private async pendingHold(ownerId: string, roomId: string, holdId: string): Promise<HeldMessage> {
-    await this.expireDue();
+    await this.expiry.expireDue();
     const hold = await this.prisma.heldMessage.findFirst({
       where: { id: holdId, ownerId, roomId },
     });

@@ -8,7 +8,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { type AuditFinding, toAuditFindings } from './audit-redaction.js';
 
@@ -197,8 +197,16 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
 
   /** Delete one of the owner's entries. False when it does not exist or is someone else's. */
   async deleteOne(ownerId: string, entryId: string): Promise<boolean> {
-    const { count } = await this.prisma.agentAuditEntry.deleteMany({
-      where: { id: entryId, ownerId },
+    const count = await this.prisma.$transaction(async (tx) => {
+      const entry = await tx.agentAuditEntry.findFirst({
+        where: { id: entryId, ownerId },
+        select: { kind: true, refs: true, roomId: true },
+      });
+      if (!entry) return 0;
+      const holdId = (entry.refs as AuditRefs | null)?.holdId;
+      if (entry.kind === 'held' && typeof holdId === 'string')
+        await this.rejectPending(tx, ownerId, entry.roomId, holdId);
+      return (await tx.agentAuditEntry.deleteMany({ where: { id: entryId, ownerId } })).count;
     });
     if (count > 0) this.logger.log(JSON.stringify({ event: 'audit.deleted', entry_id: entryId }));
     return count > 0;
@@ -207,7 +215,7 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
   /** Owner's bulk delete for one room they are in (US4.2). */
   async deleteRoom(ownerId: string, roomId: string): Promise<void> {
     await this.assertMember(ownerId, roomId);
-    await this.prisma.agentAuditEntry.deleteMany({ where: { ownerId, roomId } });
+    await this.prisma.$transaction((tx) => this.deleteRoomIn(tx, ownerId, roomId));
     this.logRoomDeleted(ownerId, roomId);
   }
 
@@ -216,7 +224,27 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
    * `logRoomDeleted` after the transaction commits.
    */
   async deleteRoomIn(tx: Prisma.TransactionClient, ownerId: string, roomId: string): Promise<void> {
+    // Serialize with recordIn's membership lock so a concurrent hold keeps its audit entry.
+    await tx.$queryRaw`SELECT 1 FROM room_members WHERE room_id = ${roomId} AND user_id = ${ownerId} FOR UPDATE`;
+    await this.rejectPending(tx, ownerId, roomId);
     await tx.agentAuditEntry.deleteMany({ where: { ownerId, roomId } });
+  }
+
+  private async rejectPending(
+    tx: Prisma.TransactionClient,
+    ownerId: string,
+    roomId: string,
+    id?: string,
+  ) {
+    await tx.heldMessage.updateMany({
+      where: { ownerId, roomId, status: 'pending', ...(id !== undefined ? { id } : {}) },
+      data: {
+        status: 'rejected',
+        resolvedAt: this.clock.now(),
+        text: null,
+        findings: Prisma.DbNull,
+      },
+    });
   }
 
   logRoomDeleted(ownerId: string, roomId: string): void {

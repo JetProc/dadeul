@@ -11,6 +11,7 @@ import { toAuditFindings } from '../audit/audit-redaction.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { toChatMessage } from './chat-room.js';
 import { RealtimeService } from './realtime.service.js';
@@ -55,6 +56,7 @@ export class MessagesService {
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(OutputGate) private readonly gate: OutputGate,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -94,7 +96,7 @@ export class MessagesService {
 
   /**
    * Store a checked proxy or agent message whose decision is `allow` or `redact` (or an approved
-   * hold) inside `tx`, with its audit entry when text was replaced (spec 018). Returns null, and
+   * hold) inside `tx`, with its audit entry for every post (spec 018). Returns null, and
    * stores nothing, when the checked text is empty. Call `deliver` after the transaction commits.
    */
   async persistChecked(
@@ -110,19 +112,17 @@ export class MessagesService {
     const stored = await tx.message.create({
       data: { ...this.rowOf(bot, decision.text), protectionLabels: labels },
     });
-    if (labels.length > 0) {
-      await this.audit.record(
-        {
-          kind: 'redacted',
-          roomId: bot.roomId,
-          ownerId: bot.userId,
-          answerer: bot.authorKind,
-          messageId: stored.id,
-          findings: decision.findings,
-        },
-        tx,
-      );
-    }
+    await this.audit.record(
+      {
+        kind: labels.length > 0 ? 'redacted' : 'post',
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        answerer: bot.authorKind,
+        messageId: stored.id,
+        findings: decision.findings,
+      },
+      tx,
+    );
     this.logDecision(bot, labels.length > 0 ? 'redact' : 'allow', decision.findings.length, {
       message_id: stored.id,
     });
@@ -139,6 +139,7 @@ export class MessagesService {
   /** Keep a `needs_approval` message for its owner only (spec 011 FR-003). Nothing is sent. */
   private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<void> {
     const now = this.clock.now();
+    const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
     const holdId = await this.prisma.$transaction(async (tx) => {
       const row = await tx.heldMessage.create({
         data: {
@@ -152,7 +153,7 @@ export class MessagesService {
           text: decision.text,
           findings: toAuditFindings(decision.findings) as unknown as Prisma.InputJsonValue,
           createdAt: now,
-          expiresAt: new Date(now.getTime() + HOLD_TTL_MS),
+          expiresAt,
         },
         select: { id: true },
       });
@@ -169,6 +170,7 @@ export class MessagesService {
       );
       return row.id;
     });
+    this.expiry.schedule(expiresAt);
     this.logDecision(bot, 'needs_approval', decision.findings.length, { hold_id: holdId });
   }
 
