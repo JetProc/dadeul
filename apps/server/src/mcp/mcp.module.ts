@@ -85,7 +85,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           });
           if (result.status === 'posted')
             return { status: 'posted', message_id: result.message.id };
-          if (result.status === 'held') return { status: 'held' };
+          // Agents are never discarded; only proxies are (spec 015 P-06).
+          if (result.status === 'held' || result.status === 'discarded') return { status: 'held' };
           if (result.reason === 'rate_limit')
             return {
               status: 'denied',

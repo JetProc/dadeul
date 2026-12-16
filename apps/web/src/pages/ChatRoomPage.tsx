@@ -54,6 +54,23 @@ export function roomSubtitle(room: Room): string {
   return [count, room.members.map((m) => m.name).join(', ')].filter(Boolean).join(' · ');
 }
 
+/**
+ * Members mentioned as `@name` in the text, by id (spec 015 FR-009). A name must match exactly and
+ * end at a space, punctuation or the end; members sharing a name are all included.
+ */
+export function mentionedIds(text: string, members: readonly { id: string; name: string }[]) {
+  return members
+    .filter((m) => {
+      const at = `@${m.name}`;
+      for (let i = text.indexOf(at); i >= 0; i = text.indexOf(at, i + 1)) {
+        const next = text[i + at.length];
+        if (next === undefined || /[\s.,!?~)]/.test(next)) return true;
+      }
+      return false;
+    })
+    .map((m) => m.id);
+}
+
 export function ChatRoomPage() {
   const { roomId = '' } = useParams();
   return <ChatRoom key={roomId} roomId={roomId} />;
@@ -238,7 +255,7 @@ function RoomView({
     const current = timeline.timeline;
     sending.current = true;
     setSend('sending');
-    api.sendMessage({ roomId, text }).then(
+    api.sendMessage({ roomId, text, mentions: mentionedIds(text, members) }).then(
       (message) => {
         sending.current = false;
         if (!alive.current) return;
