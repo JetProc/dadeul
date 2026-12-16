@@ -154,6 +154,6 @@ function requiredScope(body: unknown): Scope | undefined {
   if (message.method !== 'tools/call') return undefined;
   const name = message.params?.name;
   return typeof name === 'string' && name in TOOL_SCOPES
-    ? TOOL_SCOPES[name as ToolName]
+    ? (TOOL_SCOPES[name as ToolName] ?? undefined)
     : undefined;
 }

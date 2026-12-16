@@ -39,6 +39,13 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         cards: CardsService,
         scheduling: SchedulingService,
       ): RoomAccess => ({
+        async displayName(userId) {
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { displayName: true },
+          });
+          return user?.displayName ?? null;
+        },
         listRoomsAudited: (userId) =>
           prisma.$transaction(async (tx) => {
             const rows = await tx.roomMember.findMany({
@@ -80,7 +87,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             limit: ROOM_READ_WINDOW,
             ...cursor,
           }),
-        async post(userId, roomId, text, replyTo) {
+        async post(userId, roomId, text, replyTo, provider) {
           let mentionReply = false;
           if (replyTo !== undefined) {
             const target = await prisma.message.findFirst({
@@ -95,6 +102,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             roomId,
             userId,
             authorKind: 'agent',
+            agentProvider: provider,
             text,
             ...(mentionReply ? { replyToId: replyTo } : {}),
           });

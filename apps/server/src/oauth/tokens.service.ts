@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -7,7 +7,32 @@ import {
   CODE_TTL_SECONDS,
   REFRESH_TOKEN_TTL_SECONDS,
 } from './oauth.config.js';
+import { providerDisplayName } from './providers.js';
 import type { Scope } from './scopes.js';
+
+/**
+ * Approval refused by the connection policy (spec 022 FR-001, FR-003). `message` is shown to the
+ * user and names only the provider's display name (FR-011).
+ */
+export class ConnectionConflict extends Error {
+  constructor(
+    readonly reason: 'provider_connected' | 'external_account_connected',
+    readonly message: string,
+  ) {
+    super(message);
+    this.name = 'ConnectionConflict';
+  }
+}
+
+export const conflictMessages = {
+  providerConnected: (provider: string) =>
+    `이미 ${providerDisplayName(provider)}가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요`,
+  externalAccountConnected:
+    '이 외부 계정은 이미 다른 다들 계정에 연결되어 있습니다. 그 계정에서 먼저 해제하세요',
+};
+
+/** `last_used_at` is written at most once a minute per connection (spec 022 US4.4). */
+const LAST_USED_GRANULARITY_MS = 60 * 1000;
 
 /** RFC 6749 §5.2 / RFC 8707 token endpoint error. */
 export class TokenError extends Error {
@@ -31,6 +56,8 @@ export interface AgentPrincipal {
   grantId: string;
   /** The OAuthClient row id. */
   clientRowId: string;
+  /** Lowercase provider id of the connection (spec 022). */
+  provider: string;
   scopes: Scope[];
   resource: string;
 }
@@ -46,38 +73,95 @@ export class TokensService {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
+  private readonly logger = new Logger('AgentConnections');
+
   /**
-   * The owner approved the client: issue a one-time code on a new, not yet active connection. An
-   * earlier connection to the same client keeps working until this code is exchanged.
+   * The owner approved the client: issue a one-time code on a new connection. An account has one
+   * connection whatever the provider (spec 022 FR-001): an earlier connection of the same provider
+   * is replaced in the same transaction, its codes and tokens refused at once; one of another
+   * provider makes this approval fail. `externalAccountId` is only for values the server verified
+   * with the provider (FR-003). Concurrent approvals for one account end with a single connection
+   * thanks to the unique `user_id` (US1.4).
    */
   async approve(input: {
     userId: string;
     clientRowId: string;
+    provider: string;
+    externalAccountId?: string;
     scopes: Scope[];
     codeChallenge: string;
     redirectUri: string;
     resource: string;
   }): Promise<string> {
     const code = randomSecret();
-    await this.prisma.$transaction(async (tx) => {
-      await tx.agentGrant.create({
-        data: {
-          userId: input.userId,
-          clientId: input.clientRowId,
-          scopes: input.scopes,
-          codes: {
-            create: {
-              codeHash: sha256(code),
-              codeChallenge: input.codeChallenge,
-              redirectUri: input.redirectUri,
-              resource: input.resource,
-              expiresAt: this.after(CODE_TTL_SECONDS),
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const existing = await tx.agentGrant.findUnique({
+            where: { userId: input.userId },
+            select: { id: true, provider: true },
+          });
+          if (existing && existing.provider !== input.provider)
+            throw new ConnectionConflict(
+              'provider_connected',
+              conflictMessages.providerConnected(existing.provider),
+            );
+          if (input.externalAccountId !== undefined) {
+            const taken = await tx.agentGrant.findFirst({
+              where: {
+                provider: input.provider,
+                externalAccountId: input.externalAccountId,
+                userId: { not: input.userId },
+              },
+              select: { id: true },
+            });
+            if (taken)
+              throw new ConnectionConflict(
+                'external_account_connected',
+                conflictMessages.externalAccountConnected,
+              );
+          }
+          if (existing) await tx.agentGrant.delete({ where: { id: existing.id } });
+          await tx.agentGrant.create({
+            data: {
+              userId: input.userId,
+              clientId: input.clientRowId,
+              provider: input.provider,
+              transport: 'mcp_oauth',
+              externalAccountId: input.externalAccountId ?? null,
+              scopes: input.scopes,
+              codes: {
+                create: {
+                  codeHash: sha256(code),
+                  codeChallenge: input.codeChallenge,
+                  redirectUri: input.redirectUri,
+                  resource: input.resource,
+                  expiresAt: this.after(CODE_TTL_SECONDS),
+                },
+              },
             },
-          },
-        },
-      });
-    });
-    return code;
+          });
+        });
+        this.logger.log(
+          JSON.stringify({ event: 'agent_connection.approved', provider: input.provider }),
+        );
+        return code;
+      } catch (error) {
+        // Lost a race on the unique user_id or external account: decide again on fresh data.
+        if (attempt < 2 && isUniqueViolation(error)) continue;
+        if (isUniqueViolation(error))
+          throw new ConnectionConflict(
+            'external_account_connected',
+            conflictMessages.externalAccountConnected,
+          );
+        throw error;
+      }
+    }
+  }
+
+  /** The account's connection, if any, for the consent screen's replacement notice. */
+  async currentFor(userId: string): Promise<{ provider: string } | null> {
+    return this.prisma.agentGrant.findUnique({ where: { userId }, select: { provider: true } });
   }
 
   /** `grant_type=authorization_code`. A reused code also deletes the connection it created. */
@@ -111,10 +195,6 @@ export class TokensService {
       data: { consumedAt: this.clock.now() },
     });
     if (consumed.count !== 1) throw new TokenError('invalid_grant');
-    // The new connection replaces any earlier one between this user and client (spec edge case).
-    await this.prisma.agentGrant.deleteMany({
-      where: { userId: row.grant.userId, clientId: row.grant.clientId, id: { not: row.grantId } },
-    });
     return this.issue(row.grantId, row.grant.scopes as Scope[], row.resource, randomSecret(12));
   }
 
@@ -173,11 +253,20 @@ export class TokensService {
       where: { tokenHash: sha256(token) },
       include: { grant: true },
     });
-    if (row?.kind !== 'access' || row.revokedAt || row.expiresAt <= this.clock.now()) return null;
+    const now = this.clock.now();
+    if (row?.kind !== 'access' || row.revokedAt || row.expiresAt <= now) return null;
+    // Spec 022 US4.4: record use, written at most once a minute.
+    const lastUsed = row.grant.lastUsedAt;
+    if (!lastUsed || now.getTime() - lastUsed.getTime() >= LAST_USED_GRANULARITY_MS)
+      await this.prisma.agentGrant.updateMany({
+        where: { id: row.grantId },
+        data: { lastUsedAt: now },
+      });
     return {
       userId: row.grant.userId,
       grantId: row.grantId,
       clientRowId: row.grant.clientId,
+      provider: row.grant.provider,
       scopes: row.grant.scopes as Scope[],
       resource: row.resource,
     };
@@ -188,7 +277,6 @@ export class TokensService {
     // Connections whose code was never exchanged have no tokens and are not shown.
     return this.prisma.agentGrant.findMany({
       where: { userId, tokens: { some: {} } },
-      include: { client: true },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -250,4 +338,8 @@ export class TokensService {
   private after(seconds: number): Date {
     return new Date(this.clock.now().getTime() + seconds * 1000);
   }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'P2002';
 }

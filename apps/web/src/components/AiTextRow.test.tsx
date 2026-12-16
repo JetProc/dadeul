@@ -24,4 +24,15 @@ describe('AiTextRow (spec 021 FR-006)', () => {
       screen.getByRole('article', { name: '가온의 AI의 메시지 · 대리인' }),
     ).toBeInTheDocument();
   });
+
+  it("022 US4.5 names the provider's display name after the owner's AI", () => {
+    render(
+      <AiTextRow
+        message={{ ...base, answeredBy: 'agent', providerName: 'Claude' }}
+        owner={owner}
+      />,
+    );
+    const row = screen.getByRole('article', { name: '가온의 AI(Claude)의 메시지 · 대신 전함' });
+    expect(within(row).getByText('가온의 AI(Claude)가 대신 전함')).toBeVisible();
+  });
 });

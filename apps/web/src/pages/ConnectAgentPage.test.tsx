@@ -7,9 +7,12 @@ const me = { id: 'u1', displayName: '민지', email: null };
 const query =
   'response_type=code&client_id=dcr_abc&redirect_uri=https%3A%2F%2Fagent.example%2Fcb&code_challenge=x&code_challenge_method=S256&resource=http%3A%2F%2Flocalhost%3A3000%2Fmcp&state=s1';
 const details = {
-  client_name: '시험 에이전트',
-  registration: 'dcr',
-  redirect_host: 'agent.example',
+  title: '민지 계정에 Claude를 연결합니다',
+  provider: 'claude',
+  provider_name: 'Claude',
+  account: { display_name: '민지', masked_email: 'mi***@example.test' },
+  replace_notice: null,
+  blocked: null,
   scopes: [
     { scope: 'rooms:read', label: '내가 속한 방 목록과 방 내용 읽기' },
     { scope: 'cards:write', label: '위임 카드 보내기' },
@@ -33,23 +36,94 @@ describe('connect agent consent (spec 013 US1.3)', () => {
     );
   });
 
-  it('shows the agent name, the redirect host, the permissions and the room scope in Korean', async () => {
+  it('022 US4.1 the largest heading names the account and Claude; masked email and account switch stay', async () => {
     const fetch = mockApi({
       'GET /auth/me': () => ({ status: 200, body: me }),
       'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
     });
     renderAt(`/connect-agent?${query}`);
-    expect(await screen.findByRole('heading', { name: 'AI 에이전트 연결' })).toBeInTheDocument();
-    expect(screen.getByText('시험 에이전트')).toBeInTheDocument();
-    expect(screen.getByText('agent.example')).toBeInTheDocument();
+    const title = await screen.findByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('민지 계정에 Claude를 연결합니다');
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+    expect(screen.getByText(/mi\*\*\*@example\.test/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '다른 계정으로 연결' })).toBeInTheDocument();
     expect(screen.getByText('위임 카드 보내기')).toBeInTheDocument();
     expect(screen.getByText(/지금 내가 속한 모든 방/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/에이전트 이름은 에이전트가 스스로 알려 준 값이에요/),
-    ).toBeInTheDocument();
+    // FR-011: no client, product or access-path names anywhere.
+    expect(document.body.textContent).not.toMatch(
+      /시험 에이전트|Claude Code|Claude 웹|데스크톱|agent\.example|dcr_abc/,
+    );
+    expect(screen.queryByText(/기존 Claude 연결은/)).not.toBeInTheDocument();
     const call = fetch.mock.calls.find(([url]) => String(url).includes('/oauth/authorize/request'));
     expect(new URL(String(call?.[0])).search).toBe(`?${query}`);
     expect(go).not.toHaveBeenCalled();
+  });
+
+  it('022 US4.2 tells the owner the existing Claude connection will be replaced', async () => {
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /oauth/authorize/request': () => ({
+        status: 200,
+        body: { ...details, replace_notice: '기존 Claude 연결은 해제되고 새 연결로 바뀝니다' },
+      }),
+    });
+    renderAt(`/connect-agent?${query}`);
+    expect(
+      await screen.findByText('기존 Claude 연결은 해제되고 새 연결로 바뀝니다'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '허용' })).toBeEnabled();
+  });
+
+  it('022 US1.3 shows the refusal when another provider is connected and cannot be approved', async () => {
+    const message = '이미 Claude가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요';
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /oauth/authorize/request': () => ({
+        status: 200,
+        body: {
+          ...details,
+          title: '민지 계정에 ChatGPT를 연결합니다',
+          provider: 'chatgpt',
+          provider_name: 'ChatGPT',
+          blocked: message,
+        },
+      }),
+    });
+    renderAt(`/connect-agent?${query}`);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: '허용' })).toBeDisabled();
+  });
+
+  it('022 US1.3, US2.1 shows the server refusal from the decision and stays on the page', async () => {
+    const message =
+      '이 외부 계정은 이미 다른 다들 계정에 연결되어 있습니다. 그 계정에서 먼저 해제하세요';
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
+      'POST /oauth/authorize/decision': () => ({
+        status: 409,
+        body: { error: 'external_account_connected', message },
+      }),
+    });
+    renderAt(`/connect-agent?${query}`);
+    fireEvent.click(await screen.findByRole('button', { name: '허용' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('013 FR-004a 다른 계정으로 연결 signs out and returns to the same request after sign-in', async () => {
+    const fetch = mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
+      'POST /auth/sign-out': () => ({ status: 204 }),
+    });
+    const router = renderAt(`/connect-agent?${query}`);
+    fireEvent.click(await screen.findByRole('button', { name: '다른 계정으로 연결' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe(
+      `/connect-agent?${query}`,
+    );
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/auth/sign-out'))).toBe(true);
   });
 
   it('can be answered with the keyboard: both choices are native buttons in reading order', async () => {
@@ -112,16 +186,16 @@ describe('connect agent consent (spec 013 US1.3)', () => {
   });
 });
 
-describe('agent connections (spec 013 US3.1)', () => {
-  it('lists connections and disconnects one', async () => {
+describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
+  it('shows the provider, when it was connected and last used, and disconnects', async () => {
     let connections = [
       {
         id: 'g1',
-        client_name: '시험 에이전트',
-        registration: 'dcr',
-        redirect_hosts: ['agent.example'],
+        provider: 'claude',
+        provider_name: 'Claude',
         scopes: details.scopes,
         created_at: '2026-12-16T00:00:00.000Z',
+        last_used_at: null as string | null,
       },
     ];
     const fetch = mockApi({
@@ -133,8 +207,34 @@ describe('agent connections (spec 013 US3.1)', () => {
       },
     });
     renderAt('/settings/agents');
-    fireEvent.click(await screen.findByRole('button', { name: '시험 에이전트 연결 끊기' }));
-    expect(await screen.findByText('연결된 에이전트가 없어요')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Claude' })).toBeInTheDocument();
+    expect(screen.getByText('연결')).toBeInTheDocument();
+    expect(screen.getByText('사용 기록 없음')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/시험 에이전트|Claude Code|agent\.example/);
+    fireEvent.click(screen.getByRole('button', { name: 'Claude 연결 해제' }));
+    expect(await screen.findByText('연결된 AI 비서가 없어요')).toBeInTheDocument();
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
+  });
+
+  it('shows the last use time when the connection was used', async () => {
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /agent-connections': () => ({
+        status: 200,
+        body: [
+          {
+            id: 'g1',
+            provider: 'claude',
+            provider_name: 'Claude',
+            scopes: [],
+            created_at: '2026-12-16T00:00:00.000Z',
+            last_used_at: '2026-12-16T03:04:00.000Z',
+          },
+        ],
+      }),
+    });
+    renderAt('/settings/agents');
+    expect(await screen.findByText('마지막 사용')).toBeInTheDocument();
+    expect(screen.queryByText('사용 기록 없음')).not.toBeInTheDocument();
   });
 });

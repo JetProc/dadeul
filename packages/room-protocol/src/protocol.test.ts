@@ -6,6 +6,7 @@ import {
   RoomsListOutput,
   ToolInputSchemas,
   ToolName,
+  WhoamiOutput,
 } from './index.js';
 
 const specExampleCard = {
@@ -68,6 +69,12 @@ describe('DelegationCard', () => {
 });
 
 describe('MCP tools', () => {
+  it('whoami takes no input and answers only a display name and a provider (spec 022 FR-004)', () => {
+    expect(ToolInputSchemas.whoami.safeParse({}).success).toBe(true);
+    expect(WhoamiOutput.safeParse({ display_name: '민지', provider: 'claude' }).success).toBe(true);
+    expect(Object.keys(WhoamiOutput.shape).sort()).toEqual(['display_name', 'provider']);
+  });
+
   it('defines an input schema for every tool name in the spec', () => {
     expect(Object.values(ToolName).sort()).toEqual([
       'approval.ask',
@@ -77,6 +84,7 @@ describe('MCP tools', () => {
       'room.post',
       'room.read',
       'rooms.list',
+      'whoami',
     ]);
     for (const name of Object.values(ToolName)) {
       expect(ToolInputSchemas[name]).toBeDefined();

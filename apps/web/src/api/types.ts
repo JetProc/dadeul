@@ -70,6 +70,8 @@ export interface TextMessage {
    * service, so screens show only who answered, without a badge or chips.
    */
   answeredBy?: 'proxy' | 'agent';
+  /** For an agent's post: the provider's display name, e.g. `Claude` (spec 022 US4.5). */
+  providerName?: string;
 }
 
 /**

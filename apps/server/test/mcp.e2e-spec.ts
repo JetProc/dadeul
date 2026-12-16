@@ -103,7 +103,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     await t.app.close();
   });
 
-  it('US2.1 lists the seven room-protocol tools with the same names and input schemas', async () => {
+  it('US2.1 lists the eight room-protocol tools with the same names and input schemas', async () => {
     const client = await sdkClient(tokenA);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(Object.values(ToolName).sort());
@@ -162,10 +162,12 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         userId: 'u',
         grantId: 'g',
         clientRowId: 'c',
+        provider: 'claude',
         scopes: ['rooms:read', 'rooms:write'],
         resource: '',
       },
       {
+        displayName: async () => null,
         listRoomsAudited: async () => {
           throw new AuditWriteFailedError();
         },
@@ -260,6 +262,99 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     expect(message).not.toContain(world.rooms.onlyB);
     expect(message).not.toContain('not_found');
     expect(await snapshot()).toEqual(before);
+  });
+
+  describe('spec 022 whoami and write-tool guidance', () => {
+    // One registration for these tests: dynamic registrations are limited per address per hour.
+    let sharedClient: string;
+    it('US3.1 whoami returns the display name and provider only', async () => {
+      const res = await (await sdkClient(tokenA)).callTool({ name: 'whoami', arguments: {} });
+      expect(res.isError).toBeFalsy();
+      expect(res.structuredContent).toEqual({ display_name: '가나', provider: 'claude' });
+      const text = JSON.stringify(res);
+      expect(text).not.toContain(world.a.userId);
+      expect(text).not.toContain(world.a.email);
+      expect(text).not.toContain(tokenA);
+      // FR-011: no client or product name.
+      expect(text).not.toMatch(/시험 에이전트|Claude Code|Claude 웹/);
+    });
+
+    it('US3.2 whoami is listed for every connection and works with a token without scopes it needs', async () => {
+      const clientId = (await connectAgent(t, world.b.token)).clientId;
+      sharedClient = clientId;
+      const readOnly = await connectAgent(t, world.b.token, { clientId, scope: 'rooms:read' });
+      tokenB = readOnly.access;
+      const client = await sdkClient(readOnly.access);
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toContain('whoami');
+      expect(tools.find((tool) => tool.name === 'whoami')?.annotations?.readOnlyHint).toBe(true);
+      const res = await client.callTool({ name: 'whoami', arguments: {} });
+      expect(res.structuredContent).toEqual({ display_name: '다라', provider: 'claude' });
+      // Authentication is still required.
+      await http()
+        .post('/mcp')
+        .set(MCP_HEADERS)
+        .send(rpc('tools/call', { name: 'whoami', arguments: {} }))
+        .expect(401);
+    });
+
+    it('US3.3 every write tool tells the agent to show whoami first (tool list snapshot, SC-003)', async () => {
+      const { WHOAMI_NOTE } = await import('../src/mcp/mcp-tools.js');
+      const { tools } = await (await sdkClient(tokenA)).listTools();
+      const writes = tools.filter((tool) => tool.annotations?.readOnlyHint === false);
+      expect(writes.map((tool) => tool.name).sort()).toEqual([
+        'approval.ask',
+        'card.update',
+        'request.respond',
+        'room.post',
+      ]);
+      for (const tool of writes) expect(tool.description, tool.name).toContain(WHOAMI_NOTE);
+      expect(WHOAMI_NOTE).toMatch(/whoami/);
+      expect(
+        tools
+          .map((tool) => ({ name: tool.name, description: tool.description }))
+          .sort((x, y) => x.name.localeCompare(y.name)),
+      ).toMatchSnapshot();
+    });
+
+    it('edge case: a token ended by reconnecting gets the usual authentication error from whoami', async () => {
+      const first = await connectAgent(t, world.b.token, { clientId: sharedClient });
+      const second = await connectAgent(t, world.b.token, { clientId: sharedClient });
+      tokenB = second.access;
+      await http()
+        .post('/mcp')
+        .set(MCP_HEADERS)
+        .set('Authorization', `Bearer ${first.access}`)
+        .send(rpc('tools/call', { name: 'whoami', arguments: {} }))
+        .expect(401);
+    });
+
+    it('US4.4 an authenticated MCP call records last use, at most once a minute', async () => {
+      const prisma = t.app.get(PrismaService);
+      const grant = () =>
+        prisma.agentGrant.findUniqueOrThrow({ where: { userId: world.a.userId } });
+      await prisma.agentGrant.update({
+        where: { userId: world.a.userId },
+        data: { lastUsedAt: null },
+      });
+      const call = () =>
+        http()
+          .post('/mcp')
+          .set(MCP_HEADERS)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .send(rpc('tools/list'))
+          .expect(200);
+      const before = clock.now().getTime();
+      await call();
+      const first = (await grant()).lastUsedAt?.getTime() ?? 0;
+      expect(first).toBeGreaterThanOrEqual(before);
+      clock.advance(30 * 1000);
+      await call();
+      expect((await grant()).lastUsedAt?.getTime()).toBe(first);
+      clock.advance(31 * 1000);
+      await call();
+      expect((await grant()).lastUsedAt?.getTime()).toBeGreaterThanOrEqual(first + 61 * 1000);
+    });
   });
 
   describe('spec 019 room.read', () => {
@@ -458,6 +553,33 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect((await audit(roomId)).map((e) => e.kind)).toContain('post');
     });
 
+    it("022 US4.5 members see the answerer as the owner's AI with the provider display name only", async () => {
+      const roomId = await sharedRoom();
+      const res = await post(roomId);
+      const row = await t.app.get(PrismaService).message.findUniqueOrThrow({
+        where: { id: res.structuredContent?.message_id },
+      });
+      expect(row.agentProvider).toBe('claude');
+      const history = await http()
+        .get(`/rooms/${roomId}/messages`)
+        .set('Authorization', `Bearer ${world.b.token}`)
+        .expect(200);
+      const seen = history.body.messages.find(
+        (m: { id: string }) => m.id === res.structuredContent?.message_id,
+      );
+      expect(seen).toMatchObject({ author_kind: 'agent', provider_name: 'Claude' });
+      expect(JSON.stringify(history.body)).not.toMatch(/시험 에이전트|dcr_|"claude"/);
+      // People's messages carry no provider.
+      const human = await say(roomId);
+      const again = await http()
+        .get(`/rooms/${roomId}/messages`)
+        .set('Authorization', `Bearer ${world.b.token}`)
+        .expect(200);
+      expect(
+        again.body.messages.find((m: { id: string }) => m.id === human.id).provider_name,
+      ).toBeUndefined();
+    });
+
     it('US2.1, US2.2, US2.4 refuses a fourth AI post in a row, caps, lets one mention reply through', async () => {
       const roomId = await sharedRoom();
       await say(roomId);
@@ -613,10 +735,12 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           userId: world.a.userId,
           grantId: 'g',
           clientRowId: 'c',
+          provider: 'claude',
           scopes: ['rooms:read'],
           resource: '',
         },
         {
+          displayName: async () => null,
           listRoomsAudited: async () => [],
           isMember: async () => true,
           readRoom: async () => null,

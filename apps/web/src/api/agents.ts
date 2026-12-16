@@ -1,22 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './http';
 
-/** What the consent page shows for an agent's authorization request (spec 013 US1.3). */
+/**
+ * What the consent page shows for an agent's authorization request (spec 013 US1.3, FR-004a;
+ * 022 US4.1–4.2). Names only the provider's display name, never the client's.
+ */
 export interface ConsentDetails {
-  client_name: string;
-  registration: 'cimd' | 'dcr';
-  redirect_host: string;
+  /** "<표시 이름> 계정에 Claude를 연결합니다". */
+  title: string;
+  provider: string;
+  provider_name: string;
+  account: { display_name: string | null; masked_email: string | null };
+  replace_notice: string | null;
+  /** Why approving would be refused, e.g. another provider is already connected (022 US1.3). */
+  blocked: string | null;
   scopes: { scope: string; label: string }[];
 }
 
-/** One of the owner's agent connections (spec 013 US3.1). */
+/** One of the owner's connections (spec 013 US3.1, 022 US4.3). */
 export interface AgentConnection {
   id: string;
-  client_name: string;
-  registration: 'cimd' | 'dcr';
-  redirect_hosts: string[];
+  provider: string;
+  provider_name: string;
   scopes: { scope: string; label: string }[];
   created_at: string;
+  last_used_at: string | null;
 }
 
 export function fetchConsentDetails(search: string): Promise<ConsentDetails> {

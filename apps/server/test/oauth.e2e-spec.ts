@@ -1,5 +1,9 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { ClientsService } from '../src/oauth/clients.service.js';
+import { ConnectionConflict, TokensService } from '../src/oauth/tokens.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   authorizeQuery,
@@ -126,10 +130,9 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         .get(`/oauth/authorize/request?${authorizeQuery(t, good, challenge)}`)
         .set('Authorization', `Bearer ${a.token}`)
         .expect(200);
-      expect(details.body).toEqual({
-        client_name: 'CIMD 에이전트',
-        registration: 'cimd',
-        redirect_host: '127.0.0.1:33418',
+      expect(details.body).toMatchObject({
+        provider: 'claude',
+        provider_name: 'Claude',
         scopes: expect.arrayContaining([{ scope: 'rooms:read', label: expect.any(String) }]),
       });
 
@@ -341,10 +344,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         .set('Authorization', `Bearer ${a.token}`)
         .expect(200);
       expect(list.body).toHaveLength(1);
-      expect(list.body[0]).toMatchObject({
-        client_name: '시험 에이전트',
-        redirect_hosts: ['127.0.0.1:33418'],
-      });
+      expect(list.body[0]).toMatchObject({ provider: 'claude', provider_name: 'Claude' });
 
       const b = await signIn(t, undefined, '다라');
       await http()
@@ -450,20 +450,377 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       await callMcp(refreshed.body.access_token).expect(200);
     });
 
-    it('reconnecting the same client replaces the earlier connection only once the code is exchanged', async () => {
+    it('reconnecting the same client replaces the earlier connection as soon as it is approved (022 FR-001)', async () => {
       const a = await signIn(t, undefined, '가나');
       const first = await connectAgent(t, a.token);
-      // Approving alone leaves the existing connection working.
       await decide(t, a.token, authorizeQuery(t, first.clientId, pkcePair().challenge), true);
-      await callMcp(first.access).expect(200);
-      const second = await connectAgent(t, a.token, { clientId: first.clientId });
       await callMcp(first.access).expect(401);
+      const second = await connectAgent(t, a.token, { clientId: first.clientId });
       await callMcp(second.access).expect(200);
       const list = await http()
         .get('/agent-connections')
         .set('Authorization', `Bearer ${a.token}`)
         .expect(200);
       expect(list.body).toHaveLength(1);
+    });
+  });
+
+  describe('spec 022 AI connection policy', () => {
+    const prisma = () => t.app.get(PrismaService);
+    const grantsOf = (userId: string) => prisma().agentGrant.findMany({ where: { userId } });
+    /** Approve on the consent page; returns the response (200 with a code, or a refusal). */
+    const approve = (sessionToken: string, clientId: string) =>
+      http()
+        .post('/oauth/authorize/decision')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .send({ request: authorizeQuery(t, clientId, pkcePair().challenge), approve: true });
+    const consent = (sessionToken: string, clientId: string) =>
+      http()
+        .get(`/oauth/authorize/request?${authorizeQuery(t, clientId, pkcePair().challenge)}`)
+        .set('Authorization', `Bearer ${sessionToken}`);
+
+    it('US1.1 approving with Claude creates one claude connection (US2.2: no external id)', async () => {
+      const a = await signIn(t, undefined, '가나');
+      await connectAgent(t, a.token);
+      const grants = await grantsOf(a.userId);
+      expect(grants).toHaveLength(1);
+      expect(grants[0]).toMatchObject({
+        provider: 'claude',
+        transport: 'mcp_oauth',
+        externalAccountId: null,
+        lastUsedAt: null,
+      });
+    });
+
+    it('US1.2 reconnecting with Claude rejects the old access and refresh tokens at once', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const first = await connectAgent(t, a.token);
+      const second = await connectAgent(t, a.token);
+      await callMcp(first.access).expect(401);
+      await tokenRequest({ grant_type: 'refresh_token', refresh_token: first.refresh }).expect(400);
+      await callMcp(second.access).expect(200);
+      expect(await grantsOf(a.userId)).toHaveLength(1);
+    });
+
+    it('US1.3 a ChatGPT approval is refused while Claude is connected; Claude keeps working', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const claude = await connectAgent(t, a.token);
+      const chatgpt = await registerAgent(t, [TEST_REDIRECT_URI], 'ChatGPT 시험');
+      const message = '이미 Claude가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요';
+      const details = await consent(a.token, chatgpt).expect(200);
+      expect(details.body).toMatchObject({ provider: 'chatgpt', blocked: message });
+      const res = await approve(a.token, chatgpt).expect(409);
+      expect(res.body).toEqual({ error: 'provider_connected', message });
+      expect(JSON.stringify(res.body)).not.toMatch(/code=|ChatGPT 시험|시험 에이전트/);
+      const grants = await grantsOf(a.userId);
+      expect(grants).toHaveLength(1);
+      expect(grants[0]?.provider).toBe('claude');
+      await callMcp(claude.access).expect(200);
+    });
+
+    it('US1.5 Claude on the web, Duet and Claude Code are all claude and replace each other', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const web = await registerAgent(
+        t,
+        [TEST_REDIRECT_URI, 'https://claude.ai/api/mcp/auth_callback'],
+        '웹 커넥터',
+      );
+      const duet = await registerAgent(t, [TEST_REDIRECT_URI], 'Duet');
+      const code = await registerAgent(t, [TEST_REDIRECT_URI], 'Claude Code (dadeul)');
+      const tokens = [];
+      for (const clientId of [web, duet, code]) {
+        tokens.push(await connectAgent(t, a.token, { clientId }));
+        const grants = await grantsOf(a.userId);
+        expect(grants).toHaveLength(1);
+        expect(grants[0]?.provider).toBe('claude');
+      }
+      await callMcp(tokens[0]?.access ?? '').expect(401);
+      await callMcp(tokens[1]?.access ?? '').expect(401);
+      await callMcp(tokens[2]?.access ?? '').expect(200);
+    });
+
+    it('US1.4 two simultaneous approvals leave one connection; the loser cannot get tokens', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const clientId = await registerAgent(t);
+      const pairs = [pkcePair(), pkcePair()];
+      const answers = await Promise.all(
+        pairs.map((p) =>
+          http()
+            .post('/oauth/authorize/decision')
+            .set('Authorization', `Bearer ${a.token}`)
+            .send({ request: authorizeQuery(t, clientId, p.challenge), approve: true }),
+        ),
+      );
+      expect(await grantsOf(a.userId)).toHaveLength(1);
+      const exchanged = await Promise.all(
+        answers.map((res, i) => {
+          const code =
+            res.status === 200 ? new URL(res.body.redirect_to).searchParams.get('code') : null;
+          if (!code) return Promise.resolve(null);
+          return tokenRequest({
+            grant_type: 'authorization_code',
+            code,
+            code_verifier: pairs[i]?.verifier ?? '',
+            redirect_uri: TEST_REDIRECT_URI,
+            resource: `${t.url}/mcp`,
+            client_id: clientId,
+          });
+        }),
+      );
+      const ok = exchanged.filter((r) => r?.status === 200);
+      expect(ok).toHaveLength(1);
+      expect(await grantsOf(a.userId)).toHaveLength(1);
+    });
+
+    it('edge case: a client whose provider cannot be told is refused and issues no code', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const unknown = await registerAgent(t, [TEST_REDIRECT_URI], '알 수 없는 비서');
+      expect((await consent(a.token, unknown).expect(400)).body).toMatchObject({
+        error: 'unknown_provider',
+      });
+      expect((await approve(a.token, unknown).expect(400)).body).toMatchObject({
+        error: 'unknown_provider',
+      });
+      expect(await grantsOf(a.userId)).toHaveLength(0);
+    });
+
+    it('US2.1 a verified external account is connected to one dadeul account only', async () => {
+      const tokens = t.app.get(TokensService);
+      const clientRowId = (
+        await prisma().oAuthClient.findUniqueOrThrow({
+          where: { clientId: await registerAgent(t, [TEST_REDIRECT_URI], 'ChatGPT 시험') },
+        })
+      ).id;
+      const input = (userId: string) => ({
+        userId,
+        clientRowId,
+        provider: 'chatgpt',
+        scopes: ['rooms:read' as const],
+        codeChallenge: pkcePair().challenge,
+        redirectUri: TEST_REDIRECT_URI,
+        resource: `${t.url}/mcp`,
+      });
+      const a = await signIn(t, undefined, '가나');
+      const b = await signIn(t, undefined, '다라');
+      // Unique per run so other runs' rows do not interfere.
+      const ext = `ext-1-${Date.now()}-${Math.random()}`;
+      await tokens.approve({ ...input(a.userId), externalAccountId: ext });
+      const refused = tokens.approve({ ...input(b.userId), externalAccountId: ext });
+      await expect(refused).rejects.toBeInstanceOf(ConnectionConflict);
+      await expect(refused).rejects.toMatchObject({
+        reason: 'external_account_connected',
+        message:
+          '이 외부 계정은 이미 다른 다들 계정에 연결되어 있습니다. 그 계정에서 먼저 해제하세요',
+      });
+      expect(await grantsOf(b.userId)).toHaveLength(0);
+      expect((await grantsOf(a.userId))[0]?.externalAccountId).toBe(ext);
+      // US2.3: the dadeul email and the external account are never compared.
+      expect(a.email).not.toContain(ext);
+      // A reconnects with the same external account: replaced, still one.
+      await tokens.approve({ ...input(a.userId), externalAccountId: ext });
+      expect(await grantsOf(a.userId)).toHaveLength(1);
+    });
+
+    it('US4.1, US4.2 the consent title names the account and Claude; reconnecting shows the notice', async () => {
+      const email = `abcd-${Date.now()}@example.test`;
+      const a = await signIn(t, email, '가나');
+      const clientId = await registerAgent(t);
+      const first = await consent(a.token, clientId).expect(200);
+      expect(first.body).toMatchObject({
+        title: '가나 계정에 Claude를 연결합니다',
+        provider_name: 'Claude',
+        account: { display_name: '가나', masked_email: `ab***@example.test` },
+        replace_notice: null,
+        blocked: null,
+      });
+      await connectAgent(t, a.token, { clientId });
+      const again = await consent(a.token, clientId).expect(200);
+      expect(again.body.replace_notice).toBe('기존 Claude 연결은 해제되고 새 연결로 바뀝니다');
+      const text = JSON.stringify(again.body);
+      // FR-011 and 013 FR-004a: no client or product names, no full email.
+      expect(text).not.toMatch(/시험 에이전트|client_name|Claude Code|Claude 웹/);
+      expect(text).not.toContain(email);
+    });
+
+    it('US4.3 the list shows provider, connection and last use, and disconnecting removes it', async () => {
+      const a = await signIn(t, undefined, '가나');
+      const tokens = await connectAgent(t, a.token);
+      const list = async () =>
+        (
+          await http()
+            .get('/agent-connections')
+            .set('Authorization', `Bearer ${a.token}`)
+            .expect(200)
+        ).body;
+      const [unused] = await list();
+      expect(Object.keys(unused).sort()).toEqual(
+        ['created_at', 'id', 'last_used_at', 'provider', 'provider_name', 'scopes'].sort(),
+      );
+      expect(unused).toMatchObject({
+        provider: 'claude',
+        provider_name: 'Claude',
+        last_used_at: null,
+      });
+      await callMcp(tokens.access).expect(200);
+      const [used] = await list();
+      expect(used.last_used_at).toEqual(expect.any(String));
+      expect(JSON.stringify(used)).not.toMatch(/시험 에이전트|127\.0\.0\.1/);
+      await http()
+        .delete(`/agent-connections/${used.id}`)
+        .set('Authorization', `Bearer ${a.token}`)
+        .expect(204);
+      await callMcp(tokens.access).expect(401);
+      expect(await list()).toEqual([]);
+    });
+
+    it('edge case: deleting the account deletes its connection and external account id', async () => {
+      const a = await signIn(t, undefined, '가나');
+      await connectAgent(t, a.token);
+      await prisma().agentGrant.update({
+        where: { userId: a.userId },
+        data: { externalAccountId: `ext-del-${Date.now()}` },
+      });
+      await prisma().user.delete({ where: { id: a.userId } });
+      expect(await grantsOf(a.userId)).toHaveLength(0);
+    });
+
+    it('FR-010 logs carry the provider but no external id, email or token', async () => {
+      const lines: string[] = [];
+      const spies = (['log', 'warn', 'error'] as const).map((level) =>
+        vi.spyOn(Logger.prototype, level).mockImplementation((message: unknown) => {
+          lines.push(String(message));
+        }),
+      );
+      try {
+        const email = `logcheck-${Date.now()}@example.test`;
+        const a = await signIn(t, email, '가나');
+        const ext = `ext-log-${Date.now()}`;
+        const clientRowId = (
+          await prisma().oAuthClient.findUniqueOrThrow({
+            where: { clientId: await registerAgent(t) },
+          })
+        ).id;
+        await t.app.get(TokensService).approve({
+          userId: a.userId,
+          clientRowId,
+          provider: 'claude',
+          externalAccountId: ext,
+          scopes: ['rooms:read'],
+          codeChallenge: pkcePair().challenge,
+          redirectUri: TEST_REDIRECT_URI,
+          resource: `${t.url}/mcp`,
+        });
+        const tokens = await connectAgent(t, a.token);
+        await callMcp(tokens.access).expect(200);
+        const all = lines.join('\n');
+        expect(all).toContain('"provider":"claude"');
+        for (const secret of [ext, email, tokens.access, tokens.refresh])
+          expect(all).not.toContain(secret);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    });
+
+    describe('US5 migrating existing connections', () => {
+      const dir = join(import.meta.dirname, '../prisma/migrations');
+      const migrations = readdirSync(dir)
+        .filter((name) => /^\d+_/.test(name))
+        .sort();
+      const target = '20261222000000_ai_connection_policy';
+      /** Split a migration into statements, keeping `DO $$ ... $$` blocks whole. */
+      function statements(sql: string): string[] {
+        const out: string[] = [];
+        let current = '';
+        let inBlock = false;
+        for (const line of sql.split('\n')) {
+          if (/^\s*--/.test(line) && !inBlock) continue;
+          current += `${line}\n`;
+          if ((line.match(/\$\$/g) ?? []).length % 2 === 1) inBlock = !inBlock;
+          if (!inBlock && line.trimEnd().endsWith(';')) {
+            out.push(current.trim());
+            current = '';
+          }
+        }
+        if (current.trim()) out.push(current.trim());
+        return out;
+      }
+      const schema = `m022_${process.pid}_${Date.now()}`;
+      async function run(names: string[]) {
+        for (const name of names)
+          for (const statement of statements(
+            readFileSync(join(dir, name, 'migration.sql'), 'utf8'),
+          ))
+            await prisma().$transaction(async (tx) => {
+              await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+              await tx.$executeRawUnsafe(statement);
+            });
+      }
+      const q = async <T>(sql: string): Promise<T[]> =>
+        prisma().$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+          return tx.$queryRawUnsafe<T[]>(sql);
+        });
+
+      beforeAll(async () => {
+        await prisma().$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+        await run(migrations.filter((name) => name < target));
+        await q(`
+          WITH u AS (INSERT INTO users (id, display_name) VALUES ('u1', '가'), ('u2', '나'), ('u3', '다') RETURNING 1),
+          c AS (INSERT INTO oauth_clients (id, kind, client_id, name, redirect_uris) VALUES
+            ('c1', 'dcr', 'dcr_1', 'Claude', ARRAY['https://claude.ai/cb']),
+            ('c2', 'dcr', 'dcr_2', 'Something else', ARRAY['https://other.example/cb']) RETURNING 1)
+          SELECT (SELECT count(*) FROM u) + (SELECT count(*) FROM c) AS n`);
+        await q(`
+          WITH g AS (INSERT INTO agent_grants (id, user_id, client_id, scopes, created_at) VALUES
+            ('g1', 'u1', 'c1', ARRAY['rooms:read'], '2026-12-01'),
+            ('g2', 'u1', 'c2', ARRAY['rooms:read'], '2026-12-02'),
+            ('g3', 'u1', 'c1', ARRAY['rooms:read'], '2026-11-30'),
+            ('g4', 'u2', 'c2', ARRAY['rooms:read'], '2026-12-01')
+            RETURNING 1)
+          SELECT count(*) AS n FROM g`);
+        await q(`
+          WITH k AS (INSERT INTO oauth_tokens (id, token_hash, grant_id, kind, family_id, resource, expires_at) VALUES
+            ('k1', 'h1', 'g1', 'access', 'f', 'r', '2027-01-01'),
+            ('k2', 'h2', 'g2', 'access', 'f', 'r', '2027-01-01')
+            RETURNING 1)
+          SELECT count(*) AS n FROM k`);
+        await run([target]);
+      });
+      afterAll(async () => {
+        await prisma().$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+      });
+
+      type Row = {
+        id: string;
+        user_id: string;
+        provider: string;
+        external_account_id: string | null;
+      };
+      const rows = () =>
+        q<Row>('SELECT id, user_id, provider, external_account_id FROM agent_grants ORDER BY id');
+
+      it('US5.1 every connection gets a provider; ones that cannot be told become claude', async () => {
+        for (const row of await rows()) expect(row.provider).toBe('claude');
+      });
+
+      it('US5.2 keeps only the newest connection per account and drops the rest with their tokens', async () => {
+        expect((await rows()).map((r) => r.id)).toEqual(['g2', 'g4']);
+        expect((await q<{ id: string }>('SELECT id FROM oauth_tokens')).map((r) => r.id)).toEqual([
+          'k2',
+        ]);
+        await expect(
+          q(
+            `INSERT INTO agent_grants (id, user_id, client_id, provider, scopes) VALUES ('g5', 'u1', 'c1', 'claude', ARRAY['x']) RETURNING id`,
+          ),
+        ).rejects.toThrow();
+      });
+
+      it('US5.3 no external account ids afterwards, and applying it again changes nothing', async () => {
+        const before = await rows();
+        expect(before.every((r) => r.external_account_id === null)).toBe(true);
+        await run([target]);
+        expect(await rows()).toEqual(before);
+      });
     });
   });
 });
