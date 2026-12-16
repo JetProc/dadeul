@@ -94,7 +94,9 @@ export function AiTextRow({
   message: TextMessage & { answeredBy: 'proxy' | 'agent' };
   owner: Member;
 }) {
-  const responder = message.answeredBy === 'proxy' ? '대리인' : '실제 에이전트';
+  // An agent post through MCP says it spoke for its owner (spec 021 FR-006).
+  const isAgent = message.answeredBy === 'agent';
+  const responder = isAgent ? '대신 전함' : '대리인';
   const speaker = `${owner.name}의 AI`;
   return (
     <article
@@ -105,8 +107,14 @@ export function AiTextRow({
       <Avatar name={owner.name} tone={owner.tone} decorative />
       <div className="min-w-0">
         <div className="mb-[3px] text-[11px] text-sub">
-          {speaker}
-          <span className="ml-1.5">{responder}</span>
+          {isAgent ? (
+            `${speaker}가 대신 전함`
+          ) : (
+            <>
+              {speaker}
+              <span className="ml-1.5">{responder}</span>
+            </>
+          )}
         </div>
         <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
           <MessageText text={message.text} />

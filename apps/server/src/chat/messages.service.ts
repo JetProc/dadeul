@@ -1,4 +1,10 @@
-import type { OutputDecision } from '@dadeul/privacy-guard';
+import {
+  judgeConversationOrder,
+  type OrderDecision,
+  type OrderMessage,
+  type OutputDecision,
+  RATE_WINDOW_MS,
+} from '@dadeul/privacy-guard';
 import type {
   AuthorKind,
   ChatMessage,
@@ -13,6 +19,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
+import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
 import { RealtimeService } from './realtime.service.js';
 
@@ -32,6 +39,11 @@ export interface OutgoingMessage {
   mentions?: string[];
   /** Sender's optimistic-update id, echoed back on the broadcast. */
   clientId?: string;
+  /**
+   * For an agent's mention reply only: the same-room person's message that mentioned its owner.
+   * The caller checks it (spec 021 FR-001). Such posts are not counted for the cap.
+   */
+  replyToId?: string;
 }
 
 /**
@@ -42,7 +54,10 @@ export type PostResult =
   | { status: 'posted'; message: ChatMessage }
   | { status: 'held' }
   /** Not posted: the proxy's card expired (D-16), or nothing was left after the check. */
-  | { status: 'denied'; reason: 'card_expired' | 'empty' };
+  | { status: 'denied'; reason: 'card_expired' | 'empty' }
+  /** Not posted: conversation order (spec 012, 021). Nothing was stored or checked. */
+  | { status: 'denied'; reason: 'consecutive_bot' }
+  | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date };
 
 /** A read window with the cursor for the next one in the same direction (spec 019). */
 export type ReadWindow = MessageHistoryPage & { next_before?: string; next_after?: string };
@@ -65,7 +80,8 @@ export class MessagesService {
 
   /**
    * The single path every message takes into a room: check, persist, then deliver to members.
-   * Callers check permissions first (and, once spec 012 lands, conversation order). Proxy and
+   * Callers check permissions first. Agent messages are judged for conversation order here
+   * (spec 021). Proxy and
    * agent messages go through the output filter before anything is stored (spec 011 FR-001);
    * people's and the server's messages do not. Throws `OutputGateFailedError` or
    * `AuditWriteFailedError` when nothing may be posted (fail closed).
@@ -79,6 +95,13 @@ export class MessagesService {
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
     const bot = outgoing as BotOutgoing;
+    // Agents: conversation order before the output filter (012 US5.1, spec 021 FR-003). Proxies
+    // get the same check with spec 015.
+    const ordered = bot.authorKind === 'agent';
+    if (ordered) {
+      const refused = await this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
+      if (refused) return refused;
+    }
     const result = await this.gate.check(
       { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
       bot.text,
@@ -92,7 +115,15 @@ export class MessagesService {
       await this.hold(bot, decision);
       return { status: 'held' };
     }
-    const stored = await this.prisma.$transaction((tx) => this.persistChecked(tx, bot, decision));
+    const stored = await this.prisma.$transaction(async (tx) => {
+      // Judge again under the room lock, so posts arriving together are judged in order.
+      if (ordered) {
+        const refused = await this.checkOrder(tx, bot);
+        if (refused) return refused;
+      }
+      return this.persistChecked(tx, bot, decision);
+    });
+    if (stored && 'status' in stored) return stored;
     if (!stored) return { status: 'denied', reason: 'empty' };
     return { status: 'posted', message: this.deliver(stored, bot.clientId) };
   }
@@ -130,6 +161,90 @@ export class MessagesService {
       message_id: stored.id,
     });
     return stored;
+  }
+
+  /**
+   * Lock the room and judge conversation order for an agent post. On refusal, record it for the
+   * owner (012 US5.2) and return the result; otherwise null.
+   */
+  private async checkOrder(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    await lockRoom(tx, bot.roomId);
+    const now = this.clock.now();
+    // Only the first answer to a mention skips the cap (spec 021 FR-001). A later one to the same
+    // message is an ordinary post: it is counted, and stored without `replyToId`.
+    if (bot.replyToId !== undefined) {
+      const answered = await tx.message.findFirst({
+        where: {
+          roomId: bot.roomId,
+          userId: bot.userId,
+          authorKind: bot.authorKind,
+          replyToId: bot.replyToId,
+        },
+        select: { id: true },
+      });
+      if (answered) bot.replyToId = undefined;
+    }
+    const select = {
+      id: true,
+      authorKind: true,
+      kind: true,
+      userId: true,
+      createdAt: true,
+      replyToId: true,
+    } as const;
+    const [latest, mine] = await Promise.all([
+      tx.message.findMany({
+        where: { roomId: bot.roomId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 50,
+        select,
+      }),
+      tx.message.findMany({
+        where: {
+          roomId: bot.roomId,
+          userId: bot.userId,
+          authorKind: bot.authorKind,
+          createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) },
+        },
+        select,
+      }),
+    ]);
+    const rows = new Map([...latest, ...mine].map((m) => [m.id, m]));
+    const recent: OrderMessage[] = [...rows.values()]
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .map((m) => ({
+        authorKind: m.authorKind,
+        kind: m.kind,
+        ownerId: m.userId,
+        createdAt: m.createdAt,
+        mentionReply: m.replyToId !== null,
+      }));
+    const decision: OrderDecision = judgeConversationOrder({
+      ownerId: bot.userId,
+      authorKind: bot.authorKind,
+      mentionReply: bot.replyToId !== undefined,
+      now,
+      recent,
+    });
+    if (decision.allow) return null;
+    await this.audit.record(
+      {
+        kind: 'denied',
+        action: 'post',
+        rule: decision.rule,
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        answerer: bot.authorKind,
+      },
+      tx,
+    );
+    this.logDecision(bot, `denied_${decision.rule}`, 0);
+    return decision.rule === 'rate_limit'
+      ? { status: 'denied', reason: 'rate_limit', retryAfter: decision.retryAfter }
+      : { status: 'denied', reason: 'consecutive_bot' };
   }
 
   /** Send a stored message to the room's members. */
@@ -185,6 +300,7 @@ export class MessagesService {
       kind: outgoing.kind ?? 'chat',
       text,
       mentions: outgoing.mentions ?? [],
+      replyToId: outgoing.replyToId ?? null,
     };
   }
 
@@ -210,7 +326,8 @@ export class MessagesService {
   /**
    * One read window for an agent (spec 019 FR-003), before any scope filtering. Without a cursor
    * or with `before`, the newest `limit` messages (older than `before`); with `since` or `after`,
-   * the oldest `limit` messages created after that time or message. Returns null when `before` or `after` is not a message of this room.
+   * the oldest `limit` messages created after that time or message. Returns null when `before`
+   * or `after` is not a message of this room.
    * Callers check membership.
    */
   async readWindow(

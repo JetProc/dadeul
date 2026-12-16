@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ChatModule } from '../chat/chat.module.js';
+import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -20,11 +21,12 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
   providers: [
     {
       provide: ROOM_ACCESS,
-      inject: [PrismaService, AuditService, AgentRoomReader],
+      inject: [PrismaService, AuditService, AgentRoomReader, MessagesService],
       useFactory: (
         prisma: PrismaService,
         audit: AuditService,
         reader: AgentRoomReader,
+        messages: MessagesService,
       ): RoomAccess => ({
         listRoomsAudited: (userId) =>
           prisma.$transaction(async (tx) => {
@@ -60,6 +62,39 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             limit: ROOM_READ_WINDOW,
             ...cursor,
           }),
+        async post(userId, roomId, text, replyTo) {
+          let mentionReply = false;
+          if (replyTo !== undefined) {
+            const target = await prisma.message.findFirst({
+              where: { id: replyTo, roomId },
+              select: { authorKind: true, mentions: true },
+            });
+            if (!target) return null;
+            // A person's message that mentioned the owner or their agent (owner id in M1).
+            mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
+          }
+          const result = await messages.post({
+            roomId,
+            userId,
+            authorKind: 'agent',
+            text,
+            ...(mentionReply ? { replyToId: replyTo } : {}),
+          });
+          if (result.status === 'posted')
+            return { status: 'posted', message_id: result.message.id };
+          if (result.status === 'held') return { status: 'held' };
+          if (result.reason === 'rate_limit')
+            return {
+              status: 'denied',
+              rule: 'rate_limit',
+              retry_after: result.retryAfter.toISOString(),
+            };
+          // card_expired is for proxies only; an agent post never gets it.
+          return {
+            status: 'denied',
+            rule: result.reason === 'consecutive_bot' ? 'consecutive_bot' : 'empty',
+          };
+        },
       }),
     },
     {

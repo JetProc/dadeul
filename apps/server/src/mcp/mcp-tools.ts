@@ -1,4 +1,6 @@
 import {
+  type RoomPostInput,
+  RoomPostOutput,
   type RoomReadInput,
   RoomReadOutput,
   RoomsListOutput,
@@ -23,7 +25,8 @@ export interface RoomAccess {
   isMember(userId: string, roomId: string): Promise<boolean>;
   /**
    * One scope-filtered read window for the user's agent, audited in the same transaction
-   * (spec 019, via `AgentRoomReader`). Null when the `before` or `after` message is not in the room.
+   * (spec 019, via `AgentRoomReader`). Null when the `before` or `after` message is not in the
+   * room.
    * Throws if the audit entry or the query fails.
    */
   readRoom(
@@ -31,6 +34,16 @@ export interface RoomAccess {
     roomId: string,
     cursor: { before?: string; after?: string; since?: Date },
   ): Promise<RoomReadOutput | null>;
+  /**
+   * Post for the user's agent through the single message path (spec 021). Null when `replyTo` is
+   * not a message of the room. Throws when nothing may be posted (audit or filter failure).
+   */
+  post(
+    userId: string,
+    roomId: string,
+    text: string,
+    replyTo?: string,
+  ): Promise<RoomPostOutput | null>;
 }
 
 /** Messages per read window, before scope filtering (spec 019 FR-003). */
@@ -54,12 +67,25 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
   },
   [Tools.RoomRead]: {
     title: '방 읽기 / Read room',
-    description: `Read messages in a room that the user's visibility settings let you see, oldest first. Omit cursors for the latest window, pass next_before as before to page back, or since (a time) and then next_after as after to catch up. Each call is recorded in the user's audit log. ${MESSAGE_NOTE}`,
+    description: [
+      "Read messages in a room that the user's visibility settings let you see, oldest first.",
+      'Omit cursors for the latest window, pass next_before as before to page back, or since',
+      '(a time) and then next_after as after to catch up.',
+      "Each call is recorded in the user's audit log.",
+      MESSAGE_NOTE,
+    ].join(' '),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   [Tools.RoomPost]: {
     title: '방에 쓰기 / Post to room',
-    description: 'Post a message to a room. Not available yet.',
+    description: [
+      "Post a message to a room on the user's behalf, when the user asked you to.",
+      "It shows as the user's AI speaking for them. The server checks it first: it may be held",
+      "for the user's approval, or refused when AIs have spoken three times in a row since a",
+      'person did, or when you have posted three times in ten minutes. The first answer to a',
+      'message that mentions the user or you, passed as reply_to, does not count toward the',
+      'ten-minute limit. Respect retry_after.',
+    ].join(' '),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   [Tools.CardUpdate]: {
@@ -174,8 +200,32 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
     },
   );
 
+  server.registerTool(
+    Tools.RoomPost,
+    {
+      ...TOOL_INFO[Tools.RoomPost],
+      inputSchema: ToolInputSchemas[Tools.RoomPost],
+      outputSchema: RoomPostOutput,
+    },
+    async (args: RoomPostInput) => {
+      if (!principal.scopes.includes(TOOL_SCOPES[Tools.RoomPost])) return INSUFFICIENT_SCOPE;
+      if (!(await rooms.isMember(principal.userId, args.room_id))) return NOT_FOUND;
+      let output: RoomPostOutput | null;
+      try {
+        output = await rooms.post(principal.userId, args.room_id, args.text, args.reply_to);
+      } catch {
+        return UNAVAILABLE;
+      }
+      if (output === null) return NOT_FOUND;
+      return {
+        content: [{ type: 'text', text: JSON.stringify(output) }],
+        structuredContent: output,
+      };
+    },
+  );
+
   for (const name of Object.values(Tools)) {
-    if (name === Tools.RoomsList || name === Tools.RoomRead) continue;
+    if (name === Tools.RoomsList || name === Tools.RoomRead || name === Tools.RoomPost) continue;
     server.registerTool(
       name,
       { ...TOOL_INFO[name], inputSchema: ToolInputSchemas[name] },
