@@ -1,0 +1,33 @@
+# One origin for web, API and WebSocket, so the session cookie stays first-party and no CORS is
+# needed in the browser. SITE_ADDRESS comes from deploy/.env, e.g. dadeul.3-35-10-20.sslip.io;
+# Caddy gets a Let's Encrypt certificate for it automatically. Use ":80" for a local HTTP check.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# REST API and socket.io (served under /api/socket.io by the web build).
+	handle_path /api/* {
+		reverse_proxy server:3000
+	}
+
+	# MCP endpoint, OAuth server and discovery documents stay at the origin root (spec 013).
+	@root_server path /mcp /mcp/* /oauth/* /.well-known/*
+	handle @root_server {
+		reverse_proxy server:3000
+	}
+
+	# Single-page app: unknown paths fall back to index.html.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
