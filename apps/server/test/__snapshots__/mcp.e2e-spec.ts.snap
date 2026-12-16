@@ -19,6 +19,10 @@ exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > U
     "name": "request.respond",
   },
   {
+    "description": "Vote for the user on one candidate time of a scheduling request. The server checks the candidate against the user's delegation card: it must lie in a free time and not overlap a busy time. Outside the card it refuses with out_of_card_scope: then do not vote, ask the user instead. It also refuses when the user voted themselves (owner_voted) or cancelled your vote on this request (owner_cancelled). The vote shows as the user's AI voting for them, and the user is notified and can change or cancel it at any time. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
+    "name": "request.vote",
+  },
+  {
     "description": "Post a message to a room on the user's behalf, when the user asked you to. It shows as the user's AI speaking for them. The server checks it first: it may be held for the user's approval, or refused when AIs have spoken three times in a row since a person did, or when you have posted three times in ten minutes. The first answer to a message that mentions the user or you, passed as reply_to, does not count toward the ten-minute limit. Respect retry_after. Before writing, call whoami and show its result (the person you act for and the provider) to the user first.",
     "name": "room.post",
   },

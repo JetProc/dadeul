@@ -98,12 +98,12 @@ export function RequestCard({
                     <span className="flex gap-1">
                       <button
                         type="button"
-                        disabled={busy || mine}
+                        disabled={busy || (mine && request.my_vote_by !== 'agent')}
                         aria-pressed={mine}
                         onClick={() => act(() => api.vote(requestId, c.id))}
                         className="min-h-9 rounded-lg border border-line px-2.5 disabled:opacity-60"
                       >
-                        {mine ? '투표함' : '투표'}
+                        {mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'}
                       </button>
                       {request.can_confirm ? (
                         <button
@@ -123,14 +123,31 @@ export function RequestCard({
                     .map((s) => `${name(s.user_id)} ${STATUS_LABEL[s.status]}`)
                     .join(' · ')}
                 </p>
-                {c.voters.length ? (
-                  <p className="text-[11px]">투표: {c.voters.map(name).join(', ')}</p>
+                {c.votes.length ? (
+                  <p className="text-[11px]">
+                    투표:{' '}
+                    {c.votes
+                      .map((v) =>
+                        v.by === 'agent'
+                          ? `${name(v.user_id)}의 AI(${v.provider_name ?? 'AI'})가 대신 투표`
+                          : name(v.user_id),
+                      )
+                      .join(', ')}
+                  </p>
                 ) : null}
               </li>
             );
           })}
         </ul>
       )}
+      {request.status === 'voting' && request.my_vote_by === 'agent' ? (
+        <AgentVoteNotice
+          requestId={requestId}
+          candidateStart={request.candidates.find((c) => c.id === request.my_vote)?.start}
+          busy={busy}
+          onCancel={() => act(() => api.clearVote(requestId))}
+        />
+      ) : null}
       {request.can_cancel ? (
         <button
           type="button"
@@ -142,6 +159,46 @@ export function RequestCard({
         </button>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Owner-only notice that their AI voted for them (spec 024 US1.3, FR-008). Changing is just voting
+ * on another candidate above; cancelling removes the vote and stops AI votes on this request.
+ */
+function AgentVoteNotice({
+  requestId,
+  candidateStart,
+  busy,
+  onCancel,
+}: {
+  requestId: string;
+  candidateStart: string | undefined;
+  busy: boolean;
+  onCancel: () => void;
+}) {
+  const api = useRoomApi();
+  const { data } = useQuery({
+    queryKey: [...api.scope, 'vote-notices'],
+    queryFn: () => api.listVoteNotices(),
+  });
+  const notice = data?.find((n) => n.request_id === requestId);
+  const provider = notice?.provider_name ?? 'AI';
+  return (
+    <div role="status" className="mt-2 rounded-[10px] bg-brand-soft px-2.5 py-2 text-[12px]">
+      <p>
+        내 AI({provider})가 {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}
+        대신 투표했어요. 다른 후보의 투표 버튼으로 바꿀 수 있어요.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onCancel}
+        className="mt-1 min-h-9 rounded-lg border border-line px-2.5 font-semibold disabled:opacity-60"
+      >
+        AI 투표 취소
+      </button>
+    </div>
   );
 }
 

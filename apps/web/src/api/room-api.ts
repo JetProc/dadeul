@@ -1,4 +1,9 @@
-import type { ApprovalView, CreateRequestInput, RequestView } from '@dadeul/room-protocol';
+import type {
+  AgentVoteNoticeView,
+  ApprovalView,
+  CreateRequestInput,
+  RequestView,
+} from '@dadeul/room-protocol';
 import type {
   ConnectionState,
   CurrentUser,
@@ -55,6 +60,10 @@ export interface RoomApi {
   createRequest(roomId: string, input: CreateRequestInput): Promise<RequestView>;
   getRequest(requestId: string): Promise<RequestView>;
   vote(requestId: string, candidateId: string): Promise<RequestView>;
+  /** Remove the user's own vote, theirs or their AI's (spec 024 FR-006). */
+  clearVote(requestId: string): Promise<RequestView>;
+  /** The user's own notices of votes their AI cast (spec 024 FR-008). */
+  listVoteNotices(): Promise<AgentVoteNoticeView[]>;
   /** Requester or room owner only (S-01). */
   confirmRequest(requestId: string, candidateId: string): Promise<RequestView>;
   /** Requester or room owner only, while the request is still open or voting. */

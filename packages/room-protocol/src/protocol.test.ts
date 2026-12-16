@@ -81,6 +81,7 @@ describe('MCP tools', () => {
       'card.update',
       'request.list',
       'request.respond',
+      'request.vote',
       'room.post',
       'room.read',
       'rooms.list',
@@ -89,6 +90,15 @@ describe('MCP tools', () => {
     for (const name of Object.values(ToolName)) {
       expect(ToolInputSchemas[name]).toBeDefined();
     }
+  });
+
+  it('request.vote takes only a request and a candidate, no reasons (spec 024 US2.5)', () => {
+    const schema = ToolInputSchemas['request.vote'];
+    expect(schema.safeParse({ request_id: 'r', candidate_id: 'c' }).success).toBe(true);
+    expect(schema.safeParse({ request_id: 'r', candidate_id: 'c', reason: '가능' }).success).toBe(
+      false,
+    );
+    expect(schema.safeParse({ request_id: 'r' }).success).toBe(false);
   });
 
   it('validates room.post and card.update inputs', () => {

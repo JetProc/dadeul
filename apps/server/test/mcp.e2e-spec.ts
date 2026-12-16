@@ -183,6 +183,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         },
         listRequests: async () => [],
         respondRequest: async () => false,
+        voteRequest: async () => null,
       },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -306,9 +307,14 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         'approval.ask',
         'card.update',
         'request.respond',
+        'request.vote',
         'room.post',
       ]);
       for (const tool of writes) expect(tool.description, tool.name).toContain(WHOAMI_NOTE);
+      // Spec 024 US4.5: outside the card, ask the owner instead of voting.
+      expect(tools.find((tool) => tool.name === 'request.vote')?.description).toMatch(
+        /out_of_card_scope: then do not vote, ask the\s+user instead/,
+      );
       expect(WHOAMI_NOTE).toMatch(/whoami/);
       expect(
         tools
@@ -748,6 +754,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           updateCard: async () => ({ ok: false, code: 'not_found' }),
           listRequests: async () => [],
           respondRequest: async () => false,
+          voteRequest: async () => null,
         },
       );
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

@@ -1,10 +1,18 @@
+import {
+  judgeProxyVote,
+  type PrivateCard,
+  type PublicCard,
+  restoreCard,
+} from '@dadeul/privacy-guard';
 import type {
+  AgentVoteNoticeView,
   ApprovalView,
   CandidateView,
   CreateRequestInput,
   MemberSlotStatus,
   RequestStatus,
   RequestView,
+  RequestVoteRefusal,
 } from '@dadeul/room-protocol';
 import {
   BadRequestException,
@@ -16,10 +24,12 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { providerDisplayName } from '../oauth/providers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { type CandidateCard, CandidateRequestError, computeCandidates } from './candidates.js';
@@ -56,6 +66,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   onModuleInit() {
@@ -149,6 +160,15 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       end: c.end,
       statuses: statusesOf(c),
       voters: request.votes.filter((v) => v.candidateId === c.id).map((v) => v.userId),
+      votes: request.votes
+        .filter((v) => v.candidateId === c.id)
+        .map((v) => ({
+          user_id: v.userId,
+          by: v.votedBy,
+          ...(v.votedBy === 'agent' && v.agentProvider
+            ? { provider_name: providerDisplayName(v.agentProvider) }
+            : {}),
+        })),
     }));
     const mine = request.votes.find((v) => v.userId === userId);
     const rerequest =
@@ -175,23 +195,178 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       can_confirm: request.status === 'voting' && mayClose,
       can_cancel: (request.status === 'open' || request.status === 'voting') && mayClose,
       can_rerequest_approval: rerequest === 'ok',
-      ...(mine ? { my_vote: mine.candidateId } : {}),
+      ...(mine ? { my_vote: mine.candidateId, my_vote_by: mine.votedBy } : {}),
       created_at: request.createdAt.toISOString(),
     };
   }
 
-  /** A member's own vote; changing it replaces the old one (US2.1). */
+  /**
+   * A member's own vote; changing it replaces the old one (US2.1). It always replaces their AI's
+   * vote too (spec 024 FR-005). Same room lock as `agentVote`, so neither overwrites the other.
+   */
   async vote(userId: string, requestId: string, candidateId: string): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
-    if (request.status !== 'voting') throw new ConflictException('not_voting');
     await this.assertCandidate(requestId, candidateId);
-    await this.prisma.requestVote.upsert({
-      where: { requestId_userId: { requestId, userId } },
-      create: { requestId, userId, candidateId },
-      update: { candidateId },
+    await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, request.roomId);
+      await this.assertVoting(tx, requestId);
+      const data = { candidateId, votedBy: 'member' as const, agentProvider: null };
+      await tx.requestVote.upsert({
+        where: { requestId_userId: { requestId, userId } },
+        create: { requestId, userId, ...data },
+        update: data,
+      });
     });
     this.event(request.roomId, requestId, 'voting');
     return this.view(userId, requestId);
+  }
+
+  /**
+   * The member removes their own vote, theirs or their AI's (spec 024 FR-006, US3.2). Removing an
+   * AI vote also stops further AI votes on this request (US3.4, FR-004).
+   */
+  async clearVote(userId: string, requestId: string): Promise<RequestView> {
+    const request = await this.memberRequest(userId, requestId);
+    await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, request.roomId);
+      await this.assertVoting(tx, requestId);
+      const vote = await tx.requestVote.findUnique({
+        where: { requestId_userId: { requestId, userId } },
+      });
+      if (!vote) return;
+      await tx.requestVote.delete({ where: { requestId_userId: { requestId, userId } } });
+      if (vote.votedBy === 'agent')
+        await tx.requestVoteOptOut.upsert({
+          where: { requestId_userId: { requestId, userId } },
+          create: { requestId, userId },
+          update: {},
+        });
+    });
+    this.event(request.roomId, requestId, 'voting');
+    return this.view(userId, requestId);
+  }
+
+  /**
+   * `request.vote`: the owner's AI votes for them (spec 024). The server alone decides whether the
+   * candidate is within the owner's delegation card (FR-002); a person's own vote is never
+   * replaced (FR-005). Null when the request or candidate is not visible to the owner. Every
+   * outcome is audited (US4.4); a success also leaves an owner-only notice (FR-008).
+   */
+  async agentVote(
+    userId: string,
+    requestId: string,
+    candidateId: string,
+    provider: string,
+  ): Promise<{ ok: true; request: RequestView } | { ok: false; code: RequestVoteRefusal } | null> {
+    const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
+    if (!request || !(await this.isMember(userId, request.roomId))) return null;
+    const candidate = await this.prisma.requestCandidate.findFirst({
+      where: { id: candidateId, requestId },
+    });
+    if (!candidate) return null;
+    const now = this.clock.now();
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, request.roomId);
+      const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
+      if (current.status !== 'voting') return { code: 'not_voting' as const };
+      const key = { requestId_userId: { requestId, userId } };
+      const existing = await tx.requestVote.findUnique({ where: key });
+      if (existing?.votedBy === 'member') return { code: 'owner_voted' as const };
+      if (await tx.requestVoteOptOut.findUnique({ where: key }))
+        return { code: 'owner_cancelled' as const };
+      const row = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId: request.roomId, userId } },
+        select: { publicPart: true, privatePart: true },
+      });
+      // Server-internal: the restored card holds private times and is never output.
+      const card = row
+        ? restoreCard(
+            row.publicPart as unknown as PublicCard,
+            row.privatePart as unknown as PrivateCard,
+          )
+        : null;
+      const scope = judgeProxyVote(card, candidate, now);
+      if (scope !== 'within') return { code: scope };
+      if (existing?.candidateId === candidateId) return { code: null, changed: false };
+      await tx.requestVote.upsert({
+        where: key,
+        create: { requestId, userId, candidateId, votedBy: 'agent', agentProvider: provider },
+        update: { candidateId, votedBy: 'agent', agentProvider: provider },
+      });
+      await tx.agentVoteNotice.create({
+        data: { requestId, ownerId: userId, candidateId, provider },
+      });
+      await this.audit.record(
+        {
+          kind: 'vote',
+          roomId: request.roomId,
+          ownerId: userId,
+          answerer: 'agent',
+          requestId,
+          candidateId,
+          provider,
+        },
+        tx,
+      );
+      return { code: null, changed: true };
+    });
+    if (outcome.code !== null) {
+      await this.audit.record({
+        kind: 'denied',
+        roomId: request.roomId,
+        ownerId: userId,
+        answerer: 'agent',
+        action: 'vote',
+        rule: outcome.code,
+      });
+      return { ok: false, code: outcome.code };
+    }
+    if (outcome.changed) this.event(request.roomId, requestId, 'voting');
+    return { ok: true, request: await this.view(userId, requestId) };
+  }
+
+  /** The caller's own notices of votes their AI cast, newest first (spec 024 FR-008). */
+  async voteNotices(userId: string): Promise<AgentVoteNoticeView[]> {
+    const rows = await this.prisma.agentVoteNotice.findMany({
+      where: { ownerId: userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: { request: { select: { roomId: true, title: true, candidates: true } } },
+    });
+    return rows.flatMap((n) => {
+      const c = n.request.candidates.find((x) => x.id === n.candidateId);
+      if (!c) return [];
+      return [
+        {
+          id: n.id,
+          room_id: n.request.roomId,
+          request_id: n.requestId,
+          request_title: n.request.title,
+          candidate_id: n.candidateId,
+          candidate_start: c.start,
+          provider_name: providerDisplayName(n.provider),
+          created_at: n.createdAt.toISOString(),
+        },
+      ];
+    });
+  }
+
+  /**
+   * Whether the member's AI may still speak about this request without a mention (012 exception
+   * ②, 017 US3.3): the request is voting and the member has no vote, theirs or their AI's
+   * (spec 024 US4.3).
+   */
+  async awaitsOwnerAnswer(userId: string, requestId: string): Promise<boolean> {
+    const request = await this.prisma.schedulingRequest.findUnique({
+      where: { id: requestId },
+      select: { status: true, votes: { where: { userId }, select: { userId: true } } },
+    });
+    return request?.status === 'voting' && request.votes.length === 0;
+  }
+
+  private async assertVoting(tx: Db, requestId: string) {
+    const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    if (current.status !== 'voting') throw new ConflictException('not_voting');
   }
 
   /**

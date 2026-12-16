@@ -2,7 +2,7 @@
 
 **Feature Branch**: `JetProc/024-ai-proxy-vote`
 **Created**: 2026-12-16
-**Status**: 주인 결정 반영(2026-12-16)
+**Status**: 구현(2026-12-17)
 **Input**: M1 실제 확인에서 Claude가 `request.respond`를 호출했지만 의견만 기록되고 투표 카드에는 반영되지 않았다. [017](../017-scheduling-flow/spec.md)은 투표를 구성원의 socket.io 행동(US2.1)으로만 정의하고 `request.respond`는 의견만 기록한다(S-05). 주인 결정: AI는 주인의 위임 카드 범위 안이면 주인 대신 후보에 바로 투표하고 주인에게 알린다. 범위 밖이면 투표하지 않고 주인 답을 기다린다(012 예외 ② 발언 규칙).
 
 ## 기존 결정과 근거

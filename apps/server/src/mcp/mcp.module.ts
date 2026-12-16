@@ -82,6 +82,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             ...(input.status ? { status: input.status } : {}),
           }),
         respondRequest: (userId, input) => scheduling.respond(userId, input.id, input.answer),
+        voteRequest: (userId, input, provider) =>
+          scheduling.agentVote(userId, input.request_id, input.candidate_id, provider),
         readRoom: (userId, roomId, cursor) =>
           reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
             limit: ROOM_READ_WINDOW,

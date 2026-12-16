@@ -4,6 +4,8 @@ import {
   type RequestListInput,
   type RequestRespondInput,
   RequestView,
+  type RequestVoteInput,
+  type RequestVoteRefusal,
   type RoomPostInput,
   RoomPostOutput,
   type RoomReadInput,
@@ -50,6 +52,15 @@ export interface RoomAccess {
   listRequests(userId: string, input: RequestListInput): Promise<RequestView[]>;
   /** Store the user's opinion (S-05). False when the request is not in the user's rooms. */
   respondRequest(userId: string, input: RequestRespondInput): Promise<boolean>;
+  /**
+   * Vote for the user on a candidate when it is within their delegation card (spec 024). Null when
+   * the request or candidate is not in the user's rooms. Throws when nothing may be stored.
+   */
+  voteRequest(
+    userId: string,
+    input: RequestVoteInput,
+    provider: string,
+  ): Promise<{ ok: true; request: RequestView } | { ok: false; code: RequestVoteRefusal } | null>;
   readRoom(
     userId: string,
     roomId: string,
@@ -164,6 +175,24 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
       WHOAMI_NOTE,
     ].join(' '),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  [Tools.RequestVote]: {
+    title: '대신 투표하기 / Vote for the user',
+    description: [
+      'Vote for the user on one candidate time of a scheduling request. The server checks the',
+      "candidate against the user's delegation card: it must lie in a free time and not overlap",
+      'a busy time. Outside the card it refuses with out_of_card_scope: then do not vote, ask the',
+      'user instead. It also refuses when the user voted themselves (owner_voted) or cancelled',
+      "your vote on this request (owner_cancelled). The vote shows as the user's AI voting for",
+      'them, and the user is notified and can change or cancel it at any time.',
+      WHOAMI_NOTE,
+    ].join(' '),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   [Tools.ApprovalAsk]: {
     title: '승인 요청 / Ask for approval',
@@ -378,6 +407,30 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
     },
   );
 
+  server.registerTool(
+    Tools.RequestVote,
+    {
+      ...TOOL_INFO[Tools.RequestVote],
+      inputSchema: ToolInputSchemas[Tools.RequestVote],
+      outputSchema: RequestView,
+    },
+    async (args: RequestVoteInput) => {
+      if (!allowed(principal, Tools.RequestVote)) return INSUFFICIENT_SCOPE;
+      let result: Awaited<ReturnType<RoomAccess['voteRequest']>>;
+      try {
+        result = await rooms.voteRequest(principal.userId, args, principal.provider);
+      } catch {
+        return UNAVAILABLE;
+      }
+      if (result === null) return NOT_FOUND;
+      if (!result.ok) return errorResult(result.code);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(result.request) }],
+        structuredContent: result.request,
+      };
+    },
+  );
+
   for (const name of Object.values(Tools)) {
     const done: ToolName[] = [
       Tools.Whoami,
@@ -387,6 +440,7 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
       Tools.CardUpdate,
       Tools.RequestList,
       Tools.RequestRespond,
+      Tools.RequestVote,
     ];
     if (done.includes(name)) continue;
     server.registerTool(

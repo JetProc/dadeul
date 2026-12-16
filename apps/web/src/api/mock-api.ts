@@ -35,6 +35,14 @@ export function createMockRoomApi(): MockRoomApi {
   const changed = (r: RequestView) => {
     for (const l of requestListeners.get(r.room_id) ?? []) l(r.id);
   };
+  const clearMine = (r: RequestView) => {
+    for (const c of r.candidates) {
+      c.voters = c.voters.filter((v) => v !== mockCurrentUser.id);
+      c.votes = c.votes.filter((v) => v.user_id !== mockCurrentUser.id);
+    }
+    delete r.my_vote;
+    delete r.my_vote_by;
+  };
   const findRequest = (id: string) => {
     const r = requests.get(id);
     if (!r) throw new RoomAccessError(id);
@@ -165,6 +173,7 @@ export function createMockRoomApi(): MockRoomApi {
           end: at(h + 2),
           statuses: [{ user_id: mockCurrentUser.id, status: 'free' as const }],
           voters: [],
+          votes: [],
         })),
         can_confirm: true,
         can_cancel: true,
@@ -189,11 +198,25 @@ export function createMockRoomApi(): MockRoomApi {
 
     async vote(id, candidateId) {
       const r = findRequest(id);
-      for (const c of r.candidates) c.voters = c.voters.filter((v) => v !== mockCurrentUser.id);
-      r.candidates.find((c) => c.id === candidateId)?.voters.push(mockCurrentUser.id);
+      clearMine(r);
+      const c = r.candidates.find((x) => x.id === candidateId);
+      c?.voters.push(mockCurrentUser.id);
+      c?.votes.push({ user_id: mockCurrentUser.id, by: 'member' });
       r.my_vote = candidateId;
+      r.my_vote_by = 'member';
       changed(r);
       return structuredClone(r);
+    },
+
+    async clearVote(id) {
+      const r = findRequest(id);
+      clearMine(r);
+      changed(r);
+      return structuredClone(r);
+    },
+
+    async listVoteNotices() {
+      return [];
     },
 
     async confirmRequest(id, candidateId) {

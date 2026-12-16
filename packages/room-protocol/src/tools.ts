@@ -15,6 +15,7 @@ export const ToolName = {
   CardUpdate: 'card.update',
   RequestList: 'request.list',
   RequestRespond: 'request.respond',
+  RequestVote: 'request.vote',
   ApprovalAsk: 'approval.ask',
 } as const;
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
@@ -151,6 +152,26 @@ export const RequestRespondInput = z.object({
 });
 export type RequestRespondInput = z.infer<typeof RequestRespondInput>;
 
+/**
+ * `request.vote`: the agent votes for its owner on one candidate (spec 024 FR-001). The server
+ * decides whether the candidate is within the owner's delegation card; the agent sends no reasons.
+ */
+export const RequestVoteInput = z.strictObject({
+  request_id: RequestId,
+  candidate_id: z.string().min(1),
+});
+export type RequestVoteInput = z.infer<typeof RequestVoteInput>;
+
+/** Why `request.vote` refused (spec 024 FR-001). Not-found cases use the common `not_found`. */
+export const RequestVoteRefusal = z.enum([
+  'out_of_card_scope',
+  'no_card',
+  'not_voting',
+  'owner_voted',
+  'owner_cancelled',
+]);
+export type RequestVoteRefusal = z.infer<typeof RequestVoteRefusal>;
+
 /** External actions that always need the owner's explicit approval (privacy rule 4, docs/product-spec.md §6). */
 export const ExternalActionKind = z.enum(['calendar.add', 'reservation', 'payment']);
 export type ExternalActionKind = z.infer<typeof ExternalActionKind>;
@@ -175,6 +196,7 @@ export const ToolInputSchemas = {
   [ToolName.CardUpdate]: CardUpdateInput,
   [ToolName.RequestList]: RequestListInput,
   [ToolName.RequestRespond]: RequestRespondInput,
+  [ToolName.RequestVote]: RequestVoteInput,
   [ToolName.ApprovalAsk]: ApprovalAskInput,
 } as const satisfies Record<ToolName, z.ZodType>;
 
