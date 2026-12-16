@@ -28,3 +28,5 @@ CREATE INDEX "agent_vote_notices_owner_id_created_at_idx" ON "agent_vote_notices
 
 ALTER TABLE "request_vote_opt_outs" ADD CONSTRAINT "request_vote_opt_outs_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "scheduling_requests"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "agent_vote_notices" ADD CONSTRAINT "agent_vote_notices_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "scheduling_requests"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "request_vote_opt_outs" ADD CONSTRAINT "request_vote_opt_outs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "agent_vote_notices" ADD CONSTRAINT "agent_vote_notices_owner_id_fkey" FOREIGN KEY ("owner_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;

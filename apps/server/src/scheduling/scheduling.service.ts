@@ -594,6 +594,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.approval.deleteMany({
       where: { status: { not: 'pending' }, createdAt: { lt: before } },
     });
+    // AI vote notices follow finished approvals: 30 days (spec 024 FR-008, 012 D-22).
+    await this.prisma.agentVoteNotice.deleteMany({ where: { createdAt: { lt: before } } });
   }
 
   private async askApproval(

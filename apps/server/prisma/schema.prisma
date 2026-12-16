@@ -25,6 +25,8 @@ model User {
   auditEntries AgentAuditEntry[]
   agentGrants  AgentGrant[]
   heldMessages HeldMessage[]
+  voteOptOuts  RequestVoteOptOut[]
+  voteNotices  AgentVoteNotice[]
 
   @@map("users")
 }
@@ -442,12 +444,14 @@ model RequestVoteOptOut {
   userId    String            @map("user_id")
   createdAt DateTime          @default(now()) @map("created_at")
   request   SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([requestId, userId])
   @@map("request_vote_opt_outs")
 }
 
-/// Owner-only notice that their AI voted for them (spec 024 FR-008). Deleted with the request.
+/// Owner-only notice that their AI voted for them (spec 024 FR-008). Deleted with the request, the
+/// owner, and after 30 days like finished approvals (012 D-22).
 model AgentVoteNotice {
   id          String            @id @default(cuid())
   requestId   String            @map("request_id")
@@ -456,6 +460,7 @@ model AgentVoteNotice {
   provider    String
   createdAt   DateTime          @default(now()) @map("created_at")
   request     SchedulingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  owner       User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, createdAt])
   @@map("agent_vote_notices")

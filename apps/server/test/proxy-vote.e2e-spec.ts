@@ -319,4 +319,32 @@ describe.skipIf(!hasDatabase)('AI proxy vote (spec 024, e2e, database)', () => {
       await client.close();
     }
   });
+
+  it('FR-004, FR-008 notices and opt-outs go with the owner, and notices after 30 days', async () => {
+    const { requestId, inside } = await setup();
+    const voter = await signIn(t, uniqueEmail('pv'), '라온');
+    const { client, vote } = await agent(b);
+    try {
+      await vote(requestId, inside.id);
+    } finally {
+      await client.close();
+    }
+    const db = prisma();
+    // The 30-day rule of finished approvals (012 D-22).
+    await db.agentVoteNotice.updateMany({
+      where: { requestId },
+      data: { createdAt: new Date(clock.now().getTime() - 31 * 86_400_000) },
+    });
+    await t.app.get(SchedulingService).purge();
+    expect(await db.agentVoteNotice.count({ where: { requestId } })).toBe(0);
+
+    // Deleting an account removes its notices and opt-outs (foreign keys, on delete cascade).
+    await db.agentVoteNotice.create({
+      data: { requestId, ownerId: voter.userId, candidateId: inside.id, provider: 'claude' },
+    });
+    await db.requestVoteOptOut.create({ data: { requestId, userId: voter.userId } });
+    await db.user.delete({ where: { id: voter.userId } });
+    expect(await db.agentVoteNotice.count({ where: { ownerId: voter.userId } })).toBe(0);
+    expect(await db.requestVoteOptOut.count({ where: { userId: voter.userId } })).toBe(0);
+  });
 });
