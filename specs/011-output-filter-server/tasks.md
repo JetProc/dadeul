@@ -2,16 +2,16 @@
 
 **Input**: `/specs/011-output-filter-server/`의 spec.md와 plan.md
 
-**상태** — 초안. plan.md 헌법 점검 II가 Fail(보류)이므로 구현 권한이 없다. 테스트 매핑 검토용이다.
+**상태** — D-11~D-16 확정. D-15 수치, D-17, D-18은 미결정이다.
 
 ## Phase 1 — 준비
 
-- [ ] T001 D-11~D-18 결정을 spec.md `## Clarifications`에 기록한다. D-11·D-13은 2026-12-16 확정(헌법 개정 불필요).
+- [x] T001 D-11~D-16 결정을 spec.md `## Clarifications`에 기록한다(2026-12-16). D-15 수치, D-17, D-18은 미결정.
 
 ## Phase 2 — 공통 선행 작업
 
 - [ ] T002 apps/server/prisma/schema.prisma — `HeldMessage`, `Message.protectionLabels` 추가, 방 삭제 cascade
-- [ ] T003 apps/server/src/privacy/output-context.ts — 맥락 조립기(D-15, D-16 결정 필요)
+- [ ] T003 apps/server/src/privacy/output-context.ts — 맥락 조립기(D-15 (b)+(c), N·T 수치 결정 필요. D-16 a)
 - [ ] T004 apps/server/src/privacy/output-gate.ts — `checkOutput` 호출, 예외 시 닫힘
 
 ## Phase 3 — User Story 1 허용과 가림 (P1)
@@ -30,7 +30,7 @@
 - [ ] T013 [P] [US2] US2.4 — apps/server/test/output-gate.e2e-spec.ts — 거절 후 게시 0, 보류 원문 즉시 삭제(D-13)
 - [ ] T014 [P] [US2] US2.5 — apps/server/test/output-gate.e2e-spec.ts — 숨긴 값 보류의 그대로 승인 거부, 수정·범위 변경 후 재검사 통과분만 게시(D-11)
 - [ ] T015 [P] [US2] US2.6 — apps/server/test/output-gate.e2e-spec.ts — 수정본 재검사: 깨끗하면 게시, 다시 걸리면 보류 유지
-- [ ] T016 [P] [US2] US2.7 — apps/server/test/output-gate.e2e-spec.ts — 만료 즉시 원문 삭제, 만료 후 승인 거부(D-14 수치는 시계 주입)
+- [ ] T016 [P] [US2] US2.7 — apps/server/test/output-gate.e2e-spec.ts — 만료 즉시 원문 삭제, 만료 후 승인 거부(D-14 1시간, 시계 주입)
 - [ ] T017 [US2] apps/server/src/privacy/held-messages.controller.ts — 주인 전용 승인·거절·수정, 조건부 상태 전이
 
 ## Phase 5 — User Story 3 검사 맥락 (P1)

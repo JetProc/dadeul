@@ -2,11 +2,11 @@
 
 **Input**: `/specs/018-agent-audit-log/`의 spec.md와 plan.md
 
-**상태** — 초안. plan.md 헌법 점검 VIII이 보류이므로 구현 권한이 없다. 테스트 매핑 검토용이다.
+**상태** — A-01~A-08 확정(2026-12-16).
 
 ## Phase 1 — 준비
 
-- [ ] T001 A-01~A-08 결정을 spec.md `## Clarifications`에 기록한다.
+- [x] T001 A-01~A-08 결정을 spec.md `## Clarifications`에 기록한다.
 
 ## Phase 2 — 공통 선행 작업
 
@@ -43,7 +43,7 @@
 ## Phase 7 — User Story 5 보관 (P2)
 
 - [ ] T019 [P] [US5] US5.1 — apps/server/test/audit.e2e-spec.ts — 방 삭제 후 항목 0
-- [ ] T020 [P] [US5] US5.2 — apps/server/test/audit.e2e-spec.ts — 퇴장 처리(A-03)
+- [ ] T020 [P] [US5] US5.2 — apps/server/test/audit.e2e-spec.ts — 퇴장 즉시 그 방 감사 항목 0건(A-03 a)
 - [ ] T021 [P] [US5] US5.3 — apps/server/test/audit.e2e-spec.ts — 30일 경과 항목 삭제(A-04, 시계 주입)
 
 ## Phase N — 마무리
