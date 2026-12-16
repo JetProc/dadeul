@@ -139,6 +139,8 @@ export type Message =
 export interface SendMessageInput {
   roomId: string;
   text: string;
+  /** Member ids mentioned with `@name` (spec 015 FR-009). The server keeps current members only. */
+  mentions?: string[];
 }
 
 /** One page of history, oldest first. */

@@ -12,6 +12,8 @@ import { OutputGate } from '../privacy/output-gate.js';
 import { PrivacySettingsController } from '../privacy/privacy-settings.controller.js';
 import { CardLevelsChanged, PrivacySettingsService } from '../privacy/privacy-settings.service.js';
 import { RoomPolicyController } from '../privacy/room-policy.controller.js';
+import { PROXY_MODEL, proxyModelFromEnv } from '../proxy/proxy-model.js';
+import { ProxyRuntime } from '../proxy/proxy-runtime.js';
 import { ChatGateway } from './chat.gateway.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -40,6 +42,8 @@ import { RoomsService } from './rooms.service.js';
     HeldMessagesService,
     HoldExpiry,
     CardsService,
+    ProxyRuntime,
+    { provide: PROXY_MODEL, useFactory: () => proxyModelFromEnv() },
     { provide: CardLevelsChanged, useExisting: CardsService },
     { provide: CLOCK, useValue: systemClock },
   ],

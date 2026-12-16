@@ -20,6 +20,7 @@ import type { z } from 'zod';
 import { SessionService } from '../auth/session.service.js';
 import { installSocketAuth, type SocketData } from '../auth/socket-auth.js';
 import { webOrigins } from '../env.js';
+import { ProxyRuntime } from '../proxy/proxy-runtime.js';
 import { chatErrorLog } from './chat-error-log.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -44,6 +45,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(MessagesService) private readonly messages: MessagesService,
+    @Inject(ProxyRuntime) private readonly proxies: ProxyRuntime,
   ) {}
 
   afterInit(server: Server): void {
@@ -86,6 +88,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       });
       // People's messages are not filtered (spec 011 US1.3), so they are always posted.
       if (result.status !== 'posted') throw new Error('Human message was not posted');
+      // Proxies answer mentions after the person's message is out (spec 015); not awaited.
+      void this.proxies.onHumanMessage(result.message);
       return { ok: true, data: result.message };
     });
   }

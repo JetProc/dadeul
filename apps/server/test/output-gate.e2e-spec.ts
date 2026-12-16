@@ -130,7 +130,8 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
     roomId: string,
     userId: string,
     text: string,
-    authorKind: 'proxy' | 'agent' = 'proxy',
+    // Agents: holds are for agents; a proxy's held answer is discarded (spec 015 P-06).
+    authorKind: 'proxy' | 'agent' = 'agent',
   ) => messages.post({ roomId, userId, authorKind, text });
 
   async function holdOne(roomId: string, userId: string, text = '저는 4만 원까지 괜찮아요') {
@@ -363,7 +364,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         .send({ text: '적당한 가격이면 좋아요, 연락은 010-0000-4321' })
         .expect(200);
       expect(ok.body).toMatchObject({
-        author_kind: 'proxy',
+        author_kind: 'agent',
         text: `적당한 가격이면 좋아요, 연락은 ${REDACTION_PLACEHOLDER.phone}`,
         protection_labels: ['전화번호 가림'],
       });
@@ -446,11 +447,11 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
     it('US3.2 refuses a proxy message while its card has expired (D-16)', async () => {
       const { a, roomId, eventsB } = await setup(60 * 1000);
       now = new Date(now.getTime() + 2 * 60 * 1000);
-      expect(await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요')).toEqual({
+      expect(await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요', 'proxy')).toEqual({
         status: 'denied',
         reason: 'card_expired',
       });
-      expect(await bot(roomId, a.userId, '토요일 좋아요')).toEqual({
+      expect(await bot(roomId, a.userId, '토요일 좋아요', 'proxy')).toEqual({
         status: 'denied',
         reason: 'card_expired',
       });

@@ -14,6 +14,7 @@ import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { configureHttp } from '../src/http-setup.js';
 import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
+import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
 
 /** True when a database is available; database-backed e2e specs are skipped otherwise. */
 export const hasDatabase = Boolean(process.env.DATABASE_URL);
@@ -30,13 +31,15 @@ export interface TestApp {
  */
 export async function createTestApp(
   mailer?: Mailer,
-  options: { clock?: Clock; cimd?: CimdFetcherOptions } = {},
+  options: { clock?: Clock; cimd?: CimdFetcherOptions; proxyModel?: ProxyModel | null } = {},
 ): Promise<TestApp> {
   const outbox = new DevOutboxMailer();
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAILER)
     .useValue(mailer ?? outbox);
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
+  if (options.proxyModel !== undefined)
+    builder = builder.overrideProvider(PROXY_MODEL).useValue(options.proxyModel);
   if (options.cimd) builder = builder.overrideProvider(CIMD_FETCHER_OPTIONS).useValue(options.cimd);
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication();

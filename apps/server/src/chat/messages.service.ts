@@ -58,6 +58,8 @@ export type PostResult =
   /** Not posted: conversation order (spec 012, 021). Nothing was stored or checked. */
   | { status: 'denied'; reason: 'consecutive_bot' }
   | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date };
+/** A proxy answer the output filter would hold: dropped, never stored (spec 015 P-06). */
+export type DiscardedResult = { status: 'discarded' };
 
 /** A read window with the cursor for the next one in the same direction (spec 019). */
 export type ReadWindow = MessageHistoryPage & { next_before?: string; next_after?: string };
@@ -86,7 +88,7 @@ export class MessagesService {
    * people's and the server's messages do not. Throws `OutputGateFailedError` or
    * `AuditWriteFailedError` when nothing may be posted (fail closed).
    */
-  async post(outgoing: OutgoingMessage): Promise<PostResult> {
+  async post(outgoing: OutgoingMessage): Promise<PostResult | DiscardedResult> {
     if (outgoing.authorKind === 'human' || outgoing.authorKind === 'system') {
       const stored = await this.prisma.message.create({
         data: this.rowOf(outgoing, outgoing.text),
@@ -95,9 +97,8 @@ export class MessagesService {
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
     const bot = outgoing as BotOutgoing;
-    // Agents: conversation order before the output filter (012 US5.1, spec 021 FR-003). Proxies
-    // get the same check with spec 015.
-    const ordered = bot.authorKind === 'agent';
+    // Conversation order before the output filter (012 US5.1, spec 021 FR-003, spec 015 FR-002).
+    const ordered = true;
     if (ordered) {
       const refused = await this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
       if (refused) return refused;
@@ -112,6 +113,19 @@ export class MessagesService {
     }
     const { decision } = result;
     if (decision.action === 'needs_approval') {
+      if (bot.authorKind === 'proxy') {
+        // A proxy answers now or not at all: no hold for the owner (spec 015 P-06).
+        await this.audit.record({
+          kind: 'denied',
+          action: 'post',
+          rule: 'output_filter',
+          roomId: bot.roomId,
+          ownerId: bot.userId,
+          answerer: 'proxy',
+        });
+        this.logDecision(bot, 'discarded', decision.findings.length);
+        return { status: 'discarded' };
+      }
       await this.hold(bot, decision);
       return { status: 'held' };
     }
@@ -161,6 +175,14 @@ export class MessagesService {
       message_id: stored.id,
     });
     return stored;
+  }
+
+  /**
+   * Judge conversation order for a proxy before its model is called (spec 015 FR-002). A
+   * refusal is recorded like any other; null means the proxy may answer.
+   */
+  async refuseByOrder(bot: BotOutgoing): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    return this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
   }
 
   /**

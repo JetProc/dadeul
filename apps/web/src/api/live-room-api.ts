@@ -215,11 +215,13 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         roomId,
       ),
 
-    async sendMessage({ roomId, text }) {
+    async sendMessage({ roomId, text, mentions }) {
       // socket.io would queue an emit while offline and send it later; never let it.
       if (disposed || state.status !== 'ready' || !socket.connected) throw new NotConnectedError();
       try {
-        return toMessage(await client.sendMessage({ roomId, text }));
+        return toMessage(
+          await client.sendMessage({ roomId, text, ...(mentions?.length ? { mentions } : {}) }),
+        );
       } catch (error) {
         if (error instanceof ChatError) {
           if (error.code === 'invalid_input') throw new SendRefusedError('invalid');
