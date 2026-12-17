@@ -182,11 +182,13 @@ function RoomView({
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const cancelLeaveRef = useRef<HTMLButtonElement>(null);
   const returnFocusToLeave = useRef(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const roomId = room.id;
   const replies = useReplies(api, roomId, timeline.messages);
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const memberId = room.members.find((member) => member.id === me.data?.id)?.id;
   const mentioned = (message: Message) =>
     memberId !== undefined &&
@@ -231,6 +233,25 @@ function RoomView({
     returnFocusToLeave.current = true;
     setLeave('idle');
   };
+  // Close the room menu on an outside tap or Escape, returning focus to its trigger.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenuOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMenuOpen(false);
+      leaveButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   const onLeaveDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
@@ -442,17 +463,25 @@ function RoomView({
   return (
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-sm tracking-[-0.1px]">
       <RoomHeader
-        title={room.name}
-        subtitle={room.status}
-        participants={
-          <details className="relative text-meta">
-            <summary
-              className="flex min-h-11 cursor-pointer items-center gap-1 px-2 text-sm text-sub"
-              aria-label="참가자 목록"
-            >
-              {room.members.length}명{room.agentCount !== undefined && ` · AI ${room.agentCount}`} ▾
+        info={
+          <details className="relative min-w-0">
+            <summary className="flex min-h-11 cursor-pointer list-none flex-col justify-center rounded-lg px-1 [&::-webkit-details-marker]:hidden">
+              <h1 className="truncate text-base font-semibold">{room.name}</h1>
+              <span className="block truncate text-meta text-sub">
+                {room.status ? (
+                  <>
+                    <span>{room.status}</span>
+                    <span aria-hidden="true"> · </span>
+                  </>
+                ) : null}
+                <span>
+                  {room.members.length}명
+                  {room.agentCount !== undefined && ` · AI ${room.agentCount}`}
+                </span>
+                <span className="sr-only"> 참가자 목록 열기</span>
+              </span>
             </summary>
-            <div className="absolute right-0 z-10 max-h-64 w-56 overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-soft">
+            <div className="absolute top-full left-0 z-20 mt-1 max-h-64 w-60 overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-soft">
               <p className="text-meta font-semibold">참가자</p>
               <ul>
                 {room.members.map((m) => (
@@ -471,35 +500,70 @@ function RoomView({
             </div>
           </details>
         }
-        actions={
-          <>
-            <button
-              type="button"
-              aria-expanded={inviteOpen}
-              onClick={() => setInviteOpen((open) => !open)}
-              className="inline-flex min-h-11 flex-none items-center px-2 text-sm text-sub"
-            >
-              초대하기
-            </button>
-            <Link
-              className="inline-flex min-h-11 items-center px-2 text-sm text-sub"
-              to={`/rooms/${roomId}/privacy`}
-            >
-              공개 설정
-            </Link>
+        menu={
+          <div ref={menuRef} className="relative shrink-0">
             <button
               ref={leaveButtonRef}
               type="button"
-              onClick={() => {
-                setSuccessor('');
-                setLeave('confirming');
-              }}
-              disabled={leave !== 'idle' && leave !== 'failed'}
-              className="inline-flex min-h-11 flex-none items-center px-2 text-sm text-sub disabled:opacity-50"
+              aria-label="채팅방 메뉴"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+              className="flex size-11 items-center justify-center rounded-full text-sub focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
-              나가기
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
+              </svg>
             </button>
-          </>
+            {menuOpen ? (
+              <div
+                role="menu"
+                aria-label="채팅방 메뉴"
+                className="absolute top-full right-0 z-30 mt-1 w-48 rounded-2xl border border-line bg-surface p-2 shadow-soft"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-ink hover:bg-fill focus-visible:bg-fill"
+                  onClick={() => {
+                    setInviteOpen((open) => !open);
+                    setMenuOpen(false);
+                  }}
+                >
+                  초대하기
+                </button>
+                <Link
+                  role="menuitem"
+                  to={`/rooms/${roomId}/privacy`}
+                  className="flex min-h-11 w-full items-center rounded-xl px-3 text-sm text-ink hover:bg-fill focus-visible:bg-fill"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  공개 설정
+                </Link>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={leave !== 'idle' && leave !== 'failed'}
+                  className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-ink hover:bg-fill focus-visible:bg-fill disabled:opacity-50"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setSuccessor('');
+                    setLeave('confirming');
+                  }}
+                >
+                  나가기
+                </button>
+              </div>
+            ) : null}
+          </div>
         }
       />
       <main className="flex min-h-0 flex-1 flex-col">

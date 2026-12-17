@@ -9,6 +9,15 @@ const members: Member[] = ['다온', '윤서', '민재', '지우', '한결'].map
   tone: 1,
   ...(index ? { profile: { name: `보리${index}`, color: index, face: index } } : {}),
 }));
+it('places the mention trigger and 72px-min input inside one rounded field', () => {
+  render(<Composer onAdd={vi.fn()} members={members} onSend={vi.fn()} />);
+  const mention = screen.getByRole('button', { name: '멘션' });
+  const input = screen.getByRole('textbox', { name: '메시지 입력' });
+  expect(mention).toHaveClass('size-11');
+  expect(mention.parentElement).toContainElement(input);
+  expect(mention.parentElement).toHaveClass('rounded-[20px]');
+  expect(input).toHaveClass('min-w-[72px]');
+});
 it('sorts connected owners, searches names and keeps chips at the cursor', () => {
   const send = vi.fn();
   render(<Composer members={members} onSend={send} />);

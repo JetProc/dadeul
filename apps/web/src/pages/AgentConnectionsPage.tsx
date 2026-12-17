@@ -9,7 +9,6 @@ import {
   replacementQuestion,
 } from '@dadeul/room-protocol';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Link } from 'react-router';
 import {
   type AgentConnection,
   type IssuedCode,
@@ -322,12 +321,6 @@ export function AgentConnectionsPage() {
   return (
     <div className="settings-shell">
       <main className="flex flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),16px)] pb-6">
-        <Link
-          to="/"
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-ink"
-        >
-          채팅 목록
-        </Link>
         <h1 className="text-title font-semibold">내 AI 연결</h1>
         {disconnect.isError ? (
           <p role="alert" className="px-4 pt-3 text-sm text-brand-ink">

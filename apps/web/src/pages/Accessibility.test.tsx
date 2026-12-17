@@ -64,7 +64,9 @@ describe('room screen landmarks and leave dialog', () => {
   it('is modal, takes focus, traps Tab and closes on Escape back to its trigger', async () => {
     renderAt('/rooms/r_classmates');
     await screen.findByRole('heading', { name: '대학 동기' });
-    const trigger = screen.getByRole('button', { name: '나가기' });
+    const menu = screen.getByRole('button', { name: '채팅방 메뉴' });
+    fireEvent.click(menu);
+    const trigger = screen.getByRole('menuitem', { name: '나가기' });
     trigger.focus();
     fireEvent.click(trigger);
     const dialog = screen.getByRole('alertdialog');
@@ -80,6 +82,6 @@ describe('room screen landmarks and leave dialog', () => {
 
     fireEvent.keyDown(cancel as HTMLElement, { key: 'Escape' });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: '나가기' })).toHaveFocus());
+    await waitFor(() => expect(menu).toHaveFocus());
   });
 });

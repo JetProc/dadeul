@@ -140,91 +140,95 @@ export function Composer({
             +
           </button>
         )}
-        <button
-          type="button"
-          ref={trigger}
-          aria-label="멘션"
-          aria-haspopup="dialog"
-          className="min-h-11 min-w-11 shrink-0 rounded-full text-title font-semibold text-brand"
-          disabled={sending}
-          onClick={() => open(true)}
-        >
-          @
-        </button>
-        <div className="flex max-h-36 min-w-0 flex-1 flex-wrap items-center gap-1 overflow-y-auto rounded-[20px] bg-fill">
-          {chips.map((chip, index) => (
-            <Fragment key={chip.kind + chip.id}>
-              {chip.before && (
-                <input
-                  aria-label={`멘션 앞 내용 ${index + 1}`}
-                  className="min-h-11 min-w-0 max-w-full bg-transparent px-1 text-base"
-                  style={{ width: `${chip.before.length + 1}em` }}
-                  value={chip.before}
-                  readOnly={sending}
-                  onChange={(e) =>
-                    setChips(chips.map((c) => (c === chip ? { ...c, before: e.target.value } : c)))
-                  }
-                />
-              )}
-              <button
-                type="button"
-                disabled={sending}
-                className={`min-h-11 max-w-full break-all px-3 py-1 text-sm ${
-                  chip.kind === 'person'
-                    ? 'rounded-full bg-brand-soft text-brand-ink'
-                    : 'rounded-2xl border border-ai-line bg-ai-surface text-ink'
-                }`}
-                aria-label={`${(chip.kind === 'person' ? '사람 ' : 'AI ') + chip.label} 멘션 삭제`}
-                onClick={() => remove(index)}
-              >
-                {chip.kind === 'person' ? null : (
-                  <span aria-hidden="true" className="mr-1 text-meta font-semibold text-sub">
-                    AI
-                  </span>
+        <div className="flex min-h-11 min-w-0 flex-1 items-end gap-1 rounded-[20px] bg-fill px-1 focus-within:ring-2 focus-within:ring-brand-ink">
+          <button
+            type="button"
+            ref={trigger}
+            aria-label="멘션"
+            aria-haspopup="dialog"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full text-title font-semibold text-brand disabled:opacity-50"
+            disabled={sending}
+            onClick={() => open(true)}
+          >
+            @
+          </button>
+          <div className="flex max-h-36 min-w-0 flex-1 flex-wrap items-center gap-1 overflow-y-auto">
+            {chips.map((chip, index) => (
+              <Fragment key={chip.kind + chip.id}>
+                {chip.before && (
+                  <input
+                    aria-label={`멘션 앞 내용 ${index + 1}`}
+                    className="min-h-11 min-w-0 max-w-full bg-transparent px-1 text-base"
+                    style={{ width: `${chip.before.length + 1}em` }}
+                    value={chip.before}
+                    readOnly={sending}
+                    onChange={(e) =>
+                      setChips(
+                        chips.map((c) => (c === chip ? { ...c, before: e.target.value } : c)),
+                      )
+                    }
+                  />
                 )}
-                @{chip.label} ×
-              </button>
-            </Fragment>
-          ))}
-          <input
-            ref={input}
-            onKeyDown={(e) => {
-              if (sending || e.nativeEvent.isComposing) return;
-              if (
-                e.key === 'Backspace' &&
-                e.currentTarget.selectionStart === 0 &&
-                e.currentTarget.selectionEnd === 0 &&
-                chips.length
-              ) {
-                e.preventDefault();
-                remove(chips.length - 1);
-              }
-              if (token) {
-                navigate(e, e.currentTarget.form);
-                if (e.key === 'Escape') {
+                <button
+                  type="button"
+                  disabled={sending}
+                  className={`min-h-11 max-w-full break-all px-3 py-1 text-sm ${
+                    chip.kind === 'person'
+                      ? 'rounded-full bg-brand-soft text-brand-ink'
+                      : 'rounded-2xl border border-ai-line bg-ai-surface text-ink'
+                  }`}
+                  aria-label={`${(chip.kind === 'person' ? '사람 ' : 'AI ') + chip.label} 멘션 삭제`}
+                  onClick={() => remove(index)}
+                >
+                  {chip.kind === 'person' ? null : (
+                    <span aria-hidden="true" className="mr-1 text-meta font-semibold text-sub">
+                      AI
+                    </span>
+                  )}
+                  @{chip.label} ×
+                </button>
+              </Fragment>
+            ))}
+            <input
+              ref={input}
+              onKeyDown={(e) => {
+                if (sending || e.nativeEvent.isComposing) return;
+                if (
+                  e.key === 'Backspace' &&
+                  e.currentTarget.selectionStart === 0 &&
+                  e.currentTarget.selectionEnd === 0 &&
+                  chips.length
+                ) {
                   e.preventDefault();
-                  close();
+                  remove(chips.length - 1);
                 }
-              }
-            }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-            aria-label="메시지 입력"
-            aria-describedby={message ? errorId : undefined}
-            aria-invalid={lengthError || undefined}
-            placeholder="메시지 입력"
-            value={text}
-            readOnly={sending}
-            onChange={(e) => {
-              dismiss(false);
-              setCaret(e.target.selectionStart ?? 0);
-              setText(e.target.value);
-              if (lengthError && e.target.value.trim().length <= MESSAGE_MAX_LENGTH) {
-                setLengthError(false);
-              }
-            }}
-            enterKeyHint="send"
-            className="min-h-11 w-0 min-w-[72px] flex-1 rounded-[20px] bg-fill px-3 py-2 text-base text-ink outline-none placeholder:text-sub focus-visible:ring-2 focus-visible:ring-brand-ink"
-          />
+                if (token) {
+                  navigate(e, e.currentTarget.form);
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    close();
+                  }
+                }
+              }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+              aria-label="메시지 입력"
+              aria-describedby={message ? errorId : undefined}
+              aria-invalid={lengthError || undefined}
+              placeholder="메시지 입력"
+              value={text}
+              readOnly={sending}
+              onChange={(e) => {
+                dismiss(false);
+                setCaret(e.target.selectionStart ?? 0);
+                setText(e.target.value);
+                if (lengthError && e.target.value.trim().length <= MESSAGE_MAX_LENGTH) {
+                  setLengthError(false);
+                }
+              }}
+              enterKeyHint="send"
+              className="min-h-11 w-0 min-w-[72px] flex-1 bg-transparent px-2 py-2 text-base text-ink outline-none placeholder:text-sub"
+            />
+          </div>
         </div>
         <button
           aria-label={sending ? '보내는 중' : '보내기'}

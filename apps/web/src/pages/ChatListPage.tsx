@@ -8,13 +8,22 @@ import { Notice } from '../components/Notice';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
-const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric' });
 
-/** Time for today's messages, the date for older ones. */
+/** Today's time, "어제", this year's date, or the full date for older activity. */
 export function formatActivity(iso: string, now = new Date()): string {
   const at = new Date(iso);
-  return at.toDateString() === now.toDateString() ? timeFormat.format(at) : dateFormat.format(at);
+  if (!Number.isFinite(at.getTime())) return '';
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+  const days = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  if (days === 0) return timeFormat.format(at);
+  if (days === 1) return '어제';
+  if (at.getFullYear() === now.getFullYear()) return `${at.getMonth() + 1}월 ${at.getDate()}일`;
+  return `${at.getFullYear()}. ${at.getMonth() + 1}. ${at.getDate()}.`;
 }
+
+const iconButton =
+  'flex size-11 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
 
 export function ChatListPage() {
   const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
@@ -48,7 +57,7 @@ export function ChatListPage() {
           <li key={room.id} className="bg-surface">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
-              className="flex items-center gap-4 px-4 py-4 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
+              className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden
@@ -58,15 +67,13 @@ export function ChatListPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className="truncate text-base font-semibold">{room.name}</span>
-                  <span className="flex-none text-meta text-sub">
-                    멤버 {room.memberCount}명
-                    {room.agentCount === undefined ? null : ` · AI ${room.agentCount}개`}
+                  <span className="min-w-0 flex-1 truncate text-base font-semibold">
+                    {room.name}
                   </span>
                   {room.lastMessageAt ? (
                     <time
                       dateTime={room.lastMessageAt}
-                      className="ml-auto flex-none text-meta tabular-nums text-sub"
+                      className="flex-none text-meta tabular-nums text-sub"
                     >
                       {formatActivity(room.lastMessageAt)}
                     </time>
@@ -75,6 +82,10 @@ export function ChatListPage() {
                 {room.lastMessage ? (
                   <span className="mt-1 block truncate text-sm text-sub">{room.lastMessage}</span>
                 ) : null}
+                <span className="mt-1 block truncate text-meta text-sub">
+                  멤버 {room.memberCount}명
+                  {room.agentCount === undefined ? null : ` · AI ${room.agentCount}개`}
+                </span>
               </span>
             </Link>
           </li>
@@ -85,32 +96,51 @@ export function ChatListPage() {
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-surface">
-      <header className="grid grid-cols-[1fr_auto] items-center gap-x-2 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),16px)] pb-3">
-        <h1 className="text-title font-semibold tracking-tight">채팅</h1>
-        <Link
-          to="/sign-out"
-          className="-my-2 inline-flex min-h-11 items-center px-2 text-sm text-sub"
+      <header className="flex items-center gap-2 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),8px)] pb-2">
+        <Moin />
+        <h1 className="min-w-0 flex-1 truncate text-title font-semibold tracking-tight">채팅</h1>
+        <button
+          type="button"
+          aria-label="방 만들기"
+          aria-pressed={entry === 'create'}
+          onClick={() => setEntry(entry === 'create' ? null : 'create')}
+          className={`${iconButton} ${entry === 'create' ? 'bg-brand text-on-brand' : 'bg-fill text-ink'}`}
         >
-          로그아웃
-        </Link>
-        <nav aria-label="채팅방 참여" className="col-span-full mt-2 flex items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={entry === 'create'}
-            onClick={() => setEntry(entry === 'create' ? null : 'create')}
-            className="inline-flex min-h-11 items-center rounded-xl bg-brand-soft px-4 text-sm font-semibold text-brand-ink"
+          <svg
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
           >
-            방 만들기
-          </button>
-          <button
-            type="button"
-            aria-pressed={entry === 'join'}
-            onClick={() => setEntry(entry === 'join' ? null : 'join')}
-            className="inline-flex min-h-11 items-center rounded-xl bg-brand-soft px-4 text-sm font-semibold text-brand-ink"
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          aria-label="코드로 참여"
+          aria-pressed={entry === 'join'}
+          onClick={() => setEntry(entry === 'join' ? null : 'join')}
+          className={`${iconButton} ${entry === 'join' ? 'bg-brand text-on-brand' : 'bg-fill text-ink'}`}
+        >
+          <svg
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            코드로 참여
-          </button>
-        </nav>
+            <path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1" />
+            <path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1" />
+          </svg>
+        </button>
       </header>
       {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
       <ConnectionBanner />

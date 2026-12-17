@@ -19,6 +19,37 @@ describe('ChatRoomPage', () => {
     expect(screen.getByRole('link', { name: '채팅 목록으로' })).toHaveAttribute('href', '/');
   });
 
+  it('keeps a single-row header with participant list and room menu', async () => {
+    const { container } = renderAt(room);
+    await screen.findByRole('heading', { name: '대학 동기' });
+    const header = container.querySelector('header') as HTMLElement;
+    expect(header).toBeInTheDocument();
+    expect(within(header).getByRole('link', { name: '채팅 목록으로' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: '모인 톡 건드리기' })).toBeInTheDocument();
+    const menu = within(header).getByRole('button', { name: '채팅방 메뉴' });
+    fireEvent.click(menu);
+    expect(screen.getByRole('menu', { name: '채팅방 메뉴' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '초대하기' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '공개 설정' })).toHaveAttribute(
+      'href',
+      '/rooms/r_classmates/privacy',
+    );
+    expect(screen.getByRole('menuitem', { name: '나가기' })).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
+    fireEvent.click(menu);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
+    expect(menu).toHaveFocus();
+
+    const details = header.querySelector('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    fireEvent.click(details.querySelector('summary') as HTMLElement);
+    expect(details.open).toBe(true);
+    expect(within(details).getByText('참가자')).toBeInTheDocument();
+    expect(within(details).getAllByText('AI').length).toBeGreaterThan(0);
+  });
+
   it('renders people, my own messages and AI messages differently', async () => {
     renderAt(room);
     const person = await screen.findByRole('article', { name: '준호의 메시지' });

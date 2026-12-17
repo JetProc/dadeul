@@ -50,7 +50,8 @@ describe('room create and join (spec 020)', () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const { router } = renderAt('/rooms/r_classmates');
-    fireEvent.click(await screen.findByRole('button', { name: '초대하기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '채팅방 메뉴' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '초대하기' }));
     expect(await screen.findByText('code-r_classmates')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '복사' }));
     expect(writeText).toHaveBeenCalledWith('code-r_classmates');
