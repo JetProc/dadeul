@@ -1,8 +1,8 @@
-/* dadeul.app/hello (spec 025). System fonts, white space, one orange accent. Mobile first. */
+/* dadeul.app/hello (spec 025). System fonts, white space, one raspberry accent. Mobile first. */
 :root {
-  --accent: #f2694a;
-  --accent-strong: #d9532f;
-  --accent-soft: #fdede8;
+  --accent: #b52462;
+  --accent-strong: #97194f;
+  --accent-soft: #fcebf2;
   --ink: #17191c;
   --ink-2: #4a505a;
   --ink-3: #868c96;
@@ -443,7 +443,7 @@ h1 .nb:nth-child(2) {
 }
 
 .mention {
-  color: #ffb39f;
+  color: #ffb7d5;
   font-weight: 600;
 }
 
@@ -739,8 +739,8 @@ h1 > span {
   background: white;
 }
 .mine .bubble {
-  background: #f2694a;
-  color: #23110d;
+  background: #b52462;
+  color: #ffffff;
 }
 .mention {
   color: inherit;
@@ -749,7 +749,7 @@ h1 > span {
   color: #474747;
 }
 .story:not([data-room="trip"]) .ai .who {
-  color: #9b3923;
+  color: #97194f;
 }
 .apply {
   max-width: 510px;

@@ -18,9 +18,9 @@
   --color-line: #e5e7eb;
   /* Neutral fill: mute chips, input field, round icon buttons. */
   --color-fill: #f1f2f4;
-  --color-brand: #f2694a;
-  --color-brand-soft: #fdede8;
-  --color-brand-ink: #c2492d;
+  --color-brand: #b52462;
+  --color-brand-soft: #fcebf2;
+  --color-brand-ink: #97194f;
   --color-dots: #10a37f;
   --color-duet: #d97757;
   --color-fact: #3b5bdb;
@@ -34,13 +34,9 @@
    */
   --color-guard-chip: #2f7c57;
   --color-sub-chip: #686f7d;
-  /*
-   * Text-on-brand only, same hue and saturation as --color-brand (spec 009 FR-005).
-   * My bubble keeps --color-brand and uses a near-black brand text: #300c03 on #f2694a is 5.85:1.
-   * The list avatar lowers --color-brand-ink just enough: #bc472c on --color-brand-soft is 4.53:1.
-   */
-  --color-on-brand: #300c03;
-  --color-brand-ink-soft: #bc472c;
+  /* White text on raspberry has a 6.19:1 contrast ratio. */
+  --color-on-brand: #ffffff;
+  --color-brand-ink-soft: #97194f;
   /* Person avatar colors, assigned per room member. */
   --color-person-1: #8c7ae6;
   --color-person-2: #4c9aff;
