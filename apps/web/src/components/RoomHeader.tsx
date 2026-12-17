@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { Moin } from './Moin';
 
 export interface RoomHeaderProps {
   title: string;
@@ -22,6 +23,7 @@ export function RoomHeader({ title, subtitle, participants, actions }: RoomHeade
         <h1 className="truncate text-lg font-semibold">{title}</h1>
         {subtitle ? <p className="mt-px truncate text-[11px] text-sub">{subtitle}</p> : null}
       </div>
+      <Moin />
       {participants}
       {actions ? (
         <nav
