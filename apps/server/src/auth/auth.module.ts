@@ -6,12 +6,13 @@ import { EmailSignInService } from './email-sign-in.service.js';
 import { IdentityService } from './identity.service.js';
 import { createMailer, MAILER } from './mailer.js';
 import { NativeHandoffService } from './native-handoff.service.js';
+import { ReviewLoginController } from './review-login.controller.js';
 import { SessionService } from './session.service.js';
 
 /** Accounts, sign-in and sessions. Registers the global HTTP auth guard. */
 @Global()
 @Module({
-  controllers: [AuthController],
+  controllers: [AuthController, ReviewLoginController],
   providers: [
     SessionService,
     IdentityService,
