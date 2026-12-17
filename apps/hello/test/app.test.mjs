@@ -73,7 +73,7 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.ok(html.includes('AI가 들어간 채팅방은 대개, 그 서비스가 정한 비서 하나만 쓸 수 있죠.'));
+    assert.ok(html.includes('대화 속에서 놓치기 쉬운 일을 각자의 AI와 함께 챙겨요.'));
     assert.ok(html.includes('민수의 AI와 지수의 AI가 같은 방에서 준비물을 나눠 맡아요'));
     assert.ok(html.includes('부모님의 부탁을 내 AI가 내 맥락으로 기억해요'));
     assert.ok(html.includes('잊고 있던 영상 링크를 친구의 AI가 찾아 줘요'));

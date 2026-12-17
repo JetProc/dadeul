@@ -322,6 +322,8 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
   const server = new McpServer(
     {
       name: 'dadeul',
+      description:
+        '각자의 AI가 허용된 방 대화와 위임 정보를 바탕으로 심부름과 기억해 둘 일을 함께 정리하는 다들 메신저입니다.',
       version: '0.0.0',
       icons: [
         { src: `${publicBaseUrl()}/moin-1024.png`, mimeType: 'image/png', sizes: ['1024x1024'] },
