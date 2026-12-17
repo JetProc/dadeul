@@ -2,19 +2,31 @@ import { withKoreanParticle } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
-import type { Prisma } from '../generated/prisma/client.js';
-import { confirmPairingRotation, lockPairingGrant } from '../pairing/rotation.js';
+import type { OAuthClient, PendingOAuthCode, Prisma } from '../generated/prisma/client.js';
+import { RateLimiter } from '../mcp/rate-limiter.js';
+import { confirmPairingRotation, lockAgentGrant } from '../pairing/rotation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CimdFetcher } from './cimd-fetcher.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
+  CIMD_FETCHES_PER_HOST_PER_MINUTE,
+  CIMD_FETCHES_PER_MINUTE,
   CODE_TTL_SECONDS,
+  mcpResource,
+  OAuthRateLimit,
+  poppyCompanyOrigin,
   publicBaseUrl,
   REFRESH_TOKEN_TTL_SECONDS,
 } from './oauth.config.js';
 import { providerDisplayName } from './providers.js';
-import type { Scope } from './scopes.js';
-import { AssertionFailure, type AssertionInput, verifyAssertion } from './verify-assertion.js';
+import { isPoppyRedirectUri } from './redirect-uris.js';
+import { parsePoppyScopes, type Scope } from './scopes.js';
+import {
+  AssertionFailure,
+  type AssertionInput,
+  poppyAssertionClientId,
+  verifyAssertion,
+} from './verify-assertion.js';
 
 /**
  * Approval refused by the connection policy (spec 022 FR-001, FR-003). `message` is shown to the
@@ -39,11 +51,17 @@ export const conflictMessages = {
 
 /** `last_used_at` is written at most once a minute per connection (spec 022 US4.4). */
 const LAST_USED_GRANULARITY_MS = 60 * 1000;
+const REPLACEMENT_CONFLICT_MESSAGE = '현재 연결을 확인하고 다시 시도해 주세요.';
 
 /** RFC 6749 §5.2 / RFC 8707 token endpoint error. */
 export class TokenError extends Error {
   constructor(
-    readonly error: 'invalid_client' | 'invalid_grant' | 'invalid_target' | 'invalid_request',
+    readonly error:
+      | 'invalid_client'
+      | 'invalid_grant'
+      | 'invalid_target'
+      | 'invalid_request'
+      | 'invalid_scope',
     readonly detail?:
       | 'unknown_code'
       | 'code_reused'
@@ -79,25 +97,44 @@ export interface AgentPrincipal {
   resource: string;
 }
 
+/** A valid MCP token whose OAuth client does not match the verified Session. */
+export class AccessSessionMismatch extends Error {}
+
+type SignedCode = PendingOAuthCode & { client: OAuthClient };
+type CodeExchange = AssertionInput & {
+  code: string;
+  codeVerifier: string;
+  redirectUri: string;
+  resource: string | undefined;
+  clientId: string | undefined;
+};
+
 /**
  * Connections (grants), authorization codes and tokens (FR-004, FR-005). Every secret is random
  * and only its SHA-256 hash is stored.
  */
 @Injectable()
 export class TokensService {
+  private readonly revokePerHost: RateLimiter;
+  private readonly revokeTotal: RateLimiter;
+
   constructor(
     @Inject(CimdFetcher) private readonly cimd: CimdFetcher,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
-  ) {}
+  ) {
+    const now = () => this.clock.now().getTime();
+    this.revokePerHost = new RateLimiter(CIMD_FETCHES_PER_HOST_PER_MINUTE, now);
+    this.revokeTotal = new RateLimiter(CIMD_FETCHES_PER_MINUTE, now);
+  }
 
   private readonly logger = new Logger('AgentConnections');
 
   /**
    * The owner approved the client: issue a one-time code on a new connection. An account has one
    * connection whatever the provider (spec 022 FR-001): an earlier connection of the same provider
-   * is replaced in the same transaction, its codes and tokens refused at once; one of another
-   * provider makes this approval fail. `externalAccountId` is only for values the server verified
+   * is replaced in the same transaction, its codes and tokens refused at once. A change of
+   * provider requires the confirmed grant id. `externalAccountId` is only for values the server verified
    * with the provider (FR-003). Concurrent approvals for one account end with a single connection
    * thanks to the unique `user_id` (US1.4).
    */
@@ -116,19 +153,13 @@ export class TokensService {
     for (let attempt = 0; ; attempt++) {
       try {
         await this.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM users WHERE id = ${input.userId} FOR UPDATE`;
           const existing = await tx.agentGrant.findUnique({
             where: { userId: input.userId },
             select: { id: true, provider: true },
           });
-          if (
-            input.replaceId !== undefined
-              ? existing?.id !== input.replaceId
-              : existing && existing.provider !== input.provider
-          )
-            throw new ConnectionConflict(
-              'provider_connected',
-              '현재 연결을 확인하고 다시 시도해 주세요.',
-            );
+          if (!replacementAllowed(existing, input.provider, input.replaceId))
+            throw new ConnectionConflict('provider_connected', REPLACEMENT_CONFLICT_MESSAGE);
           if (input.externalAccountId !== undefined) {
             const taken = await tx.agentGrant.findFirst({
               where: {
@@ -187,6 +218,36 @@ export class TokensService {
     }
   }
 
+  /** Keep the existing connection until the approved client successfully exchanges its code. */
+  async approveSigned(input: {
+    userId: string;
+    replaceId?: string | undefined;
+    clientRowId: string;
+    provider: string;
+    scopes: Scope[];
+    strictScope: boolean;
+    poppyRequired: boolean;
+    codeChallenge: string;
+    redirectUri: string;
+    resources: string[];
+  }): Promise<string> {
+    const existing = await this.currentFor(input.userId);
+    if (!replacementAllowed(existing, input.provider, input.replaceId))
+      throw new ConnectionConflict('provider_connected', REPLACEMENT_CONFLICT_MESSAGE);
+    const code = randomSecret();
+    const { clientRowId, replaceId, ...approval } = input;
+    await this.prisma.pendingOAuthCode.create({
+      data: {
+        ...approval,
+        clientId: clientRowId,
+        replaceId: replaceId ?? null,
+        codeHash: sha256(code),
+        expiresAt: this.after(CODE_TTL_SECONDS),
+      },
+    });
+    return code;
+  }
+
   /** The account's connection, if any, for the consent screen's replacement notice. */
   async currentFor(userId: string): Promise<{ provider: string; id: string } | null> {
     return this.prisma.agentGrant.findUnique({
@@ -196,21 +257,23 @@ export class TokensService {
   }
 
   /** `grant_type=authorization_code`. A reused code also deletes the connection it created. */
-  async exchangeCode(
-    input: AssertionInput & {
-      code: string;
-      codeVerifier: string;
-      redirectUri: string;
-      resource: string;
-      clientId: string | undefined;
-    },
-  ): Promise<TokenResponse> {
+  async exchangeCode(input: CodeExchange): Promise<TokenResponse> {
+    const codeHash = sha256(input.code);
+    const pending = await this.prisma.pendingOAuthCode.findUnique({
+      where: { codeHash },
+      include: { client: true },
+    });
+    if (pending) return this.exchangeSignedCode(pending, input);
     const row = await this.prisma.oAuthCode.findUnique({
-      where: { codeHash: sha256(input.code) },
+      where: { codeHash },
       include: { grant: { include: { client: true } } },
     });
-    if (!row) throw new TokenError('invalid_grant', 'unknown_code');
-    await this.authenticate(row.grant.client, input);
+    if (!row) {
+      if (!input.resource && !input.assertion) throw new TokenError('invalid_request');
+      throw new TokenError('invalid_grant', 'unknown_code');
+    }
+    if (!row.grant.poppy && !input.resource) throw new TokenError('invalid_request');
+    await this.authenticate(row.grant.client, input, row.grant.poppy ? 'poppy' : 'legacy');
     if (row.consumedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
       throw new TokenError('invalid_grant', 'code_reused');
@@ -229,7 +292,77 @@ export class TokensService {
       data: { consumedAt: this.clock.now() },
     });
     if (consumed.count !== 1) throw new TokenError('invalid_grant');
-    return this.issue(row.grantId, row.grant.scopes as Scope[], row.resource, randomSecret(12));
+    return this.issue(this.prisma, row.grantId, row.grant.scopes, row.resource, randomSecret(12));
+  }
+
+  private async exchangeSignedCode(row: SignedCode, input: CodeExchange): Promise<TokenResponse> {
+    if (input.clientId !== undefined && input.clientId !== row.client.clientId)
+      throw new TokenError('invalid_grant', 'client_mismatch');
+    const poppy = await this.authenticate(
+      row.client,
+      input,
+      row.poppyRequired ? 'poppy' : 'either',
+    );
+    if (!row.client.jwksUri) throw new TokenError('invalid_client');
+    if (row.expiresAt <= this.clock.now()) throw new TokenError('invalid_grant', 'expired_code');
+    if (row.redirectUri !== input.redirectUri)
+      throw new TokenError('invalid_grant', 'redirect_mismatch');
+    if (
+      (poppy && !/^[A-Za-z0-9._~-]{43,128}$/.test(input.codeVerifier)) ||
+      !verifyPkce(input.codeVerifier, row.codeChallenge)
+    )
+      throw new TokenError('invalid_grant', 'pkce_failed');
+    if (poppy && !row.strictScope) throw new TokenError('invalid_scope');
+    if (poppy && !isPoppyRedirectUri(row.redirectUri, row.client.clientId))
+      throw new TokenError('invalid_grant', 'redirect_mismatch');
+    if (!poppy && !input.resource) throw new TokenError('invalid_request');
+    const resource = poppy ? this.poppyResource(input.resource, row.resources) : mcpResource();
+    if (!poppy && input.resource !== resource) throw new TokenError('invalid_target');
+
+    const tokens = await this.prisma
+      .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${row.userId} FOR UPDATE`;
+        const now = this.clock.now();
+        const consumed = await tx.pendingOAuthCode.deleteMany({
+          where: { codeHash: row.codeHash, expiresAt: { gt: now } },
+        });
+        if (!consumed.count) throw new TokenError('invalid_grant');
+
+        const existing = await tx.agentGrant.findUnique({ where: { userId: row.userId } });
+        if (!replacementAllowed(existing, row.provider, row.replaceId))
+          throw new TokenError('invalid_grant');
+        if (existing) {
+          const removed = await tx.agentGrant.deleteMany({ where: { id: existing.id } });
+          if (!removed.count) throw new TokenError('invalid_grant');
+        }
+        const grant = await tx.agentGrant.create({
+          data: {
+            userId: row.userId,
+            clientId: row.clientId,
+            provider: row.provider,
+            scopes: row.scopes,
+            poppy,
+            poppyResources: poppy ? row.resources : [],
+            codes: {
+              create: {
+                codeHash: row.codeHash,
+                codeChallenge: row.codeChallenge,
+                redirectUri: row.redirectUri,
+                resource,
+                expiresAt: row.expiresAt,
+                consumedAt: now,
+              },
+            },
+          },
+        });
+        return this.issue(tx, grant.id, row.scopes, resource, randomSecret(12), poppy);
+      })
+      .catch((error: unknown) => {
+        if (isUniqueViolation(error)) throw new TokenError('invalid_grant');
+        throw error;
+      });
+    this.logger.log(JSON.stringify({ event: 'agent_connection.approved', provider: row.provider }));
+    return tokens;
   }
 
   /**
@@ -240,6 +373,7 @@ export class TokensService {
     input: AssertionInput & {
       refreshToken: string;
       resource: string | undefined;
+      scope?: string | undefined;
       clientId: string | undefined;
     },
   ): Promise<TokenResponse> {
@@ -250,28 +384,39 @@ export class TokensService {
     // Connections made with a one-time code refresh at /pair/refresh (spec 023 FR-013).
     if (row?.kind !== 'refresh' || row.grant.transport !== 'mcp_oauth')
       throw new TokenError('invalid_grant');
-    await this.authenticate(row.grant.client, input);
+    if (input.clientId !== undefined && input.clientId !== row.grant.client?.clientId)
+      throw new TokenError('invalid_grant');
+    await this.authenticate(row.grant.client, input, row.grant.poppy ? 'poppy' : 'legacy');
     if (row.revokedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
       throw new TokenError('invalid_grant');
     }
-    if (
-      row.expiresAt <= this.clock.now() ||
-      (input.clientId !== undefined && input.clientId !== row.grant.client?.clientId)
-    )
-      throw new TokenError('invalid_grant');
-    if (input.resource !== undefined && input.resource !== row.resource)
+    if (row.expiresAt <= this.clock.now()) throw new TokenError('invalid_grant');
+    const poppy = row.grant.poppy;
+    if (!poppy && input.resource !== undefined && input.resource !== row.resource)
       throw new TokenError('invalid_target');
+    const resource = poppy
+      ? this.poppyResource(input.resource, row.grant.poppyResources)
+      : row.resource;
+    const scopes =
+      poppy && input.scope !== undefined ? parsePoppyScopes(input.scope) : row.grant.scopes;
+    if (!scopes?.every((scope) => row.grant.scopes.includes(scope)))
+      throw new TokenError('invalid_scope');
 
-    const rotated = await this.prisma.oAuthToken.updateMany({
-      where: { id: row.id, revokedAt: null },
-      data: { revokedAt: this.clock.now() },
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (!(await lockAgentGrant(tx, row.grantId))) return null;
+      const rotated = await tx.oAuthToken.updateMany({
+        where: { id: row.id, revokedAt: null },
+        data: { revokedAt: this.clock.now() },
+      });
+      if (!rotated.count) return null;
+      return this.issue(tx, row.grantId, scopes, resource, row.familyId, poppy);
     });
-    if (rotated.count !== 1) {
+    if (!result) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
       throw new TokenError('invalid_grant');
     }
-    return this.issue(row.grantId, row.grant.scopes as Scope[], row.resource, row.familyId);
+    return result;
   }
 
   /** RFC 7009: revoke a connection. Code connections accept only a currently usable token. */
@@ -280,13 +425,38 @@ export class TokensService {
     clientId: string | undefined,
     input: AssertionInput = {},
   ): Promise<void> {
+    const poppyClientId = poppyAssertionClientId(input.assertion);
+    if (poppyClientId !== undefined) {
+      const client = await this.prisma.oAuthClient.findUnique({
+        where: { clientId: clientId ?? poppyClientId },
+      });
+      if (!client?.poppyMetadata) throw new TokenError('invalid_client');
+      const wait =
+        this.revokeTotal.take('all') || this.revokePerHost.take(new URL(client.clientId).host);
+      if (wait) throw new OAuthRateLimit(wait, 'temporarily_unavailable');
+      // Authenticate even for an unknown or already-revoked token (RFC 7009).
+      await this.authenticate(client, input, 'poppy');
+      const tokenHash = sha256(token);
+      const row = await this.prisma.oAuthToken.findUnique({
+        where: { tokenHash, grant: { poppy: true, clientId: client.id } },
+        select: { grantId: true, revokedAt: true },
+      });
+      if (row && !row.revokedAt)
+        await this.prisma.$transaction(async (tx) => {
+          if (!(await lockAgentGrant(tx, row.grantId))) return;
+          await tx.agentGrant.deleteMany({
+            where: { id: row.grantId, tokens: { some: { tokenHash, revokedAt: null } } },
+          });
+        });
+      return;
+    }
     const row = await this.prisma.oAuthToken.findUnique({
       where: { tokenHash: sha256(token) },
       include: { grant: { include: { client: true } } },
     });
-    if (!row) return;
+    if (!row || row.grant.poppy) return;
     try {
-      await this.authenticate(row.grant.client, input);
+      await this.authenticate(row.grant.client, input, 'legacy');
     } catch (error) {
       if (error instanceof TokenError) return;
       throw error;
@@ -295,7 +465,7 @@ export class TokensService {
     if (row.grant.transport === 'pairing_code') {
       await this.prisma.$transaction(
         async (tx) => {
-          if (!(await lockPairingGrant(tx, row.grantId))) return;
+          if (!(await lockAgentGrant(tx, row.grantId))) return;
           const current = await tx.oAuthToken.findUnique({ where: { id: row.id } });
           if (
             !current ||
@@ -314,18 +484,31 @@ export class TokensService {
   }
 
   /** Resolve a bearer access token, or null if unknown, expired, revoked or not an access token. */
-  async verifyAccess(token: string, resource: string): Promise<AgentPrincipal | null> {
+  async verifyAccess(
+    token: string,
+    resource: string,
+    options: { channel?: 'mcp' | 'rest'; sessionClientId?: string } = {},
+  ): Promise<AgentPrincipal | null> {
     if (!token || token.length > 256) return null;
     const row = await this.prisma.oAuthToken.findUnique({
       where: { tokenHash: sha256(token) },
-      include: { grant: true },
+      include: { grant: { include: { client: { select: { clientId: true } } } } },
     });
     if (row?.kind !== 'access' || row.resource !== resource) return null;
+    if (row.revokedAt || row.expiresAt <= this.clock.now() || row.pairingState === 'superseded')
+      return null;
+    if (row.grant.poppy && options.channel === 'rest') return null;
+    if (
+      (row.grant.poppy && options.sessionClientId === undefined) ||
+      (options.sessionClientId !== undefined &&
+        row.grant.client?.clientId !== options.sessionClientId)
+    )
+      throw new AccessSessionMismatch();
     if (row.grant.transport !== 'pairing_code') return this.acceptAccess(this.prisma, row);
 
     return this.prisma.$transaction(
       async (tx) => {
-        if (!(await lockPairingGrant(tx, row.grantId))) return null;
+        if (!(await lockAgentGrant(tx, row.grantId))) return null;
         const current = await tx.oAuthToken.findUnique({
           where: { id: row.id },
           include: { grant: true },
@@ -356,7 +539,7 @@ export class TokensService {
       clientRowId: row.grant.clientId,
       provider: row.grant.provider,
       providerVerified: row.grant.providerVerified,
-      scopes: row.grant.scopes as Scope[],
+      scopes: (row.grant.poppy ? row.scopes : row.grant.scopes) as Scope[],
       resource: row.resource,
     };
   }
@@ -378,14 +561,15 @@ export class TokensService {
 
   /** Delete expired codes and tokens. */
   private async authenticate(
-    client: { clientId: string; jwksUri: string | null } | null,
+    client: OAuthClient | null,
     input: AssertionInput,
-  ) {
+    mode: 'legacy' | 'poppy' | 'either',
+  ): Promise<boolean> {
     const jwksUri = client?.jwksUri;
     if (!jwksUri) {
-      if (input.assertion !== undefined || input.assertionType !== undefined)
+      if (mode !== 'legacy' || input.assertion !== undefined || input.assertionType !== undefined)
         throw new TokenError('invalid_client');
-      return;
+      return false;
     }
     try {
       const claims = await verifyAssertion(
@@ -394,7 +578,15 @@ export class TokensService {
         publicBaseUrl(),
         this.clock.now(),
         () => this.cimd.fetchJson(jwksUri),
+        {
+          poppyRequired: mode === 'poppy',
+          registeredAlgorithm: mode === 'legacy' ? 'RS256' : client.signingAlgorithm,
+        },
       );
+      if (claims.poppy && (!client.poppyMetadata || !poppyCompanyOrigin()))
+        throw new AssertionFailure('bad_poppy_metadata');
+      if (!claims.poppy && new URL(jwksUri).origin !== new URL(client.clientId).origin)
+        throw new AssertionFailure('bad_jwks_origin');
       const result = await this.prisma.oAuthAssertion.createMany({
         data: {
           id: sha256(JSON.stringify([client.clientId, claims.jti])),
@@ -403,6 +595,7 @@ export class TokensService {
         skipDuplicates: true,
       });
       if (!result.count) throw new AssertionFailure('jti_reuse');
+      return claims.poppy;
     } catch (error) {
       this.logger.warn(
         'client_assertion_rejected reason=' +
@@ -419,6 +612,7 @@ export class TokensService {
       where: { expiresAt: { lte: this.clock.now() } },
     });
     const now = this.clock.now();
+    await this.prisma.pendingOAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
     await this.prisma.oAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
     await this.prisma.oAuthToken.deleteMany({
       where: { expiresAt: { lte: now }, grant: { transport: 'mcp_oauth' } },
@@ -430,18 +624,20 @@ export class TokensService {
   }
 
   private async issue(
+    db: Prisma.TransactionClient,
     grantId: string,
-    scopes: Scope[],
+    scopes: string[],
     resource: string,
     familyId: string,
+    poppy = false,
   ): Promise<TokenResponse> {
     const access = randomSecret();
     const refresh = randomSecret();
-    await this.prisma.oAuthClient.updateMany({
+    await db.oAuthClient.updateMany({
       where: { grants: { some: { id: grantId } } },
       data: { lastUsedAt: this.clock.now() },
     });
-    await this.prisma.oAuthToken.createMany({
+    await db.oAuthToken.createMany({
       data: [
         {
           tokenHash: sha256(access),
@@ -449,6 +645,7 @@ export class TokensService {
           kind: 'access',
           familyId,
           resource,
+          scopes: poppy ? scopes : [],
           expiresAt: this.after(ACCESS_TOKEN_TTL_SECONDS),
         },
         {
@@ -470,9 +667,29 @@ export class TokensService {
     };
   }
 
+  private poppyResource(requested: string | undefined, allowed: string[]): string {
+    const resource = requested ?? publicBaseUrl();
+    if (
+      (resource !== publicBaseUrl() && resource !== mcpResource()) ||
+      (allowed.length > 0 && !allowed.includes(resource))
+    )
+      throw new TokenError('invalid_target');
+    return resource;
+  }
+
   private after(seconds: number): Date {
     return new Date(this.clock.now().getTime() + seconds * 1000);
   }
+}
+
+function replacementAllowed(
+  existing: { id: string; provider: string } | null,
+  provider: string,
+  replaceId: string | null | undefined,
+): boolean {
+  return replaceId == null
+    ? !existing || existing.provider === provider
+    : existing?.id === replaceId;
 }
 
 function isUniqueViolation(error: unknown): boolean {

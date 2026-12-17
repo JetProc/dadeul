@@ -1,19 +1,24 @@
 import { replacementQuestion, withKoreanParticle } from '@dadeul/room-protocol';
 import {
+  type ArgumentsHost,
   BadRequestException,
   Body,
+  Catch,
   ConflictException,
   Controller,
+  type ExceptionFilter,
   Get,
   Header,
   HttpCode,
   HttpException,
   Inject,
   Logger,
+  NotFoundException,
   Post,
   Query,
   Req,
   Res,
+  UseFilters,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -24,9 +29,17 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { checkAuthorizeRequest, redirectWith } from './authorize-request.js';
 import { isCimdClientId } from './cimd-fetcher.js';
 import { ClientsService, type DcrInput } from './clients.service.js';
-import { mcpResource, publicBaseUrl, webBaseUrl } from './oauth.config.js';
+import {
+  isPoppyCompanyHost,
+  mcpResource,
+  OAuthRateLimit,
+  poppyCompanyOrigin,
+  publicBaseUrl,
+  webBaseUrl,
+} from './oauth.config.js';
 import { detectProvider, providerDisplayName } from './providers.js';
 import { SCOPE_LABELS, SUPPORTED_SCOPES } from './scopes.js';
+import { SIGNING_ALGORITHMS } from './signed-jwt.js';
 import {
   ConnectionConflict,
   TokenError,
@@ -34,9 +47,9 @@ import {
   TokensService,
 } from './tokens.service.js';
 
-export function protectedResourceMetadata() {
+export function protectedResourceMetadata(resource = mcpResource()) {
   return {
-    resource: mcpResource(),
+    resource,
     authorization_servers: [publicBaseUrl()],
     scopes_supported: SUPPORTED_SCOPES,
     bearer_methods_supported: ['header'],
@@ -56,10 +69,12 @@ export function authorizationServerMetadata() {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     response_types_supported: ['code'],
     token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
-    token_endpoint_auth_signing_alg_values_supported: ['RS256'],
+    token_endpoint_auth_signing_alg_values_supported: SIGNING_ALGORITHMS,
     revocation_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    revocation_endpoint_auth_signing_alg_values_supported: SIGNING_ALGORITHMS,
     authorization_response_iss_parameter_supported: true,
     scopes_supported: SUPPORTED_SCOPES,
+    protected_resources: [base, mcpResource()],
   };
 }
 
@@ -112,12 +127,28 @@ const FATAL_MESSAGE = {
 function form(body: unknown): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   if (body && typeof body === 'object')
-    for (const [k, v] of Object.entries(body)) if (typeof v === 'string') out[k] = v;
+    for (const [k, v] of Object.entries(body)) {
+      if (typeof v === 'string') out[k] = v;
+      if (Array.isArray(v)) throw new HttpException({ error: 'invalid_request' }, 400);
+    }
   return out;
+}
+
+@Catch(OAuthRateLimit)
+class OAuthRateLimitFilter implements ExceptionFilter<OAuthRateLimit> {
+  catch(error: OAuthRateLimit, host: ArgumentsHost) {
+    host
+      .switchToHttp()
+      .getResponse<Response>()
+      .status(429)
+      .setHeader('Retry-After', String(error.retryAfter))
+      .json({ error: error.code });
+  }
 }
 
 /** OAuth 2.1 authorization server for agent connections (spec 013 US1, US3). */
 @Controller()
+@UseFilters(OAuthRateLimitFilter)
 export class OAuthController {
   constructor(
     @Inject(ClientsService) private readonly clients: ClientsService,
@@ -126,9 +157,28 @@ export class OAuthController {
   ) {}
 
   @Public()
-  @Get(['.well-known/oauth-protected-resource', '.well-known/oauth-protected-resource/mcp'])
+  @Get('.well-known/oauth-protected-resource/mcp')
   protectedResource() {
     return protectedResourceMetadata();
+  }
+
+  @Public()
+  @Get('.well-known/oauth-protected-resource')
+  companyResource() {
+    return protectedResourceMetadata(publicBaseUrl());
+  }
+
+  @Public()
+  @Get('.well-known/poppy.json')
+  poppy(@Req() req: Request) {
+    const url = poppyCompanyOrigin();
+    if (!url || !isPoppyCompanyHost(url, req.headers.host)) throw new NotFoundException();
+    return {
+      protocol_version: '1.0',
+      organization: { name: '다들', domain: url.host },
+      auth: { issuer: url.origin, scopes: SCOPE_LABELS },
+      apis: [{ type: 'mcp', url: mcpResource(), description: '다들 채팅과 약속 도구' }],
+    };
   }
 
   @Public()
@@ -236,7 +286,13 @@ export class OAuthController {
     @CurrentUser() auth: AuthUser,
     @Body(new ZodValidationPipe(DecisionInput)) body: DecisionInput,
   ): Promise<{ redirect_to: string }> {
-    const query = Object.fromEntries(new URLSearchParams(body.request));
+    const search = new URLSearchParams(body.request);
+    const query = Object.fromEntries(
+      [...new Set(search.keys())].map((key) => {
+        const values = search.getAll(key);
+        return [key, values.length > 1 ? values : values[0]];
+      }),
+    );
     const check = await checkAuthorizeRequest(query, this.clients);
     if (check.kind === 'fatal') throw new BadRequestException({ error: check.reason });
     if (check.kind === 'redirect') return { redirect_to: check.url };
@@ -256,7 +312,7 @@ export class OAuthController {
       });
     let code: string;
     try {
-      code = await this.tokens.approve({
+      const approval = {
         userId: auth.userId,
         clientRowId: params.client.id,
         replaceId: body.replace_id,
@@ -264,8 +320,15 @@ export class OAuthController {
         scopes: params.scopes,
         codeChallenge: params.codeChallenge,
         redirectUri: params.redirectUri,
-        resource: params.resource,
-      });
+      };
+      code = params.client.jwksUri
+        ? await this.tokens.approveSigned({
+            ...approval,
+            resources: params.resources,
+            strictScope: params.strictScope,
+            poppyRequired: params.poppyRequired,
+          })
+        : await this.tokens.approve({ ...approval, resource: mcpResource() });
     } catch (error) {
       if (error instanceof ConnectionConflict)
         throw new ConflictException({ error: error.reason, message: error.message });
@@ -297,13 +360,7 @@ export class OAuthController {
     try {
       if (body.grant_type === 'authorization_code') {
         const { code, code_verifier, redirect_uri, resource, client_id } = body;
-        if (
-          !code ||
-          !code_verifier ||
-          !redirect_uri ||
-          !resource ||
-          (!client_id && !body.client_assertion)
-        )
+        if (!code || !code_verifier || !redirect_uri || (!client_id && !body.client_assertion))
           throw new TokenError('invalid_request');
         return await this.tokens.exchangeCode({
           code,
@@ -322,6 +379,7 @@ export class OAuthController {
           assertionType: body.client_assertion_type,
           refreshToken: body.refresh_token,
           resource: body.resource,
+          scope: body.scope,
           clientId: body.client_id,
         });
       }
@@ -344,7 +402,7 @@ export class OAuthController {
           grant +
           ' reason=' +
           reason +
-          (missing ? ' missing=' + missing : ''),
+          (missing ? ` missing=${missing}` : ''),
       );
       if (error instanceof TokenError) throw new HttpException({ error: error.error }, 400);
       throw error;
@@ -355,12 +413,19 @@ export class OAuthController {
   @Public()
   @Post('oauth/revoke')
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
   async revoke(@Body() raw: unknown): Promise<void> {
     const body = form(raw);
-    if (body.token)
-      await this.tokens.revoke(body.token, body.client_id, {
-        assertion: body.client_assertion,
-        assertionType: body.client_assertion_type,
-      });
+    if (body.token) {
+      try {
+        await this.tokens.revoke(body.token, body.client_id, {
+          assertion: body.client_assertion,
+          assertionType: body.client_assertion_type,
+        });
+      } catch (error) {
+        if (error instanceof TokenError) throw new HttpException({ error: error.error }, 400);
+        throw error;
+      }
+    }
   }
 }

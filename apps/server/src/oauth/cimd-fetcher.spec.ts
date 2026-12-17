@@ -31,6 +31,7 @@ describe('CimdFetcher (US1.2)', () => {
       clientId: id,
       name: '시험 에이전트',
       redirectUris: ['https://agent.example/callback', 'http://127.0.0.1:33418/cb'],
+      poppyMetadata: false,
     });
   });
 
@@ -68,6 +69,15 @@ describe('CimdFetcher (US1.2)', () => {
     const id = `${fx.base}/agents/moved.json`;
     fx.routes.set('/agents/moved.json', { status: 302, body: '' });
     expect(await reason(fetcher.fetch(id))).toBe('status');
+  });
+
+  it('applies the deadline while waiting for DNS as well as HTTPS', async () => {
+    const stalled = new CimdFetcher({
+      ...fx.options,
+      timeoutMs: 20,
+      resolve: () => new Promise(() => {}),
+    });
+    expect(await reason(stalled.fetch(`${fx.base}/agents/ok.json`))).toBe('timeout');
   });
 
   it('refuses private, loopback and link-local addresses and non-HTTPS URLs', async () => {
@@ -132,6 +142,8 @@ describe('CimdFetcher (US1.2)', () => {
       expect(isPublicAddress(a), a).toBe(true);
     expect(isCimdClientId('https://agent.example/client.json')).toBe(true);
     expect(isCimdClientId('https://agent.example')).toBe(false);
+    expect(isCimdClientId('https://agent.example/stale/%2e%2e/client.json')).toBe(false);
+    expect(isCimdClientId('https://@agent.example/client.json')).toBe(false);
     expect(isCimdClientId('dcr_abc')).toBe(false);
   });
 });

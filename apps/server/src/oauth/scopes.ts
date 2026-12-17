@@ -44,3 +44,8 @@ export function parseScopes(raw: string | undefined): Scope[] | null {
   if (!requested.every((s): s is Scope => (SUPPORTED_SCOPES as string[]).includes(s))) return null;
   return requested;
 }
+
+/** Poppy §4.7 requires an explicit OAuth scope string. */
+export function parsePoppyScopes(raw: string | undefined): Scope[] | null {
+  return raw && /^[^\s]+(?: [^\s]+)*$/.test(raw) ? parseScopes(raw) : null;
+}

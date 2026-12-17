@@ -18,7 +18,7 @@ import {
   PAIRING_REFRESH_TTL_SECONDS,
   type PairingProvider,
 } from './pairing.config.js';
-import { confirmPairingRotation, lockPairingGrant } from './rotation.js';
+import { confirmPairingRotation, lockAgentGrant } from './rotation.js';
 
 /** Issue refused (FR-010): another provider is connected (022 FR-001). */
 export class PairingConflict extends Error {
@@ -220,7 +220,7 @@ export class PairingService {
     const { id, grantId } = candidate;
     const result = await this.prisma.$transaction(
       async (tx) => {
-        if (!(await lockPairingGrant(tx, grantId))) return new RefreshInvalid('unknown');
+        if (!(await lockAgentGrant(tx, grantId))) return new RefreshInvalid('unknown');
         const row = await tx.oAuthToken.findUnique({ where: { id }, include: { grant: true } });
         if (!row || row.pairingState === 'superseded') return new RefreshInvalid('unknown');
         const now = this.clock.now();

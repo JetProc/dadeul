@@ -1,7 +1,7 @@
 import type { Prisma } from '../generated/prisma/client.js';
 
 /** Lock before reading token state again. Grant deletion also takes a conflicting row lock. */
-export async function lockPairingGrant(tx: Prisma.TransactionClient, grantId: string) {
+export async function lockAgentGrant(tx: Prisma.TransactionClient, grantId: string) {
   const [grant] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM agent_grants WHERE id = ${grantId} FOR NO KEY UPDATE
   `;

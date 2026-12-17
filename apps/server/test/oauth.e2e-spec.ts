@@ -70,13 +70,10 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('serves protected resource and authorization server metadata', async () => {
-      for (const path of [
-        '/.well-known/oauth-protected-resource',
-        '/.well-known/oauth-protected-resource/mcp',
-      ]) {
-        const res = await http().get(path).expect(200);
+      for (const suffix of ['', '/mcp']) {
+        const res = await http().get(`/.well-known/oauth-protected-resource${suffix}`).expect(200);
         expect(res.body).toEqual({
-          resource: `${t.url}/mcp`,
+          resource: `${t.url}${suffix}`,
           authorization_servers: [t.url],
           scopes_supported: expect.arrayContaining(['rooms:read']),
           bearer_methods_supported: ['header'],
@@ -380,7 +377,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
 
   describe('US1.4 token exchange', () => {
     it('authenticates a signed CIMD client before code exchange or refresh rotation', async () => {
-      const clientId = fx.base + '/signed.json';
+      const clientId = `${fx.base}/signed.json`;
       const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
       const keys = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'fixture' }] };
       fx.routes.set('/signed.json', {
@@ -389,7 +386,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
           client_name: 'ChatGPT',
           redirect_uris: [TEST_REDIRECT_URI],
           token_endpoint_auth_method: 'private_key_jwt',
-          jwks_uri: fx.base + '/keys.json',
+          jwks_uri: `${fx.base}/keys.json`,
           grant_types: [
             'authorization_code',
             'refresh_token',
@@ -406,7 +403,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         code_verifier: pair.verifier,
         client_id: clientId,
         redirect_uri: TEST_REDIRECT_URI,
-        resource: t.url + '/mcp',
+        resource: `${t.url}/mcp`,
       };
       const assertion = (jti: string, extra: Record<string, unknown> = {}) => {
         const encode = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -416,7 +413,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
           encode({
             iss: clientId,
             sub: clientId,
-            aud: t.url + '/oauth/token',
+            aud: `${t.url}/oauth/token`,
             exp: Math.floor(clock.now().getTime() / 1000) + 120,
             jti,
             ...extra,
@@ -437,7 +434,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       fx.routes.set('/keys.json', { body: JSON.stringify(keys) });
       await invalid({ ...exchange, ...assertion('expired', { exp: 1 }) });
       await invalid({ ...exchange, ...assertion('wrong', { aud: 'https://other.example' }) });
-      await invalid({ ...exchange, ...valid, client_assertion: valid.client_assertion + 'AA' });
+      await invalid({ ...exchange, ...valid, client_assertion: `${valid.client_assertion}AA` });
       const ok = await tokenRequest({ ...exchange, ...valid }).expect(200);
       const refresh = { grant_type: 'refresh_token', refresh_token: ok.body.refresh_token };
       await invalid(refresh);

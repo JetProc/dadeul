@@ -12,6 +12,7 @@ import {
   CONNECTED_DCR_CLIENT_TTL_SECONDS,
   DCR_PER_ADDRESS_PER_HOUR,
   MAX_UNUSED_DCR_CLIENTS,
+  OAuthRateLimit,
   UNUSED_DCR_CLIENT_TTL_SECONDS,
 } from './oauth.config.js';
 import { isAllowedRedirectUri } from './redirect-uris.js';
@@ -114,11 +115,12 @@ export class ClientsService {
     }
     const fresh =
       existing?.metadataFetchedAt &&
+      (!existing.jwksUri || existing.poppyMetadata !== null) &&
       this.clock.now().getTime() - existing.metadataFetchedAt.getTime() < CIMD_CACHE_SECONDS * 1000;
     if (existing && fresh) return existing;
     // Limit outbound fetches so authorization requests cannot be used to hammer a host.
-    if (this.cimdPerHost.take(new URL(clientId).host) > 0 || this.cimdTotal.take('all') > 0)
-      throw new HttpException({ error: 'slow_down' }, HttpStatus.TOO_MANY_REQUESTS);
+    const wait = this.cimdPerHost.take(new URL(clientId).host) || this.cimdTotal.take('all');
+    if (wait > 0) throw new OAuthRateLimit(wait, 'slow_down');
     let metadata: Awaited<ReturnType<CimdFetcher['fetch']>>;
     try {
       metadata = await this.cimd.fetch(clientId);
@@ -132,6 +134,8 @@ export class ClientsService {
     const data = {
       name: metadata.name,
       jwksUri: metadata.jwksUri ?? null,
+      signingAlgorithm: metadata.signingAlgorithm ?? null,
+      poppyMetadata: metadata.poppyMetadata,
       redirectUris: metadata.redirectUris,
       metadataFetchedAt: this.clock.now(),
     };
@@ -164,6 +168,7 @@ export class ClientsService {
     await this.prisma.oAuthClient.deleteMany({
       where: {
         grants: { none: {} },
+        pendingCodes: { none: {} },
         OR: [
           {
             kind: 'dcr',

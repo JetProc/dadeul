@@ -104,7 +104,9 @@ export class AgentRestController {
       return;
     }
     const token = bearerToken(req);
-    const principal = token ? await this.tokens.verifyAccess(token, mcpResource()) : null;
+    const principal = token
+      ? await this.tokens.verifyAccess(token, mcpResource(), { channel: 'rest' })
+      : null;
     if (!token || !principal) {
       const error = token ? await this.pairing.accessFailure(token) : 'unauthorized';
       res

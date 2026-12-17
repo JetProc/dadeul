@@ -25,6 +25,15 @@ export const CIMD_FETCHES_PER_MINUTE = 60;
 /** Upper bound on registered clients that have never been connected (D2). */
 export const MAX_UNUSED_DCR_CLIENTS = 1000;
 
+export class OAuthRateLimit extends Error {
+  constructor(
+    readonly retryAfter: number,
+    readonly code: 'slow_down' | 'temporarily_unavailable',
+  ) {
+    super(code);
+  }
+}
+
 /**
  * Public HTTPS origin of this server, e.g. `https://api.dadeul.example`. Issuer of tokens and
  * prefix of the MCP resource. Defaults to the local development address.
@@ -34,9 +43,25 @@ export function publicBaseUrl(): string {
   return base.replace(/\/+$/, '');
 }
 
-/** The protected resource (RFC 8707) every access token must be issued for. */
+/** The protected resource (RFC 8707) an access token must name to use MCP. */
 export function mcpResource(): string {
   return `${publicBaseUrl()}/mcp`;
+}
+
+/** Poppy discovery and authorization require a canonical HTTPS company origin. */
+export function poppyCompanyOrigin(): URL | null {
+  try {
+    const configured = publicBaseUrl();
+    const url = new URL(configured);
+    return url.protocol === 'https:' && url.origin === configured ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isPoppyCompanyHost(url: URL, header: string | undefined): boolean {
+  const host = header?.toLowerCase();
+  return host === url.host || (!url.port && host === `${url.host}:443`);
 }
 
 export function protectedResourceMetadataUrl(): string {
