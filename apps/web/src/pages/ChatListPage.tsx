@@ -43,17 +43,17 @@ export function ChatListPage() {
           <li key={room.id} className="border-b border-line bg-surface">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
-              className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
+              className="flex items-center gap-3.5 px-4 py-4 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden
-                className="flex size-11 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink-soft"
+                className="flex size-12 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink-soft"
               >
                 {room.name.slice(0, 1)}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-1.5">
-                  <span className="truncate text-[15px] font-semibold">{room.name}</span>
+                  <span className="truncate text-base font-semibold">{room.name}</span>
                   <span className="flex-none text-[12px] text-sub">
                     멤버 {room.memberCount}명
                     {room.agentCount === undefined ? null : ` · AI ${room.agentCount}개`}
@@ -68,7 +68,7 @@ export function ChatListPage() {
                   ) : null}
                 </span>
                 {room.lastMessage ? (
-                  <span className="mt-0.5 block truncate text-[13px] text-sub">
+                  <span className="mt-1 block truncate text-[13px] text-sub">
                     {room.lastMessage}
                   </span>
                 ) : null}
@@ -81,25 +81,9 @@ export function ChatListPage() {
   }
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col">
-      <header className="flex items-center border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
-        <h1 className="text-[17px] font-semibold">채팅</h1>
-        <button
-          type="button"
-          aria-pressed={entry === 'create'}
-          onClick={() => setEntry(entry === 'create' ? null : 'create')}
-          className="-my-2 ml-3 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
-        >
-          방 만들기
-        </button>
-        <button
-          type="button"
-          aria-pressed={entry === 'join'}
-          onClick={() => setEntry(entry === 'join' ? null : 'join')}
-          className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
-        >
-          코드로 참여
-        </button>
+    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-surface">
+      <header className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-x-1 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
+        <h1 className="text-2xl font-bold">채팅</h1>
         <Link
           to="/settings/agents"
           className="-my-2 ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
@@ -118,6 +102,25 @@ export function ChatListPage() {
         >
           로그아웃
         </Link>
+        <nav aria-label="채팅방 참여" className="col-span-full mt-2 flex items-center gap-2">
+          {' '}
+          <button
+            type="button"
+            aria-pressed={entry === 'create'}
+            onClick={() => setEntry(entry === 'create' ? null : 'create')}
+            className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
+          >
+            방 만들기
+          </button>
+          <button
+            type="button"
+            aria-pressed={entry === 'join'}
+            onClick={() => setEntry(entry === 'join' ? null : 'join')}
+            className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
+          >
+            코드로 참여
+          </button>
+        </nav>
       </header>
       {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
       <ConnectionBanner />

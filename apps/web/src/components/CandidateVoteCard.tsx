@@ -23,9 +23,9 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
   const titleId = `${message.id}-title`;
 
   return (
-    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-3">
-      <div className="mb-1 flex items-baseline justify-between">
-        <h2 id={titleId} className="text-[13.5px] font-semibold">
+    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-baseline gap-2 justify-between">
+        <h2 id={titleId} className="text-base font-semibold">
           {message.title}
         </h2>
         {message.caption ? <small className="text-[11px] text-sub">{message.caption}</small> : null}
@@ -45,7 +45,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
             <li
               key={option.id}
               data-best={isBest || undefined}
-              className={`mt-1.5 flex items-center justify-between rounded-[10px] border px-2.5 py-[9px] text-[12.5px] ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
+              className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-[9px] text-[12.5px] ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
             >
               <span>
                 {isBest ? <b className="font-semibold">{option.label}</b> : option.label}
@@ -53,7 +53,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
                   <span className="ml-1.5 text-[10px] font-semibold text-brand-ink">전원 가능</span>
                 ) : null}
               </span>
-              <span role="img" aria-label={summary} className="flex gap-[3px]">
+              <span role="img" aria-label={summary} className="flex flex-wrap gap-[3px]">
                 {members.map((m) => (
                   <Avatar
                     key={m.id}
@@ -73,7 +73,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
         <button
           type="button"
           onClick={() => onConfirm?.(best.id)}
-          className="mt-2 block w-full rounded-xl bg-brand p-[11px] text-center text-[13.5px] font-semibold text-white"
+          className="mt-2 block w-full rounded-xl bg-brand p-[11px] text-center text-[13.5px] font-semibold text-on-brand"
         >
           {best.actionLabel ?? '이 시간으로 정하기'}
         </button>

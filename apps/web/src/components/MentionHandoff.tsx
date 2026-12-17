@@ -52,8 +52,8 @@ export function MentionHandoff({
   const appTarget = bridge.isNative ? undefined : '_blank';
 
   return (
-    <div className="ml-10 mt-1 rounded-lg border border-line bg-surface px-3 py-1 text-[12px]">
-      <p>나를 멘션한 메시지예요.</p>
+    <div className="ml-10 mt-1 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border-l-2 border-line px-2 text-[12px]">
+      <p className="sr-only">나를 멘션한 메시지예요.</p>
       {retryConnection ? (
         <div role="alert">
           <p>AI 연결을 확인하지 못했어요.</p>

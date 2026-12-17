@@ -18,6 +18,7 @@ import {
   recheckRoom,
   SendRefusedError,
   SessionEndedError,
+  serviceLabel,
   useConnection,
   useCurrentUser,
   useRoom,
@@ -41,6 +42,7 @@ import {
   PersonMessageRow,
   SystemLine,
 } from '../components/MessageRow';
+import { DayDivider } from '../components/MessageTime';
 import { Notice } from '../components/Notice';
 import { RequestCard } from '../components/RequestCard';
 import { RequestForm } from '../components/RequestForm';
@@ -49,14 +51,6 @@ import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
 
 const unknownMember = (id: string): Member => ({ id, name: UNKNOWN_NAME, tone: 1 });
-
-/** "멤버 3명 · AI 2개" when the AI count is known; members' names otherwise. */
-export function roomSubtitle(room: Room): string {
-  if (room.status) return room.status;
-  const count = `멤버 ${room.members.length}명`;
-  if (room.agentCount !== undefined) return `${count} · AI ${room.agentCount}개`;
-  return [count, room.members.map((m) => m.name).join(', ')].filter(Boolean).join(' · ');
-}
 
 /**
  * Members mentioned as `@name` in the text, by id (spec 015 FR-009). A name must match exactly and
@@ -67,8 +61,7 @@ export function mentionedIds(text: string, members: readonly { id: string; name:
     .filter((m) => {
       const at = `@${m.name}`;
       for (let i = text.indexOf(at); i >= 0; i = text.indexOf(at, i + 1)) {
-        const next = text[i + at.length];
-        if (next === undefined || /[\s.,!?~)]/.test(next)) return true;
+        if (/^(?:의 AI)?(?:$|[\s.,!?~)])/.test(text.slice(i + at.length))) return true;
       }
       return false;
     })
@@ -405,8 +398,9 @@ function RoomView({
   } else if (timeline.messages.length === 0) {
     log = <Notice title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
   } else {
-    log = timeline.messages.map((message) => (
+    log = timeline.messages.map((message, index) => (
       <div key={message.id}>
+        <DayDivider sentAt={message.sentAt} previous={timeline.messages[index - 1]?.sentAt} />
         {renderMessage(message)}
         {handoffEnabled && mentioned(message) ? (
           <MentionHandoff
@@ -426,7 +420,32 @@ function RoomView({
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-[13px] tracking-[-0.1px]">
       <RoomHeader
         title={room.name}
-        subtitle={roomSubtitle(room)}
+        subtitle={room.status}
+        participants={
+          <details className="relative text-xs">
+            <summary
+              className="flex min-h-11 cursor-pointer items-center gap-1 px-2 text-sub"
+              aria-label="참가자 목록"
+            >
+              {room.members.length}명{room.agentCount !== undefined && ` · AI ${room.agentCount}`} ▾
+            </summary>
+            <div className="absolute right-0 z-10 max-h-64 w-52 overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-md">
+              <p className="font-semibold">참가자</p>
+              <ul>
+                {room.members.map((m) => (
+                  <li key={m.id} className="mt-2 break-words">
+                    {m.name}
+                    {m.service && (
+                      <span className="block text-sub">
+                        {m.name}의 AI ({serviceLabel[m.service]})
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
+        }
         actions={
           <>
             <button
@@ -548,7 +567,7 @@ function RoomView({
           ref={logRef}
           role="log"
           aria-label="메시지"
-          className="flex flex-1 flex-col gap-[9px] overflow-y-auto p-3"
+          className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-2"
         >
           {log}
         </div>
@@ -564,6 +583,7 @@ function RoomView({
           />
         ) : null}
         <Composer
+          members={members}
           value={draft}
           onChange={(value) => {
             setDraft(value);
