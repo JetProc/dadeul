@@ -19,6 +19,7 @@ import {
   useDisconnectAgent,
 } from '../api/agents';
 import { ApiError } from '../api/http';
+import { AppTabs } from '../components/AppTabs';
 import { Notice } from '../components/Notice';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', {
@@ -305,60 +306,63 @@ export function AgentConnectionsPage() {
     );
 
   return (
-    <main className="flex h-full flex-col overflow-y-auto">
-      <header className="flex items-center gap-2 border-b border-line bg-surface px-4 py-3">
-        <Link
-          to="/"
-          className="inline-flex min-h-11 items-center text-[13px] font-semibold text-brand-ink"
-        >
-          채팅 목록
-        </Link>
-        <h1 className="text-[17px] font-bold">내 AI 연결</h1>
-      </header>
-      {disconnect.isError ? (
-        <p role="alert" className="px-4 pt-3 text-[13px] text-brand-ink">
-          연결을 해제하지 못했어요. 잠시 후 다시 시도해 주세요.
-        </p>
-      ) : null}
-      {currentView}
-      {!isPending && !isError && !current ? (
-        <p className="px-4 pt-4 text-[13px] text-sub">연결된 AI 비서가 없어요</p>
-      ) : null}
-      <section aria-labelledby="pick-assistant" className="flex flex-col gap-3 p-4">
-        <h2 id="pick-assistant" className="text-[15px] font-semibold">
-          어떤 AI 비서를 쓰세요?
-        </h2>
-        <fieldset
-          aria-labelledby="pick-assistant"
-          className="m-0 grid border-0 p-0 grid-cols-2 gap-2"
-        >
-          {assistants.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              aria-pressed={choice === a.id}
-              className={choice === a.id ? primary : secondary}
-              onClick={() => {
-                setConfirmed(null);
-                setChoice(a.id);
-                setProblem(null);
-                setCopied(false);
-              }}
-            >
-              {a.name}
-            </button>
-          ))}
-        </fieldset>
-        {sameAsCurrent ? (
-          <p className="text-[13px]">기존 연결은 해제되고 새 연결로 바뀝니다</p>
-        ) : null}
-        {action}
-        {problem ? (
-          <p role="alert" className="text-[14px] text-brand-ink">
-            {problem}
+    <div className="settings-shell">
+      <main className="flex h-full flex-col overflow-y-auto">
+        <header className="flex items-center gap-2 border-b border-line bg-surface px-4 py-3">
+          <Link
+            to="/"
+            className="inline-flex min-h-11 items-center text-[13px] font-semibold text-brand-ink"
+          >
+            채팅 목록
+          </Link>
+          <h1 className="text-[17px] font-bold">내 AI 연결</h1>
+        </header>
+        {disconnect.isError ? (
+          <p role="alert" className="px-4 pt-3 text-[13px] text-brand-ink">
+            연결을 해제하지 못했어요. 잠시 후 다시 시도해 주세요.
           </p>
         ) : null}
-      </section>
-    </main>
+        {currentView}
+        {!isPending && !isError && !current ? (
+          <p className="px-4 pt-4 text-[13px] text-sub">연결된 AI 비서가 없어요</p>
+        ) : null}
+        <section aria-labelledby="pick-assistant" className="flex flex-col gap-3 p-4">
+          <h2 id="pick-assistant" className="text-[15px] font-semibold">
+            어떤 AI 비서를 쓰세요?
+          </h2>
+          <fieldset
+            aria-labelledby="pick-assistant"
+            className="m-0 grid border-0 p-0 grid-cols-2 gap-2"
+          >
+            {assistants.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                aria-pressed={choice === a.id}
+                className={choice === a.id ? primary : secondary}
+                onClick={() => {
+                  setConfirmed(null);
+                  setChoice(a.id);
+                  setProblem(null);
+                  setCopied(false);
+                }}
+              >
+                {a.name}
+              </button>
+            ))}
+          </fieldset>
+          {sameAsCurrent ? (
+            <p className="text-[13px]">기존 연결은 해제되고 새 연결로 바뀝니다</p>
+          ) : null}
+          {action}
+          {problem ? (
+            <p role="alert" className="text-[14px] text-brand-ink">
+              {problem}
+            </p>
+          ) : null}
+        </section>
+      </main>
+      <AppTabs />
+    </div>
   );
 }

@@ -52,7 +52,7 @@ export function MentionHandoff({
   const appTarget = bridge.isNative ? undefined : '_blank';
 
   return (
-    <div className="ml-10 mt-1 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border-l-2 border-line px-2 text-[12px]">
+    <div className="ml-10 mt-1 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-2 text-[12px]">
       <p className="sr-only">나를 멘션한 메시지예요.</p>
       {retryConnection ? (
         <div role="alert">

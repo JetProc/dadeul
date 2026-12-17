@@ -1,0 +1,31 @@
+@reference "./index.css";
+#root {
+  height: 100dvh;
+}
+.app-tabs {
+  @apply mx-auto flex w-full max-w-[640px] shrink-0 border-t border-line bg-surface;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app-tabs a {
+  @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-sub;
+}
+.app-tabs a[aria-current="page"] {
+  @apply text-brand-ink;
+}
+.settings-shell {
+  @apply mx-auto flex h-full max-w-[640px] flex-col bg-bg;
+}
+.settings-shell main {
+  @apply min-h-0 flex-1 overflow-y-auto;
+}
+.settings-shell section {
+  @apply rounded-2xl border border-line bg-surface p-4;
+}
+
+.app-tabs a[aria-current="page"] svg {
+  stroke-width: 2.8;
+}
+.app-tabs a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -5,6 +5,8 @@ import { type Member, serviceLabel } from '../api';
 
 export interface ComposerProps {
   /** Called with the trimmed text, 1 to 2,000 characters. The parent clears the field once stored. */
+  onAdd?: () => void;
+  expanded?: boolean;
   members?: Member[];
   onSend: (text: string) => void;
   /** Blocks sending (e.g. offline or leaving); typing a draft still works. */
@@ -21,6 +23,8 @@ const tooLong = `${MESSAGE_MAX_LENGTH.toLocaleString('ko-KR')}자까지 보낼 �
 
 /** The visible send button and Enter share the same submit handler. */
 export function Composer({
+  onAdd,
+  expanded,
   members = [],
   onSend,
   disabled = false,
@@ -97,6 +101,17 @@ export function Composer({
         </ul>
       ) : null}
       <div className="flex items-center gap-2">
+        {onAdd && (
+          <button
+            type="button"
+            aria-label="약속 잡기"
+            aria-expanded={expanded}
+            onClick={onAdd}
+            className="size-11 shrink-0 rounded-full bg-fill text-2xl"
+          >
+            +
+          </button>
+        )}
         <input
           ref={input}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
@@ -117,11 +132,22 @@ export function Composer({
           className="min-h-11 min-w-0 flex-1 rounded-[20px] bg-fill px-3 py-[5px] text-base text-ink outline-none placeholder:text-sub focus-visible:ring-2 focus-visible:ring-brand/40"
         />
         <button
+          aria-label={sending ? '보내는 중' : '보내기'}
           type="submit"
           disabled={disabled || sending || !text.trim()}
           className="min-h-11 shrink-0 rounded-full bg-brand px-3.5 font-semibold text-on-brand disabled:bg-fill disabled:text-sub"
         >
-          {sending ? '보내는 중' : '보내기'}
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+          >
+            <path d="M12 20V4m-7 7 7-7 7 7" />
+          </svg>
         </button>
       </div>
     </form>

@@ -8,6 +8,13 @@ describe('ChatListPage', () => {
   it('lists rooms with member counts, last message and a link into the room', async () => {
     renderAt('/');
     expect(screen.getByRole('heading', { name: '채팅' })).toBeInTheDocument();
+    const tabs = within(screen.getByRole('navigation', { name: '주 메뉴' }));
+    expect(tabs.getByRole('link', { name: '채팅' })).toHaveAttribute('aria-current', 'page');
+    expect(tabs.getByRole('link', { name: '내 AI 연결' })).toHaveAttribute(
+      'href',
+      '/settings/agents',
+    );
+    expect(tabs.getByRole('link', { name: '계정' })).toHaveAttribute('href', '/settings/account');
     const link = await screen.findByRole('link', { name: /대학 동기/ });
     expect(link).toHaveAttribute('href', '/rooms/r_classmates');
     expect(link).toHaveTextContent('멤버 4명 · AI 4개');
