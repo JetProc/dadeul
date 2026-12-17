@@ -162,26 +162,26 @@
 
 ## 자동 테스트 시나리오
 
-| ID   | 시나리오                                                                                                 | 위치                              |
-| ---- | -------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| T-01 | 비서 선택별 화면: Claude 딥링크 값 스냅숏, 피클·기타·ChatGPT 복사 버튼 기본, ChatGPT 직접 추가 보조 안내 | `apps/web`                        |
-| T-02 | 연결 문장 형식(안내+링크+코드+5분 안내) 스냅숏, 클립보드 호출                                            | `apps/web`                        |
-| T-03 | 기존 연결이 있을 때 다른 비서 선택 차단, 같은 비서 교체 안내                                             | `apps/web`                        |
-| T-04 | 발급 → 교환 → whoami(`provider_verified: false`) → 방 읽기·쓰기(MCP, REST)                               | `pairing.e2e-spec.ts`             |
-| T-05 | 만료(시계 고정 +5분), 재사용, 동시 교환 하나만 성공                                                      | `pairing.e2e-spec.ts`             |
-| T-06 | GET·쿼리 교환 거부와 코드 미소모, 쿼리 토큰 400                                                          | `pairing.e2e-spec.ts`             |
-| T-07 | 시도 제한·잠금 429, 실패 응답 동일성(`code_invalid`)                                                     | `pairing.e2e-spec.ts`             |
-| T-08 | 새 코드 발급 시 이전 코드 무효, 비로그인 발급 401, 발급 분당 제한                                        | `pairing.e2e-spec.ts`             |
-| T-09 | 같은 provider 교체, 다른 provider 발급·교환 거부                                                         | `pairing.e2e-spec.ts`             |
-| T-10 | 해제 즉시 액세스·갱신 토큰 401                                                                           | `pairing.e2e-spec.ts`             |
-| T-11 | 저장 실패 수 시간 뒤 복구, 재발급 경쟁, 미사용 쌍 폐기, REST·MCP·갱신 첫 사용 후 재사용 탐지, 30일 미사용 만료                                                        | `pairing.e2e-spec.ts`             |
-| T-12 | 로그 캡처에서 코드·토큰 원문 없음, 감사 기록 항목과 사유 코드                                            | `pairing.e2e-spec.ts`             |
-| T-13 | 방 읽기 REST 응답의 "지시 아님" 표기, 답변자 표시 "A의 AI(피클)"                                         | `pairing.e2e-spec.ts`             |
-| T-14 | `connect.md` 공개·비개인정보, 계약 문서와 엔드포인트·필드 일치                                           | `apps/server/test`                |
-| T-15 | MCP+OAuth 연결의 whoami `provider_verified: true`(022 회귀)                                              | `mcp.e2e-spec.ts`                 |
-| T-18 | 연결 목록 "피클 · 연결 코드로 연결됨", 자세히 보기에서만 확인 불가 안내, "확인 안 됨" 문구 없음          | `apps/web`                        |
-| T-16 | 화면·연결 문장·실패 안내 문구에 개발 용어 사전 단어 0개, 입력란 0개                                      | `apps/web`                        |
-| T-17 | FR-005 원인별 실패 안내 문장 표시(만료, 제한, 오래된 연결, 다른 비서, 미지원, 기타)                      | `apps/web`, `pairing.e2e-spec.ts` |
+| ID   | 시나리오                                                                                                       | 위치                              |
+| ---- | -------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| T-01 | 비서 선택별 화면: Claude 딥링크 값 스냅숏, 피클·기타·ChatGPT 복사 버튼 기본, ChatGPT 직접 추가 보조 안내       | `apps/web`                        |
+| T-02 | 연결 문장 형식(안내+링크+코드+5분 안내) 스냅숏, 클립보드 호출                                                  | `apps/web`                        |
+| T-03 | 기존 연결이 있을 때 다른 비서 선택 차단, 같은 비서 교체 안내                                                   | `apps/web`                        |
+| T-04 | 발급 → 교환 → whoami(`provider_verified: false`) → 방 읽기·쓰기(MCP, REST)                                     | `pairing.e2e-spec.ts`             |
+| T-05 | 만료(시계 고정 +5분), 재사용, 동시 교환 하나만 성공                                                            | `pairing.e2e-spec.ts`             |
+| T-06 | GET·쿼리 교환 거부와 코드 미소모, 쿼리 토큰 400                                                                | `pairing.e2e-spec.ts`             |
+| T-07 | 시도 제한·잠금 429, 실패 응답 동일성(`code_invalid`)                                                           | `pairing.e2e-spec.ts`             |
+| T-08 | 새 코드 발급 시 이전 코드 무효, 비로그인 발급 401, 발급 분당 제한                                              | `pairing.e2e-spec.ts`             |
+| T-09 | 같은 provider 교체, 다른 provider 발급·교환 거부                                                               | `pairing.e2e-spec.ts`             |
+| T-10 | 해제 즉시 액세스·갱신 토큰 401                                                                                 | `pairing.e2e-spec.ts`             |
+| T-11 | 저장 실패 수 시간 뒤 복구, 재발급 경쟁, 미사용 쌍 폐기, REST·MCP·갱신 첫 사용 후 재사용 탐지, 30일 미사용 만료 | `pairing.e2e-spec.ts`             |
+| T-12 | 로그 캡처에서 코드·토큰 원문 없음, 감사 기록 항목과 사유 코드                                                  | `pairing.e2e-spec.ts`             |
+| T-13 | 방 읽기 REST 응답의 "지시 아님" 표기, 답변자 표시 "A의 AI(피클)"                                               | `pairing.e2e-spec.ts`             |
+| T-14 | `connect.md` 공개·비개인정보, 계약 문서와 엔드포인트·필드 일치                                                 | `apps/server/test`                |
+| T-15 | MCP+OAuth 연결의 whoami `provider_verified: true`(022 회귀)                                                    | `mcp.e2e-spec.ts`                 |
+| T-18 | 연결 목록 "피클 · 연결 코드로 연결됨", 자세히 보기에서만 확인 불가 안내, "확인 안 됨" 문구 없음                | `apps/web`                        |
+| T-16 | 화면·연결 문장·실패 안내 문구에 개발 용어 사전 단어 0개, 입력란 0개                                            | `apps/web`                        |
+| T-17 | FR-005 원인별 실패 안내 문장 표시(만료, 제한, 오래된 연결, 다른 비서, 미지원, 기타)                            | `apps/web`, `pairing.e2e-spec.ts` |
 
 ## 수동 확인 단계
 

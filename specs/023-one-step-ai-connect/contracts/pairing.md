@@ -21,15 +21,15 @@
 
 ### 토큰 응답 필드
 
-| 필드            | 형식                                      |
-| --------------- | ----------------------------------------- |
-| `access_token`  | 문자열. 1시간 유효                        |
-| `token_type`    | `Bearer`                                  |
-| `expires_in`    | 초(3600)                                  |
-| `expires_at`    | ISO 8601                                  |
+| 필드            | 형식                              |
+| --------------- | --------------------------------- |
+| `access_token`  | 문자열. 1시간 유효                |
+| `token_type`    | `Bearer`                          |
+| `expires_in`    | 초(3600)                          |
+| `expires_at`    | ISO 8601                          |
 | `refresh_token` | 문자열. 회전, 마지막 사용 뒤 30일 |
-| `mcp_url`       | MCP 주소                                  |
-| `api_base_url`  | REST 기준 주소(`…/agent`)                 |
+| `mcp_url`       | MCP 주소                          |
+| `api_base_url`  | REST 기준 주소(`…/agent`)         |
 
 ## 갱신 — `POST /pair/refresh`
 
