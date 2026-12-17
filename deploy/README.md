@@ -22,7 +22,7 @@
 | `Caddyfile`    | HTTPS, 정적 파일, 프록시 규칙                                                  |
 | `.env.example` | 비밀값 예시. 실제 값은 `deploy/.env`에만 둔다 (커밋 금지, `.gitignore`에 있음) |
 | `check.sh`     | 배포 후 HTTPS, API, WebSocket, OAuth 메타데이터 점검                           |
-| `backup.sh`    | `pg_dump` 백업 (최근 14개 유지)                                                |
+| `backup.sh`    | `pg_dump` 백업 (7일 보관)                                                      |
 
 ## 1. 주인이 직접 할 일 (AWS 콘솔)
 
