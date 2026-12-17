@@ -183,6 +183,10 @@ describe('내 AI 연결 (spec 023)', () => {
     expect(
       await screen.findByRole('heading', { name: '피클 · 연결 코드로 연결됨' }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '이미 피클이 연결되어 있습니다. 해제한 뒤 연결하세요',
+    );
     const note = screen.getByText('다들이 비서 종류를 직접 확인하지는 못해요.');
     expect(note.closest('details')?.open).toBe(false);
     expect(note.closest('details')?.querySelector('summary')).toHaveTextContent('자세히 보기');

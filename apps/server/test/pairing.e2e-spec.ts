@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONNECT_FAILURE_MESSAGES } from '@dadeul/room-protocol';
+import {
+  CONNECT_FAILURE_MESSAGES,
+  type ConnectFailure,
+  connectFailureMessage,
+} from '@dadeul/room-protocol';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
@@ -73,8 +77,8 @@ describe('connect.md install document (spec 023 US6, T-14)', () => {
       '비서가 대화 기록이나 기억에 토큰을 저장할 수 있습니다. 의심되면 연결을 해제하세요',
     );
     // FR-005: every failure sentence is there for the assistant to pass on.
-    for (const message of Object.values(CONNECT_FAILURE_MESSAGES))
-      expect(doc).toContain(message.replace('{assistant}', '<비서 이름>'));
+    for (const failure of Object.keys(CONNECT_FAILURE_MESSAGES) as ConnectFailure[])
+      expect(doc).toContain(connectFailureMessage(failure, '<비서 이름>'));
   });
 
   it('US6.3 endpoints and fields match contracts/pairing.md', () => {

@@ -1,3 +1,4 @@
+import { withKoreanParticle } from '@dadeul/room-protocol';
 import type { AgentMessage, Member, TextMessage } from '../api';
 import { serviceLabel } from '../api';
 import { Avatar } from './Avatar';
@@ -112,7 +113,7 @@ export function AiTextRow({
       <div className="min-w-0">
         <div className="mb-[3px] text-[11px] text-sub">
           {isAgent ? (
-            `${speaker}가 대신 전함`
+            `${withKoreanParticle(speaker, '이/가')} 대신 전함`
           ) : (
             <>
               {speaker}
