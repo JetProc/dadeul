@@ -103,7 +103,9 @@ describe('OpenAI proxy model (spec 015 FR-006)', () => {
     );
     vi.stubGlobal('fetch', fetchImpl);
     try {
-      await proxyModelFromEnv({ OPENAI_API_KEY: 'k', ...env })!.reply(input);
+      const model = proxyModelFromEnv({ OPENAI_API_KEY: 'k', ...env });
+      if (!model) throw new Error('Expected a configured proxy model');
+      await model.reply(input);
     } finally {
       vi.unstubAllGlobals();
     }
