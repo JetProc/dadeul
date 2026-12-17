@@ -8,8 +8,19 @@
 	@social_callbacks path /api/auth/kakao/callback /api/auth/google/callback
 	log_skip @social_callbacks
 
+	# MCP tokens are scoped to the root resource URL. Do not expose it again under /api.
+	@prefixed_mcp path /api/mcp /api/mcp/*
+	handle @prefixed_mcp {
+		respond 404
+	}
+
 	# REST API and socket.io (served under /api/socket.io by the web build).
-	handle_path /api/* {
+	@api {
+		path /api/*
+		not path /api/mcp /api/mcp/*
+	}
+	handle @api {
+		uri strip_prefix /api
 		reverse_proxy server:3000
 	}
 

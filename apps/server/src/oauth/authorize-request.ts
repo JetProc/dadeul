@@ -1,15 +1,19 @@
 import type { OAuthClient } from '../generated/prisma/client.js';
 import { CimdError } from './cimd-fetcher.js';
 import type { ClientsService } from './clients.service.js';
-import { mcpResource, publicBaseUrl } from './oauth.config.js';
-import { parseScopes, type Scope } from './scopes.js';
+import { mcpResource, poppyCompanyOrigin, publicBaseUrl } from './oauth.config.js';
+import { detectProvider } from './providers.js';
+import { isPoppyRedirectUri, matchesPoppyRedirect } from './redirect-uris.js';
+import { parsePoppyScopes, parseScopes, type Scope } from './scopes.js';
 
 export interface AuthorizeParams {
   client: OAuthClient;
   redirectUri: string;
   codeChallenge: string;
-  resource: string;
+  resources: string[];
   scopes: Scope[];
+  strictScope: boolean;
+  poppyRequired: boolean;
   state: string | undefined;
 }
 
@@ -61,7 +65,13 @@ export async function checkAuthorizeRequest(
     };
   }
   const redirectUri = single(query, 'redirect_uri');
-  if (!redirectUri || !client.redirectUris.includes(redirectUri))
+  const exactRedirect = redirectUri !== undefined && client.redirectUris.includes(redirectUri);
+  const poppyRedirect =
+    redirectUri !== undefined &&
+    client.poppyMetadata &&
+    isPoppyRedirectUri(redirectUri, client.clientId) &&
+    client.redirectUris.some((registered) => matchesPoppyRedirect(redirectUri, registered));
+  if (!redirectUri || (!exactRedirect && !poppyRedirect))
     return { kind: 'fatal', reason: 'invalid_redirect_uri' };
 
   const state = single(query, 'state');
@@ -77,11 +87,40 @@ export async function checkAuthorizeRequest(
     single(query, 'code_challenge_method') !== 'S256'
   )
     return fail('invalid_request');
-  const resource = single(query, 'resource');
-  if (resource !== mcpResource()) return fail('invalid_target');
+  const resource = query.resource;
+  const resources = resource === undefined ? [] : Array.isArray(resource) ? resource : [resource];
+  const standardMcp = resources.length === 1 && resources[0] === mcpResource();
+  const poppyRequired =
+    !standardMcp ||
+    !exactRedirect ||
+    !!(client.signingAlgorithm && client.signingAlgorithm !== 'RS256');
+  if (poppyRequired && (!client.poppyMetadata || !poppyCompanyOrigin())) {
+    return standardMcp ? { kind: 'fatal', reason: 'invalid_metadata' } : fail('invalid_target');
+  }
+  if (
+    !resources.every(
+      (value): value is string => value === publicBaseUrl() || value === mcpResource(),
+    )
+  )
+    return fail('invalid_target');
+  if (poppyRequired && !detectProvider(client)) return fail('invalid_client');
+  const strictScope = parsePoppyScopes(single(query, 'scope')) !== null;
+  if ((poppyRequired && !strictScope) || Array.isArray(query.scope)) return fail('invalid_scope');
   const scopes = parseScopes(single(query, 'scope'));
   if (!scopes) return fail('invalid_scope');
-  return { kind: 'ok', params: { client, redirectUri, codeChallenge, resource, scopes, state } };
+  return {
+    kind: 'ok',
+    params: {
+      client,
+      redirectUri,
+      codeChallenge,
+      resources,
+      scopes,
+      state,
+      strictScope,
+      poppyRequired,
+    },
+  };
 }
 
 /** The client's redirect URI with response parameters and `iss` (RFC 9207) added. */

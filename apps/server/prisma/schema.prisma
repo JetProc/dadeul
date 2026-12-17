@@ -28,6 +28,7 @@ model User {
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
   heldMessages     HeldMessage[]
+  pendingOAuthCodes PendingOAuthCode[]
   voteOptOuts      RequestVoteOptOut[]
   voteNotices      AgentVoteNotice[]
 
@@ -279,6 +280,9 @@ model OAuthClient {
   clientId          String          @unique @map("client_id")
   name              String
   jwksUri           String? @map("jwks_uri")
+  signingAlgorithm  String? @map("signing_algorithm")
+  /// Null until signed metadata cached before Poppy support has been refreshed.
+  poppyMetadata     Boolean? @map("poppy_metadata")
   redirectUris      String[]        @map("redirect_uris")
   createdAt         DateTime        @default(now()) @map("created_at")
   /// CIMD only: when the document was last fetched. Refetched after the cache period.
@@ -287,6 +291,7 @@ model OAuthClient {
   /// Null means the client was never connected.
   lastUsedAt        DateTime?       @map("last_used_at")
   grants            AgentGrant[]
+  pendingCodes      PendingOAuthCode[]
 
   @@index([kind, createdAt])
   @@map("oauth_clients")
@@ -315,6 +320,9 @@ model AgentGrant {
   /// The provider's account id, only when the server verified it (022 FR-003). Never logged.
   externalAccountId       String?        @map("external_account_id")
   scopes                  String[]
+  poppy                   Boolean        @default(false)
+  /// Empty means the user consented to every Poppy resource.
+  poppyResources          String[]       @default([]) @map("poppy_resources")
   createdAt               DateTime       @default(now()) @map("created_at")
   /// Last MCP call authenticated with this connection, to the minute (022 FR-007).
   lastUsedAt              DateTime?      @map("last_used_at")
@@ -346,6 +354,28 @@ model OAuthCode {
   @@map("oauth_codes")
 }
 
+/// A signed client's approved code, held separately until the client completes sign-in.
+model PendingOAuthCode {
+  codeHash      String      @id @map("code_hash")
+  userId        String      @map("user_id")
+  clientId      String      @map("client_id")
+  provider      String
+  replaceId     String?     @map("replace_id")
+  scopes        String[]
+  strictScope   Boolean     @map("strict_scope")
+  poppyRequired Boolean     @map("poppy_required")
+  resources     String[]
+  codeChallenge String      @map("code_challenge")
+  redirectUri   String      @map("redirect_uri")
+  expiresAt     DateTime    @map("expires_at")
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([expiresAt])
+  @@map("pending_oauth_codes")
+}
+
 enum OAuthTokenKind {
   access
   refresh
@@ -365,6 +395,8 @@ model OAuthToken {
   kind         OAuthTokenKind
   familyId     String             @map("family_id")
   resource     String
+  /// Poppy access-token scope, empty on refresh, legacy OAuth and pairing tokens.
+  scopes       String[]           @default([])
   expiresAt    DateTime           @map("expires_at")
   revokedAt    DateTime?          @map("revoked_at")
   /// Null for the current pair, confirmed retired pairs, and OAuth tokens.

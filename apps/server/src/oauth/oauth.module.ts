@@ -24,7 +24,7 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
     ClientsService,
     TokensService,
   ],
-  exports: [TokensService, CLOCK],
+  exports: [TokensService, CimdFetcher, CLOCK],
 })
 export class OAuthModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('OAuth');

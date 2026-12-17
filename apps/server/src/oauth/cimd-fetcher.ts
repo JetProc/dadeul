@@ -3,7 +3,8 @@ import { request } from 'node:https';
 import type { LookupFunction } from 'node:net';
 import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
-import { isAllowedRedirectUri } from './redirect-uris.js';
+import { isAllowedRedirectUri, isPoppyRedirectUri } from './redirect-uris.js';
+import { SIGNING_ALGORITHMS, type SigningAlgorithm } from './signed-jwt.js';
 
 export const CIMD_MAX_BYTES = 64 * 1024;
 export const CIMD_TIMEOUT_MS = 5000;
@@ -38,12 +39,18 @@ export const ClientMetadataDocument = z.object({
   token_endpoint_auth_method: z.enum(['none', 'private_key_jwt']).optional(),
   jwks_uri: z.string().optional(),
   token_endpoint_auth_signing_alg: z.string().optional(),
+  logo_uri: z.string().optional(),
+  client_secret: z.unknown().optional(),
+  client_secret_expires_at: z.unknown().optional(),
+  jwks: z.unknown().optional(),
 });
 export interface ClientMetadata {
   clientId: string;
   name: string;
   redirectUris: string[];
   jwksUri?: string;
+  signingAlgorithm?: SigningAlgorithm;
+  poppyMetadata: boolean;
 }
 
 /** IPv4 ranges that are not ordinary public unicast (RFC 6890 special-purpose and friends). */
@@ -97,9 +104,16 @@ export function isPublicAddress(address: string): boolean {
 
 /** Is `value` shaped like a CIMD client id: an HTTPS URL with a path? */
 export function isCimdClientId(value: string): boolean {
+  if (!isHttpsDocumentUrl(value) || new URL(value).pathname === '/') return false;
+  const path = /^https:\/\/[^/?]+(\/[^?]*)/i.exec(value)?.[1];
+  return path !== undefined && !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path);
+}
+
+function isHttpsDocumentUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.pathname !== '/' && !url.hash && !url.username;
+    const authority = /^https:\/\/([^/?]+)/i.exec(value)?.[1];
+    return !!authority && !authority.includes('@') && !/[#\\\s]/.test(value) && !!url.hostname;
   } catch {
     return false;
   }
@@ -124,39 +138,65 @@ export class CimdFetcher {
   }
 
   async fetch(clientId: string): Promise<ClientMetadata> {
+    if (!isCimdClientId(clientId)) throw new CimdError('not_https_url');
     const json = await this.fetchJson(clientId);
     const parsed = ClientMetadataDocument.safeParse(json);
     if (!parsed.success) throw new CimdError('invalid_metadata');
     if (parsed.data.client_id !== clientId) throw new CimdError('client_id_mismatch');
     if (!parsed.data.redirect_uris.every(isAllowedRedirectUri))
       throw new CimdError('invalid_redirect_uri');
-    const { jwks_uri, token_endpoint_auth_method, token_endpoint_auth_signing_alg } = parsed.data;
+    const { jwks_uri, token_endpoint_auth_method, token_endpoint_auth_signing_alg, logo_uri } =
+      parsed.data;
     const signed = token_endpoint_auth_method === 'private_key_jwt';
+    const algorithm = SIGNING_ALGORITHMS.find((alg) => alg === token_endpoint_auth_signing_alg);
     if (
       signed &&
       (!jwks_uri ||
-        !isCimdClientId(jwks_uri) ||
-        new URL(jwks_uri).origin !== new URL(clientId).origin ||
-        (token_endpoint_auth_signing_alg && token_endpoint_auth_signing_alg !== 'RS256'))
+        !isHttpsDocumentUrl(jwks_uri) ||
+        new URL(jwks_uri).hostname !== new URL(clientId).hostname ||
+        (token_endpoint_auth_signing_alg !== undefined && !algorithm) ||
+        (algorithm === 'RS256' && new URL(jwks_uri).origin !== new URL(clientId).origin))
     )
       throw new CimdError('invalid_metadata');
     return {
       ...(signed && jwks_uri ? { jwksUri: jwks_uri } : {}),
+      ...(signed && algorithm ? { signingAlgorithm: algorithm } : {}),
       clientId,
       name: parsed.data.client_name,
       redirectUris: parsed.data.redirect_uris,
+      poppyMetadata:
+        signed &&
+        algorithm !== 'RS256' &&
+        parsed.data.jwks === undefined &&
+        parsed.data.client_secret === undefined &&
+        parsed.data.client_secret_expires_at === undefined &&
+        (logo_uri === undefined || isHttpsDocumentUrl(logo_uri)) &&
+        parsed.data.redirect_uris.every((uri) => isPoppyRedirectUri(uri, clientId)),
     };
   }
 
   async fetchJson(clientId: string): Promise<unknown> {
-    if (!isCimdClientId(clientId)) throw new CimdError('not_https_url');
+    if (!isHttpsDocumentUrl(clientId)) throw new CimdError('not_https_url');
     const url = new URL(clientId);
     const port = url.port ? Number(url.port) : 443;
     if (!this.allowedPorts.includes(port)) throw new CimdError('port');
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    const address = await this.resolveChecked(host);
-
-    const body = await this.get(url, port, address);
+    const started = performance.now();
+    let timeout: NodeJS.Timeout | undefined;
+    let body: string;
+    try {
+      const address = await Promise.race([
+        this.resolveChecked(host),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new CimdError('timeout')), this.timeoutMs);
+        }),
+      ]);
+      const remaining = this.timeoutMs - (performance.now() - started);
+      if (remaining <= 0) throw new CimdError('timeout');
+      body = await this.get(url, port, address, remaining);
+    } finally {
+      clearTimeout(timeout);
+    }
     try {
       return JSON.parse(body);
     } catch {
@@ -189,6 +229,7 @@ export class CimdFetcher {
     url: URL,
     port: number,
     pinned: { address: string; family: number },
+    timeoutMs: number,
   ): Promise<string> {
     const lookup: LookupFunction = (_host, options, callback) => {
       if (typeof options === 'object' && options.all)
@@ -215,7 +256,8 @@ export class CimdFetcher {
           headers: { Accept: 'application/json' },
           lookup,
           ca: this.options.ca,
-          timeout: this.timeoutMs,
+          timeout: timeoutMs,
+          agent: false,
         },
         (res) => {
           if (res.statusCode !== 200) {
@@ -247,7 +289,7 @@ export class CimdFetcher {
       deadline = setTimeout(() => {
         req.destroy();
         reject(new CimdError('timeout'));
-      }, this.timeoutMs);
+      }, timeoutMs);
       req.on('timeout', () => {
         req.destroy();
         reject(new CimdError('timeout'));

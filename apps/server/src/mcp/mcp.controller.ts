@@ -8,9 +8,14 @@ import { sha256 } from '../auth/crypto.js';
 import { webOrigins } from '../env.js';
 import { mcpResource, protectedResourceMetadataUrl } from '../oauth/oauth.config.js';
 import { type Scope, SUPPORTED_SCOPES, TOOL_SCOPES } from '../oauth/scopes.js';
-import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
+import {
+  AccessSessionMismatch,
+  type AgentPrincipal,
+  TokensService,
+} from '../oauth/tokens.service.js';
 import { hasTokenInQuery } from '../pairing/bearer.js';
 import { createAgentMcpServer, MCP_PROTOCOL_VERSIONS, type RoomAccess } from './mcp-tools.js';
+import { PoppySessionVerifier } from './poppy-session.js';
 import type { RateLimiter } from './rate-limiter.js';
 
 export const ROOM_ACCESS = Symbol('ROOM_ACCESS');
@@ -18,7 +23,7 @@ export const MCP_RATE_LIMITER = Symbol('MCP_RATE_LIMITER');
 
 /**
  * The remote MCP endpoint (spec 013 FR-001, FR-006, FR-010). Checks run in this order, each
- * failing closed: query-string token, `Origin`, bearer token and its audience, rate limit,
+ * failing closed: query-string token, `Origin`, Session proof, bearer token and its audience, rate limit,
  * protocol version, scope of a tool call. Only then is the request handed to the MCP SDK.
  * Logs carry no tokens, codes, emails or room names (constitution X).
  */
@@ -31,12 +36,16 @@ export class McpController {
     @Inject(TokensService) private readonly tokens: TokensService,
     @Inject(ROOM_ACCESS) private readonly rooms: RoomAccess,
     @Inject(MCP_RATE_LIMITER) private readonly limiter: RateLimiter,
+    @Inject(PoppySessionVerifier) private readonly poppy: PoppySessionVerifier,
   ) {}
 
   @All()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
     res.once('finish', () => this.logger.log(`mcp_response status=${res.statusCode}`));
-    if (hasTokenInQuery(req.query)) {
+    if (
+      hasTokenInQuery(req.query) ||
+      Object.keys(req.query).some((key) => /^poppy[-_]session$/i.test(key))
+    ) {
       this.logger.warn('mcp_auth_failed reason=query_token');
       res.status(400).json({ error: 'invalid_request' });
       return;
@@ -48,15 +57,57 @@ export class McpController {
       return;
     }
 
+    const session = req.headers['poppy-session'];
     const authorization = req.headers.authorization;
-    const token = authorization?.startsWith('Bearer ')
-      ? authorization.slice('Bearer '.length).trim()
-      : undefined;
+    const token =
+      (session !== undefined
+        ? /^Bearer +([^\s,]+)$/i.exec(authorization ?? '')?.[1]
+        : authorization?.startsWith('Bearer ')
+          ? authorization.slice('Bearer '.length).trim()
+          : undefined) || undefined;
+    let sessionClientId: string | undefined;
+    if (session !== undefined) {
+      const checked = await this.poppy.verify({
+        session,
+        version: req.headers['poppy-version'],
+        method: req.method,
+        host: req.headers.host,
+        path: req.path,
+        token,
+      });
+      if ('retryAfter' in checked) {
+        res
+          .status(429)
+          .setHeader('Retry-After', String(checked.retryAfter))
+          .json({ error: 'rate_limited' });
+        return;
+      }
+      if ('error' in checked) {
+        res.status(400).json({ error: checked.error });
+        return;
+      }
+      sessionClientId = checked.identity.clientId;
+    }
     if (!token) {
-      this.challenge(res, undefined);
+      this.challenge(
+        res,
+        session !== undefined && authorization !== undefined ? 'invalid_token' : undefined,
+        session === undefined ? undefined : requiredScope(req.body),
+      );
       return;
     }
-    const principal = await this.tokens.verifyAccess(token, mcpResource());
+    let principal: AgentPrincipal | null;
+    try {
+      principal = await this.tokens.verifyAccess(
+        token,
+        mcpResource(),
+        sessionClientId === undefined ? {} : { sessionClientId },
+      );
+    } catch (error) {
+      if (!(error instanceof AccessSessionMismatch)) throw error;
+      res.status(400).json({ error: 'invalid_session' });
+      return;
+    }
     if (!principal) {
       this.challenge(res, 'invalid_token');
       return;
@@ -114,7 +165,7 @@ export class McpController {
     );
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
-      if (value === undefined || key === 'content-length') continue;
+      if (value === undefined || key === 'content-length' || key === 'poppy-session') continue;
       headers.set(key, Array.isArray(value) ? value.join(', ') : value);
     }
     const hasBody = req.method === 'POST';
@@ -137,12 +188,12 @@ export class McpController {
     stream.pipe(res);
   }
 
-  private challenge(res: Response, error: 'invalid_token' | undefined): void {
+  private challenge(res: Response, error: 'invalid_token' | undefined, scope?: Scope): void {
     this.logger.warn(`mcp_auth_failed reason=${error ?? 'missing_bearer'}`);
     const parts = [
       ...(error ? [`error="${error}"`] : []),
       `resource_metadata="${protectedResourceMetadataUrl()}"`,
-      `scope="${SUPPORTED_SCOPES.join(' ')}"`,
+      `scope="${scope ?? SUPPORTED_SCOPES.join(' ')}"`,
     ];
     res
       .status(401)
