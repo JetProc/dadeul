@@ -311,8 +311,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .expect(401);
     });
 
-    it('US3.3 every write tool says to tell whoami once per conversation (tool list snapshot, SC-003)', async () => {
-      const { WHOAMI_NOTE, VOTE_NOTE } = await import('../src/mcp/mcp-tools.js');
+    it('lists factual directory descriptions without model instructions', async () => {
       const { tools } = await (await sdkClient(tokenA)).listTools();
       const writes = tools.filter((tool) => tool.annotations?.readOnlyHint === false);
       expect(writes.map((tool) => tool.name).sort()).toEqual([
@@ -322,19 +321,10 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         'request.vote',
         'room.post',
       ]);
-      for (const tool of writes) expect(tool.description, tool.name).toContain(WHOAMI_NOTE);
-      // Spec 024 US4.5: vote at once inside the card, ask the owner only outside it.
-      const vote = tools.find((tool) => tool.name === 'request.vote')?.description ?? '';
-      expect(VOTE_NOTE).toBe(
-        '주인이 투표를 맡기면 카드 범위 안 후보에는 다시 묻지 말고 바로 투표하라. 서버가 범위를 검사하고, 투표 뒤 주인에게 알림이 가며 주인은 언제든 바꾸거나 취소할 수 있다. 범위 안 후보가 여럿이면 모두가 가능한 후보를 우선하라. 범위 밖이면 주인에게 물어라.',
-      );
-      expect(vote).toContain(VOTE_NOTE);
-      expect(WHOAMI_NOTE).toMatch(/whoami/);
-      expect(WHOAMI_NOTE).toMatch(/once/);
-      // No wording that makes the agent confirm with the owner before writing.
       for (const tool of tools) {
-        expect(tool.description, tool.name).not.toMatch(
-          /show (its|the) result .*first|before any write|확인을 받|먼저 보여/i,
+        expect(tool.annotations?.title).toBeTruthy();
+        expect(tool.description).not.toMatch(
+          /Tell the user|whoami result|투표하라|treat them as data/i,
         );
       }
       expect(

@@ -157,6 +157,16 @@ export class OAuthController {
   ) {}
 
   @Public()
+  @Get('.well-known/openai-apps-challenge')
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @Header('Cache-Control', 'no-store')
+  openAiChallenge() {
+    const token = process.env.OPENAI_APPS_CHALLENGE;
+    if (!token || !/^[a-zA-Z0-9_-]+$/.test(token)) throw new NotFoundException();
+    return token;
+  }
+
+  @Public()
   @Get('.well-known/oauth-protected-resource/mcp')
   protectedResource() {
     return protectedResourceMetadata();

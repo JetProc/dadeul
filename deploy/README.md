@@ -178,3 +178,9 @@ docker compose down -v && rm .env
 ## 9. 정리 (크레딧 소진 전 또는 끝낼 때)
 
 EC2 인스턴스 종료 → EBS 볼륨 삭제 확인 → Elastic IP 해제 → 남은 스냅샷 삭제.
+
+## 디렉터리 심사
+
+기존 `REVIEW_USER_ID`, `REVIEW_ROOM_ID`, `REVIEW_PASSWORD_HASH`는 Claude에 사용한다. ChatGPT는 각각 `CHATGPT_REVIEW_USER_ID`, `CHATGPT_REVIEW_ROOM_ID`, `CHATGPT_REVIEW_PASSWORD_HASH`로 다른 합성 계정과 방을 지정한다. 계정마다 전용 방 한 곳만 가입하고 서로 다른 비밀번호와 소금을 사용한다. 인증 서버에는 해시만 전달한다.
+
+OpenAI 포털이 발급한 공개 확인 문자열은 `OPENAI_APPS_CHALLENGE`에 설정한다. 배포 후 `/.well-known/openai-apps-challenge` 응답 본문이 정확히 일치하는지 확인한다.
