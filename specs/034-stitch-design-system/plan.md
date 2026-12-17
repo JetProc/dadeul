@@ -53,6 +53,13 @@
 - 캡처·비교: `docs/ui/screenshots/034-stitch/` (390·320·1280 시안/구현)
 - 로컬 확인: `apps/web` Vite 5173 + `apps/server` NestJS 3000 + 로컬 PostgreSQL(합성 시드, 개발 로그인 `/sign-in?review`). 운영 DB·실계정 금지.
 
+## 글래스 컨트롤 확장 (2026-12-18 주인 추가 지시)
+
+- 공용 스타일 클래스/컴포넌트: `apps/web/src/index.css`의 글래스 토큰(`--glass-*`, blur/highlight/shadow/press)과 `.glass-control` 계열 유틸리티, `apps/web/src/components/GlassControls.tsx`(체크박스·라디오·세그먼트·글래스 입력/검색·메뉴 항목·아코디언·디바이더·뱃지·토스트 등 화면에서 쓰는 컨트롤). 손그림 테두리는 공용 SVG `sketch-border`/기존 `border-ai-line`·`border-line`과 눌림 깊이로 유지한다.
+- 대체: `@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))`와 `@media (prefers-reduced-transparency: reduce)`에서 불투명 `--color-surface`/`--color-fill`로 전환한다. `prefers-reduced-motion: reduce`에서는 눌림·스케일·전환을 끈다.
+- 적용 화면: 채팅 목록, 채팅방, 멘션 시트, 방 공개 설정, 내 정보, 내 AI 연결, `/hello`. 사용하지 않는 참고 컴포넌트(토글·슬라이더·스테퍼·스켈레톤·프로그레스 바 등)는 서버 기능이 생기기 전까지 추가하지 않는다.
+- 검증: `apps/web/src/glass-controls.test.tsx`, 대비·대체 미디어·reduced-motion 테스트와 390·320 전후 캡처.
+
 ## 복잡성 기록
 
 없음. 새 상태 라이브러리·외부 아이콘/폰트 CDN·서버 변경 없이 기존 Tailwind v4와 인라인 SVG, 자체 호스팅 정적 자산으로 해결한다. 소개 페이지는 CSP(`default-src 'self'`)를 유지하기 위해 폰트와 이미지를 같은 출처에 둔다. 시안의 HTML은 Tailwind CDN 예제이므로 실제 구현은 기존 Tailwind v4 빌드와 공용 컴포넌트로 옮긴다.
