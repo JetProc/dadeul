@@ -1,7 +1,7 @@
 import {
+  CLAUDE_PLUGINS_URL,
   CONNECT_FAILURE_MESSAGES,
   CONNECT_SECRET_WARNING,
-  claudeConnectorLink,
 } from '@dadeul/room-protocol';
 import { mcpResource, publicBaseUrl } from '../oauth/oauth.config.js';
 import { PAIRING_ACCESS_TTL_SECONDS } from './pairing.config.js';
@@ -52,7 +52,7 @@ Content-Type: application/json
 
 - 이미 다들 커넥터(MCP)가 붙어 있으면 그 경로를 쓰세요. 코드는 필요 없습니다.
 - 커넥터(플러그인)를 추가할 수 있으면 사용자에게 다음처럼 안내하세요.
-  - Claude: "아래 링크를 누르고 ‘추가’를 누른 뒤 ‘허용’을 눌러 주세요." 링크: ${claudeConnectorLink(mcpUrl)}
+  - Claude: "플러그인에서 ‘추가’ → ‘커스텀 커넥터 추가’를 선택하고 이름에 다들, 주소에 ${mcpUrl}를 입력한 뒤 연결을 허용하세요." 링크: ${CLAUDE_PLUGINS_URL}
   - 그 밖의 비서: "비서 설정의 ‘커넥터’ 또는 ‘플러그인’ 메뉴에서 새로 추가를 누르고 아래 주소를 붙여 넣어 주세요." 주소: ${mcpUrl}
 - 둘 다 안 되면 사용자에게: "${m.unsupported_assistant}"
 

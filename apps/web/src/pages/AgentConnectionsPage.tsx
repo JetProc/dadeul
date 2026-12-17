@@ -1,9 +1,9 @@
 import {
   AssistantChoice,
+  CLAUDE_PLUGINS_URL,
   CONNECT_MEMORY_WARNING,
   CONNECT_SECRET_WARNING,
   type ConnectFailure,
-  claudeConnectorLink,
   connectFailureMessage,
   connectSentence,
 } from '@dadeul/room-protocol';
@@ -195,17 +195,22 @@ export function AgentConnectionsPage() {
     action = (
       <div className="flex flex-col gap-2">
         {options.data ? (
-          <a
-            className={primary}
-            href={claudeConnectorLink(options.data.mcp_url)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Claude에 다들 추가하기
+          <a className={primary} href={CLAUDE_PLUGINS_URL} target="_blank" rel="noreferrer">
+            Claude 설정 열기
           </a>
         ) : null}
+        <button
+          type="button"
+          className={secondary}
+          disabled={!options.data}
+          onClick={() => void copyAddress()}
+        >
+          다들 주소 복사
+        </button>
+        {copied ? <p role="status">다들 주소를 복사했어요.</p> : null}
         <ol className="list-decimal pl-5 text-[13px] text-sub">
-          <li>열린 Claude 화면에서 ‘추가’를 누르세요.</li>
+          <li>다들 주소를 복사하고 Claude 설정을 여세요.</li>
+          <li>‘추가’ → ‘커스텀 커넥터 추가’를 눌러 이름에 다들, 주소에 복사한 값을 입력하세요.</li>
           <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
         </ol>
       </div>
