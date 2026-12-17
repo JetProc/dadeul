@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { useMe, useStartEmailSignIn, useUpdateDisplayName, useVerifyEmailCode } from '../api/auth';
-import { ApiError } from '../api/http';
+import { ApiError, apiFetch } from '../api/http';
 import { completeHandoff } from '../api/native-handoff';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-[15px]';
@@ -46,9 +46,55 @@ export function SignInPage() {
     <div className="flex h-full flex-col items-center justify-center px-6">
       <div className="w-full max-w-sm">
         <h1 className="mb-6 text-[22px] font-bold">다들</h1>
-        {me ? <NameStep /> : <EmailSteps />}
+        {me ? <NameStep /> : params.has('review') ? <ReviewStep /> : <EmailSteps />}
       </div>
     </div>
+  );
+}
+
+function ReviewStep() {
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setPending(true);
+    try {
+      await apiFetch('/auth/review', {
+        method: 'POST',
+        body: { id: fields.get('id'), password: fields.get('password') },
+      });
+      window.location.reload();
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 429
+          ? '잠시 후 다시 시도해 주세요.'
+          : '심사 계정으로 로그인할 수 없어요.',
+      );
+      setPending(false);
+    }
+  }
+  return (
+    <form className="flex flex-col gap-3" onSubmit={submit}>
+      <label>
+        심사 계정 아이디
+        <input className={field} name="id" autoComplete="username" required />
+      </label>
+      <label>
+        비밀번호
+        <input
+          className={field}
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+        />
+      </label>
+      <button type="submit" className={button} disabled={pending}>
+        심사 계정 로그인
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }
 
