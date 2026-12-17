@@ -101,3 +101,38 @@ it('opens the modal over the composer, expands it and restores focus', async () 
     proto.close = close;
   }
 });
+
+it('keeps the half sheet on pointer cancellation and expands only past the drag threshold', () => {
+  const proto = HTMLDialogElement.prototype;
+  const modal = proto.showModal,
+    close = proto.close;
+  proto.showModal = function () {
+    this.open = true;
+  };
+  proto.close = function () {
+    this.open = false;
+  };
+  try {
+    render(<Composer members={members} onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+    const dialog = screen.getByRole('dialog');
+    const expand = within(dialog).getByRole('button', { name: '전체 보기' });
+    const handle = within(dialog).getByText('멘션');
+    // jsdom does not register synthetic events as active pointers.
+    Object.defineProperty(handle.parentElement, 'setPointerCapture', { value: vi.fn() });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 410, button: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 320 });
+    fireEvent.pointerCancel(handle, { pointerId: 1 });
+    expect(dialog.style.height).toBe('50dvh');
+    fireEvent.pointerDown(handle, { pointerId: 2, clientY: 410, button: 0 });
+    fireEvent.pointerUp(handle, { pointerId: 2, clientY: 360 });
+    expect(dialog.style.height).toBe('95dvh');
+    fireEvent.click(expand);
+    expect(dialog.style.height).toBe('50dvh');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+  } finally {
+    proto.showModal = modal;
+    proto.close = close;
+  }
+});

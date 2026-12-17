@@ -54,13 +54,13 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
     );
   };
 
-  const field = 'min-h-11 rounded-lg border border-line bg-bg px-3';
+  const field = 'min-h-11 min-w-0 rounded-xl border border-line bg-bg px-2 text-base';
   return (
     <form
       onSubmit={submit}
       noValidate
       aria-label="약속 잡기"
-      className="grid grid-cols-2 gap-2 border-b border-line bg-surface px-3.5 py-3 text-[12px]"
+      className="grid max-h-[60dvh] overflow-y-auto grid-cols-2 gap-2 border-b border-line bg-surface px-3.5 py-3 text-[12px]"
     >
       <label htmlFor={ids.title} className="col-span-2 text-sub">
         무엇을 할까요

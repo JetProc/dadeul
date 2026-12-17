@@ -23,12 +23,12 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
   const titleId = `${message.id}-title`;
 
   return (
-    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-4">
+    <section aria-labelledby={titleId} className="plan-card">
       <div className="mb-3 flex flex-wrap items-baseline gap-2 justify-between">
         <h2 id={titleId} className="text-base font-semibold">
           {message.title}
         </h2>
-        {message.caption ? <small className="text-[11px] text-sub">{message.caption}</small> : null}
+        {message.caption ? <small className="text-xs text-sub">{message.caption}</small> : null}
       </div>
       <ul>
         {message.options.map((option) => {
@@ -45,12 +45,12 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
             <li
               key={option.id}
               data-best={isBest || undefined}
-              className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-[9px] text-[12.5px] ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
+              className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-[9px] text-sm ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
             >
               <span>
                 {isBest ? <b className="font-semibold">{option.label}</b> : option.label}
                 {isBest && everyone(option.availableMemberIds) ? (
-                  <span className="ml-1.5 text-[10px] font-semibold text-brand-ink">전원 가능</span>
+                  <span className="ml-1.5 text-xs font-semibold text-brand-ink">전원 가능</span>
                 ) : null}
               </span>
               <span role="img" aria-label={summary} className="flex flex-wrap gap-[3px]">
@@ -73,7 +73,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
         <button
           type="button"
           onClick={() => onConfirm?.(best.id)}
-          className="mt-2 block w-full rounded-xl bg-brand p-[11px] text-center text-[13.5px] font-semibold text-on-brand"
+          className="mt-2 block min-h-11 w-full rounded-xl bg-brand p-[11px] text-center text-[13.5px] font-semibold text-on-brand"
         >
           {best.actionLabel ?? '이 시간으로 정하기'}
         </button>

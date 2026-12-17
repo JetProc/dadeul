@@ -77,7 +77,10 @@ export function PendingReplies({
   return (
     <div className="mt-3 flex items-start gap-2">
       <Moin />
-      <div role="status" className="rounded-2xl rounded-tl-sm border border-line bg-surface p-3">
+      <div
+        role="status"
+        className="min-w-0 rounded-2xl rounded-tl-sm [overflow-wrap:anywhere] border border-line bg-surface p-3"
+      >
         {rows.map((row) => (
           <div key={row.ownerId} className="flex flex-wrap items-center gap-2">
             <strong>{aiName(member(row.ownerId))}</strong>

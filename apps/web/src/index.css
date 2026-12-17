@@ -14,7 +14,7 @@
   --color-bg: #f5f6f8;
   --color-surface: #ffffff;
   --color-ink: #191c21;
-  --color-sub: #6b7280;
+  --color-sub: #596171;
   --color-line: #e5e7eb;
   /* Neutral fill: mute chips, input field, round icon buttons. */
   --color-fill: #f1f2f4;
@@ -58,7 +58,7 @@ body {
 
 @media (prefers-reduced-motion: no-preference) {
   .mention-sheet[open] {
-    animation: sheet-up 190ms ease-out;
+    animation: sheet-up 190ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 @keyframes sheet-up {
@@ -68,4 +68,36 @@ body {
   to {
     transform: translateY(0);
   }
+}
+
+/* Press feedback stays immediate for repeated chat and keyboard actions. */
+:where(button, summary, a) {
+  touch-action: manipulation;
+}
+:where(button:enabled, summary, a):active {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+:where(button, summary, a, input, select):focus-visible {
+  outline: 2px solid var(--color-brand-ink);
+  outline-offset: 2px;
+}
+.mention-sheet {
+  max-width: min(100%, 640px);
+  max-height: 95dvh;
+  overscroll-behavior: contain;
+}
+.mention-sheet::before {
+  content: "";
+  width: 36px;
+  height: 4px;
+  flex: none;
+  margin: 8px auto 0;
+  border-radius: 2px;
+  background: var(--color-absent);
+}
+
+/* Fill the space below the edge during a downward sheet snap. */
+.mention-sheet[open] {
+  box-shadow: 0 45dvh 0 0 var(--color-surface);
 }

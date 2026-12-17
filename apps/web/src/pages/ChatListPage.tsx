@@ -39,12 +39,12 @@ export function ChatListPage() {
     );
   } else {
     content = (
-      <ul className="mx-3 my-3 overflow-hidden rounded-2xl border border-line">
+      <ul className="divide-y divide-line bg-surface">
         {rooms.map((room) => (
-          <li key={room.id} className="border-b border-line bg-surface">
+          <li key={room.id} className="bg-surface">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
-              className="flex items-center gap-3.5 px-4 py-4 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
+              className="flex items-center gap-3 px-4 py-3.5 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden
@@ -62,16 +62,14 @@ export function ChatListPage() {
                   {room.lastMessageAt ? (
                     <time
                       dateTime={room.lastMessageAt}
-                      className="ml-auto flex-none text-[11px] text-sub"
+                      className="ml-auto flex-none text-xs tabular-nums text-sub"
                     >
                       {formatActivity(room.lastMessageAt)}
                     </time>
                   ) : null}
                 </span>
                 {room.lastMessage ? (
-                  <span className="mt-1 block truncate text-[13px] text-sub">
-                    {room.lastMessage}
-                  </span>
+                  <span className="mt-1 block truncate text-sm text-sub">{room.lastMessage}</span>
                 ) : null}
               </span>
             </Link>
@@ -97,7 +95,7 @@ export function ChatListPage() {
             type="button"
             aria-pressed={entry === 'create'}
             onClick={() => setEntry(entry === 'create' ? null : 'create')}
-            className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
+            className="inline-flex min-h-11 items-center rounded-xl bg-brand-soft px-4 text-sm font-semibold text-brand-ink"
           >
             방 만들기
           </button>
@@ -105,7 +103,7 @@ export function ChatListPage() {
             type="button"
             aria-pressed={entry === 'join'}
             onClick={() => setEntry(entry === 'join' ? null : 'join')}
-            className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] font-semibold text-brand-ink"
+            className="inline-flex min-h-11 items-center rounded-xl bg-brand-soft px-4 text-sm font-semibold text-brand-ink"
           >
             코드로 참여
           </button>
@@ -121,7 +119,7 @@ export function ChatListPage() {
           </button>
         </p>
       ) : null}
-      <main className="min-h-0 flex-1 overflow-y-auto bg-bg">{content}</main>
+      <main className="min-h-0 flex-1 overflow-y-auto bg-surface">{content}</main>
       <AppTabs />
     </div>
   );

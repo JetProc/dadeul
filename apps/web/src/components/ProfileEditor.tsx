@@ -40,25 +40,31 @@ export function ProfileEditor({
       <div className="flex items-center gap-3">
         <AiAvatar profile={profile} />
         <strong className="break-all">{profile.name}</strong>
-        <button type="button" className="ml-auto min-h-11 text-brand" onClick={() => setStep(1)}>
+        <button
+          type="button"
+          className="ml-auto min-h-11 shrink-0 text-brand"
+          onClick={() => setStep(1)}
+        >
           프로필 수정
         </button>
       </div>
     );
   return (
-    <div className="space-y-4 pb-5">
-      <p className="text-sm font-semibold text-brand">연동 완료 · {step} / 3</p>
-      <h2 className="text-xl font-bold">
+    <div className="space-y-4 border-b border-line pb-5 mb-4">
+      <p className="text-sm font-semibold tabular-nums text-brand">연동 완료 · {step} / 3</p>
+      <h2 className="text-xl font-bold break-keep">
         {['', '연동한 AI의 프로필 만들기', '어떤 이름으로 부를까요?', '이 모습으로 보여요'][step]}
       </h2>
-      <p>이미 쓰던 AI가 다들에서 어떻게 보일지 정해요. 연결은 그대로 유지돼요.</p>
+      <p className="text-sm leading-relaxed text-sub break-keep">
+        이미 쓰던 AI가 다들에서 어떻게 보일지 정해요. 연결은 그대로 유지돼요.
+      </p>
       <div className="flex justify-center">
         <AiAvatar profile={profile} size={108} />
       </div>
       {step === 1 &&
         (['color', 'face'] as const).map((key) => (
           <fieldset key={key}>
-            <legend>{key === 'color' ? '배경색' : '표정'}</legend>
+            <legend className="text-sm font-semibold">{key === 'color' ? '배경색' : '표정'}</legend>
             <div className="mt-2 grid grid-cols-4 gap-2">
               {(key === 'color' ? names : icons).map((label, j) => (
                 <button
@@ -66,7 +72,7 @@ export function ProfileEditor({
                   key={label}
                   aria-label={label}
                   aria-pressed={profile[key] === j}
-                  className="flex min-h-12 items-center justify-center rounded-xl border border-line aria-pressed:ring-2 aria-pressed:ring-ink"
+                  className="flex min-h-12 items-center justify-center rounded-xl border border-line aria-pressed:ring-2 aria-pressed:ring-brand-ink aria-pressed:bg-brand-soft"
                   onClick={() => set({ ...profile, [key]: j })}
                 >
                   {key === 'color' ? (
@@ -86,7 +92,7 @@ export function ProfileEditor({
             value={profile.name}
             maxLength={20}
             onChange={(e) => set({ ...profile, name: e.target.value })}
-            className="mt-2 block min-h-11 w-full rounded-xl bg-fill px-3"
+            className="mt-2 block min-h-11 w-full rounded-xl bg-fill px-3 text-base"
           />
           <small>1~20자, @ 제외</small>
         </label>
@@ -99,7 +105,7 @@ export function ProfileEditor({
         </div>
       )}
       {failed && <p role="alert">저장하지 못했어요. 연결을 확인해 주세요.</p>}
-      <div className="flex gap-3">
+      <div className="flex gap-3 [&>button]:min-w-11">
         {step > 1 && (
           <button type="button" disabled={saving} onClick={() => setStep(step - 1)}>
             이전

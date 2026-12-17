@@ -12,7 +12,7 @@ export interface RoomHeaderProps {
 
 export function RoomHeader({ title, subtitle, participants, actions }: RoomHeaderProps) {
   return (
-    <header className="flex flex-wrap items-center gap-x-2 border-b border-line bg-surface px-3.5 pt-[max(env(safe-area-inset-top),8px)] pb-1.5">
+    <header className="flex flex-wrap items-center gap-x-1 border-b border-line bg-surface px-3 pt-[max(env(safe-area-inset-top),8px)] pb-1.5">
       <Link to="/" aria-label="채팅 목록으로" className="flex size-11 items-center justify-center">
         <span
           aria-hidden
@@ -21,14 +21,14 @@ export function RoomHeader({ title, subtitle, participants, actions }: RoomHeade
       </Link>
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-lg font-semibold">{title}</h1>
-        {subtitle ? <p className="mt-px truncate text-[11px] text-sub">{subtitle}</p> : null}
+        {subtitle ? <p className="mt-px truncate text-xs text-sub">{subtitle}</p> : null}
       </div>
       <Moin />
       {participants}
       {actions ? (
         <nav
           aria-label="채팅방 동작"
-          className="mt-1 flex w-full items-center justify-between border-t border-line px-1 pt-1"
+          className="mt-1 flex w-full items-center justify-between border-t border-line px-1"
         >
           {actions}
         </nav>

@@ -46,7 +46,25 @@ export function MentionPicker({
   const dialog = useRef<HTMLDialogElement>(null);
   const [full, expand] = useState(false),
     [search, setSearch] = useState('');
-  const start = useRef(0);
+  const drag = useRef<{ id: number; y: number; top: number; limit: number } | null>(null);
+  function settle(next: boolean, motion = true) {
+    const node = dialog.current;
+    if (!node) return;
+    const top = node.getBoundingClientRect().top;
+    for (const animation of node.getAnimations?.() ?? []) animation.cancel();
+    node.style.transform = '';
+    node.style.height = next ? '95dvh' : '50dvh';
+    drag.current = null;
+    expand(next);
+    if (!motion || !node.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return;
+    const delta = top - node.getBoundingClientRect().top;
+    if (delta)
+      node.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+        duration: 190,
+        easing: 'cubic-bezier(0.22,1,0.36,1)',
+      });
+  }
   const sheet = query === null;
   useEffect(() => {
     const node = dialog.current;
@@ -145,26 +163,58 @@ export function MentionPicker({
           e.currentTarget.querySelector<HTMLButtonElement>('nav button:enabled')?.click();
         }
       }}
-      className="mention-sheet fixed inset-x-0 top-auto bottom-0 mx-auto mb-0 w-full max-w-[640px] rounded-t-3xl bg-surface px-4 pb-[max(env(safe-area-inset-bottom),16px)] text-ink backdrop:bg-black/30 open:flex open:flex-col motion-safe:transition-[height]"
+      className="mention-sheet fixed inset-x-0 top-auto bottom-0 mx-auto mb-0 w-full max-w-[640px] rounded-t-3xl bg-surface px-4 pb-[max(env(safe-area-inset-bottom),16px)] text-ink backdrop:bg-black/30 open:flex open:flex-col"
       style={{ height: full ? '95dvh' : '50dvh' }}
     >
       <div
-        className="flex min-h-12 touch-none items-center justify-between"
+        className="relative flex min-h-12 shrink-0 touch-none before:absolute before:-top-3 before:inset-x-0 before:h-3 items-center justify-between"
         onPointerDown={(e) => {
-          start.current = e.clientY;
-          if (!(e.target instanceof HTMLButtonElement))
-            e.currentTarget.setPointerCapture?.(e.pointerId);
+          const node = dialog.current;
+          if (!node || drag.current || e.button !== 0 || e.target instanceof HTMLButtonElement)
+            return;
+          const top = node.getBoundingClientRect().top;
+          for (const animation of node.getAnimations?.() ?? []) animation.cancel();
+          node.style.height = '95dvh';
+          node.style.transform = '';
+          const rect = node.getBoundingClientRect();
+          const offset = Math.max(0, top - rect.top);
+          drag.current = {
+            id: e.pointerId,
+            y: e.clientY,
+            top: offset,
+            limit: (rect.height * 45) / 95,
+          };
+          node.style.transform = `translateY(${offset}px)`;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const active = drag.current;
+          if (!active || active.id !== e.pointerId || !dialog.current) return;
+          const offset = Math.max(0, Math.min(active.limit, active.top + e.clientY - active.y));
+          dialog.current.style.transform = `translateY(${offset}px)`;
         }}
         onPointerUp={(e) => {
-          if (start.current - e.clientY > 32) expand(true);
-          if (e.clientY - start.current > 32) expand(false);
+          const active = drag.current;
+          if (!active || active.id !== e.pointerId) return;
+          const distance = active.y - e.clientY;
+          settle(Math.abs(distance) > 32 ? distance > 0 : full);
+        }}
+        onLostPointerCapture={(e) => {
+          if (drag.current?.id === e.pointerId) settle(full);
+        }}
+        onPointerCancel={(e) => {
+          if (drag.current?.id === e.pointerId) settle(full);
         }}
       >
         <strong>멘션</strong>
-        <button type="button" className="min-h-11 px-3" onClick={() => expand(!full)}>
+        <button
+          type="button"
+          className="min-h-11 px-3"
+          onClick={(e) => settle(!full, e.detail !== 0)}
+        >
           {full ? '절반 보기' : '전체 보기'}
         </button>
-        <button type="button" className="min-h-11 px-2" onClick={close}>
+        <button type="button" className="min-h-11 min-w-11 px-2" onClick={close}>
           닫기
         </button>
       </div>

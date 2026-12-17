@@ -454,10 +454,10 @@ function RoomView({
               <p className="font-semibold">참가자</p>
               <ul>
                 {room.members.map((m) => (
-                  <li key={m.id} className="mt-2 break-words">
+                  <li key={m.id} className="mt-2 break-words [overflow-wrap:anywhere]">
                     {m.name}
                     {hasAi(m) && (
-                      <span className="block text-sub">
+                      <span className="mt-1 flex items-center gap-2 text-sub">
                         <AiAvatar profile={m.profile} />
                         {aiName(m)}
                       </span>
@@ -474,7 +474,7 @@ function RoomView({
               type="button"
               aria-expanded={inviteOpen}
               onClick={() => setInviteOpen((open) => !open)}
-              className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub"
+              className="inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub"
             >
               초대하기
             </button>
@@ -492,7 +492,7 @@ function RoomView({
                 setLeave('confirming');
               }}
               disabled={leave !== 'idle' && leave !== 'failed'}
-              className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub disabled:opacity-50"
+              className="inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub disabled:opacity-50"
             >
               나가기
             </button>

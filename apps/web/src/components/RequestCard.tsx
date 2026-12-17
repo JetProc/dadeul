@@ -70,9 +70,8 @@ export function RequestCard({
     );
   };
 
-  if (isError)
-    return <p className="text-center text-[11px] text-sub">약속 카드를 불러오지 못했어요</p>;
-  if (!request) return <p className="text-center text-[11px] text-sub">약속 카드를 불러오는 중</p>;
+  if (isError) return <p className="text-center text-xs text-sub">약속 카드를 불러오지 못했어요</p>;
+  if (!request) return <p className="text-center text-xs text-sub">약속 카드를 불러오는 중</p>;
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? '나간 구성원';
   const titleId = `${requestId}-title`;
   const confirmed =
@@ -81,10 +80,10 @@ export function RequestCard({
       : undefined;
 
   return (
-    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-4">
+    <section aria-labelledby={titleId} className="plan-card">
       <h2 id={titleId} className="mb-2 text-base font-semibold">
         {request.title}
-        <span className="ml-1.5 text-[11px] font-normal text-sub">
+        <span className="ml-1.5 text-xs font-normal text-sub">
           {request.status === 'confirmed'
             ? '확정됨'
             : request.status === 'cancelled'
@@ -104,7 +103,7 @@ export function RequestCard({
             return (
               <li
                 key={c.id}
-                className={`mt-1.5 rounded-[10px] border px-2.5 py-2 text-[12.5px] ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
+                className={`mt-1.5 rounded-xl border px-2.5 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <b className="font-semibold">{when.format(new Date(c.start))}</b>
@@ -115,7 +114,7 @@ export function RequestCard({
                         disabled={busy || (mine && request.my_vote_by !== 'agent')}
                         aria-pressed={mine}
                         onClick={() => act(() => api.vote(requestId, c.id))}
-                        className="min-h-9 rounded-lg border border-line px-2.5 disabled:opacity-60"
+                        className="min-h-11 rounded-lg border border-line px-2.5 disabled:opacity-60"
                       >
                         {mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'}
                       </button>
@@ -124,7 +123,7 @@ export function RequestCard({
                           type="button"
                           disabled={busy}
                           onClick={() => act(() => api.confirmRequest(requestId, c.id))}
-                          className="min-h-9 rounded-lg bg-brand-ink px-2.5 font-semibold text-white disabled:opacity-60"
+                          className="min-h-11 rounded-lg bg-brand-ink px-2.5 font-semibold text-white disabled:opacity-60"
                         >
                           확정
                         </button>
@@ -132,13 +131,13 @@ export function RequestCard({
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-1 text-[11px] text-sub">
+                <p className="mt-1 text-xs text-sub">
                   {c.statuses
                     .map((s) => `${name(s.user_id)} ${STATUS_LABEL[s.status]}`)
                     .join(' · ')}
                 </p>
                 {c.votes.length ? (
-                  <p className="text-[11px]">
+                  <p className="text-xs">
                     투표:{' '}
                     {c.votes
                       .map((v) =>
@@ -167,7 +166,7 @@ export function RequestCard({
           type="button"
           disabled={busy}
           onClick={() => act(() => api.cancelRequest(requestId))}
-          className="mt-2 min-h-9 px-2 text-[12px] text-sub disabled:opacity-60"
+          className="mt-2 min-h-11 px-2 text-[12px] text-sub disabled:opacity-60"
         >
           요청 취소
         </button>
@@ -199,7 +198,7 @@ function AgentVoteNotice({
   const notice = data?.find((n) => n.request_id === requestId);
   const provider = notice?.provider_name ?? 'AI';
   return (
-    <div role="status" className="mt-2 rounded-[10px] bg-brand-soft px-2.5 py-2 text-[12px]">
+    <div role="status" className="mt-2 rounded-xl bg-brand-soft px-2.5 py-2 text-[12px]">
       <p>
         {withKoreanParticle(`내 AI(${provider})`, '이/가')}{' '}
         {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}
@@ -209,7 +208,7 @@ function AgentVoteNotice({
         type="button"
         disabled={busy}
         onClick={onCancel}
-        className="mt-1 min-h-9 rounded-lg border border-line px-2.5 font-semibold disabled:opacity-60"
+        className="mt-1 min-h-11 rounded-lg border border-line px-2.5 font-semibold disabled:opacity-60"
       >
         AI 투표 취소
       </button>
@@ -288,11 +287,11 @@ function CalendarApproval({
           <button
             type="button"
             onClick={() => decide(true)}
-            className="min-h-9 rounded-lg bg-brand-ink px-2.5 font-semibold text-white"
+            className="min-h-11 rounded-lg bg-brand-ink px-2.5 font-semibold text-white"
           >
             승인
           </button>
-          <button type="button" onClick={() => decide(false)} className="min-h-9 px-2 text-sub">
+          <button type="button" onClick={() => decide(false)} className="min-h-11 px-2 text-sub">
             거절
           </button>
         </div>
@@ -302,7 +301,7 @@ function CalendarApproval({
           <button
             type="button"
             onClick={download}
-            className="min-h-9 rounded-lg border border-line px-2.5 font-semibold"
+            className="min-h-11 rounded-lg border border-line px-2.5 font-semibold"
           >
             캘린더 파일(ICS) 받기
           </button>
@@ -315,7 +314,7 @@ function CalendarApproval({
               type="button"
               disabled={rerequesting}
               onClick={rerequest}
-              className="min-h-9 rounded-lg border border-line px-2.5 font-semibold text-ink disabled:opacity-60"
+              className="min-h-11 rounded-lg border border-line px-2.5 font-semibold text-ink disabled:opacity-60"
             >
               다시 요청
             </button>
