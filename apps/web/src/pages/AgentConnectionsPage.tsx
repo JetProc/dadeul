@@ -70,7 +70,9 @@ export function AgentConnectionsPage() {
   const [now, setNow] = useState(() => Date.now());
   const live = code !== null && new Date(code.expires_at).getTime() > now;
   // US2.6: while a code is out, watch for the assistant to finish connecting.
-  const { data, isPending, isError, refetch } = useAgentConnections(live ? 3000 : false);
+  const { data, isPending, isError, refetch } = useAgentConnections({
+    refetchInterval: live ? 3000 : false,
+  });
   const options = useConnectOptions();
   const disconnect = useDisconnectAgent();
   const [choice, setChoice] = useState<string | null>(null);

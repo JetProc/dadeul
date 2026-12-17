@@ -24,6 +24,7 @@ import {
   useRoomApi,
   useRoomTimeline,
 } from '../api';
+import { useAgentConnections } from '../api/agents';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
@@ -32,6 +33,7 @@ import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { InvitePanel } from '../components/InvitePanel';
+import { MentionHandoff } from '../components/MentionHandoff';
 import {
   AgentMessageRow,
   AiTextRow,
@@ -187,6 +189,21 @@ function RoomView({
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
+  const memberId = room.members.find((member) => member.id === me.data?.id)?.id;
+  const mentioned = (message: Message) =>
+    memberId !== undefined &&
+    message.kind === 'text' &&
+    !message.answeredBy &&
+    message.mentions?.includes(memberId);
+  const handoffEnabled =
+    timeline.status === 'ready' &&
+    leave !== 'leaving' &&
+    leave !== 'checking' &&
+    leave !== 'check-failed';
+  const agentConnections = useAgentConnections({
+    ownerId: memberId,
+    enabled: handoffEnabled && timeline.messages.some(mentioned),
+  });
   const ownership = useQuery({
     queryKey: ['leave-owner', roomId, me.data?.id],
     queryFn: () => apiFetch<{ isOwner: boolean }>(`/rooms/${encodeURIComponent(roomId)}/privacy`),
@@ -388,7 +405,21 @@ function RoomView({
   } else if (timeline.messages.length === 0) {
     log = <Notice title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
   } else {
-    log = timeline.messages.map((message) => <div key={message.id}>{renderMessage(message)}</div>);
+    log = timeline.messages.map((message) => (
+      <div key={message.id}>
+        {renderMessage(message)}
+        {handoffEnabled && mentioned(message) ? (
+          <MentionHandoff
+            key={agentConnections.data?.[0]?.id}
+            roomId={roomId}
+            messageId={message.id}
+            provider={agentConnections.data?.[0]?.provider}
+            connectionPending={agentConnections.isPending}
+            retryConnection={agentConnections.isError ? agentConnections.refetch : undefined}
+          />
+        ) : null}
+      </div>
+    ));
   }
 
   return (

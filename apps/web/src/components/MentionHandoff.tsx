@@ -1,0 +1,129 @@
+import { AssistantChoice } from '@dadeul/room-protocol';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { bridge } from '../lib/bridge';
+
+function assistantApp(provider: string | undefined) {
+  switch (provider) {
+    case AssistantChoice.Claude:
+      return { name: 'Claude', url: 'https://claude.ai/' };
+    case AssistantChoice.ChatGPT:
+      return { name: 'ChatGPT', url: 'https://chatgpt.com/' };
+  }
+}
+
+const action = 'min-h-11 inline-flex items-center font-semibold text-brand-ink disabled:opacity-50';
+const handoffLabel = '내 AI에게 맡기기';
+
+export function MentionHandoff({
+  roomId,
+  messageId,
+  provider,
+  connectionPending,
+  retryConnection,
+}: {
+  roomId: string;
+  messageId: string;
+  provider: string | undefined;
+  connectionPending: boolean;
+  retryConnection: (() => void) | undefined;
+}) {
+  const app = assistantApp(provider);
+  const request = [
+    `room_id: ${JSON.stringify(roomId)}`,
+    `message_id: ${JSON.stringify(messageId)}`,
+    '다들에서 room.read로 이 메시지를 찾아 확인해 줘.',
+    '이 메시지에 답할 때는 같은 room_id로 room.post를 호출하고 reply_to에 message_id를 넣어 줘.',
+  ].join('\n');
+  const [copy, setCopy] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
+
+  async function copyRequest() {
+    setCopy('copying');
+    try {
+      await navigator.clipboard.writeText(request);
+      setCopy('copied');
+    } catch {
+      setCopy('failed');
+    }
+  }
+
+  // The link opens directly from the user gesture, while the clipboard write starts
+  // before navigation. In the native shell, external navigation opens the system browser.
+  const appTarget = bridge.isNative ? undefined : '_blank';
+
+  return (
+    <div className="ml-10 mt-1 rounded-lg border border-line bg-surface px-3 py-1 text-[12px]">
+      <p>나를 멘션한 메시지예요.</p>
+      {retryConnection ? (
+        <div role="alert">
+          <p>AI 연결을 확인하지 못했어요.</p>
+          <button type="button" className={action} onClick={() => retryConnection()}>
+            다시 확인
+          </button>
+        </div>
+      ) : connectionPending ? (
+        <button type="button" className={action} disabled>
+          {handoffLabel}
+        </button>
+      ) : !provider ? (
+        <>
+          <p>AI를 연결한 뒤 답을 맡길 수 있어요.</p>
+          <Link className={action} to="/settings/agents">
+            {handoffLabel}
+          </Link>
+        </>
+      ) : copy === 'idle' ? (
+        app ? (
+          <a
+            className={action}
+            href={app.url}
+            target={appTarget}
+            rel="noreferrer"
+            onClick={() => void copyRequest()}
+          >
+            {handoffLabel}
+          </a>
+        ) : (
+          <button type="button" className={action} onClick={() => void copyRequest()}>
+            {handoffLabel}
+          </button>
+        )
+      ) : (
+        <>
+          {!app ? <p>이 AI는 직접 열어 주세요.</p> : null}
+          <p role="status">
+            {copy === 'copying'
+              ? '요청을 복사하고 있어요.'
+              : copy === 'copied'
+                ? '요청을 복사했어요. AI 채팅에 붙여 넣고 보내 주세요.'
+                : '자동 복사에 실패했어요. 아래 요청을 직접 복사해 AI 채팅에 붙여 넣고 보내 주세요.'}
+          </p>
+          {copy === 'failed' ? (
+            <textarea
+              aria-label="AI에게 보낼 요청"
+              className="mt-2 w-full rounded border border-line bg-bg p-2"
+              rows={5}
+              value={request}
+              readOnly
+            />
+          ) : null}
+          <div className="flex flex-wrap gap-x-4">
+            <button
+              type="button"
+              className={action}
+              onClick={() => void copyRequest()}
+              disabled={copy === 'copying'}
+            >
+              요청 다시 복사
+            </button>
+            {app ? (
+              <a className={action} href={app.url} target={appTarget} rel="noreferrer">
+                {app.name} 열기
+              </a>
+            ) : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
