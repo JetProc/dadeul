@@ -78,22 +78,27 @@ export class PairingService {
   async issue(
     userId: string,
     provider: PairingProvider,
+    replaceId?: string,
   ): Promise<{ code: string; expires_at: string; connect_url: string }> {
     const existing = await this.prisma.agentGrant.findUnique({
       where: { userId },
-      select: { provider: true },
+      select: { id: true, provider: true },
     });
-    if (existing && existing.provider !== provider)
+    if (
+      replaceId !== undefined
+        ? existing?.id !== replaceId
+        : existing && existing.provider !== provider
+    )
       throw new PairingConflict(
-        existing.provider,
-        conflictMessages.providerConnected(existing.provider),
+        existing?.provider ?? provider,
+        conflictMessages.providerConnected(existing?.provider ?? provider),
       );
     const code = newPairingCode();
     const expiresAt = this.after(PAIRING_CODE_TTL_SECONDS);
     await this.prisma.$transaction([
       this.prisma.pairingCode.deleteMany({ where: { userId, consumedAt: null } }),
       this.prisma.pairingCode.create({
-        data: { userId, provider, codeHash: sha256(code), expiresAt },
+        data: { userId, provider, replaceId: replaceId ?? null, codeHash: sha256(code), expiresAt },
       }),
     ]);
     await this.events.record({
@@ -156,7 +161,11 @@ export class PairingService {
           where: { userId: row.userId },
           select: { id: true, provider: true },
         });
-        if (existing && existing.provider !== row.provider)
+        if (
+          row.replaceId !== null
+            ? existing?.id !== row.replaceId
+            : existing && existing.provider !== row.provider
+        )
           throw new CodeInvalid('provider_connected');
         if (existing) {
           await tx.agentGrant.delete({ where: { id: existing.id } });

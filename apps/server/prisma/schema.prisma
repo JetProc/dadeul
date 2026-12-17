@@ -526,6 +526,7 @@ model Approval {
 /// One-time connection code (spec 023 FR-010). Only a hash is stored; one live code per user.
 /// Deleted within 24 hours after it is used or expires, and with the user.
 model PairingCode {
+  replaceId      String?   @map("replace_id")
   id             String    @id @default(cuid())
   userId         String    @map("user_id")
   provider       String

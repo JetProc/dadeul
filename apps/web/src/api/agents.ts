@@ -14,6 +14,7 @@ export interface ConsentDetails {
   replace_notice: string | null;
   /** Why approving would be refused, e.g. another provider is already connected (022 US1.3). */
   blocked: string | null;
+  replace_id?: string;
   scopes: { scope: string; label: string }[];
 }
 
@@ -51,10 +52,14 @@ export function fetchConsentDetails(search: string): Promise<ConsentDetails> {
 }
 
 /** Send the owner's answer; resolves with where the browser goes next (back to the agent). */
-export async function decideConsent(search: string, approve: boolean): Promise<string> {
+export async function decideConsent(
+  search: string,
+  approve: boolean,
+  replaceId?: string,
+): Promise<string> {
   const res = await apiFetch<{ redirect_to: string }>('/oauth/authorize/decision', {
     method: 'POST',
-    body: { request: search, approve },
+    body: { request: search, approve, replace_id: replaceId },
   });
   return res.redirect_to;
 }
@@ -105,6 +110,9 @@ export function useConnectOptions() {
   });
 }
 
-export function issueCode(provider: string): Promise<IssuedCode> {
-  return apiFetch<IssuedCode>('/pair/codes', { method: 'POST', body: { provider } });
+export function issueCode(provider: string, replaceId?: string): Promise<IssuedCode> {
+  return apiFetch<IssuedCode>('/pair/codes', {
+    method: 'POST',
+    body: { provider, replace_id: replaceId },
+  });
 }

@@ -167,11 +167,13 @@ describe('내 AI 연결 (spec 023)', () => {
     expect(screen.getByRole('button', { name: 'Claude 연결 해제' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '피클' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '이미 Claude가 연결되어 있습니다. 해제한 뒤 연결하세요',
-    );
+    expect(screen.getByText('지금 연결된 Claude를 끊고 피클로 바꿀까요?')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '연결 문장 복사' })).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    fireEvent.click(screen.getByRole('button', { name: '피클' }));
+    fireEvent.click(screen.getByRole('button', { name: '바꾸기' }));
+    expect(screen.getByRole('button', { name: '연결 문장 복사' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
     expect(screen.getByText('기존 연결은 해제되고 새 연결로 바뀝니다')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Claude 설정 열기' })).toBeInTheDocument();
@@ -184,9 +186,7 @@ describe('내 AI 연결 (spec 023)', () => {
       await screen.findByRole('heading', { name: '피클 · 연결 코드로 연결됨' }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '이미 피클이 연결되어 있습니다. 해제한 뒤 연결하세요',
-    );
+    expect(screen.getByText('지금 연결된 피클을 끊고 Claude로 바꿀까요?')).toBeInTheDocument();
     const note = screen.getByText('다들이 비서 종류를 직접 확인하지는 못해요.');
     expect(note.closest('details')?.open).toBe(false);
     expect(note.closest('details')?.querySelector('summary')).toHaveTextContent('자세히 보기');
@@ -230,7 +230,7 @@ describe('내 AI 연결 (spec 023)', () => {
     copy();
     expect(
       await screen.findByText(
-        '이미 Claude가 연결되어 있어요. 먼저 연결을 지운 뒤 다시 시도해 주세요.',
+        '이미 Claude가 연결되어 있어요. 현재 연결을 확인하고 다시 시도해 주세요.',
       ),
     ).toBeInTheDocument();
 

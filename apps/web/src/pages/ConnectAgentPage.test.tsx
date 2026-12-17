@@ -74,24 +74,24 @@ describe('connect agent consent (spec 013 US1.3)', () => {
     expect(screen.getByRole('button', { name: '허용' })).toBeEnabled();
   });
 
-  it('022 US1.3 shows the refusal when another provider is connected and cannot be approved', async () => {
-    const message = '이미 Claude가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요';
+  it('asks before switching providers and submits the displayed connection id', async () => {
+    const message = '지금 연결된 Claude를 끊고 ChatGPT로 바꿀까요?';
+    let decision: unknown;
     mockApi({
       'GET /auth/me': () => ({ status: 200, body: me }),
       'GET /oauth/authorize/request': () => ({
         status: 200,
-        body: {
-          ...details,
-          title: '민지 계정에 ChatGPT를 연결합니다',
-          provider: 'chatgpt',
-          provider_name: 'ChatGPT',
-          blocked: message,
-        },
+        body: { ...details, replace_id: 'current', replace_notice: message },
       }),
+      'POST /oauth/authorize/decision': (body) => {
+        decision = body;
+        return { status: 200, body: { redirect_to: '/' } };
+      },
     });
     renderAt(`/connect-agent?${query}`);
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(screen.getByRole('button', { name: '허용' })).toBeDisabled();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '바꾸기' }));
+    await waitFor(() => expect(decision).toMatchObject({ approve: true, replace_id: 'current' }));
   });
 
   it('022 US1.3, US2.1 shows the server refusal from the decision and stays on the page', async () => {

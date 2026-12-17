@@ -103,6 +103,7 @@ export class TokensService {
    */
   async approve(input: {
     userId: string;
+    replaceId?: string | undefined;
     clientRowId: string;
     provider: string;
     externalAccountId?: string;
@@ -119,10 +120,14 @@ export class TokensService {
             where: { userId: input.userId },
             select: { id: true, provider: true },
           });
-          if (existing && existing.provider !== input.provider)
+          if (
+            input.replaceId !== undefined
+              ? existing?.id !== input.replaceId
+              : existing && existing.provider !== input.provider
+          )
             throw new ConnectionConflict(
               'provider_connected',
-              conflictMessages.providerConnected(existing.provider),
+              '현재 연결을 확인하고 다시 시도해 주세요.',
             );
           if (input.externalAccountId !== undefined) {
             const taken = await tx.agentGrant.findFirst({
@@ -183,8 +188,11 @@ export class TokensService {
   }
 
   /** The account's connection, if any, for the consent screen's replacement notice. */
-  async currentFor(userId: string): Promise<{ provider: string } | null> {
-    return this.prisma.agentGrant.findUnique({ where: { userId }, select: { provider: true } });
+  async currentFor(userId: string): Promise<{ provider: string; id: string } | null> {
+    return this.prisma.agentGrant.findUnique({
+      where: { userId },
+      select: { id: true, provider: true },
+    });
   }
 
   /** `grant_type=authorization_code`. A reused code also deletes the connection it created. */
