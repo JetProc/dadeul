@@ -23,6 +23,8 @@ describe('ChatRoomPage', () => {
     renderAt(room);
     const person = await screen.findByRole('article', { name: '준호의 메시지' });
     expect(person).toHaveTextContent('연말에 한 번 보자');
+    expect(within(person).queryByText('AI')).toBeNull();
+    expect(within(person).getByText('연말에 한 번 보자').closest('p')).toHaveClass('bg-surface');
 
     const mine = screen.getByRole('article', { name: '내 메시지' });
     expect(mine).toHaveClass('justify-end');
@@ -30,6 +32,8 @@ describe('ChatRoomPage', () => {
 
     const agent = screen.getByRole('article', { name: '준호의 AI의 메시지' });
     expect(agent).toHaveTextContent('준호의 AI');
+    expect(within(agent).getByText('AI')).toHaveClass('text-meta');
+    expect(agent.querySelector('.bg-ai-surface')).not.toBeNull();
     expect(within(agent).queryByText('실제 에이전트')).toBeNull();
     const chips = within(agent).getByRole('group', { name: '근거와 보호' });
     expect(within(chips).getByText('준호 캘린더 기준')).toHaveClass('text-fact');
@@ -37,6 +41,8 @@ describe('ChatRoomPage', () => {
     expect(agent.querySelector('svg')).not.toBeNull();
 
     const proxy = screen.getByRole('article', { name: '하은의 AI의 메시지' });
+    expect(within(proxy).getByText('AI')).toBeVisible();
+    expect(proxy.querySelector('.bg-ai-surface')).not.toBeNull();
     expect(within(proxy).getByText(/허용한 정보로/)).toBeVisible();
     expect(proxy).toHaveAttribute('data-answered-by', 'proxy');
     expect(within(proxy).getByText('즉시 응답')).toHaveClass('text-sub');

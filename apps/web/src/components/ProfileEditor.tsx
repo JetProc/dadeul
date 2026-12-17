@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { AgentConnection } from '../api/agents';
 import { apiFetch } from '../api/http';
-import { AiAvatar, colors, icons, names } from './AiAvatar';
+import { AiAvatar, AiBadge, colors, icons, names } from './AiAvatar';
 export function ProfileEditor({
   connection: c,
   refresh,
@@ -39,7 +39,10 @@ export function ProfileEditor({
     return (
       <div className="flex items-center gap-3">
         <AiAvatar profile={profile} />
-        <strong className="break-all">{profile.name}</strong>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <strong className="min-w-0 break-all">{profile.name}</strong>
+          <AiBadge />
+        </div>
         <button
           type="button"
           className="ml-auto min-h-11 shrink-0 px-1 text-sm font-semibold text-brand-ink"

@@ -88,7 +88,7 @@ export function MentionPicker({
   const has = (kind: Target['kind'], id: string) =>
     selected.some((t) => t.kind === kind && t.id === id);
   const style =
-    'flex min-h-11 min-w-0 items-center gap-2 rounded-full border border-line px-2 text-left text-sm [overflow-wrap:anywhere] disabled:opacity-50';
+    'flex min-h-11 min-w-0 items-center gap-2 border px-2 text-left text-sm [overflow-wrap:anywhere] disabled:opacity-50';
   const list = (
     <>
       {used >= MAX_AI_MENTIONS && (
@@ -109,7 +109,7 @@ export function MentionPicker({
         {(!term || '방 전체 ai에게 묻기'.includes(term)) && (
           <button
             type="button"
-            className={`${style} w-full bg-fill font-semibold text-brand`}
+            className={`${style} w-full rounded-2xl border-ai-line bg-ai-surface font-semibold text-brand-ink`}
             disabled={used > 0 || !members.some(hasAi)}
             onClick={() => choose({ kind: 'all', id: 'all', label: '방 전체 AI' })}
           >
@@ -121,7 +121,7 @@ export function MentionPicker({
             <button
               type="button"
               disabled={has('person', m.id)}
-              className={style}
+              className={`${style} rounded-full border-line bg-surface`}
               onClick={() => choose({ kind: 'person', id: m.id, label: m.name })}
             >
               <Avatar name={m.name} tone={m.tone} decorative />
@@ -130,7 +130,7 @@ export function MentionPicker({
             {hasAi(m) && (
               <button
                 type="button"
-                className={style}
+                className={`${style} rounded-2xl border-ai-line bg-ai-surface`}
                 disabled={has('ai', m.id) || used >= MAX_AI_MENTIONS}
                 onClick={() => choose({ kind: 'ai', id: m.id, label: aiName(m) })}
               >

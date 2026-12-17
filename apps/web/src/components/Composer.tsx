@@ -169,10 +169,19 @@ export function Composer({
               <button
                 type="button"
                 disabled={sending}
-                className="min-h-11 max-w-full break-all rounded-2xl bg-brand-soft px-3 py-1 text-sm text-brand"
+                className={`min-h-11 max-w-full break-all px-3 py-1 text-sm ${
+                  chip.kind === 'person'
+                    ? 'rounded-full bg-brand-soft text-brand-ink'
+                    : 'rounded-2xl border border-ai-line bg-ai-surface text-ink'
+                }`}
                 aria-label={`${(chip.kind === 'person' ? '사람 ' : 'AI ') + chip.label} 멘션 삭제`}
                 onClick={() => remove(index)}
               >
+                {chip.kind === 'person' ? null : (
+                  <span aria-hidden="true" className="mr-1 text-meta font-semibold text-sub">
+                    AI
+                  </span>
+                )}
                 @{chip.label} ×
               </button>
             </Fragment>

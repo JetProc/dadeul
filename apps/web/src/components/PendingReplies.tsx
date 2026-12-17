@@ -1,7 +1,7 @@
 import type { ReplyProgress } from '@dadeul/room-protocol';
 import { useEffect, useState } from 'react';
 import type { Member, Message, RoomApi } from '../api';
-import { aiName } from './AiAvatar';
+import { AiBadge, aiName } from './AiAvatar';
 import { Moin } from './Moin';
 
 const labels = {
@@ -79,10 +79,11 @@ export function PendingReplies({
       <Moin />
       <div
         role="status"
-        className="min-w-0 rounded-2xl rounded-tl-sm border border-line bg-surface p-3 text-sm [overflow-wrap:anywhere]"
+        className="min-w-0 rounded-2xl rounded-tl-sm border border-ai-line bg-ai-surface p-3 text-sm [overflow-wrap:anywhere]"
       >
         {rows.map((row) => (
           <div key={row.ownerId} className="flex flex-wrap items-center gap-2">
+            <AiBadge />
             <strong>{aiName(member(row.ownerId))}</strong>
             {labels[row.stage]}
             {row.stage === 'failed' ? (

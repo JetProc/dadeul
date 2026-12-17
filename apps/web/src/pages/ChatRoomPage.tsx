@@ -28,7 +28,7 @@ import { useAgentConnections } from '../api/agents';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
-import { AiAvatar, aiName, hasAi } from '../components/AiAvatar';
+import { AiAvatar, AiBadge, aiName, hasAi } from '../components/AiAvatar';
 import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
@@ -461,6 +461,7 @@ function RoomView({
                     {hasAi(m) && (
                       <span className="mt-1 flex items-center gap-2 text-meta text-sub">
                         <AiAvatar profile={m.profile} />
+                        <AiBadge />
                         {aiName(m)}
                       </span>
                     )}

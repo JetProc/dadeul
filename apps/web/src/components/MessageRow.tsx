@@ -1,6 +1,6 @@
 import { withKoreanParticle } from '@dadeul/room-protocol';
 import type { AgentMessage, Member, TextMessage } from '../api';
-import { AiAvatar, aiName } from './AiAvatar';
+import { AiAvatar, AiBadge, aiName } from './AiAvatar';
 
 import { Avatar } from './Avatar';
 import { Chip, ChipRow } from './Chip';
@@ -9,15 +9,27 @@ import { MessageTime } from './MessageTime';
 
 const bubbleBase =
   'min-w-0 max-w-[min(69vw,420px)] whitespace-pre-wrap break-keep px-3 py-2 text-base leading-[1.5] [overflow-wrap:anywhere]';
-const senderName = 'mb-1 text-sm font-semibold text-sub [overflow-wrap:anywhere]';
+const aiBubble =
+  'min-w-0 max-w-[min(69vw,420px)] whitespace-pre-wrap break-keep rounded-[4px_14px_14px_14px] border border-ai-line border-l-2 border-l-ai-accent bg-ai-surface px-3 py-2 text-base leading-[1.5] [overflow-wrap:anywhere]';
 
-/** A message typed by another person: avatar, name, white bubble. */
+function SenderLabel({ name, ai = false }: { name: string; ai?: boolean }) {
+  return (
+    <div
+      className={`mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold [overflow-wrap:anywhere] ${ai ? 'text-ink' : 'text-sub'}`}
+    >
+      {ai ? <AiBadge /> : null}
+      <span>{name}</span>
+    </div>
+  );
+}
+
+/** A message typed by another person: square initial avatar, gray name, white bubble. */
 export function PersonMessageRow({ message, sender }: { message: TextMessage; sender: Member }) {
   return (
     <article aria-label={`${sender.name}의 메시지`} className="flex items-start gap-2">
       <Avatar name={sender.name} tone={sender.tone} decorative />
       <div className="min-w-0">
-        <div className={senderName}>{sender.name}</div>
+        <SenderLabel name={sender.name} />
         <div className="flex items-end gap-2">
           <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] bg-surface`}>
             <MessageText text={message.text} />
@@ -68,11 +80,9 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
     >
       <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <div className={senderName}>{speaker}</div>
+        <SenderLabel name={speaker} ai />
         <div className="flex items-end gap-2">
-          <div
-            className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}
-          >
+          <div className={aiBubble}>
             <p>
               <MessageText text={message.text} />
             </p>
@@ -105,7 +115,7 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
 
 /**
  * An AI spoke for its owner, but the server did not say which service or what it checked:
- * show only that it was the owner's AI and who answered, with no badge or chips.
+ * show only that it was the owner's AI and who answered, with no provider badge or chips.
  */
 export function AiTextRow({
   message,
@@ -123,9 +133,9 @@ export function AiTextRow({
     >
       <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <div className={senderName}>{speaker}</div>
+        <SenderLabel name={speaker} ai />
         <div className="flex items-end gap-2">
-          <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
+          <p className={aiBubble}>
             <MessageText text={message.text} />
           </p>
           <MessageTime sentAt={message.sentAt} />

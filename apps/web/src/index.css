@@ -54,6 +54,10 @@
   --color-person-4: #a35a18;
   /* Absent member in a vote card. */
   --color-absent: #d1d5db;
+  /* Neutral AI surface, outline and accent (never blue/green: those mean fact/guard). */
+  --color-ai-surface: #e9ecf1;
+  --color-ai-line: #cfd5de;
+  --color-ai-accent: #7b8494;
 }
 
 html,
