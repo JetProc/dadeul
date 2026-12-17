@@ -53,6 +53,13 @@
 - 캡처·비교: `docs/ui/screenshots/034-stitch/` (390·320·1280 시안/구현)
 - 로컬 확인: `apps/web` Vite 5173 + `apps/server` NestJS 3000 + 로컬 PostgreSQL(합성 시드, 개발 로그인 `/sign-in?review`). 운영 DB·실계정 금지.
 
+## 뉴모피즘 우선·글래스 보조 확장 (2026-12-18 주인 추가 지시)
+
+- 기본 컨트롤 클래스: `apps/web/src/index.css`의 뉴모피즘 토큰(`--neu-surface`, `--neu-shadow-raised`, `--neu-shadow-pressed`, `--neu-line`)과 `.neu-surface`/`.neu-control`/`.neu-input`/`.neu-chip`/`.neu-segment`/`.neu-check`/`.neu-press` 유틸리티. 표면은 종이 톤 배경과 같은 색 계열, 돌출은 밝은 왼쪽 위 + 어두운 오른쪽 아래 그림자, 눌림·선택은 inset 그림자 + 라즈베리/스케치 테두리/아이콘으로 구분한다.
+- 글래스 보조 클래스: 기존 `.glass-menu`/`.glass-sheet`/`.glass-toast`(및 툴팁 계열)만 떠 있는 레이어에 유지하고, 기본 입력·버튼·탭·카드·세그먼트·칩·체크/라디오에서 글래스 배경/blur를 제거한다.
+- 공용 컴포넌트: `GlassControls.tsx`의 공개 API(`GlassInput`, `GlassSelect`, `GlassCheckbox`, `GlassRadio`, `GlassSegment`, `GlassMenu`, `GlassToast`, `GlassSpinner`, `GlassColorSwatch` 등)는 유지하되 내부 스타일을 뉴모피즘 기본으로 바꾼다.
+- 대체·접근성: 뉴모피즘은 대비가 낮아지지 않도록 글자·아이콘 4.5:1, 선택·포커스·비활성을 색·테두리·아이콘·포커스 링으로 함께 표시한다. `prefers-reduced-motion: reduce`에서 눌림·스케일·전환을 끈다. 글래스 레이어는 `@supports not`·`prefers-reduced-transparency` 대체 유지.
+
 ## 글래스 컨트롤 확장 (2026-12-18 주인 추가 지시)
 
 - 공용 스타일 클래스/컴포넌트: `apps/web/src/index.css`의 글래스 토큰(`--glass-*`, blur/highlight/shadow/press)과 `.glass-control` 계열 유틸리티, `apps/web/src/components/GlassControls.tsx`(체크박스·라디오·세그먼트·글래스 입력/검색·메뉴 항목·아코디언·디바이더·뱃지·토스트 등 화면에서 쓰는 컨트롤). 손그림 테두리는 공용 SVG `sketch-border`/기존 `border-ai-line`·`border-line`과 눌림 깊이로 유지한다.
