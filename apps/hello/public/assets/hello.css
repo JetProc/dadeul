@@ -628,3 +628,160 @@ h1 .nb:nth-child(2) {
 .privacy-date {
   color: var(--ink-3);
 }
+
+@font-face {
+  font-family: Pretendard;
+  src: url("./pretendard-black.woff2") format("woff2");
+  font-weight: 900;
+  font-display: swap;
+}
+:root {
+  --accent: #252525;
+  --accent-soft: #f4f4f4;
+  --accent-strong: #333;
+}
+.page {
+  display: block;
+  padding: 0 20px 72px;
+}
+.hero {
+  min-height: 82svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 0;
+}
+h1,
+.story h2,
+.apply h2 {
+  font-family: Pretendard, sans-serif;
+  font-weight: 900;
+  letter-spacing: -0.055em;
+}
+h1 {
+  font-size: clamp(39px, 8vw, 106px);
+  line-height: 1.08;
+  margin: 16px 0 24px;
+}
+h1 > span {
+  display: block;
+}
+.inset {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  animation: rise 0.5s both;
+}
+.inset img {
+  width: 0.82em;
+  height: 0.82em;
+  object-fit: cover;
+  border-radius: 50%;
+  background: #f4f4f4;
+  border: 2px solid white;
+}
+.inset img + img {
+  margin-left: -0.24em;
+}
+.bots {
+  animation-delay: 0.25s;
+}
+.snippet {
+  animation-delay: 0.5s;
+  font: 700 0.26em / 1.4 system-ui;
+  background: #eee;
+  padding: 0.5em 0.8em;
+  border-radius: 1em 1em 1em 0;
+  letter-spacing: -0.04em;
+}
+.story {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6%;
+  align-items: start;
+  padding: 10vh 3%;
+  border-top: 1px solid var(--line);
+}
+.story header {
+  position: sticky;
+  top: 18vh;
+}
+.story header p {
+  font-weight: 700;
+  color: #626262;
+}
+.story h2,
+.apply h2 {
+  margin: 0;
+  font-size: clamp(32px, 4.6vw, 66px);
+  line-height: 1.14;
+}
+.chat {
+  background: #f5f5f4;
+  border-radius: 28px;
+  padding: clamp(14px, 3vw, 40px);
+  gap: 24px;
+}
+.msg {
+  animation: none;
+  max-width: 91%;
+  transition:
+    opacity 0.32s,
+    transform 0.32s;
+}
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: white;
+}
+.mine .bubble {
+  background: #f2694a;
+  color: #23110d;
+}
+.mention {
+  color: inherit;
+}
+.who {
+  color: #474747;
+}
+.story:not([data-room="trip"]) .ai .who {
+  color: #9b3923;
+}
+.apply {
+  max-width: 510px;
+  margin: 15vh auto 0;
+}
+.signup {
+  max-width: none;
+}
+@media (max-width: 700px) {
+  .story {
+    display: block;
+    padding: 68px 0;
+  }
+  .story header {
+    position: static;
+    margin-bottom: 24px;
+  }
+  .hero {
+    min-height: 80svh;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .msg.pending {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inset {
+    animation: none;
+  }
+  .msg {
+    transition: none;
+  }
+}

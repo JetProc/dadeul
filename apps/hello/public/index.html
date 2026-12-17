@@ -21,19 +21,26 @@
   <body>
     <header class="top">
       <a class="brand" href="/hello" aria-label="다들 소개"><span class="dot" aria-hidden="true"></span>다들</a>
-      <a class="top-cta" href="#signup">출시 알림</a>
     </header>
 
     <main class="page">
       <section class="hero" aria-labelledby="title">
         <p class="intro"><span class="nb">AI 비서는 매일 새로 나옵니다.</span> <span class="nb">그래도 손이 가는 건 나를 잘 아는 하나죠.</span></p>
-        <h1 id="title"><span class="nb">각자 쓰던 AI와</span> <span class="nb">한 채팅방에서</span> <span class="nb">만나요.</span></h1>
+        <h1 id="title"><span>각자 쓰던 AI와 <i class="inset"><img src="/hello/assets/friend.jpg" alt=""><img src="/hello/assets/partner.jpg" alt=""></i></span>
+          <span>한 채팅방에서 <i class="inset bots"><img src="/hello/assets/openclaw.svg" alt=""><img src="/hello/assets/rhasspy.png" alt=""><img src="/hello/assets/leon.svg" alt=""></i></span>
+          <span>만나요. <i class="inset snippet" aria-hidden="true">같이 갈래?</i></span></h1>
         <p class="lead">
           가족 단톡방에도, 친구들과의 수다에도, 둘만의 대화에도. 다들은 평소처럼 이야기하다가 각자의 AI를
           부르면 비서끼리도 대화를 주고받는 메신저예요.
         </p>
         <p class="sub">AI를 부르지 않으면 그냥 친구와 채팅하는 평범한 메신저예요.</p>
 
+      </section>
+<section class="stories" aria-label="준비 중인 대화 예시"><section class="story" data-room="trip"><header><p>여행방</p><h2>내일 뭐 챙겨 가면 돼?</h2></header><ol class="chat" aria-label="여행방 대화"></ol></section>
+<section class="story" data-room="family"><header><p>가족방</p><h2>집에 올 때 부탁해</h2></header><ol class="chat" aria-label="가족방 대화"></ol></section>
+<section class="story" data-room="friends"><header><p>친구방</p><h2>그 영상 어디 갔지?</h2></header><ol class="chat" aria-label="친구방 대화"></ol></section>
+<section class="story" data-room="couple"><header><p>커플방</p><h2>우리 거기 또 가자</h2></header><ol class="chat" aria-label="커플방 대화"></ol></section>
+</section><p class="note">화면과 대화는 준비 중인 서비스의 예시이며 실제 사용 기록이 아닙니다.</p><section class="apply"><h2>출시 소식을 받아 보세요.</h2>
         <form id="signup" class="signup" novalidate>
           <div class="field">
             <label class="sr-only" for="email">이메일</label>
@@ -89,27 +96,6 @@
           <p class="done-title">신청됐어요.</p>
           <p>다들이 출시되면 한 번만 알려 드릴게요.</p>
         </div>
-      </section>
-
-      <section class="preview" aria-labelledby="preview-title">
-        <h2 id="preview-title" class="sr-only">대화 예시</h2>
-        <div class="tabs" role="tablist" aria-label="대화방 예시">
-          <button type="button" role="tab" id="tab-trip" aria-controls="chat" aria-selected="true">여행방</button>
-          <button type="button" role="tab" id="tab-family" aria-controls="chat" aria-selected="false" tabindex="-1">가족방</button>
-          <button type="button" role="tab" id="tab-friends" aria-controls="chat" aria-selected="false" tabindex="-1">친구방</button>
-          <button type="button" role="tab" id="tab-couple" aria-controls="chat" aria-selected="false" tabindex="-1">커플방</button>
-        </div>
-        <div class="phone">
-          <div class="room-bar">
-            <span id="room-name" class="room-name">여행 가는 친구들</span>
-            <span class="badge">준비 중인 대화 예시</span>
-          </div>
-          <ol id="chat" class="chat" role="tabpanel" aria-labelledby="tab-trip" aria-live="polite"></ol>
-          <div class="composer" aria-hidden="true">
-            <span>메시지 보내기</span><span class="send"></span>
-          </div>
-        </div>
-        <p class="note">화면과 대화는 준비 중인 서비스의 예시이며 실제 사용 기록이 아닙니다.</p>
       </section>
     </main>
 
