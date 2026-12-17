@@ -76,9 +76,20 @@
 - [ ] T038 [US8] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs`와 PR #167 CI 녹색 확인.
 - [ ] T039 [US8] 로컬 프리뷰에 반영하고 계속 켜 둔 채 PR 본문·작업 목록을 갱신한다.
 
+## Phase 11 — 뉴모피즘 우선·글래스 보조 (US8 개정)
+
+- [ ] T040 [P] [US8] `apps/web/src/glass-controls.test.tsx` — 뉴모피즘 토큰·양방향 돌출/inset 눌림·스케치 테두리·상태별 색/테두리/아이콘/포커스 링·글래스 보조 한정·대체·reduced-motion·대비 검증으로 갱신.
+- [ ] T041 [US8] `apps/web/src/index.css` — `.neu-*` 토큰/유틸리티 추가, 기본 컨트롤에서 글래스 배경/blur 제거, 떠 있는 레이어(`.glass-menu`/`.glass-sheet`/`.glass-toast`)만 blur 유지(T040).
+- [ ] T042 [US8] `apps/web/src/components/{GlassControls,Chip,AiAvatar,AppTabs,Composer,MentionPicker,RequestCard,RequestForm,RoomHeader,Notice,ProfileEditor,InvitePanel,SuggestionBar,WatchBar}.tsx`, `app-shell.css` — 기본 컨트롤을 뉴모피즘으로 전환하고 메뉴·시트·토스트만 글래스 유지(T041).
+- [ ] T043 [US8] `apps/web/src/pages/{RoomPrivacySettingsPage,AccountSettingsPage,AgentConnectionsPage,ChatListPage,ChatRoomPage}.tsx` — 뉴모피즘 컨트롤 적용, 섹션 제목 Gaegu·여백 정리(T042).
+- [ ] T044 [US8] `apps/hello/public/assets/hello.css` — 입력·버튼·체크박스·카드·탭 없음 범위에 뉴모피즘 적용, 떠 있는 레이어만 글래스 유지, 320 제목 28px·대체·reduced-motion 갱신(T041).
+- [ ] T045 [US8] 검증 지적 반영 — `MentionPicker` 손잡이 드래그, 멘션 삭제 버튼 44px, 연결 문구 중복·빈 글머리표, `CopyRules.test` 멘션 열기, 날짜 구분선 `tabular-nums`, 계정 섹션 제목, `/hello` 프록시 확인.
+- [ ] T046 [US8] 390·320·1280 비교 캡처와 390·320 전후 캡처를 갱신하고 넘침·44px·대비를 재측정한다.
+- [ ] T047 [US8] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs`, PR #167 CI 녹색과 로컬 프리뷰 반영을 확인한다.
+
 ## 의존성과 실행 순서
 
-T001–T002 → T003–T010(공통 토큰·아이콘·공용 표현) → 화면별 테스트와 구현(T011–T026, 화면 간 병렬 가능) → T027–T031 → 글래스 확장 T032–T039. 공용 토큰·컴포넌트가 바뀌면 화면 캡처를 다시 찍는다.
+T001–T002 → T003–T010(공통 토큰·아이콘·공용 표현) → 화면별 테스트와 구현(T011–T026, 화면 간 병렬 가능) → T027–T031 → 글래스 확장 T032–T039 → 뉴모피즘 우선 개정 T040–T047. 공용 토큰·컴포넌트가 바뀌면 화면 캡처를 다시 찍는다.
 
 ## 구현 전략
 
