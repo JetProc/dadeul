@@ -117,6 +117,35 @@ Let's Encrypt는 같은 이름에 주 5회 발급 제한이 있으니 `caddy-dat
 
 ## 5. 업데이트
 
+팀 스테이징은 `gh workflow run deploy-staging.yml --ref main --repo JetProc/dadeul`로 배포한다.
+Actions 탭의 **Deploy staging** 실행이 성공하면 EC2의 Compose 빌드와
+`REQUIRE_OAUTH=1 ./check.sh https://dadeul.app`가 모두 통과한 것이다.
+실패하면 실행 로그의 SSM 명령 ID로 Run Command 상태를 확인한다.
+
+### 팀 스테이징 초기 설정
+
+1. 시드니(`ap-southeast-2`)의 `dadeul-staging`에 `AmazonSSMManagedInstanceCore`만
+   부여한 EC2 인스턴스 프로파일(`dadeul-staging-ssm`)을 연결한다. Systems Manager에서
+   인스턴스의 SSM Agent 상태가 `Online`인지 확인한다.
+2. IAM에 `https://token.actions.githubusercontent.com` OIDC 공급자를 등록하고
+   `dadeul-staging-github-ssm` 역할을 만든다. 신뢰 정책에는
+   `sts:AssumeRoleWithWebIdentity`, audience `sts.amazonaws.com`, 이 저장소의
+   `main` subject를 지정한다. GitHub의
+   `GET /repos/JetProc/dadeul/actions/oidc/customization/sub`에 표시되는
+   `sub_claim_prefix` 뒤에 `:ref:refs/heads/main`을 붙인다.
+3. 역할의 `ssm:SendCommand`에 대상 인스턴스 ARN과
+   `arn:aws:ssm:ap-southeast-2::document/AWS-RunShellScript`만 허용한다.
+   `ssm:GetCommandInvocation`은 리소스 수준 제한을 지원하지 않으므로
+   `Resource: "*"`에 `aws:RequestedRegion: ap-southeast-2` 조건을 붙인다.
+4. Actions 저장소 변수 `STAGING_SSM_ROLE_ARN`과 `STAGING_SSM_INSTANCE_ID`에
+   배포 역할 ARN과 대상 EC2 ID를 지정한다. GitHub OIDC의 임시 자격 증명을 사용한다.
+
+Run Command는 기존 EC2에서 추가 요금 없이 사용할 수 있다.
+스크립트는 `/opt/dadeul`에서 공개 GitHub 저장소의 `main`을 가져와 `deploy`에서 Compose를 실행한다.
+`deploy/.env`와 심사 영상이 있는 `/opt/dadeul-review` 경로는 배포 대상에서 제외한다.
+
+### 직접 설치한 인스턴스 업데이트
+
 ```sh
 cd ~/dadeul && git pull
 cd deploy && docker compose up -d --build
