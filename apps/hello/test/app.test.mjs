@@ -73,7 +73,12 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.match(html, /AI 비서는 매일 새로 나옵니다/);
+    assert.ok(html.includes('AI가 들어간 채팅방은 대개, 그 서비스가 정한 비서 하나만 쓸 수 있죠.'));
+    assert.ok(html.includes('민수의 AI와 지수의 AI가 같은 방에서 준비물을 나눠 맡아요'));
+    assert.ok(html.includes('부모님의 부탁을 내 AI가 내 맥락으로 기억해요'));
+    assert.ok(html.includes('잊고 있던 영상 링크를 친구의 AI가 찾아 줘요'));
+    assert.ok(html.includes('우리가 갔던 식당을 각자의 AI가 함께 기억해요'));
+    assert.ok(html.includes('각자의 AI가 모이는 방, 가장 먼저 초대할게요.'));
     assert.match(html, /각자 쓰던 AI와/);
     assert.match(html, /준비 중인 대화 예시/);
     for (const tab of ['여행방', '가족방', '친구방', '커플방']) assert.match(html, new RegExp(tab));
