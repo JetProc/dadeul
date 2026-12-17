@@ -94,6 +94,20 @@ describe('page (US1)', () => {
     assert.equal((await fetch(`${app.base}/other`)).status, 404);
   });
 
+  test('serves the six official assistant portraits used by the hero and example rooms', async () => {
+    const html = await (await fetch(`${app.base}/hello`)).text();
+    const js = await (await fetch(`${app.base}/hello/assets/hello.js`)).text();
+    for (const key of ['pickle', 'duet', 'muse'])
+      assert.ok(html.includes(`/hello/assets/${key}.jpg`));
+    for (const key of ['pickle', 'muse', 'kanana', 'dots', 'adot'])
+      assert.ok(js.includes(`ai: '${key}'`));
+    for (const key of ['pickle', 'duet', 'muse', 'kanana', 'dots', 'adot']) {
+      const response = await fetch(`${app.base}/hello/assets/${key}.jpg`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'image/jpeg');
+    }
+  });
+
   test('preview script holds the four example rooms with the two-assistant trip first', () => {
     const js = readFileSync(new URL('../public/assets/hello.js', import.meta.url), 'utf8');
     assert.match(js, /우리 내일 뭐 챙겨 가면 돼\?/);
