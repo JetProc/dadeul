@@ -53,6 +53,30 @@ services:
       NODE_OPTIONS: --max-old-space-size=256
     mem_limit: 384m
 
+  # dadeul.app/hello intro page and pre-signup (spec 025). Signups stay in hello-data, separate
+  # from the staging PostgreSQL. Collection opens only when the flag and all policy values are set.
+  hello:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: hello
+    restart: unless-stopped
+    environment:
+      PORT: "3100"
+      HELLO_DB_PATH: /data/hello.db
+      HELLO_PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+      # Caddy is the one proxy in front: its X-Forwarded-For is the client address (memory only).
+      HELLO_TRUST_PROXY: "1"
+      HELLO_SIGNUP_OPEN: ${HELLO_SIGNUP_OPEN:-1}
+      HELLO_CONSENT_VERSION: "2026-12-17"
+      # Public nickname; the legal name appears only in the privacy policy (owner decision).
+      HELLO_POLICY_OPERATOR: 파라디
+      HELLO_POLICY_OFFICER: 권순재
+      HELLO_POLICY_CONTACT: official@dadeul.app
+    volumes:
+      - hello-data:/data
+    mem_limit: 64m
+
   web:
     build:
       context: ..
@@ -73,5 +97,6 @@ services:
 
 volumes:
   postgres-data:
+  hello-data:
   caddy-data:
   caddy-config:

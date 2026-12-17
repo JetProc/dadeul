@@ -1,0 +1,11 @@
+{
+  "name": "@dadeul/hello",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dadeul.app/hello intro page and email pre-signup (spec 025). No dependencies.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test --no-warnings=ExperimentalWarning test/*.test.mjs"
+  }
+}

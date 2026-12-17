@@ -27,3 +27,16 @@ CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/ma
 FROM caddy:2 AS web
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist /srv
+
+# dadeul.app/hello intro page and email pre-signup (spec 025). No dependencies and no build step;
+# signups live in the hello-data volume, never in the app's PostgreSQL.
+FROM node:22-bookworm-slim AS hello
+ENV NODE_ENV=production PORT=3100 HELLO_DB_PATH=/data/hello.db
+WORKDIR /app
+COPY --chown=node:node apps/hello/package.json ./
+COPY --chown=node:node apps/hello/src ./src
+COPY --chown=node:node apps/hello/public ./public
+RUN mkdir -p /data && chown node:node /data
+USER node
+EXPOSE 3100
+CMD ["node", "--no-warnings=ExperimentalWarning", "src/main.mjs"]
