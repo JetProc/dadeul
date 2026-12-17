@@ -65,9 +65,20 @@
 - [ ] T030 PR 문서 정리 — 시안과 기존 확정 사항 충돌 표, 서버 기능 없어 미표시한 시안 요소 목록, 확인 방법, English summary를 채운다.
 - [ ] T031 로컬 프리뷰 상시 실행 — 5173의 다른 프리뷰를 이 작업공간으로 교체하고 합성 시드·`/sign-in?review`로 띄운 뒤 주소·로그인·재시작 명령을 보고한다.
 
+## Phase 10 — 글래스 컨트롤 확장 (US8)
+
+- [ ] T032 [P] [US8] `apps/web/src/glass-controls.test.tsx` — US8.2–US8.6 공용 글래스 토큰·스케치 테두리·라즈베리 강조·대체 표면(`@supports`, `prefers-reduced-transparency`)·reduced-motion·대비·표준 컴포넌트 사용 검증.
+- [ ] T033 [US8] `apps/web/src/index.css`, `apps/web/src/components/GlassControls.tsx` — 글래스 토큰·유틸리티와 공용 컨트롤(체크박스·라디오·세그먼트·글래스 입력/검색·메뉴·아코디언·디바이더·뱃지·토스트) 추가(T032).
+- [ ] T034 [US8] `apps/web/src/components/{Composer,MentionPicker,RoomHeader,Chip,AiAvatar,AppTabs,Notice,ProfileEditor,RequestCard,RequestForm,RoomEntryForm}.tsx` — 입력·시트·메뉴·칩 선택 상태·탭·아코디언·세그먼트·토스트/상태 안내를 공용 글래스 스타일로 전환(T033).
+- [ ] T035 [US8] `apps/web/src/pages/{ChatListPage,ChatRoomPage,RoomPrivacySettingsPage,AccountSettingsPage,AgentConnectionsPage}.tsx` — 5개 앱 화면에 글래스 컨트롤·정갈한 여백 적용, 체크박스·라디오·세그먼트·셀렉트·색 선택을 공용 컴포넌트로 교체(T034).
+- [ ] T036 [US8] `apps/hello/public/{index.html,assets/hello.css}` — 소개 페이지 입력·동의 체크박스·버튼·카드에 글래스 스타일과 대체 표면 적용, CSP·외부 요청 없음 유지(T033).
+- [ ] T037 [US8] 390·320 전후 비교 캡처를 `docs/ui/screenshots/034-stitch/`에 갱신하고 넘침·44px·대비를 재측정한다.
+- [ ] T038 [US8] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs`와 PR #167 CI 녹색 확인.
+- [ ] T039 [US8] 로컬 프리뷰에 반영하고 계속 켜 둔 채 PR 본문·작업 목록을 갱신한다.
+
 ## 의존성과 실행 순서
 
-T001–T002 → T003–T010(공통 토큰·아이콘·공용 표현) → 화면별 테스트와 구현(T011–T026, 화면 간 병렬 가능) → T027–T031. 공용 토큰·컴포넌트가 바뀌면 화면 캡처를 다시 찍는다.
+T001–T002 → T003–T010(공통 토큰·아이콘·공용 표현) → 화면별 테스트와 구현(T011–T026, 화면 간 병렬 가능) → T027–T031 → 글래스 확장 T032–T039. 공용 토큰·컴포넌트가 바뀌면 화면 캡처를 다시 찍는다.
 
 ## 구현 전략
 
