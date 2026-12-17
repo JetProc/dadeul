@@ -7,7 +7,8 @@ function PublicPage({ title, children }: { title: string; children: ReactNode })
       {children}
       <footer>
         <p>
-          운영자 파라디 · <a href="mailto:official@dadeul.app">official@dadeul.app</a>
+          게시자 다들 · 문의 담당 파라디 ·{' '}
+          <a href="mailto:official@dadeul.app">official@dadeul.app</a>
         </p>
         <nav aria-label="서비스 안내">
           <a href="/privacy">개인정보 처리방침</a> · <a href="/terms">이용약관</a> ·{' '}
