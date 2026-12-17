@@ -5,6 +5,7 @@ import { AgentConnectionsPage } from './pages/AgentConnectionsPage';
 import { ChatListPage } from './pages/ChatListPage';
 import { ChatRoomPage } from './pages/ChatRoomPage';
 import { ConnectAgentPage } from './pages/ConnectAgentPage';
+import { PrivacyPage, SupportPage, TermsPage } from './pages/DirectoryPolicyPage';
 import { RoomLayout } from './pages/RoomLayout';
 import { RoomPrivacySettingsPage } from './pages/RoomPrivacySettingsPage';
 
@@ -21,7 +22,12 @@ export const routes = [
   { path: '/settings/agents', element: <AgentConnectionsPage /> },
 ];
 
-export const appRoutes = withAuth(routes);
+export const appRoutes = [
+  { path: '/privacy', element: <PrivacyPage /> },
+  { path: '/terms', element: <TermsPage /> },
+  { path: '/support', element: <SupportPage /> },
+  ...withAuth(routes),
+];
 
 export function createRouter() {
   return createBrowserRouter(appRoutes);
