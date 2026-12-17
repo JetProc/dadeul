@@ -41,6 +41,7 @@ import {
   PersonMessageRow,
   SystemLine,
 } from '../components/MessageRow';
+import { DayDivider } from '../components/MessageTime';
 import { Notice } from '../components/Notice';
 import { RequestCard } from '../components/RequestCard';
 import { RequestForm } from '../components/RequestForm';
@@ -405,8 +406,9 @@ function RoomView({
   } else if (timeline.messages.length === 0) {
     log = <Notice title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
   } else {
-    log = timeline.messages.map((message) => (
+    log = timeline.messages.map((message, index) => (
       <div key={message.id}>
+        <DayDivider sentAt={message.sentAt} previous={timeline.messages[index - 1]?.sentAt} />
         {renderMessage(message)}
         {handoffEnabled && mentioned(message) ? (
           <MentionHandoff
@@ -548,7 +550,7 @@ function RoomView({
           ref={logRef}
           role="log"
           aria-label="메시지"
-          className="flex flex-1 flex-col gap-[9px] overflow-y-auto p-3"
+          className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-2"
         >
           {log}
         </div>

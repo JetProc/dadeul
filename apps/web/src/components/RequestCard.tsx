@@ -81,8 +81,8 @@ export function RequestCard({
       : undefined;
 
   return (
-    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-3">
-      <h2 id={titleId} className="mb-1 text-[13.5px] font-semibold">
+    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-4">
+      <h2 id={titleId} className="mb-2 text-base font-semibold">
         {request.title}
         <span className="ml-1.5 text-[11px] font-normal text-sub">
           {request.status === 'confirmed'
@@ -106,7 +106,7 @@ export function RequestCard({
                 key={c.id}
                 className={`mt-1.5 rounded-[10px] border px-2.5 py-2 text-[12.5px] ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <b className="font-semibold">{when.format(new Date(c.start))}</b>
                   {request.status === 'voting' ? (
                     <span className="flex gap-1">

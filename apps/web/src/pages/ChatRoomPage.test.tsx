@@ -43,6 +43,32 @@ describe('ChatRoomPage', () => {
     expect(proxy).toHaveTextContent('회사 일정은 Duet이 다음 확인 때 다시 볼게요');
   });
 
+  it('places one date divider per local day and preserves the exact send times', async () => {
+    const api = createMockRoomApi();
+    const moments = [
+      new Date(2026, 11, 15, 23, 58),
+      new Date(2026, 11, 15, 23, 59),
+      new Date(2026, 11, 16, 0, 1),
+    ];
+    api.listMessages = async () => ({
+      messages: moments.map((at, index) => ({
+        id: String(index),
+        kind: 'text',
+        senderId: index ? 'u_minji' : 'u_junho',
+        text: String(index),
+        sentAt: at.toISOString(),
+      })),
+      hasMore: false,
+    });
+    renderAt(room, api);
+    await screen.findByRole('article', { name: '준호의 메시지' });
+    const log = screen.getByRole('log');
+    expect(log.querySelectorAll('p > time')).toHaveLength(2);
+    expect(
+      [...log.querySelectorAll('article time')].map((time) => time.getAttribute('datetime')),
+    ).toEqual(moments.map((at) => at.toISOString()));
+  });
+
   it('shows the candidate vote card with the best option first', async () => {
     renderAt(room);
     const card = await screen.findByRole('region', { name: '다음 주 저녁 후보' });

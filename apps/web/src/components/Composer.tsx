@@ -16,7 +16,7 @@ export interface ComposerProps {
 
 const tooLong = `${MESSAGE_MAX_LENGTH.toLocaleString('ko-KR')}자까지 보낼 수 있어요. 줄여서 다시 보내 주세요.`;
 
-/** Message input row: attach button, rounded field; Enter sends. */
+/** The visible send button and Enter share the same submit handler. */
 export function Composer({
   onSend,
   disabled = false,
@@ -56,12 +56,6 @@ export function Composer({
         {message}
       </p>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label="첨부"
-          disabled
-          className="relative size-7 flex-none rounded-full bg-fill before:absolute before:top-1/2 before:left-1/2 before:h-0.5 before:w-3 before:-translate-1/2 before:bg-sub after:absolute after:top-1/2 after:left-1/2 after:h-3 after:w-0.5 after:-translate-1/2 after:bg-sub"
-        />
         <input
           aria-label="메시지 입력"
           aria-describedby={message ? errorId : undefined}
@@ -76,9 +70,13 @@ export function Composer({
             }
           }}
           enterKeyHint="send"
-          className="min-w-0 flex-1 rounded-2xl bg-fill px-3 py-[5px] text-base text-ink outline-none placeholder:text-sub focus-visible:ring-2 focus-visible:ring-brand/40"
+          className="min-h-11 min-w-0 flex-1 rounded-[20px] bg-fill px-3 py-[5px] text-base text-ink outline-none placeholder:text-sub focus-visible:ring-2 focus-visible:ring-brand/40"
         />
-        <button type="submit" disabled={disabled || sending} className="sr-only">
+        <button
+          type="submit"
+          disabled={disabled || sending || !text.trim()}
+          className="min-h-11 shrink-0 rounded-full bg-brand px-3.5 font-semibold text-on-brand disabled:bg-fill disabled:text-sub"
+        >
           {sending ? '보내는 중' : '보내기'}
         </button>
       </div>

@@ -1,0 +1,31 @@
+const clock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const calendar = new Intl.DateTimeFormat('ko-KR', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+});
+
+export function MessageTime({ sentAt }: { sentAt: string }) {
+  const at = new Date(sentAt);
+  if (!Number.isFinite(at.getTime())) return null;
+  return (
+    <time dateTime={sentAt} className="mb-0.5 flex-none whitespace-nowrap text-[11px] text-sub">
+      {clock.format(at)}
+    </time>
+  );
+}
+
+export function DayDivider({ sentAt, previous }: { sentAt: string; previous?: string }) {
+  const at = new Date(sentAt);
+  if (
+    !Number.isFinite(at.getTime()) ||
+    (previous && new Date(previous).toDateString() === at.toDateString())
+  )
+    return null;
+  return (
+    <p className="my-3 flex items-center gap-3 text-xs text-sub before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+      <time dateTime={sentAt}>{calendar.format(at)}</time>
+    </p>
+  );
+}

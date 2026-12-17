@@ -4,10 +4,11 @@ import { serviceLabel } from '../api';
 import { Avatar } from './Avatar';
 import { Chip, ChipRow } from './Chip';
 import { MessageText } from './MessageText';
+import { MessageTime } from './MessageTime';
 import { ServiceBadge } from './ServiceBadge';
 
 const bubbleBase =
-  'max-w-[min(75vw,420px)] break-keep px-[11px] py-2 leading-[1.45] [overflow-wrap:anywhere]';
+  'min-w-0 max-w-[min(69vw,420px)] whitespace-pre-wrap break-keep px-3 py-2 text-[15px] leading-[1.5] [overflow-wrap:anywhere]';
 
 /** A message typed by another person: avatar, name, white bubble. */
 export function PersonMessageRow({ message, sender }: { message: TextMessage; sender: Member }) {
@@ -15,10 +16,13 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
     <article aria-label={`${sender.name}의 메시지`} className="flex items-start gap-2">
       <Avatar name={sender.name} tone={sender.tone} decorative />
       <div className="min-w-0">
-        <div className="mb-[3px] text-[11px] text-sub">{sender.name}</div>
-        <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] bg-surface`}>
-          <MessageText text={message.text} />
-        </p>
+        <div className="mb-[3px] text-xs text-sub">{sender.name}</div>
+        <div className="flex items-end gap-1.5">
+          <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] bg-surface`}>
+            <MessageText text={message.text} />
+          </p>
+          <MessageTime sentAt={message.sentAt} />
+        </div>
       </div>
     </article>
   );
@@ -27,7 +31,8 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
 /** A message the current user sent: right-aligned brand bubble, no avatar. */
 export function MyMessageRow({ message }: { message: TextMessage }) {
   return (
-    <article aria-label="내 메시지" className="flex justify-end">
+    <article aria-label="내 메시지" className="flex items-end justify-end gap-1.5">
+      <MessageTime sentAt={message.sentAt} />
       <p className={`${bubbleBase} rounded-[14px_4px_14px_14px] bg-brand text-on-brand`}>
         <MessageText text={message.text} />
       </p>
@@ -51,7 +56,7 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
     >
       <Avatar name={owner.name} tone={owner.tone} service={message.service} decorative />
       <div className="min-w-0">
-        <div className="mb-[3px] text-[11px] text-sub">
+        <div className="mb-[3px] text-xs text-sub">
           {speaker}
           <ServiceBadge service={message.service} />
           <span className="ml-1.5">{responder}</span>
@@ -111,7 +116,7 @@ export function AiTextRow({
     >
       <Avatar name={owner.name} tone={owner.tone} decorative />
       <div className="min-w-0">
-        <div className="mb-[3px] text-[11px] text-sub">
+        <div className="mb-[3px] text-xs text-sub">
           {isAgent ? (
             `${withKoreanParticle(speaker, '이/가')} 대신 전함`
           ) : (
@@ -130,5 +135,5 @@ export function AiTextRow({
 }
 
 export function SystemLine({ text }: { text: string }) {
-  return <p className="text-center text-[11px] text-sub">{text}</p>;
+  return <p className="text-center text-xs text-sub">{text}</p>;
 }

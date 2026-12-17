@@ -34,7 +34,6 @@ export function createMockRooms(): Room[] {
 export function createMockMessages(): Record<string, Message[]> {
   return {
     r_classmates: [
-      { kind: 'system', id: 'm1', text: '12월 15일 월요일', sentAt: '2026-12-15T19:00:00+09:00' },
       {
         kind: 'text',
         id: 'm2',
