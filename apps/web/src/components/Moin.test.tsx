@@ -13,6 +13,8 @@ it('keeps the first ink frame when the user requests reduced motion', () => {
     const view = render(<Moin />);
     const button = screen.getByRole('button', { name: '모인 톡 건드리기' });
     button.click();
+    expect(button.querySelector('.moin-body path')).toHaveAttribute('fill', '#FFF5E7');
+    expect(button.querySelector('feDisplacementMap')).toHaveAttribute('scale', '2');
     expect(button.querySelector('feTurbulence')).toHaveAttribute('seed', '3');
     expect(schedule).not.toHaveBeenCalled();
     view.unmount();
