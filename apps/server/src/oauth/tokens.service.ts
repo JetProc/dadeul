@@ -2,13 +2,16 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CimdFetcher } from './cimd-fetcher.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   CODE_TTL_SECONDS,
+  publicBaseUrl,
   REFRESH_TOKEN_TTL_SECONDS,
 } from './oauth.config.js';
 import { providerDisplayName } from './providers.js';
 import type { Scope } from './scopes.js';
+import { type AssertionInput, verifyAssertion } from './verify-assertion.js';
 
 /**
  * Approval refused by the connection policy (spec 022 FR-001, FR-003). `message` is shown to the
@@ -36,7 +39,9 @@ const LAST_USED_GRANULARITY_MS = 60 * 1000;
 
 /** RFC 6749 §5.2 / RFC 8707 token endpoint error. */
 export class TokenError extends Error {
-  constructor(readonly error: 'invalid_grant' | 'invalid_target' | 'invalid_request') {
+  constructor(
+    readonly error: 'invalid_client' | 'invalid_grant' | 'invalid_target' | 'invalid_request',
+  ) {
     super(error);
     this.name = 'TokenError';
   }
@@ -71,6 +76,7 @@ export interface AgentPrincipal {
 @Injectable()
 export class TokensService {
   constructor(
+    @Inject(CimdFetcher) private readonly cimd: CimdFetcher,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -172,25 +178,28 @@ export class TokensService {
   }
 
   /** `grant_type=authorization_code`. A reused code also deletes the connection it created. */
-  async exchangeCode(input: {
-    code: string;
-    codeVerifier: string;
-    redirectUri: string;
-    resource: string;
-    clientId: string;
-  }): Promise<TokenResponse> {
+  async exchangeCode(
+    input: AssertionInput & {
+      code: string;
+      codeVerifier: string;
+      redirectUri: string;
+      resource: string;
+      clientId: string | undefined;
+    },
+  ): Promise<TokenResponse> {
     const row = await this.prisma.oAuthCode.findUnique({
       where: { codeHash: sha256(input.code) },
       include: { grant: { include: { client: true } } },
     });
     if (!row) throw new TokenError('invalid_grant');
+    await this.authenticate(row.grant.client, input);
     if (row.consumedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
       throw new TokenError('invalid_grant');
     }
     if (
       row.expiresAt <= this.clock.now() ||
-      row.grant.client?.clientId !== input.clientId ||
+      (input.clientId !== undefined && row.grant.client?.clientId !== input.clientId) ||
       row.redirectUri !== input.redirectUri ||
       !verifyPkce(input.codeVerifier, row.codeChallenge)
     )
@@ -209,11 +218,13 @@ export class TokensService {
    * `grant_type=refresh_token`. Rotates the token; presenting an already-rotated token is treated
    * as theft and deletes the whole connection (US3.3).
    */
-  async refresh(input: {
-    refreshToken: string;
-    resource: string | undefined;
-    clientId: string | undefined;
-  }): Promise<TokenResponse> {
+  async refresh(
+    input: AssertionInput & {
+      refreshToken: string;
+      resource: string | undefined;
+      clientId: string | undefined;
+    },
+  ): Promise<TokenResponse> {
     const row = await this.prisma.oAuthToken.findUnique({
       where: { tokenHash: sha256(input.refreshToken) },
       include: { grant: { include: { client: true } } },
@@ -221,6 +232,7 @@ export class TokensService {
     // Connections made with a one-time code refresh at /pair/refresh (spec 023 FR-013).
     if (row?.kind !== 'refresh' || row.grant.transport !== 'mcp_oauth')
       throw new TokenError('invalid_grant');
+    await this.authenticate(row.grant.client, input);
     if (row.revokedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
       throw new TokenError('invalid_grant');
@@ -245,12 +257,22 @@ export class TokensService {
   }
 
   /** RFC 7009: any token of a connection ends the whole connection. Unknown tokens are ignored. */
-  async revoke(token: string, clientId: string | undefined): Promise<void> {
+  async revoke(
+    token: string,
+    clientId: string | undefined,
+    input: AssertionInput = {},
+  ): Promise<void> {
     const row = await this.prisma.oAuthToken.findUnique({
       where: { tokenHash: sha256(token) },
       include: { grant: { include: { client: true } } },
     });
     if (!row) return;
+    try {
+      await this.authenticate(row.grant.client, input);
+    } catch (error) {
+      if (error instanceof TokenError) return;
+      throw error;
+    }
     if (clientId !== undefined && clientId !== row.grant.client?.clientId) return;
     await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
   }
@@ -298,7 +320,41 @@ export class TokensService {
   }
 
   /** Delete expired codes and tokens. */
+  private async authenticate(
+    client: { clientId: string; jwksUri: string | null } | null,
+    input: AssertionInput,
+  ) {
+    const jwksUri = client?.jwksUri;
+    if (!jwksUri) {
+      if (input.assertion !== undefined || input.assertionType !== undefined)
+        throw new TokenError('invalid_client');
+      return;
+    }
+    try {
+      const claims = await verifyAssertion(
+        input,
+        client.clientId,
+        publicBaseUrl(),
+        this.clock.now(),
+        () => this.cimd.fetchJson(jwksUri),
+      );
+      const result = await this.prisma.oAuthAssertion.createMany({
+        data: {
+          id: sha256(JSON.stringify([client.clientId, claims.jti])),
+          expiresAt: new Date(claims.exp * 1000),
+        },
+        skipDuplicates: true,
+      });
+      if (!result.count) throw new TokenError('invalid_client');
+    } catch {
+      throw new TokenError('invalid_client');
+    }
+  }
+
   async purgeExpired(): Promise<void> {
+    await this.prisma.oAuthAssertion.deleteMany({
+      where: { expiresAt: { lte: this.clock.now() } },
+    });
     const now = this.clock.now();
     await this.prisma.oAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
     await this.prisma.oAuthToken.deleteMany({ where: { expiresAt: { lte: now } } });

@@ -53,8 +53,9 @@ export function authorizationServerMetadata() {
     code_challenge_methods_supported: ['S256'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     response_types_supported: ['code'],
-    token_endpoint_auth_methods_supported: ['none'],
-    revocation_endpoint_auth_methods_supported: ['none'],
+    token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    token_endpoint_auth_signing_alg_values_supported: ['RS256'],
+    revocation_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
     authorization_response_iss_parameter_supported: true,
     scopes_supported: SUPPORTED_SCOPES,
   };
@@ -99,6 +100,8 @@ const FATAL_MESSAGE = {
   // 013 FR-003b: one sentence a non-developer can follow.
   invalid_client:
     '다들 연결이 오래돼 다시 추가가 필요해요. AI 앱에서 다들 연결을 지우고 다시 추가해 주세요.',
+  invalid_metadata: 'AI 앱의 연결 설정을 확인할 수 없어요. 앱 관리자에게 문의해 주세요.',
+  metadata_unavailable: 'AI 앱의 연결 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.',
   invalid_redirect_uri: '에이전트가 등록하지 않은 주소로 돌아가려고 해요.',
 } as const;
 
@@ -275,10 +278,18 @@ export class OAuthController {
     try {
       if (body.grant_type === 'authorization_code') {
         const { code, code_verifier, redirect_uri, resource, client_id } = body;
-        if (!code || !code_verifier || !redirect_uri || !resource || !client_id)
+        if (
+          !code ||
+          !code_verifier ||
+          !redirect_uri ||
+          !resource ||
+          (!client_id && !body.client_assertion)
+        )
           throw new TokenError('invalid_request');
         return await this.tokens.exchangeCode({
           code,
+          assertion: body.client_assertion,
+          assertionType: body.client_assertion_type,
           codeVerifier: code_verifier,
           redirectUri: redirect_uri,
           resource,
@@ -288,6 +299,8 @@ export class OAuthController {
       if (body.grant_type === 'refresh_token') {
         if (!body.refresh_token) throw new TokenError('invalid_request');
         return await this.tokens.refresh({
+          assertion: body.client_assertion,
+          assertionType: body.client_assertion_type,
           refreshToken: body.refresh_token,
           resource: body.resource,
           clientId: body.client_id,
@@ -306,6 +319,10 @@ export class OAuthController {
   @HttpCode(200)
   async revoke(@Body() raw: unknown): Promise<void> {
     const body = form(raw);
-    if (body.token) await this.tokens.revoke(body.token, body.client_id);
+    if (body.token)
+      await this.tokens.revoke(body.token, body.client_id, {
+        assertion: body.client_assertion,
+        assertionType: body.client_assertion_type,
+      });
   }
 }

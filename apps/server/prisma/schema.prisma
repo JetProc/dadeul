@@ -247,6 +247,7 @@ model OAuthClient {
   /// The CIMD document URL, or the id issued by dynamic registration.
   clientId          String          @unique @map("client_id")
   name              String
+  jwksUri           String? @map("jwks_uri")
   redirectUris      String[]        @map("redirect_uris")
   createdAt         DateTime        @default(now()) @map("created_at")
   /// CIMD only: when the document was last fetched. Refetched after the cache period.
@@ -550,4 +551,11 @@ model AgentConnectionEvent {
   @@index([ownerId, createdAt])
   @@index([createdAt])
   @@map("agent_connection_events")
+}
+
+model OAuthAssertion {
+  id String @id
+  expiresAt DateTime @map("expires_at")
+  @@index([expiresAt])
+  @@map("oauth_assertions")
 }

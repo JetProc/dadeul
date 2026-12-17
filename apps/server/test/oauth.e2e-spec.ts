@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
@@ -92,7 +93,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         code_challenge_methods_supported: ['S256'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         response_types_supported: ['code'],
-        token_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
       });
     });
   });
@@ -306,7 +307,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
           .get(`/oauth/authorize?${authorizeQuery(t, id, challenge)}`)
           .expect(400);
       });
-      expect(res.text).toBe(ADVICE);
+      expect(res.text).toBe('AI 앱의 연결 설정을 확인할 수 없어요. 앱 관리자에게 문의해 주세요.');
       expect(log).toMatch(/invalid_client kind=cimd host=\S+ reason=\w+/);
       expect(log).not.toContain('secret-path');
     });
@@ -378,6 +379,72 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
   });
 
   describe('US1.4 token exchange', () => {
+    it('authenticates a signed CIMD client before code exchange or refresh rotation', async () => {
+      const clientId = fx.base + '/signed.json';
+      const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const keys = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'fixture' }] };
+      fx.routes.set('/signed.json', {
+        body: JSON.stringify({
+          client_id: clientId,
+          client_name: 'ChatGPT',
+          redirect_uris: [TEST_REDIRECT_URI],
+          token_endpoint_auth_method: 'private_key_jwt',
+          jwks_uri: fx.base + '/keys.json',
+          grant_types: [
+            'authorization_code',
+            'refresh_token',
+            'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          ],
+        }),
+      });
+      const user = await signIn(t, undefined, '서명');
+      const pair = pkcePair();
+      const back = await decide(t, user.token, authorizeQuery(t, clientId, pair.challenge), true);
+      const exchange = {
+        grant_type: 'authorization_code',
+        code: back.searchParams.get('code') ?? '',
+        code_verifier: pair.verifier,
+        client_id: clientId,
+        redirect_uri: TEST_REDIRECT_URI,
+        resource: t.url + '/mcp',
+      };
+      const assertion = (jti: string, extra: Record<string, unknown> = {}) => {
+        const encode = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+        const payload =
+          encode({ alg: 'RS256', kid: 'fixture' }) +
+          '.' +
+          encode({
+            iss: clientId,
+            sub: clientId,
+            aud: t.url + '/oauth/token',
+            exp: Math.floor(clock.now().getTime() / 1000) + 120,
+            jti,
+            ...extra,
+          });
+        return {
+          client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+          client_assertion:
+            payload +
+            '.' +
+            sign('RSA-SHA256', Buffer.from(payload), privateKey).toString('base64url'),
+        };
+      };
+      const invalid = (body: Record<string, string>) =>
+        tokenRequest(body).expect(400, { error: 'invalid_client' });
+      await invalid(exchange);
+      const valid = assertion('exchange');
+      await invalid({ ...exchange, ...valid });
+      fx.routes.set('/keys.json', { body: JSON.stringify(keys) });
+      await invalid({ ...exchange, ...assertion('expired', { exp: 1 }) });
+      await invalid({ ...exchange, ...assertion('wrong', { aud: 'https://other.example' }) });
+      await invalid({ ...exchange, ...valid, client_assertion: valid.client_assertion + 'AA' });
+      const ok = await tokenRequest({ ...exchange, ...valid }).expect(200);
+      const refresh = { grant_type: 'refresh_token', refresh_token: ok.body.refresh_token };
+      await invalid(refresh);
+      await invalid({ ...refresh, ...valid });
+      await tokenRequest({ ...refresh, ...assertion('rotate') }).expect(200);
+    });
+
     it('exchanges a code once with the right verifier, redirect URI and resource', async () => {
       const a = await signIn(t, undefined, '가나');
       const clientId = await registerAgent(t);
