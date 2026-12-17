@@ -53,8 +53,8 @@ export class McpController {
       this.challenge(res, undefined);
       return;
     }
-    const principal = await this.tokens.verifyAccess(token);
-    if (!principal || principal.resource !== mcpResource()) {
+    const principal = await this.tokens.verifyAccess(token, mcpResource());
+    if (!principal) {
       this.challenge(res, 'invalid_token');
       return;
     }

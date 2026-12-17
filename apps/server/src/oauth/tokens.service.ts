@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { confirmPairingRotation, lockPairingGrant } from '../pairing/rotation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CimdFetcher } from './cimd-fetcher.js';
 import {
@@ -256,7 +258,7 @@ export class TokensService {
     return this.issue(row.grantId, row.grant.scopes as Scope[], row.resource, row.familyId);
   }
 
-  /** RFC 7009: any token of a connection ends the whole connection. Unknown tokens are ignored. */
+  /** RFC 7009: revoke a connection. Code connections accept only a currently usable token. */
   async revoke(
     token: string,
     clientId: string | undefined,
@@ -274,22 +276,61 @@ export class TokensService {
       throw error;
     }
     if (clientId !== undefined && clientId !== row.grant.client?.clientId) return;
+    if (row.grant.transport === 'pairing_code') {
+      await this.prisma.$transaction(
+        async (tx) => {
+          if (!(await lockPairingGrant(tx, row.grantId))) return;
+          const current = await tx.oAuthToken.findUnique({ where: { id: row.id } });
+          if (
+            !current ||
+            current.revokedAt ||
+            current.pairingState === 'superseded' ||
+            current.expiresAt <= this.clock.now()
+          )
+            return;
+          await tx.agentGrant.delete({ where: { id: row.grantId } });
+        },
+        { isolationLevel: 'ReadCommitted' },
+      );
+      return;
+    }
     await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
   }
 
   /** Resolve a bearer access token, or null if unknown, expired, revoked or not an access token. */
-  async verifyAccess(token: string): Promise<AgentPrincipal | null> {
+  async verifyAccess(token: string, resource: string): Promise<AgentPrincipal | null> {
     if (!token || token.length > 256) return null;
     const row = await this.prisma.oAuthToken.findUnique({
       where: { tokenHash: sha256(token) },
       include: { grant: true },
     });
+    if (row?.kind !== 'access' || row.resource !== resource) return null;
+    if (row.grant.transport !== 'pairing_code') return this.acceptAccess(this.prisma, row);
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (!(await lockPairingGrant(tx, row.grantId))) return null;
+        const current = await tx.oAuthToken.findUnique({
+          where: { id: row.id },
+          include: { grant: true },
+        });
+        return current ? this.acceptAccess(tx, current) : null;
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+
+  private async acceptAccess(
+    db: Prisma.TransactionClient,
+    row: Prisma.OAuthTokenGetPayload<{ include: { grant: true } }>,
+  ): Promise<AgentPrincipal | null> {
     const now = this.clock.now();
-    if (row?.kind !== 'access' || row.revokedAt || row.expiresAt <= now) return null;
+    if (row.revokedAt || row.expiresAt <= now || row.pairingState === 'superseded') return null;
+    if (row.pairingState === 'pending') await confirmPairingRotation(db, row.grantId, now);
     // Spec 022 US4.4: record use, written at most once a minute.
     const lastUsed = row.grant.lastUsedAt;
     if (!lastUsed || now.getTime() - lastUsed.getTime() >= LAST_USED_GRANULARITY_MS)
-      await this.prisma.agentGrant.updateMany({
+      await db.agentGrant.updateMany({
         where: { id: row.grantId },
         data: { lastUsedAt: now },
       });
@@ -357,10 +398,12 @@ export class TokensService {
     });
     const now = this.clock.now();
     await this.prisma.oAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
-    await this.prisma.oAuthToken.deleteMany({ where: { expiresAt: { lte: now } } });
+    await this.prisma.oAuthToken.deleteMany({
+      where: { expiresAt: { lte: now }, grant: { transport: 'mcp_oauth' } },
+    });
     // Approvals whose code expired unused, and connections whose tokens all expired.
     await this.prisma.agentGrant.deleteMany({
-      where: { codes: { none: {} }, tokens: { none: {} } },
+      where: { transport: 'mcp_oauth', codes: { none: {} }, tokens: { none: {} } },
     });
   }
 

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AUDIT_RETENTION_DAYS } from './audit.service.js';
 
@@ -38,8 +39,8 @@ export class ConnectionEventsService {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  async record(event: ConnectionEvent): Promise<void> {
-    await this.prisma.agentConnectionEvent.create({
+  async record(event: ConnectionEvent, db: Prisma.TransactionClient = this.prisma): Promise<void> {
+    await db.agentConnectionEvent.create({
       data: {
         ownerId: event.ownerId,
         kind: event.kind,

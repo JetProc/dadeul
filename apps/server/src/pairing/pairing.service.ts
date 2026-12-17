@@ -18,6 +18,7 @@ import {
   PAIRING_REFRESH_TTL_SECONDS,
   type PairingProvider,
 } from './pairing.config.js';
+import { confirmPairingRotation, lockPairingGrant } from './rotation.js';
 
 /** Issue refused (FR-010): another provider is connected (022 FR-001). */
 export class PairingConflict extends Error {
@@ -171,6 +172,7 @@ export class PairingService {
             externalAccountId: null,
             scopes: [...SUPPORTED_SCOPES],
             lastUsedAt: null,
+            pairingRefreshExpiresAt: tokens.refreshExpires,
             tokens: { createMany: { data: tokens.rows } },
           },
         });
@@ -197,47 +199,62 @@ export class PairingService {
     return tokens.body;
   }
 
-  /**
-   * Rotate a refresh token (FR-013, US5.2). A token that was already rotated means it leaked:
-   * the whole connection is deleted (US5.3).
-   */
+  /** Issue a pending pair, or confirm the pending pair first if it supplied the refresh token. */
   async refresh(rawToken: unknown): Promise<PairingTokens> {
     if (typeof rawToken !== 'string' || rawToken.length === 0 || rawToken.length > 256)
       throw new RefreshInvalid('malformed');
-    const row = await this.prisma.oAuthToken.findUnique({
-      where: { tokenHash: sha256(rawToken) },
-      include: { grant: { select: { userId: true, provider: true, transport: true } } },
+    const candidate = await this.prisma.oAuthToken.findUnique({
+      where: { tokenHash: sha256(rawToken), kind: 'refresh', grant: { transport: 'pairing_code' } },
+      select: { id: true, grantId: true },
     });
-    if (row?.kind !== 'refresh' || row.grant.transport !== 'pairing_code')
-      throw new RefreshInvalid('unknown');
-    const reuse = async (): Promise<never> => {
-      await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
-      await this.events.record({
-        ownerId: row.grant.userId,
-        kind: 'refresh_reuse_detected',
-        provider: row.grant.provider,
-        transport: 'pairing_code',
-      });
-      throw new RefreshInvalid('reused');
-    };
-    if (row.revokedAt) return reuse();
-    if (row.expiresAt <= this.clock.now()) throw new RefreshInvalid('expired');
-    const rotated = await this.prisma.oAuthToken.updateMany({
-      where: { id: row.id, revokedAt: null },
-      data: { revokedAt: this.clock.now() },
-    });
-    if (rotated.count !== 1) return reuse();
-    const tokens = this.newTokens(row.familyId);
-    await this.prisma.oAuthToken.createMany({
-      data: tokens.rows.map((t) => ({ ...t, grantId: row.grantId })),
-    });
-    await this.events.record({
-      ownerId: row.grant.userId,
-      kind: 'token_refreshed',
-      provider: row.grant.provider,
-      transport: 'pairing_code',
-    });
-    return tokens.body;
+    if (!candidate) throw new RefreshInvalid('unknown');
+    const { id, grantId } = candidate;
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        if (!(await lockPairingGrant(tx, grantId))) return new RefreshInvalid('unknown');
+        const row = await tx.oAuthToken.findUnique({ where: { id }, include: { grant: true } });
+        if (!row || row.pairingState === 'superseded') return new RefreshInvalid('unknown');
+        const now = this.clock.now();
+        const deadline = row.grant.pairingRefreshExpiresAt;
+        if (!deadline || deadline <= now) return new RefreshInvalid('expired');
+
+        const event = {
+          ownerId: row.grant.userId,
+          provider: row.grant.provider,
+          transport: 'pairing_code',
+        };
+        if (row.revokedAt) {
+          await tx.agentGrant.delete({ where: { id: grantId } });
+          await this.events.record({ ...event, kind: 'refresh_reuse_detected' }, tx);
+          return new RefreshInvalid('reused');
+        }
+        if (row.expiresAt <= now) return new RefreshInvalid('expired');
+        if (row.pairingState === 'pending') {
+          await confirmPairingRotation(tx, grantId, now);
+        } else {
+          await tx.oAuthToken.updateMany({
+            where: { grantId, pairingState: 'pending' },
+            data: { pairingState: 'superseded' },
+          });
+        }
+
+        const tokens = this.newTokens(now);
+        await tx.oAuthToken.update({ where: { id }, data: { expiresAt: tokens.refreshExpires } });
+        await tx.agentGrant.update({
+          where: { id: grantId },
+          data: { pairingRefreshExpiresAt: tokens.refreshExpires },
+        });
+        await tx.oAuthToken.createMany({
+          data: tokens.rows.map((token) => ({ ...token, grantId, pairingState: 'pending' })),
+        });
+        await this.events.record({ ...event, kind: 'token_refreshed' }, tx);
+        return tokens.body;
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+    // Throw after committing so confirmed reuse keeps the disconnection and its audit entry.
+    if (result instanceof RefreshInvalid) throw result;
+    return result;
   }
 
   /** Why an access token was refused: `token_expired` for an expired one we issued (US5.1). */
@@ -245,27 +262,44 @@ export class PairingService {
     if (!token || token.length > 256) return 'invalid_token';
     const row = await this.prisma.oAuthToken.findUnique({
       where: { tokenHash: sha256(token) },
-      select: { kind: true, expiresAt: true, revokedAt: true },
+      select: { kind: true, expiresAt: true, revokedAt: true, pairingState: true },
     });
-    return row?.kind === 'access' && !row.revokedAt && row.expiresAt <= this.clock.now()
+    return row?.kind === 'access' &&
+      !row.revokedAt &&
+      row.pairingState !== 'superseded' &&
+      row.expiresAt <= this.clock.now()
       ? 'token_expired'
       : 'invalid_token';
   }
 
-  /** Delete codes used or expired over a day ago (key entities). */
+  /** Retain retired refresh hashes until their connection expires, so old reuse is detectable. */
   async purgeExpired(): Promise<void> {
-    const cutoff = new Date(this.clock.now().getTime() - PAIRING_CODE_RETENTION_SECONDS * 1000);
+    const now = this.clock.now();
+    const cutoff = new Date(now.getTime() - PAIRING_CODE_RETENTION_SECONDS * 1000);
     await this.prisma.pairingCode.deleteMany({
       where: { OR: [{ consumedAt: { lt: cutoff } }, { expiresAt: { lt: cutoff } }] },
     });
+    await this.prisma.agentGrant.deleteMany({
+      where: { transport: 'pairing_code', pairingRefreshExpiresAt: { lte: now } },
+    });
+    await this.prisma.oAuthToken.deleteMany({
+      where: {
+        grant: { transport: 'pairing_code' },
+        expiresAt: { lte: now },
+        OR: [{ pairingState: 'superseded' }, { kind: 'access', revokedAt: { not: null } }],
+      },
+    });
   }
 
-  private newTokens(familyId = randomSecret(12)) {
+  private newTokens(now = this.clock.now()) {
     const access = randomSecret();
     const refresh = randomSecret();
-    const accessExpires = this.after(PAIRING_ACCESS_TTL_SECONDS);
+    const familyId = randomSecret(12);
+    const accessExpires = new Date(now.getTime() + PAIRING_ACCESS_TTL_SECONDS * 1000);
+    const refreshExpires = new Date(now.getTime() + PAIRING_REFRESH_TTL_SECONDS * 1000);
     const resource = mcpResource();
     return {
+      refreshExpires,
       rows: [
         {
           tokenHash: sha256(access),
@@ -279,7 +313,7 @@ export class PairingService {
           kind: 'refresh' as const,
           familyId,
           resource,
-          expiresAt: this.after(PAIRING_REFRESH_TTL_SECONDS),
+          expiresAt: refreshExpires,
         },
       ],
       body: {
