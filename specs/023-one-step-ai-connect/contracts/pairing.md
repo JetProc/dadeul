@@ -9,14 +9,14 @@
 - 인증: 로그인 세션. 없으면 401.
 - 본문: `{ "provider": "chatgpt" | "pickle" | "other" }` (`claude`는 딥링크로만 연결)
 - 201: `{ "code", "expires_at", "connect_url", "provider", "provider_name" }`. 새 발급 시 이전 미사용 코드는 무효. 유효 5분.
-- 400 `invalid_request`, 409 `other_assistant_connected`(다른 provider 연결 있음, `provider_name` 포함), 429 `rate_limited`(사용자당 분당 5회).
+- 400 `invalid_request`, 409 `other_assistant_connected`(교체 확인 누락 또는 확인한 연결 불일치, `provider_name` 포함), 429 `rate_limited`(사용자당 분당 5회).
 - 코드 형식: `DDL-XXXX-XXXX`, 문자 집합 `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`(0·O·1·I 제외), 40비트.
 
 ## 코드 교환 — `POST /pair/exchange`
 
 - 인증 없음. 본문(JSON 또는 form)만: `{ "code", "client_name"? }`. 쿼리 문자열이 있으면 400, POST 외 메서드는 405. 어느 경우도 코드를 소모하지 않는다.
 - 200 토큰 응답(아래). 연결: `transport = pairing_code`, `provider_verified = false`, `client_name`은 감사 기록에만.
-- 400 `code_invalid`: 형식 오류·없음·만료·사용됨·잠김·다른 provider 연결이 모두 같은 응답.
+- 400 `code_invalid`: 형식 오류·없음·만료·사용됨·잠김·확인한 기존 연결 변경이 모두 같은 응답.
 - 429 `rate_limited`: 같은 발신지에서 1분에 실패 10회 초과 시 15분 잠금. 한 코드에 실패 5회면 그 코드 폐기.
 
 ### 토큰 응답 필드
@@ -66,3 +66,5 @@
 ## 감사 기록 — `GET /audit/connection-entries`
 
 주인만. 종류: `code_issued`, `code_exchanged`, `code_exchange_failed`(`reason`), `replaced`, `disconnected`, `token_refreshed`, `refresh_reuse_detected`. 코드·토큰·`client_name`은 응답에 없다.
+
+다른 공급자로 교체할 때 발급 요청에 사용자가 확인한 기존 연결 ID를 포함한다. 서버는 코드를 해당 연결에 묶고 교환 성공 시 같은 트랜잭션에서 이전 토큰을 모두 폐기한다.

@@ -28,7 +28,7 @@
 
 1. **US1.1** **Given** A에 `claude` 연결이 없음, **When** A가 Claude로 연결을 허락하면, **Then** `provider = claude`인 연결 하나가 생긴다.
 2. **US1.2** **Given** A에 `claude` 연결이 있음, **When** A가 Claude로 다시 연결하면, **Then** 이전 연결의 액세스·갱신 토큰은 즉시 거부되고 A의 `claude` 연결은 새 연결 하나뿐이다.
-3. **US1.3** **Given** A에 `claude` 연결이 있음, **When** A가 ChatGPT로 연결하려 하면, **Then** 승인이 거부되고 코드가 발급되지 않으며 "이미 Claude가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요"를 보인다. 기존 `claude` 연결은 그대로다.
+3. **US1.3** **Given** A에 `claude` 연결이 있음, **When** A가 ChatGPT로 연결하려 하면, **Then** "지금 연결된 Claude를 끊고 ChatGPT로 바꿀까요?"를 보인다. 취소하면 기존 연결을 유지하고, 확인하면 교체한다.
 4. **US1.5** **Given** A가 Claude 웹, Claude 데스크톱·모바일 앱, Claude Code 등 서로 다른 Claude 클라이언트로 차례로 연결, **Then** 모두 `provider = claude`로 판별되어 US1.2처럼 교체되고 A의 연결은 하나뿐이다.
 5. **US1.4** **Given** 한 계정에 동시에 두 승인이 도착, **Then** 최종적으로 연결은 하나만 남고 진 쪽 토큰은 모두 거부된다(DB 고유 제약).
 
@@ -49,7 +49,7 @@
 1. **US4.1** **Given** 로그인한 A, **When** Claude 인가 요청의 동의 화면을 열면, **Then** "<A 표시 이름> 계정에 Claude를 연결합니다"가 화면의 가장 큰 제목으로 보이고, 013 FR-004a의 가린 이메일과 "다른 계정으로 연결"도 유지된다. 화면 어디에도 OAuth 클라이언트 이름이나 제품·접속 경로 이름(예: Claude 웹, Claude Code, 앱)이 없다.
 2. **US4.2** **Given** A에 이미 `claude` 연결이 있음, **Then** 동의 화면에 "기존 Claude 연결은 해제되고 새 연결로 바뀝니다"를 함께 보인다.
 3. **US4.3** **When** A가 연결 목록을 열면, **Then** 연결마다 provider, 연결 시각, 마지막 사용 시각(없으면 "사용 기록 없음"), "연결 해제" 버튼이 보인다. 해제하면 013 US3.1처럼 토큰이 즉시 거부되고 목록에서 사라진다. provider 칸에는 provider 표시 이름(예: Claude)만 보이고 클라이언트·제품 이름은 없다.
-4. **US4.5** **Given** A의 연결로 보낸 에이전트 발언, **When** 구성원이 방에서 보면, **Then** 답변자 표시는 "A의 AI(Claude)"처럼 provider 표시 이름까지만 쓴다. `whoami` 결과, 동의 화면 오류, US1.3 거부 문구도 같다(응답 데이터에 클라이언트 이름이 없는지 검사).
+4. **US4.5** **Given** A의 연결로 보낸 에이전트 발언, **When** 구성원이 방에서 보면, **Then** 답변자 표시는 "A의 AI(Claude)"처럼 provider 표시 이름까지만 쓴다. `whoami` 결과, 동의 화면 오류, US1.3 교체 문구도 같다(응답 데이터에 클라이언트 이름이 없는지 검사).
 5. **US4.4** 마지막 사용 시각은 그 연결의 액세스 토큰으로 MCP 호출이 인증될 때 갱신된다. 갱신은 1분 단위로 묶어도 된다.
 
 ### User Story 5 - 기존 연결 이전 (Priority: P1)
@@ -66,7 +66,7 @@
 
 ## 요구사항
 
-- **FR-001** 다들 계정 하나에는 provider와 무관하게 AI 비서 연결을 하나만 둔다. 연결에 `provider`(소문자 식별자: `claude`, `chatgpt`, `gemini` …)를 필수로 기록하고 `user_id`에 고유 제약을 둔다. 같은 provider로 재승인하면 같은 트랜잭션에서 이전 연결의 코드·토큰을 폐기하고 새 연결로 교체한다. 다른 provider로 승인하려 하면 코드를 발급하지 않고 "이미 <provider 표시 이름>가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요"를 보인다(US1). provider는 사용자 계정 기준이며 Claude 웹, 데스크톱·모바일 앱, Claude Code 등 같은 공급자의 모든 클라이언트는 `claude` 하나로 묶는다.
+- **FR-001** 다들 계정 하나에는 provider와 무관하게 AI 비서 연결을 하나만 둔다. 연결에 `provider`(소문자 식별자: `claude`, `chatgpt`, `gemini` …)를 필수로 기록하고 `user_id`에 고유 제약을 둔다. 같은 provider로 재승인하면 같은 트랜잭션에서 이전 연결의 코드·토큰을 폐기하고 새 연결로 교체한다. 다른 provider로 승인하려 하면 현재·대상 공급자 표시 이름과 발음에 맞는 조사로 교체 여부를 묻는다. 서버는 사용자가 확인한 기존 연결이 여전히 동일할 때만 원자적으로 교체하고 이전 코드·액세스·갱신 토큰을 즉시 폐기한다(US1). provider는 사용자 계정 기준이며 Claude 웹, 데스크톱·모바일 앱, Claude Code 등 같은 공급자의 모든 클라이언트는 `claude` 하나로 묶는다.
 - **FR-002** provider는 OAuth 클라이언트 등록 정보(CIMD URL 또는 DCR 메타데이터)와 서버 설정의 허용 목록으로 판별한다. 판별 실패 시 승인을 거부한다.
 - **FR-003** 연결에 선택 항목 `external_account_id`를 둔다. 검증 가능한 값을 주는 provider만 채운다(서버가 provider 서명·토큰 검사로 확인한 값만, 클라이언트가 자칭한 값은 쓰지 않는다). 값이 있으면 (provider, external_account_id)에 고유 제약을 둬 그 외부 계정은 다들 계정 하나에만 연결되게 한다. 이메일 일치는 강제하지 않는다(US2).
 - **FR-004** MCP 공통 도구 `whoami`를 추가한다. 입력 없음, 결과 `{ display_name, provider }`. room-protocol `ToolInputSchemas`에 등록한다(US3.1–3.2).
@@ -120,13 +120,12 @@
 - Q: 사람이 어떻게 확인하나? → A: 승인 화면에 "<표시 이름> 계정에 <provider>를 연결합니다"를 크게 표시하고, 연결 목록에 provider·연결 시각·마지막 사용 시각·해제를 둔다.
 - Q: MCP를 지원하지 않는 비서는? → A: 기본은 MCP+OAuth. 비MCP 어댑터는 같은 연결 기록을 쓰는 구조로 추후 다룬다.
 - Q: 기존 연결은? → A: provider를 판별할 수 없으면 `claude`로 간주한다. 한 계정에 연결이 여러 개면 최신 하나만 남기고 폐기한다.
-- Q: 한 계정에 여러 provider를 연결할 수 있나? → A: 아니다. provider와 무관하게 하나만. 같은 provider 재연결은 교체, 다른 provider는 거부하고 해제 후 연결하도록 안내한다.
+- Q: 한 계정에 여러 provider를 연결할 수 있나? → A: 아니다. provider와 무관하게 하나만. 같은 provider 재연결은 교체, 다른 provider는 명시적 확인 후 교체한다.
 - Q: Claude 웹, 앱, Claude Code는 다른 provider인가? → A: 아니다. 모두 `claude` 하나다.
 - Q: 사용자에게 클라이언트·제품 구분을 보이나? → A: 보이지 않는다. 사용자 문구에는 provider 표시 이름만 쓰고 클라이언트 구분은 서버 내부와 감사 기록에만 둔다.
 
 ## 범위 밖
 
-- 연결된 비서를 해제 없이 다른 provider 비서로 바로 갈아타는 흐름(추후).
 - MCP 미지원 비서용 어댑터 구현(FR-008은 확장 지점만).
 - provider별 external_account_id 검증 구현. 검증 가능한 값을 주는 provider를 붙일 때 그 명세에서 정한다.
 - 013 계약 문서(`contracts/mcp-endpoints.md`)의 `whoami` 행 추가는 구현 PR에서 함께 갱신한다.
