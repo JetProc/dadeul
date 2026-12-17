@@ -1,9 +1,9 @@
 import {
   AssistantChoice,
+  CLAUDE_PLUGINS_URL,
   CONNECT_MEMORY_WARNING,
   CONNECT_SECRET_WARNING,
   type ConnectFailure,
-  CLAUDE_PLUGINS_URL,
   connectFailureMessage,
   connectSentence,
 } from '@dadeul/room-protocol';
@@ -195,16 +195,16 @@ export function AgentConnectionsPage() {
     action = (
       <div className="flex flex-col gap-2">
         {options.data ? (
-          <a
-            className={primary}
-            href={CLAUDE_PLUGINS_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a className={primary} href={CLAUDE_PLUGINS_URL} target="_blank" rel="noreferrer">
             Claude 설정 열기
           </a>
         ) : null}
-        <button type="button" className={secondary} disabled={!options.data} onClick={() => void copyAddress()}>
+        <button
+          type="button"
+          className={secondary}
+          disabled={!options.data}
+          onClick={() => void copyAddress()}
+        >
           다들 주소 복사
         </button>
         {copied ? <p role="status">다들 주소를 복사했어요.</p> : null}

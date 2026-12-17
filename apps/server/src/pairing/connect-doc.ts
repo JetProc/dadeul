@@ -1,7 +1,7 @@
 import {
+  CLAUDE_PLUGINS_URL,
   CONNECT_FAILURE_MESSAGES,
   CONNECT_SECRET_WARNING,
-  CLAUDE_PLUGINS_URL,
 } from '@dadeul/room-protocol';
 import { mcpResource, publicBaseUrl } from '../oauth/oauth.config.js';
 import { PAIRING_ACCESS_TTL_SECONDS } from './pairing.config.js';

@@ -106,17 +106,16 @@ describe('내 AI 연결 (spec 023)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
     const link = await screen.findByRole('link', { name: 'Claude 설정 열기' });
-    expect(link.getAttribute('href')).toMatchInlineSnapshot(
-      `"https://claude.ai/plugins"`,
-    );
+    expect(link).toHaveAttribute('href', 'https://claude.ai/plugins');
+    fireEvent.click(screen.getByRole('button', { name: '다들 주소 복사' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('다들 주소를 복사했어요.');
+    expect(clipboard).toHaveBeenCalledWith('https://dadeul.app/mcp');
     expect(screen.queryByRole('button', { name: '연결 문장 복사' })).not.toBeInTheDocument();
 
     for (const name of ['ChatGPT', '피클', '다른 AI 비서']) {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(screen.getAllByRole('button', { name: '연결 문장 복사' })).toHaveLength(1);
-      expect(
-        screen.queryByRole('link', { name: 'Claude 설정 열기' }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Claude 설정 열기' })).not.toBeInTheDocument();
       const direct = screen.queryByText('직접 추가하는 방법 보기');
       if (name === 'ChatGPT') {
         expect(direct).toBeInTheDocument();
