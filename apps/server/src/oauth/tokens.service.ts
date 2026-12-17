@@ -11,7 +11,7 @@ import {
 } from './oauth.config.js';
 import { providerDisplayName } from './providers.js';
 import type { Scope } from './scopes.js';
-import { type AssertionInput, verifyAssertion } from './verify-assertion.js';
+import { AssertionFailure, type AssertionInput, verifyAssertion } from './verify-assertion.js';
 
 /**
  * Approval refused by the connection policy (spec 022 FR-001, FR-003). `message` is shown to the
@@ -345,8 +345,14 @@ export class TokensService {
         },
         skipDuplicates: true,
       });
-      if (!result.count) throw new TokenError('invalid_client');
-    } catch {
+      if (!result.count) throw new AssertionFailure('jti_reuse');
+    } catch (error) {
+      this.logger.warn(
+        'client_assertion_rejected reason=' +
+          (error instanceof AssertionFailure
+            ? error.message
+            : 'invalid_assertion_or_internal_error'),
+      );
       throw new TokenError('invalid_client');
     }
   }
