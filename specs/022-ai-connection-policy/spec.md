@@ -28,7 +28,7 @@
 
 1. **US1.1** **Given** A에 `claude` 연결이 없음, **When** A가 Claude로 연결을 허락하면, **Then** `provider = claude`인 연결 하나가 생긴다.
 2. **US1.2** **Given** A에 `claude` 연결이 있음, **When** A가 Claude로 다시 연결하면, **Then** 이전 연결의 액세스·갱신 토큰은 즉시 거부되고 A의 `claude` 연결은 새 연결 하나뿐이다.
-3. **US1.3** **Given** A에 `claude` 연결이 있음, **When** A가 ChatGPT로 연결하려 하면, **Then** "지금 연결된 Claude를 끊고 ChatGPT로 바꿀까요?"를 보인다. 취소하면 기존 연결을 유지하고, 확인하면 교체한다.
+3. **US1.3** **Given** A에 `claude` 연결이 있음, **When** A가 ChatGPT로 연결하려 하면, **Then** "지금 연결된 Claude를 끊고 ChatGPT로 바꿀까요?"를 보인다. 취소하면 기존 연결을 유지하고, 서버가 동의를 확인하고 인가 코드를 발급하는 트랜잭션에서 교체한다. 이때부터 이전 토큰은 사용할 수 없다.
 4. **US1.5** **Given** A가 Claude 웹, Claude 데스크톱·모바일 앱, Claude Code 등 서로 다른 Claude 클라이언트로 차례로 연결, **Then** 모두 `provider = claude`로 판별되어 US1.2처럼 교체되고 A의 연결은 하나뿐이다.
 5. **US1.4** **Given** 한 계정에 동시에 두 승인이 도착, **Then** 최종적으로 연결은 하나만 남고 진 쪽 토큰은 모두 거부된다(DB 고유 제약).
 
