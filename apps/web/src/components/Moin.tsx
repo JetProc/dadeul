@@ -79,7 +79,7 @@ export function Moin() {
           <filter id={filter}>
             <feTurbulence
               type="fractalNoise"
-              baseFrequency=".115"
+              baseFrequency=".09"
               numOctaves="2"
               seed="3"
               result="grain"
@@ -87,7 +87,7 @@ export function Moin() {
             <feDisplacementMap
               in="SourceGraphic"
               in2="grain"
-              scale="3.5"
+              scale="2"
               xChannelSelector="R"
               yChannelSelector="G"
             />
@@ -99,7 +99,7 @@ export function Moin() {
         >
           <path
             filter={'url(#' + filter + ')'}
-            fill="var(--color-brand)"
+            fill="#FFF5E7"
             stroke="#361625"
             strokeWidth="1.7"
             d="M11 37C6 30 7 21 13 16C18 12 25 12 32 17C39 12 47 13 52 18C59 24 59 34 53 40C48 46 40 47 33 43L27 49Q23 52 24 47L24 45C18 45 14 42 11 37Z"
