@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { useRooms } from '../api';
+import { AppTabs } from '../components/AppTabs';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { Notice } from '../components/Notice';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
@@ -38,7 +39,7 @@ export function ChatListPage() {
     );
   } else {
     content = (
-      <ul>
+      <ul className="mx-3 my-3 overflow-hidden rounded-2xl border border-line">
         {rooms.map((room) => (
           <li key={room.id} className="border-b border-line bg-surface">
             <Link
@@ -82,20 +83,8 @@ export function ChatListPage() {
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-surface">
-      <header className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-x-1 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
-        <h1 className="text-2xl font-bold">채팅</h1>
-        <Link
-          to="/settings/agents"
-          className="-my-2 ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
-        >
-          내 AI 연결
-        </Link>
-        <Link
-          to="/settings/account"
-          className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
-        >
-          계정
-        </Link>
+      <header className="grid grid-cols-[1fr_auto] items-center gap-x-1 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
+        <h1 className="text-[32px] tracking-tight font-bold">채팅</h1>
         <Link
           to="/sign-out"
           className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
@@ -132,7 +121,8 @@ export function ChatListPage() {
           </button>
         </p>
       ) : null}
-      <main className="flex flex-1 flex-col overflow-y-auto">{content}</main>
+      <main className="min-h-0 flex-1 overflow-y-auto bg-bg">{content}</main>
+      <AppTabs />
     </div>
   );
 }

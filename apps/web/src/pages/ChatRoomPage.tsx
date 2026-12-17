@@ -450,14 +450,6 @@ function RoomView({
           <>
             <button
               type="button"
-              aria-expanded={requestOpen}
-              onClick={() => setRequestOpen((open) => !open)}
-              className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] font-semibold text-brand-ink"
-            >
-              약속 잡기
-            </button>
-            <button
-              type="button"
               aria-expanded={inviteOpen}
               onClick={() => setInviteOpen((open) => !open)}
               className="-my-2 inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub"
@@ -583,6 +575,8 @@ function RoomView({
           />
         ) : null}
         <Composer
+          expanded={requestOpen}
+          onAdd={() => setRequestOpen((open) => !open)}
           members={members}
           value={draft}
           onChange={(value) => {
