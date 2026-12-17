@@ -18,7 +18,7 @@ import {
   publicBaseUrl,
   REFRESH_TOKEN_TTL_SECONDS,
 } from './oauth.config.js';
-import { providerDisplayName } from './providers.js';
+import { isChatGptDirectoryCallback, providerDisplayName } from './providers.js';
 import { isPoppyRedirectUri } from './redirect-uris.js';
 import { parsePoppyScopes, type Scope } from './scopes.js';
 import {
@@ -272,7 +272,16 @@ export class TokensService {
       if (!input.resource && !input.assertion) throw new TokenError('invalid_request');
       throw new TokenError('invalid_grant', 'unknown_code');
     }
-    if (!row.grant.poppy && !input.resource) throw new TokenError('invalid_request');
+    const client = row.grant.client;
+    const defaultTarget =
+      input.resource === undefined &&
+      !row.grant.poppy &&
+      client &&
+      input.clientId === client.clientId &&
+      row.resource === mcpResource() &&
+      isChatGptDirectoryCallback(client, row.redirectUri);
+    const resource = defaultTarget ? row.resource : input.resource;
+    if (!row.grant.poppy && !resource) throw new TokenError('invalid_request');
     await this.authenticate(row.grant.client, input, row.grant.poppy ? 'poppy' : 'legacy');
     if (row.consumedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
@@ -285,7 +294,7 @@ export class TokensService {
       throw new TokenError('invalid_grant', 'redirect_mismatch');
     if (!verifyPkce(input.codeVerifier, row.codeChallenge))
       throw new TokenError('invalid_grant', 'pkce_failed');
-    if (row.resource !== input.resource) throw new TokenError('invalid_target');
+    if (row.resource !== resource) throw new TokenError('invalid_target');
 
     const consumed = await this.prisma.oAuthCode.updateMany({
       where: { id: row.id, consumedAt: null },

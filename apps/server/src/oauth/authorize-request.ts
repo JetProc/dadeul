@@ -2,7 +2,7 @@ import type { OAuthClient } from '../generated/prisma/client.js';
 import { CimdError } from './cimd-fetcher.js';
 import type { ClientsService } from './clients.service.js';
 import { mcpResource, poppyCompanyOrigin, publicBaseUrl } from './oauth.config.js';
-import { detectProvider } from './providers.js';
+import { detectProvider, isChatGptDirectoryCallback } from './providers.js';
 import { isPoppyRedirectUri, matchesPoppyRedirect } from './redirect-uris.js';
 import { parsePoppyScopes, parseScopes, type Scope } from './scopes.js';
 
@@ -88,12 +88,7 @@ export async function checkAuthorizeRequest(
   )
     return fail('invalid_request');
   const chatGptDefault =
-    query.resource === undefined &&
-    client.kind === 'dcr' &&
-    exactRedirect &&
-    redirectUri === process.env.CHATGPT_DIRECTORY_CALLBACK &&
-    /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]+$/.test(redirectUri) &&
-    detectProvider(client) === 'chatgpt';
+    query.resource === undefined && isChatGptDirectoryCallback(client, redirectUri);
   const resource = chatGptDefault ? mcpResource() : query.resource;
   const resources = resource === undefined ? [] : Array.isArray(resource) ? resource : [resource];
   const standardMcp = resources.length === 1 && resources[0] === mcpResource();

@@ -361,7 +361,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     it('defaults an omitted target only for the configured ChatGPT DCR callback', async () => {
       const callback = 'https://chatgpt.com/connector/oauth/_directoryTest';
       const clientId = await registerAgent(t, [callback], 'ChatGPT');
-      const { challenge } = pkcePair();
+      const { challenge, verifier } = pkcePair();
       const user = await signIn(t);
       const query = new URLSearchParams(
         authorizeQuery(t, clientId, challenge, { redirect_uri: callback }),
@@ -399,6 +399,32 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         await check(impostor, 'invalid_target');
         const approved = await decide(t, user.token, query.toString(), true);
         expect(approved.searchParams.get('code')).toBeTruthy();
+        const exchange = (overrides: Record<string, string | undefined>) =>
+          http()
+            .post('/oauth/token')
+            .type('form')
+            .send({
+              grant_type: 'authorization_code',
+              client_id: clientId,
+              redirect_uri: callback,
+              code: approved.searchParams.get('code'),
+              code_verifier: verifier,
+              ...overrides,
+            });
+        for (const invalid of [
+          { client_id: undefined },
+          { client_id: 'other' },
+          { redirect_uri: TEST_REDIRECT_URI },
+          { code_verifier: 'bad' },
+          { resource: '' },
+          { resource: 'https://other.example/mcp' },
+        ])
+          await exchange(invalid).expect(400);
+        vi.stubEnv('CHATGPT_DIRECTORY_CALLBACK', '');
+        await exchange({}).expect(400);
+        vi.stubEnv('CHATGPT_DIRECTORY_CALLBACK', callback);
+        await exchange({}).expect(200);
+        await exchange({}).expect(400);
       } finally {
         vi.unstubAllEnvs();
       }
