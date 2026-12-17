@@ -98,3 +98,14 @@ export function detectProvider(
     .map(([id]) => id);
   return found.length === 1 ? (found[0] as string) : null;
 }
+
+/** Only the operator-configured callback can omit the MCP resource (013 FR-004a/b). */
+export function isChatGptDirectoryCallback(client: OAuthClient, redirectUri: string): boolean {
+  return (
+    client.kind === 'dcr' &&
+    redirectUri === process.env.CHATGPT_DIRECTORY_CALLBACK &&
+    /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]+$/.test(redirectUri) &&
+    client.redirectUris.includes(redirectUri) &&
+    detectProvider(client) === 'chatgpt'
+  );
+}

@@ -185,4 +185,4 @@ EC2 인스턴스 종료 → EBS 볼륨 삭제 확인 → Elastic IP 해제 → �
 
 OpenAI 포털이 발급한 공개 확인 문자열은 `OPENAI_APPS_CHALLENGE`에 설정한다. 배포 후 `/.well-known/openai-apps-challenge` 응답 본문이 정확히 일치하는지 확인한다.
 
-OpenAI 심사 포털이 표시한 정확한 OAuth 리디렉션 주소는 `CHATGPT_DIRECTORY_CALLBACK`에 설정한다. ChatGPT 동적 등록 인가 요청에서 대상이 생략된 경우에만 다들의 MCP 주소를 사용한다. 미설정 시 기존 대상 검사를 적용한다.
+OpenAI 심사 포털이 표시한 정확한 OAuth 리디렉션 주소는 `CHATGPT_DIRECTORY_CALLBACK`에 설정한다. ChatGPT 동적 등록 인가 요청에서 대상이 생략되면 다들의 MCP 주소를 사용한다. 코드 교환에서도 대상만 생략된 경우 같은 클라이언트 ID, 등록 콜백, 코드에 저장된 MCP 주소와 PKCE를 검증한다. 미설정 시 기존 대상 검사를 적용한다.

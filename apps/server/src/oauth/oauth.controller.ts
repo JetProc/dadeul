@@ -128,6 +128,8 @@ function form(body: unknown): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   if (body && typeof body === 'object')
     for (const [k, v] of Object.entries(body)) {
+      if (k === 'resource' && typeof v !== 'string')
+        throw new HttpException({ error: 'invalid_request' }, 400);
       if (typeof v === 'string') out[k] = v;
       if (Array.isArray(v)) throw new HttpException({ error: 'invalid_request' }, 400);
     }
