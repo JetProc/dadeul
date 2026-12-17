@@ -2,6 +2,7 @@ import { AssistantChoice } from '@dadeul/room-protocol';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { bridge } from '../lib/bridge';
+import { moinHandoffEvent } from './Moin';
 
 function assistantApp(provider: string | undefined) {
   switch (provider) {
@@ -38,6 +39,7 @@ export function MentionHandoff({
   const [copy, setCopy] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
 
   async function copyRequest() {
+    window.dispatchEvent(new Event(moinHandoffEvent));
     setCopy('copying');
     try {
       await navigator.clipboard.writeText(request);
