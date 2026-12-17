@@ -1,4 +1,5 @@
 import type { OAuthClient } from '../generated/prisma/client.js';
+import { CimdError } from './cimd-fetcher.js';
 import type { ClientsService } from './clients.service.js';
 import { mcpResource, publicBaseUrl } from './oauth.config.js';
 import { parseScopes, type Scope } from './scopes.js';
@@ -18,7 +19,14 @@ export interface AuthorizeParams {
  */
 export type AuthorizeCheck =
   | { kind: 'ok'; params: AuthorizeParams }
-  | { kind: 'fatal'; reason: 'invalid_client' | 'invalid_redirect_uri' }
+  | {
+      kind: 'fatal';
+      reason:
+        | 'invalid_metadata'
+        | 'metadata_unavailable'
+        | 'invalid_client'
+        | 'invalid_redirect_uri';
+    }
   | { kind: 'redirect'; url: string };
 
 type Query = Record<string, unknown>;
@@ -33,10 +41,24 @@ export async function checkAuthorizeRequest(
   clients: ClientsService,
 ): Promise<AuthorizeCheck> {
   const clientId = single(query, 'client_id');
-  const client = clientId ? await clients.resolve(clientId) : null;
+  let client: OAuthClient | null;
+  try {
+    client = clientId ? await clients.resolve(clientId) : null;
+  } catch (error) {
+    if (!(error instanceof CimdError)) throw error;
+    return {
+      kind: 'fatal',
+      reason: ['dns', 'network', 'timeout', 'status'].includes(error.reason)
+        ? 'metadata_unavailable'
+        : 'invalid_metadata',
+    };
+  }
   if (!client) {
     if (!clientId) clients.logUnknown(undefined);
-    return { kind: 'fatal', reason: 'invalid_client' };
+    return {
+      kind: 'fatal',
+      reason: clientId?.startsWith('dcr_') ? 'invalid_client' : 'invalid_metadata',
+    };
   }
   const redirectUri = single(query, 'redirect_uri');
   if (!redirectUri || !client.redirectUris.includes(redirectUri))

@@ -35,12 +35,15 @@ export const ClientMetadataDocument = z.object({
   client_id: z.string(),
   client_name: z.string().min(1).max(200),
   redirect_uris: z.array(z.string()).min(1).max(20),
-  token_endpoint_auth_method: z.literal('none').optional(),
+  token_endpoint_auth_method: z.enum(['none', 'private_key_jwt']).optional(),
+  jwks_uri: z.string().optional(),
+  token_endpoint_auth_signing_alg: z.string().optional(),
 });
 export interface ClientMetadata {
   clientId: string;
   name: string;
   redirectUris: string[];
+  jwksUri?: string;
 }
 
 /** IPv4 ranges that are not ordinary public unicast (RFC 6890 special-purpose and friends). */
@@ -121,6 +124,31 @@ export class CimdFetcher {
   }
 
   async fetch(clientId: string): Promise<ClientMetadata> {
+    const json = await this.fetchJson(clientId);
+    const parsed = ClientMetadataDocument.safeParse(json);
+    if (!parsed.success) throw new CimdError('invalid_metadata');
+    if (parsed.data.client_id !== clientId) throw new CimdError('client_id_mismatch');
+    if (!parsed.data.redirect_uris.every(isAllowedRedirectUri))
+      throw new CimdError('invalid_redirect_uri');
+    const { jwks_uri, token_endpoint_auth_method, token_endpoint_auth_signing_alg } = parsed.data;
+    const signed = token_endpoint_auth_method === 'private_key_jwt';
+    if (
+      signed &&
+      (!jwks_uri ||
+        !isCimdClientId(jwks_uri) ||
+        new URL(jwks_uri).origin !== new URL(clientId).origin ||
+        (token_endpoint_auth_signing_alg && token_endpoint_auth_signing_alg !== 'RS256'))
+    )
+      throw new CimdError('invalid_metadata');
+    return {
+      ...(signed && jwks_uri ? { jwksUri: jwks_uri } : {}),
+      clientId,
+      name: parsed.data.client_name,
+      redirectUris: parsed.data.redirect_uris,
+    };
+  }
+
+  async fetchJson(clientId: string): Promise<unknown> {
     if (!isCimdClientId(clientId)) throw new CimdError('not_https_url');
     const url = new URL(clientId);
     const port = url.port ? Number(url.port) : 443;
@@ -129,22 +157,11 @@ export class CimdFetcher {
     const address = await this.resolveChecked(host);
 
     const body = await this.get(url, port, address);
-    let json: unknown;
     try {
-      json = JSON.parse(body);
+      return JSON.parse(body);
     } catch {
       throw new CimdError('not_json');
     }
-    const parsed = ClientMetadataDocument.safeParse(json);
-    if (!parsed.success) throw new CimdError('invalid_metadata');
-    if (parsed.data.client_id !== clientId) throw new CimdError('client_id_mismatch');
-    if (!parsed.data.redirect_uris.every(isAllowedRedirectUri))
-      throw new CimdError('invalid_redirect_uri');
-    return {
-      clientId,
-      name: parsed.data.client_name,
-      redirectUris: parsed.data.redirect_uris,
-    };
   }
 
   private async resolveChecked(host: string): Promise<{ address: string; family: number }> {

@@ -125,12 +125,13 @@ export class ClientsService {
     } catch (error) {
       if (error instanceof CimdError) {
         this.logUnknown(clientId, error.reason);
-        return null;
+        throw error;
       }
       throw error;
     }
     const data = {
       name: metadata.name,
+      jwksUri: metadata.jwksUri ?? null,
       redirectUris: metadata.redirectUris,
       metadataFetchedAt: this.clock.now(),
     };
