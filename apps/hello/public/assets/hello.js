@@ -83,7 +83,10 @@ function renderRoom(section) {
     const who = el('p', 'who');
     const avatar = el('img', 'avatar');
     const assistants = {
-      trip: [['Rhasspy', 'rhasspy.png'], ['OpenClaw', 'openclaw.svg']],
+      trip: [
+        ['Rhasspy', 'rhasspy.png'],
+        ['OpenClaw', 'openclaw.svg'],
+      ],
       family: [['Leon', 'leon.svg']],
       friends: [['OpenClaw', 'openclaw.svg']],
       couple: [['Rhasspy', 'rhasspy.png']],
