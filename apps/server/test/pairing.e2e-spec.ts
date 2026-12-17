@@ -119,8 +119,11 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
   // Each scenario starts in a fresh minute: per-address failure counts and issue limits reset.
   beforeEach(() => clock.advance(61 * 1000));
 
-  const issue = (session: string, provider = 'pickle') =>
-    http().post('/pair/codes').set('Authorization', `Bearer ${session}`).send({ provider });
+  const issue = (session: string, provider = 'pickle', replaceId?: string) =>
+    http()
+      .post('/pair/codes')
+      .set('Authorization', `Bearer ${session}`)
+      .send({ provider, replace_id: replaceId });
   const exchange = (code: unknown, extra: Record<string, unknown> = {}) =>
     http()
       .post('/pair/exchange')
@@ -403,13 +406,35 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
 
     // US4.2: a Claude (MCP + OAuth) connection blocks a pickle code.
     const claudeOwner = await newOwner('다라');
-    await connectAgent(t, claudeOwner.token);
+    const old = await connectAgent(t, claudeOwner.token);
     const refused = await issue(claudeOwner.token).expect(409);
     expect(refused.body).toEqual({
       error: 'other_assistant_connected',
-      message: '이미 Claude가 연결되어 있어요. 먼저 연결을 지운 뒤 다시 시도해 주세요.',
+      message: '이미 Claude가 연결되어 있어요. 현재 연결을 확인하고 다시 시도해 주세요.',
       provider_name: 'Claude',
     });
+
+    const current = await prisma().agentGrant.findUniqueOrThrow({
+      where: { userId: claudeOwner.userId },
+    });
+    const expired = await issue(claudeOwner.token, 'pickle', current.id).expect(201);
+    clock.advance(6 * 60 * 1000);
+    await exchange(expired.body.code).expect(400);
+    await agent(old.access).get('/agent/whoami').expect(200);
+    const confirmed = await issue(claudeOwner.token, 'pickle', current.id).expect(201);
+    await agent(old.access).get('/agent/whoami').expect(200);
+    await exchange(confirmed.body.code).expect(200);
+    await agent(old.access).get('/agent/whoami').expect(401);
+
+    const staleOwner = await newOwner();
+    await connectAgent(t, staleOwner.token);
+    const before = await prisma().agentGrant.findUniqueOrThrow({
+      where: { userId: staleOwner.userId },
+    });
+    const stale = await issue(staleOwner.token, 'pickle', before.id).expect(201);
+    const newer = await connectAgent(t, staleOwner.token);
+    await exchange(stale.body.code).expect(400);
+    await agent(newer.access).get('/agent/whoami').expect(200);
 
     // Another provider connected after the code was made: the exchange is refused, the code used.
     const late = await newOwner();

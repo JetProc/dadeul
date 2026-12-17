@@ -1,4 +1,4 @@
-import { withKoreanParticle } from '@dadeul/room-protocol';
+import { replacementQuestion, withKoreanParticle } from '@dadeul/room-protocol';
 import {
   BadRequestException,
   Body,
@@ -29,7 +29,6 @@ import { detectProvider, providerDisplayName } from './providers.js';
 import { SCOPE_LABELS, SUPPORTED_SCOPES } from './scopes.js';
 import {
   ConnectionConflict,
-  conflictMessages,
   TokenError,
   type TokenResponse,
   TokensService,
@@ -68,6 +67,7 @@ const DecisionInput = z.object({
   /** The authorization request's query string, exactly as the consent page received it. */
   request: z.string().max(8192),
   approve: z.boolean(),
+  replace_id: z.string().min(1).max(128).optional(),
 });
 type DecisionInput = z.infer<typeof DecisionInput>;
 
@@ -85,6 +85,7 @@ export interface ConsentDetails {
   replace_notice: string | null;
   /** Set when this approval would be refused (022 US1.3); the page shows it instead of 허용. */
   blocked: string | null;
+  replace_id?: string;
   scopes: { scope: string; label: string }[];
 }
 
@@ -213,13 +214,13 @@ export class OAuthController {
         masked_email: email ? maskEmail(email) : null,
       },
       replace_notice:
-        current?.provider === provider
-          ? `기존 ${providerName} 연결은 해제되고 새 연결로 바뀝니다`
-          : null,
-      blocked:
         current && current.provider !== provider
-          ? conflictMessages.providerConnected(current.provider)
-          : null,
+          ? replacementQuestion(providerDisplayName(current.provider), providerName)
+          : current
+            ? `기존 ${providerName} 연결은 해제되고 새 연결로 바뀝니다`
+            : null,
+      ...(current && current.provider !== provider ? { replace_id: current.id } : {}),
+      blocked: null,
       scopes: scopes.map((scope) => ({ scope, label: SCOPE_LABELS[scope] })),
     };
   }
@@ -258,6 +259,7 @@ export class OAuthController {
       code = await this.tokens.approve({
         userId: auth.userId,
         clientRowId: params.client.id,
+        replaceId: body.replace_id,
         provider,
         scopes: params.scopes,
         codeChallenge: params.codeChallenge,

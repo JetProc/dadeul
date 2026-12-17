@@ -6,7 +6,7 @@ import {
   type ConnectFailure,
   connectFailureMessage,
   connectSentence,
-  withKoreanParticle,
+  replacementQuestion,
 } from '@dadeul/room-protocol';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -76,6 +76,7 @@ export function AgentConnectionsPage() {
   const options = useConnectOptions();
   const disconnect = useDisconnectAgent();
   const [choice, setChoice] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<{ id: string; provider: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,7 +107,10 @@ export function AgentConnectionsPage() {
     setProblem(null);
     setCopied(false);
     try {
-      const issued = await issueCode(provider);
+      const issued = await issueCode(
+        provider,
+        confirmed?.provider === provider ? confirmed.id : undefined,
+      );
       await navigator.clipboard.writeText(connectSentence(issued.connect_url, issued.code));
       setNow(Date.now());
       setCode(issued);
@@ -188,12 +192,27 @@ export function AgentConnectionsPage() {
     : 0;
 
   let action: ReactNode = null;
-  if (choice !== null && blocked)
+  if (
+    choice !== null &&
+    current &&
+    blocked &&
+    (confirmed?.id !== current.id || confirmed.provider !== choice)
+  )
     action = (
-      <p role="alert" className="text-[14px]">
-        이미 {withKoreanParticle(current.provider_name, '이/가')} 연결되어 있습니다. 해제한 뒤
-        연결하세요
-      </p>
+      <div>
+        <p>{replacementQuestion(current.provider_name, nameOf(choice))}</p>
+        <p>새 AI가 연결되면 지금 연결은 끊겨요.</p>
+        <button type="button" className={secondary} onClick={() => setChoice(null)}>
+          취소
+        </button>
+        <button
+          type="button"
+          className={primary}
+          onClick={() => setConfirmed({ id: current.id, provider: choice })}
+        >
+          바꾸기
+        </button>
+      </div>
     );
   else if (choice === AssistantChoice.Claude)
     action = (
@@ -320,6 +339,7 @@ export function AgentConnectionsPage() {
               aria-pressed={choice === a.id}
               className={choice === a.id ? primary : secondary}
               onClick={() => {
+                setConfirmed(null);
                 setChoice(a.id);
                 setProblem(null);
                 setCopied(false);

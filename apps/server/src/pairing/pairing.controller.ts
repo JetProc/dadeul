@@ -79,6 +79,12 @@ export class PairingController {
       !(PAIRING_PROVIDERS as readonly string[]).includes(provider)
     )
       throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    const replaceId = (body as { replace_id?: unknown }).replace_id;
+    if (
+      replaceId !== undefined &&
+      (typeof replaceId !== 'string' || !replaceId || replaceId.length > 128)
+    )
+      throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
     const wait = this.issueLimiter.take(auth.userId);
     if (wait > 0)
       throw new HttpException(
@@ -90,7 +96,7 @@ export class PairingController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     try {
-      const issued = await this.pairing.issue(auth.userId, provider as PairingProvider);
+      const issued = await this.pairing.issue(auth.userId, provider as PairingProvider, replaceId);
       return { ...issued, provider, provider_name: providerDisplayName(provider) };
     } catch (error) {
       if (error instanceof PairingConflict)

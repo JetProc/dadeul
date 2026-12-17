@@ -658,11 +658,15 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     const prisma = () => t.app.get(PrismaService);
     const grantsOf = (userId: string) => prisma().agentGrant.findMany({ where: { userId } });
     /** Approve on the consent page; returns the response (200 with a code, or a refusal). */
-    const approve = (sessionToken: string, clientId: string) =>
+    const approve = (sessionToken: string, clientId: string, replaceId?: string) =>
       http()
         .post('/oauth/authorize/decision')
         .set('Authorization', `Bearer ${sessionToken}`)
-        .send({ request: authorizeQuery(t, clientId, pkcePair().challenge), approve: true });
+        .send({
+          request: authorizeQuery(t, clientId, pkcePair().challenge),
+          approve: true,
+          replace_id: replaceId,
+        });
     const consent = (sessionToken: string, clientId: string) =>
       http()
         .get(`/oauth/authorize/request?${authorizeQuery(t, clientId, pkcePair().challenge)}`)
@@ -695,16 +699,20 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       const a = await signIn(t, undefined, '가나');
       const claude = await connectAgent(t, a.token);
       const chatgpt = await registerAgent(t, [TEST_REDIRECT_URI], 'ChatGPT 시험');
-      const message = '이미 Claude가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요';
       const details = await consent(a.token, chatgpt).expect(200);
-      expect(details.body).toMatchObject({ provider: 'chatgpt', blocked: message });
-      const res = await approve(a.token, chatgpt).expect(409);
-      expect(res.body).toEqual({ error: 'provider_connected', message });
-      expect(JSON.stringify(res.body)).not.toMatch(/code=|ChatGPT 시험|시험 에이전트/);
-      const grants = await grantsOf(a.userId);
-      expect(grants).toHaveLength(1);
-      expect(grants[0]?.provider).toBe('claude');
+      expect(details.body).toMatchObject({
+        blocked: null,
+        replace_notice: '지금 연결된 Claude를 끊고 ChatGPT로 바꿀까요?',
+      });
+      await approve(a.token, chatgpt).expect(409);
+      await approve(a.token, chatgpt, 'obsolete').expect(409);
       await callMcp(claude.access).expect(200);
+      await approve(a.token, chatgpt, details.body.replace_id).expect(200);
+      await callMcp(claude.access).expect(401);
+      await tokenRequest({ grant_type: 'refresh_token', refresh_token: claude.refresh }).expect(
+        400,
+      );
+      expect((await grantsOf(a.userId)).map((g) => g.provider)).toEqual(['chatgpt']);
     });
 
     it('US1.5 Claude on the web, Duet and Claude Code are all claude and replace each other', async () => {

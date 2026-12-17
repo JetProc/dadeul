@@ -54,7 +54,7 @@ export function ConnectAgentPage() {
     setBusy(true);
     setFailure(null);
     try {
-      navigation.go(await decideConsent(search, approve));
+      navigation.go(await decideConsent(search, approve, approve ? data.replace_id : undefined));
     } catch (error) {
       setFailure(refusalMessage(error) ?? '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setBusy(false);
@@ -129,7 +129,7 @@ export function ConnectAgentPage() {
             disabled={busy || data.blocked !== null}
             onClick={() => answer(true)}
           >
-            허용
+            {data.replace_id ? '바꾸기' : '허용'}
           </button>
         </div>
       </div>
