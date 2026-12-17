@@ -17,22 +17,28 @@ export function AccountSettingsPage() {
   });
   return (
     <div className="settings-shell">
-      <main className="mx-auto flex w-full max-w-sm flex-col gap-4 p-6">
-        <Link to="/">채팅으로 돌아가기</Link>
-        <h1 className="text-[22px] font-bold">로그인 계정 연결</h1>
+      <main className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),16px)] pb-6">
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-ink"
+          to="/"
+        >
+          채팅으로 돌아가기
+        </Link>
+        <h1 className="text-2xl font-bold">로그인 계정 연결</h1>
         {params.get('social') === 'linked' ? <p role="status">계정을 연결했어요.</p> : null}
         {params.get('social') === 'failed' || isError ? (
           <p role="alert">계정을 연결하지 못했어요.</p>
         ) : null}
         {options ? <SocialButtons providers={options.providers} purpose="link" /> : null}
-        <section>
-          <h2>계정 탈퇴</h2>
-          <p>
+        <section className="mt-4 space-y-2">
+          <h2 className="font-semibold">계정 탈퇴</h2>
+          <p className="text-sm leading-relaxed text-sub">
             계정과 비서 연결은 즉시 삭제됩니다. 방에 남긴 메시지는 익명으로 보존되며 계정을 복구할
             수 없습니다.
           </p>
           <button
             type="button"
+            className="min-h-11 w-full rounded-xl border border-line font-semibold text-red-700 disabled:opacity-50"
             disabled={withdrawal.isPending}
             onClick={() => {
               if (window.confirm('계정을 영구 삭제하고 탈퇴하시겠어요?')) withdrawal.mutate();

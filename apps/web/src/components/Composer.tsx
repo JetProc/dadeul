@@ -128,7 +128,7 @@ export function Composer({
           close={close}
         />
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex items-end gap-1">
         {onAdd && (
           <button
             type="button"
@@ -145,7 +145,7 @@ export function Composer({
           ref={trigger}
           aria-label="멘션"
           aria-haspopup="dialog"
-          className="min-h-11 min-w-9 text-xl font-semibold text-brand"
+          className="min-h-11 min-w-11 rounded-full text-xl font-semibold text-brand"
           disabled={sending}
           onClick={() => open(true)}
         >
@@ -169,7 +169,7 @@ export function Composer({
               <button
                 type="button"
                 disabled={sending}
-                className="max-w-full break-all rounded-xl bg-surface px-2 py-1 text-sm text-brand"
+                className="min-h-11 max-w-full break-all rounded-2xl bg-brand-soft px-3 py-1 text-sm text-brand"
                 aria-label={`${(chip.kind === 'person' ? '사람 ' : 'AI ') + chip.label} 멘션 삭제`}
                 onClick={() => remove(index)}
               >
@@ -221,7 +221,7 @@ export function Composer({
           aria-label={sending ? '보내는 중' : '보내기'}
           type="submit"
           disabled={disabled || sending || !composed}
-          className="min-h-11 shrink-0 rounded-full bg-brand px-3.5 font-semibold text-on-brand disabled:bg-fill disabled:text-sub"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand font-semibold text-on-brand disabled:bg-fill disabled:text-sub"
         >
           <svg
             aria-hidden="true"

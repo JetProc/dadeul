@@ -11,6 +11,11 @@
 }
 .app-tabs a[aria-current="page"] {
   @apply text-brand-ink;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.app-tabs a[aria-current="page"] svg {
+  stroke-width: 2.8;
 }
 .settings-shell {
   @apply mx-auto flex h-full max-w-[640px] flex-col bg-bg;
@@ -18,14 +23,11 @@
 .settings-shell main {
   @apply min-h-0 flex-1 overflow-y-auto;
 }
-.settings-shell section {
-  @apply rounded-2xl border border-line bg-surface p-4;
+.settings-shell section,
+.plan-card {
+  @apply min-w-0 rounded-2xl border border-line bg-surface p-4;
+  overflow-wrap: anywhere;
 }
-
-.app-tabs a[aria-current="page"] svg {
-  stroke-width: 2.8;
-}
-.app-tabs a[aria-current="page"] {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.settings-shell main > * {
+  flex-shrink: 0;
 }

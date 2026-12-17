@@ -37,11 +37,11 @@ export function RoomPrivacySettingsPage() {
     onError: () => client.invalidateQueries({ queryKey }),
   });
   return (
-    <main className="mx-auto h-full max-w-lg space-y-5 overflow-auto bg-surface p-5">
-      <Link className="inline-block py-2 text-brand-ink" to={room}>
+    <main className="mx-auto h-full max-w-lg space-y-5 overflow-auto bg-surface px-5 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),20px)] accent-brand">
+      <Link className="inline-flex min-h-11 items-center text-brand-ink" to={room}>
         ← 대화로 돌아가기
       </Link>
-      <h1 className="text-xl font-semibold">이 방의 공개 설정</h1>
+      <h1 className="text-2xl font-bold">이 방의 공개 설정</h1>
       {query.data ? (
         <PrivacyForm
           key={room + query.dataUpdatedAt}
@@ -89,7 +89,7 @@ function PrivacyForm({
         <fieldset disabled={pending} className="space-y-4">
           <legend className="mb-3 font-semibold">내 AI가 이 방에 공개할 정보</legend>
           {fields.map(([key, label, options]) => (
-            <fieldset key={key} className="border-b border-line">
+            <fieldset key={key} className="min-w-0 border-b border-line pb-2">
               <legend className="font-semibold">{label}</legend>
               {Object.entries(options).map(([value, text]) => (
                 <label key={value} className={control}>

@@ -16,7 +16,9 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
     <article aria-label={`${sender.name}의 메시지`} className="flex items-start gap-2">
       <Avatar name={sender.name} tone={sender.tone} decorative />
       <div className="min-w-0">
-        <div className="mb-[3px] text-xs text-sub">{sender.name}</div>
+        <div className="mb-1 text-[13px] font-semibold text-sub [overflow-wrap:anywhere]">
+          {sender.name}
+        </div>
         <div className="flex items-end gap-1.5">
           <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] bg-surface`}>
             <MessageText text={message.text} />
@@ -44,7 +46,7 @@ function Evidence({ owner, message }: { owner: Member; message: TextMessage | Ag
   if (message.answeredBy === 'proxy')
     return (
       <details className="mt-1 text-xs text-fact">
-        <summary className="cursor-pointer">
+        <summary className="min-h-11 cursor-pointer py-3 [overflow-wrap:anywhere]">
           {withKoreanParticle(owner.name, '이/가')} 허용한 정보로 답했어요 ⓘ
         </summary>
         위임 카드에서 허용한 정보만 사용
@@ -67,9 +69,13 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
     >
       <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <div className="mb-1 text-xs font-semibold text-sub">{speaker}</div>
+        <div className="mb-1 text-[13px] font-semibold text-sub [overflow-wrap:anywhere]">
+          {speaker}
+        </div>
         <div className="flex items-end gap-1.5">
-          <div className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-fill`}>
+          <div
+            className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}
+          >
             <p>
               <MessageText text={message.text} />
             </p>
@@ -120,9 +126,11 @@ export function AiTextRow({
     >
       <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <div className="mb-1 text-xs font-semibold text-sub">{speaker}</div>
+        <div className="mb-1 text-[13px] font-semibold text-sub [overflow-wrap:anywhere]">
+          {speaker}
+        </div>
         <div className="flex items-end gap-1.5">
-          <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-fill`}>
+          <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
             <MessageText text={message.text} />
           </p>
           <MessageTime sentAt={message.sentAt} />

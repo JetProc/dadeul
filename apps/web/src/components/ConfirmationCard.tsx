@@ -4,8 +4,8 @@ import type { ConfirmationMessage } from '../api';
 export function ConfirmationCard({ message }: { message: ConfirmationMessage }) {
   const titleId = `${message.id}-title`;
   return (
-    <section aria-labelledby={titleId} className="rounded-[14px] border border-line bg-surface p-3">
-      <h2 id={titleId} className="text-[11px] font-normal text-sub">
+    <section aria-labelledby={titleId} className="plan-card">
+      <h2 id={titleId} className="text-xs font-normal text-sub">
         약속이 확정됐어요
       </h2>
       <p className="mt-0.5 mb-2 text-[17px] font-bold">
@@ -18,8 +18,8 @@ export function ConfirmationCard({ message }: { message: ConfirmationMessage }) 
         <dl className="flex border-t border-line pt-[9px]">
           {message.stats.map((stat) => (
             <div key={stat.label} className="flex flex-1 flex-col-reverse text-center">
-              <dt className="text-[10.5px] text-sub">{stat.label}</dt>
-              <dd className="text-base font-bold">{stat.value}</dd>
+              <dt className="text-xs text-sub">{stat.label}</dt>
+              <dd className="text-base font-bold tabular-nums">{stat.value}</dd>
             </div>
           ))}
         </dl>

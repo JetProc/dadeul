@@ -40,7 +40,7 @@ const FALLBACK_ASSISTANTS = [
 ];
 
 const button =
-  'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-[14px] font-semibold focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
+  'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-[14px] font-semibold focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
 const primary = `${button} bg-brand-ink text-white`;
 const secondary = `${button} border border-line text-brand-ink`;
 
@@ -150,13 +150,13 @@ export function AgentConnectionsPage() {
       <section aria-label="지금 연결된 AI 비서" className="px-4 pt-4">
         <ul className="flex flex-col gap-3">
           {data.map((c) => (
-            <li key={c.id} className="rounded-lg border border-line bg-surface p-4">
+            <li key={c.id} className="min-w-0 [overflow-wrap:anywhere]">
               <ProfileEditor connection={c} refresh={refetch} />
               <h2 className="text-xs text-sub">
                 {connectionTitle(c)}
                 {c.provider_verified ? '와 연동됨' : ''}
               </h2>
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-[13px]">
+              <dl className="mt-1 grid grid-cols-[auto_1fr] tabular-nums gap-x-3 text-[13px]">
                 <dt className="text-sub">연결</dt>
                 <dd>{timeFormat.format(new Date(c.created_at))}</dd>
                 <dt className="text-sub">마지막 사용</dt>
@@ -171,7 +171,9 @@ export function AgentConnectionsPage() {
               </ul>
               {c.transport === 'pairing_code' ? (
                 <details className="mt-2 text-[13px]">
-                  <summary className="cursor-pointer text-brand-ink">자세히 보기</summary>
+                  <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
+                    자세히 보기
+                  </summary>
                   <p className="mt-1 text-sub">다들이 비서 종류를 직접 확인하지는 못해요.</p>
                   <p className="mt-1 text-sub">{CONNECT_MEMORY_WARNING}</p>
                 </details>
@@ -284,7 +286,9 @@ export function AgentConnectionsPage() {
         )}
         {choice === AssistantChoice.ChatGPT ? (
           <details className="text-[13px]">
-            <summary className="cursor-pointer text-brand-ink">직접 추가하는 방법 보기</summary>
+            <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
+              직접 추가하는 방법 보기
+            </summary>
             <ol className="mt-1 list-decimal pl-5 text-sub">
               <li>아래 ‘다들 주소 복사’를 누르세요.</li>
               <li>ChatGPT 설정에서 ‘앱’ 메뉴를 여세요.</li>
@@ -301,7 +305,7 @@ export function AgentConnectionsPage() {
           </details>
         ) : null}
         <details className="text-[13px]">
-          <summary className="cursor-pointer text-brand-ink">잘 안 되면</summary>
+          <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">잘 안 되면</summary>
           <ul className="mt-1 list-disc pl-5 text-sub">
             <li>{connectFailureMessage('unsupported_assistant')}</li>
             <li>{connectFailureMessage('connection_stale')}</li>
@@ -312,15 +316,15 @@ export function AgentConnectionsPage() {
 
   return (
     <div className="settings-shell">
-      <main className="flex h-full flex-col overflow-y-auto">
-        <header className="flex items-center gap-2 border-b border-line bg-surface px-4 py-3">
+      <main className="flex flex-col gap-4 px-4 pb-6">
+        <header className="-mx-4 flex items-center gap-4 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),8px)] pb-2">
           <Link
             to="/"
             className="inline-flex min-h-11 items-center text-[13px] font-semibold text-brand-ink"
           >
             채팅 목록
           </Link>
-          <h1 className="text-[17px] font-bold">내 AI 연결</h1>
+          <h1 className="text-lg font-bold">내 AI 연결</h1>
         </header>
         {disconnect.isError ? (
           <p role="alert" className="px-4 pt-3 text-[13px] text-brand-ink">

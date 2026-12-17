@@ -78,7 +78,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
         onChange={(e) => setValue(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3"
+        className="min-h-11 min-w-0 flex-1 text-base rounded-xl border border-line bg-bg px-3"
       />
       <button
         type="submit"

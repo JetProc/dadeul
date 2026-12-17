@@ -10,7 +10,10 @@ export function MessageTime({ sentAt }: { sentAt: string }) {
   const at = new Date(sentAt);
   if (!Number.isFinite(at.getTime())) return null;
   return (
-    <time dateTime={sentAt} className="mb-0.5 flex-none whitespace-nowrap text-[11px] text-sub">
+    <time
+      dateTime={sentAt}
+      className="mb-0.5 flex-none whitespace-nowrap text-xs tabular-nums text-sub"
+    >
       {clock.format(at)}
     </time>
   );
