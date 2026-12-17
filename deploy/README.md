@@ -83,18 +83,16 @@ nano .env
 - `POSTGRES_PASSWORD`: 위에서 만든 값. **첫 기동 뒤에 바꾸면** 볼륨 안 DB 비밀번호는 그대로라 접속이
   실패한다. 바꾸려면 `ALTER USER dadeul PASSWORD '...'`도 함께 실행한다.
 
-### 이메일 발송 (로그인 코드)
+### 공개 로그인과 계정 이전
 
-스테이징은 `DEV_AUTH`를 끈다(compose에서 `DEV_AUTH=0`, `NODE_ENV=production`이라 서버도 무시한다).
-그래서 **SMTP를 설정하지 않으면 로그인 코드가 나가지 않아 아무도 로그인할 수 없다.**
+카카오 개발자 콘솔에서 `KAKAO_CLIENT_ID`(REST API 키)와 `KAKAO_CLIENT_SECRET`를 설정하고, Google 웹 OAuth 클라이언트의 `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET`를 설정한다. 각 콘솔에는 `PUBLIC_ORIGIN`에 아래 경로를 더한 전체 콜백 URL을 등록한다.
 
-- `SMTP_URL`: `smtps://사용자:비밀번호@호스트:465` 형식 (nodemailer URL). 사용자 이름의 `@`는 `%40`으로 쓴다.
-- `MAIL_FROM`: 보내는 사람, 예: `"dadeul staging <you@gmail.com>"`
+- 카카오 `/api/auth/kakao/callback`
+- Google `/api/auth/google/callback`
 
-가장 쉬운 방법은 Gmail 앱 비밀번호다: Google 계정 2단계 인증 → 앱 비밀번호 생성 →
-`SMTP_URL=smtps://you%40gmail.com:앱비밀번호16자@smtp.gmail.com:465`.
-(AWS SES를 쓰려면 도메인 검증과 샌드박스 해제가 필요해 스테이징에는 권하지 않는다.)
-AWS는 EC2의 25번 포트 외부 발송을 막으므로 465(또는 587, `smtp://`)를 쓴다.
+웹과 네이티브의 시스템 브라우저 모두 이 콜백을 사용한다. 애플리케이션과 프록시에서 콜백 쿼리와 인증 응답 헤더를 기록하지 않는다. 로컬 단일 기기에서 등록 가능한 콜백을 쓰려면 `PUBLIC_BASE_URL`의 루프백 주소가 `/api`를 제거해 서버에 전달하도록 프록시를 구성한다.
+
+기존 이메일 계정 이전을 열려면 `EMAIL_MIGRATION_START_AT`과 `PUBLIC_LAUNCH_AT`에 타임존을 포함한 ISO 8601 시각을 설정한다. 두 값이 있을 때 시작 시각부터 30일 또는 공개 시각 중 먼저 도래하는 시각까지 이전을 허용한다. `SMTP_URL`과 `MAIL_FROM`은 이전 코드 발송에 사용한다.
 
 ## 4. 기동과 점검
 
@@ -107,7 +105,7 @@ docker compose logs -f server       # 마이그레이션과 "Nest application su
 ```
 
 `check.sh`가 보는 것: 인증서 유효성, HTTP→HTTPS 리디렉션, HSTS, `/`와 SPA 딥링크, `/api/health`,
-인증 가드(401), dev outbox 꺼짐(404), socket.io 핸드셰이크, WebSocket 업그레이드(101),
+인증 가드(401), 공개 로그인 설정(200), socket.io 핸드셰이크, WebSocket 업그레이드(101),
 `/.well-known/oauth-protected-resource`·`oauth-authorization-server`.
 OAuth 메타데이터는 013이 들어오기 전까지 경고만 낸다(서버까지 도달하는지는 확인한다).
 013 배포 뒤에는 `REQUIRE_OAUTH=1 ./check.sh ...`로 실패 처리한다.

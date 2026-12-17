@@ -19,8 +19,12 @@ export function readCookie(header: string | undefined, name: string): string | u
 
 /** `Set-Cookie` value for the session cookie. `maxAgeSeconds: 0` clears it. */
 export function sessionCookie(value: string, maxAgeSeconds: number): string {
+  return authCookie(SESSION_COOKIE, value, maxAgeSeconds);
+}
+
+export function authCookie(name: string, value: string, maxAgeSeconds: number): string {
   const attrs = [
-    `${SESSION_COOKIE}=${encodeURIComponent(value)}`,
+    `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     `Max-Age=${maxAgeSeconds}`,
     'HttpOnly',

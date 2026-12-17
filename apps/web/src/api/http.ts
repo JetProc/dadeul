@@ -32,9 +32,9 @@ export async function getSessionToken(): Promise<string | null> {
 }
 
 export async function setSessionToken(token: string | null): Promise<void> {
-  cachedToken = token;
   if (bridge.isNative)
     await bridge.call('secureStorage.set', { key: SESSION_TOKEN_KEY, value: token });
+  cachedToken = token;
 }
 
 /**

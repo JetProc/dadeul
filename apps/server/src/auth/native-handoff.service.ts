@@ -45,7 +45,7 @@ export class NativeHandoffService {
       throw new UnauthorizedException('Invalid or expired handoff code');
     }
     const consumed = await this.prisma.nativeHandoff.updateMany({
-      where: { id: handoff.id, consumedAt: null },
+      where: { id: handoff.id, consumedAt: null, expiresAt: { gt: new Date() } },
       data: { consumedAt: new Date() },
     });
     if (consumed.count !== 1) throw new UnauthorizedException('Invalid or expired handoff code');

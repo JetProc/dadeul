@@ -27,9 +27,15 @@ describe('connect agent consent (spec 013 US1.3)', () => {
   afterEach(() => go.mockRestore());
 
   it('sends signed-out visitors to sign-in and back here afterwards', async () => {
-    mockApi({ 'GET /auth/me': () => ({ status: 401 }) });
+    mockApi({
+      'GET /auth/me': () => ({ status: 401 }),
+      'GET /auth/public-options': () => ({
+        status: 200,
+        body: { providers: ['kakao', 'google'], migration: false },
+      }),
+    });
     const router = renderAt(`/connect-agent?${query}`);
-    await screen.findByLabelText('이메일로 로그인하거나 가입해요');
+    await screen.findByRole('button', { name: '카카오로 계속하기' });
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(new URLSearchParams(router.state.location.search).get('next')).toBe(
       `/connect-agent?${query}`,

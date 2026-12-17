@@ -18,9 +18,12 @@ pnpm --filter @dadeul/mobile dev
 | App lifecycle events         | React Native `AppState`                     |
 | Deep links                   | React Native `Linking` (scheme `dadeul://`) |
 | Push token and notifications | TODO stub                                   |
-| OAuth in the system browser  | TODO stub                                   |
-| Secure storage               | TODO stub                                   |
+| OAuth in the system browser  | Expo WebBrowser                             |
+| Secure storage               | Expo SecureStore                            |
 | Haptics                      | no-op stub                                  |
+
+For Kakao and Google sign-in, use a native development or release build with the configured
+`dadeul://` scheme and an HTTPS `EXPO_PUBLIC_WEB_URL`. Expo Go cannot register this app scheme.
 
 The WebView only loads pages from the configured web origin, and the bridge ignores messages
 from any other origin.

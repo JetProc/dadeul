@@ -1,11 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-
-/**
- * Sign-in providers ("email" today, OAuth providers such as Kakao later) all end here: they prove
- * that the caller owns `subject` at `provider`, and this finds or creates the matching user.
- */
-export type IdentityProvider = 'email';
+import type { SocialProvider } from './social-providers.js';
 
 @Injectable()
 export class IdentityService {
@@ -13,7 +9,7 @@ export class IdentityService {
 
   /** Find the user linked to this identity, creating the user on first sign-in. */
   async findOrCreateUser(
-    provider: IdentityProvider,
+    provider: SocialProvider,
     subject: string,
   ): Promise<{ userId: string; created: boolean }> {
     const existing = await this.prisma.authIdentity.findUnique({
@@ -33,5 +29,19 @@ export class IdentityService {
       if (raced) return { userId: raced.userId, created: false };
       throw error;
     }
+  }
+
+  /** Claim an unowned identity without ever changing an existing owner. */
+  async link(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    provider: SocialProvider,
+    subject: string,
+  ): Promise<string> {
+    await tx.authIdentity.createMany({ data: { userId, provider, subject }, skipDuplicates: true });
+    const identity = await tx.authIdentity.findUniqueOrThrow({
+      where: { provider_subject: { provider, subject } },
+    });
+    return identity.userId;
   }
 }

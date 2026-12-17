@@ -4,6 +4,10 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
+	# Authorization codes and state appear in callback URLs.
+	@social_callbacks path /api/auth/kakao/callback /api/auth/google/callback
+	log_skip @social_callbacks
+
 	# REST API and socket.io (served under /api/socket.io by the web build).
 	handle_path /api/* {
 		reverse_proxy server:3000

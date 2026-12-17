@@ -76,6 +76,10 @@ pnpm --filter @dadeul/server db:deploy   # 마이그레이션 적용
 pnpm --filter @dadeul/server dev         # http://localhost:3000/health
 ```
 
+카카오 또는 Google로 로그인합니다. 환경 변수와 콜백 등록 방법은
+[인증 설정](deploy/README.md#공개-로그인과-계정-이전)을 참고하세요.
+마이그레이션을 적용한 테스트 DB를 `DATABASE_URL`로 지정한 뒤 `pnpm --filter @dadeul/server test`를 실행하세요.
+
 네이티브 셸 실행 방법은 [apps/mobile/README.md](apps/mobile/README.md)를 참고하세요.
 
 ## 기여하기

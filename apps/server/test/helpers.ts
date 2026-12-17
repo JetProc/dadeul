@@ -11,9 +11,11 @@ import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
+import { SessionService } from '../src/auth/session.service.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { configureHttp } from '../src/http-setup.js';
 import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
 
 /**
@@ -195,28 +197,24 @@ export function uniqueEmail(label = 'user'): string {
   return `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
 }
 
-/** Sign in through the email code flow and return a bearer token. */
+/** Seed a legacy identity and session for tests outside the sign-in flow. */
 export async function signIn(
   t: TestApp,
   email = uniqueEmail(),
   displayName?: string,
 ): Promise<{ token: string; userId: string; email: string }> {
-  const http = request(t.app.getHttpServer());
-  await http.post('/auth/email/start').send({ email }).expect(204);
-  const code = t.outbox.latestCode(email);
-  const res = await http
-    .post('/auth/email/verify')
-    .send({ email, code, delivery: 'token' })
-    .expect(200);
-  const token: string = res.body.token;
+  const prisma = t.app.get(PrismaService);
+  const providerSubject = { provider: 'email', subject: email };
+  const identity = await prisma.authIdentity.upsert({
+    where: { provider_subject: providerSubject },
+    create: { ...providerSubject, user: { create: { displayName: displayName ?? null } } },
+    update: {},
+  });
   if (displayName) {
-    await http
-      .patch('/auth/me')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ displayName })
-      .expect(200);
+    await prisma.user.update({ where: { id: identity.userId }, data: { displayName } });
   }
-  return { token, userId: res.body.user.id, email };
+  const { token } = await t.app.get(SessionService).create(identity.userId);
+  return { token, userId: identity.userId, email };
 }
 
 /** Connect a socket.io client with a bearer token; resolves once connected. */
