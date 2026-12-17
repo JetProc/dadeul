@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { type SocialProvider, startSocial } from '../api/auth';
 
 export const authButton =
-  'min-h-11 w-full rounded-xl bg-brand px-3 py-2.5 text-[15px] font-semibold text-white disabled:opacity-50';
+  'min-h-11 w-full rounded-xl bg-brand px-4 py-2 text-base font-semibold text-on-brand disabled:opacity-50';
 
 export function SocialButtons({
   providers,
@@ -37,7 +37,9 @@ export function SocialButtons({
         </button>
       ))}
       {!providers.length || action.isError ? (
-        <p role="alert">지금은 로그인 서비스를 이용할 수 없어요. 잠시 후 다시 시도해 주세요.</p>
+        <p role="alert" className="text-sm text-brand-ink">
+          지금은 로그인 서비스를 이용할 수 없어요. 잠시 후 다시 시도해 주세요.
+        </p>
       ) : null}
     </div>
   );

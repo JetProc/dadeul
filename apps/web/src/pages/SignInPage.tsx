@@ -4,10 +4,12 @@ import { Link, Navigate, useSearchParams } from 'react-router';
 import { meQueryKey, useMe, usePublicAuthOptions, useUpdateDisplayName } from '../api/auth';
 import { ApiError, apiFetch } from '../api/http';
 import { signInWithSystemBrowser } from '../api/native-handoff';
+import { Notice } from '../components/Notice';
 import { bridge } from '../lib/bridge';
 import { authButton, SocialButtons } from './SocialButtons';
 
-const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-[15px]';
+const field =
+  'mt-2 block min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base';
 
 function safeNext(next: string | null): string {
   if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '/';
@@ -32,13 +34,18 @@ export function SignInPage() {
     onSuccess: (user) => queryClient.setQueryData(meQueryKey, user),
   });
 
-  if (isPending) return null;
+  if (isPending)
+    return (
+      <div className="h-full">
+        <Notice loading title="로그인 상태를 확인하는 중이에요" />
+      </div>
+    );
   if (me?.displayName && !handoff) return <Navigate to={next} replace />;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center px-6">
-      <div className="w-full max-w-sm">
-        <h1 className="mb-6 text-[22px] font-bold">다들</h1>
+    <div className="flex h-full flex-col justify-end px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),64px)]">
+      <div className="mx-auto w-full max-w-sm">
+        <h1 className="mb-6 text-title font-semibold">다들</h1>
         {me && !handoff ? (
           <NameStep />
         ) : reviewer ? (
@@ -64,7 +71,7 @@ export function SignInPage() {
           <>
             {options.data?.migration && !bridge.isNative ? (
               <Link
-                className="mt-4 block text-sm text-sub"
+                className="mt-4 inline-flex min-h-11 items-center text-sm text-sub"
                 to={{ pathname: '/account-migration', search: `?${params.toString()}` }}
               >
                 이미 이메일로 가입했다면 먼저 이메일로 로그인해 연결하세요
@@ -76,7 +83,7 @@ export function SignInPage() {
               </p>
             ) : null}
             {params.get('social') === 'failed' || native.isError || options.isError ? (
-              <p role="alert" className="mt-4 text-sm">
+              <p role="alert" className="mt-4 text-sm text-brand-ink">
                 로그인을 완료하지 못했어요. 다시 시도해 주세요.
               </p>
             ) : null}
@@ -111,11 +118,11 @@ function ReviewStep() {
   }
   return (
     <form className="flex flex-col gap-3" onSubmit={submit}>
-      <label>
+      <label className="block text-sm text-sub">
         심사 계정 아이디
         <input className={field} name="id" autoComplete="username" required />
       </label>
-      <label>
+      <label className="block text-sm text-sub">
         비밀번호
         <input
           className={field}
@@ -128,7 +135,11 @@ function ReviewStep() {
       <button type="submit" className={authButton} disabled={pending}>
         심사 계정 로그인
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-brand-ink">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
@@ -140,9 +151,15 @@ function NameStep() {
     e.preventDefault();
     update.mutate(name.trim());
   };
+  const error =
+    update.error instanceof ApiError && update.error.status === 400
+      ? '이름을 다시 확인해 주세요.'
+      : update.isError
+        ? '이름을 저장하지 못했어요.'
+        : null;
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3">
-      <label htmlFor="displayName" className="text-[13px] text-sub">
+      <label htmlFor="displayName" className="text-sm text-sub">
         친구들에게 보일 이름을 정해 주세요
       </label>
       <input
@@ -156,13 +173,11 @@ function NameStep() {
       <button type="submit" disabled={update.isPending} className={authButton}>
         시작하기
       </button>
-      <p role="alert" className="text-[13px] text-brand-ink">
-        {update.error instanceof ApiError && update.error.status === 400
-          ? '이름을 다시 확인해 주세요.'
-          : update.isError
-            ? '이름을 저장하지 못했어요.'
-            : null}
-      </p>
+      {error ? (
+        <p role="alert" className="text-sm text-brand-ink">
+          {error}
+        </p>
+      ) : null}
     </form>
   );
 }

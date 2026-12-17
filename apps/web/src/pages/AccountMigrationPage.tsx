@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { startEmailMigration, usePublicAuthOptions, verifyEmailMigration } from '../api/auth';
 import { ApiError } from '../api/http';
+import { Notice } from '../components/Notice';
 import { authButton, SocialButtons } from './SocialButtons';
 
 export function AccountMigrationPage() {
@@ -12,7 +13,8 @@ export function AccountMigrationPage() {
   const start = useMutation({ mutationFn: startEmailMigration });
   const verify = useMutation({ mutationFn: () => verifyEmailMigration(email.trim(), code.trim()) });
   const { data: options, isPending } = usePublicAuthOptions();
-  const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-[15px]';
+  const field =
+    'mt-2 block min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base';
   const error = verify.error ?? start.error;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -21,13 +23,15 @@ export function AccountMigrationPage() {
   };
 
   return (
-    <main className="mx-auto flex h-full w-full max-w-sm flex-col justify-center gap-4 px-6">
-      <h1 className="text-[22px] font-bold">기존 이메일 계정 이전</h1>
-      {isPending ? null : !options?.migration ? (
-        <p>지금은 이메일 계정 이전을 이용할 수 없어요.</p>
+    <main className="mx-auto flex h-full w-full max-w-sm flex-col justify-center gap-4 overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)]">
+      <h1 className="text-title font-semibold">기존 이메일 계정 이전</h1>
+      {isPending ? (
+        <Notice compact loading title="계정 이전 정보를 불러오는 중이에요" />
+      ) : !options?.migration ? (
+        <p className="text-sm text-sub">지금은 이메일 계정 이전을 이용할 수 없어요.</p>
       ) : verify.isSuccess ? (
         <>
-          <p>기존 방과 대화를 계속 사용하려면 로그인할 계정을 연결해 주세요.</p>
+          <p className="text-sm">기존 방과 대화를 계속 사용하려면 로그인할 계정을 연결해 주세요.</p>
           <SocialButtons
             providers={options.providers}
             purpose="migrate"
@@ -39,7 +43,7 @@ export function AccountMigrationPage() {
         <form className="flex flex-col gap-3" onSubmit={submit}>
           {start.isSuccess ? (
             <>
-              <label htmlFor="migration-code">
+              <label htmlFor="migration-code" className="text-sm text-sub">
                 등록된 이메일이라면 코드를 보냈어요. 받은 6자리 코드를 입력해 주세요.
               </label>
               <input
@@ -56,7 +60,9 @@ export function AccountMigrationPage() {
             </>
           ) : (
             <>
-              <label htmlFor="migration-email">기존 다들 계정에 사용한 이메일</label>
+              <label htmlFor="migration-email" className="text-sm text-sub">
+                기존 다들 계정에 사용한 이메일
+              </label>
               <input
                 className={field}
                 id="migration-email"
@@ -78,7 +84,7 @@ export function AccountMigrationPage() {
           {start.isSuccess ? (
             <button
               type="button"
-              className="text-sm text-sub"
+              className="min-h-11 text-sm text-sub"
               onClick={() => {
                 setCode('');
                 start.reset();
@@ -89,7 +95,7 @@ export function AccountMigrationPage() {
             </button>
           ) : null}
           {error ? (
-            <p role="alert">
+            <p role="alert" className="text-sm text-brand-ink">
               {error instanceof ApiError && error.status === 401
                 ? '코드가 맞지 않거나 만료됐어요.'
                 : '요청을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.'}
@@ -97,7 +103,10 @@ export function AccountMigrationPage() {
           ) : null}
         </form>
       )}
-      <Link to={{ pathname: '/sign-in', search: `?${params.toString()}` }}>
+      <Link
+        to={{ pathname: '/sign-in', search: `?${params.toString()}` }}
+        className="inline-flex min-h-11 items-center text-sm text-sub"
+      >
         로그인으로 돌아가기
       </Link>
     </main>

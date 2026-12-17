@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useRooms } from '../api';
 import { AppTabs } from '../components/AppTabs';
 import { ConnectionBanner } from '../components/ConnectionBanner';
+import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
 
@@ -20,7 +21,7 @@ export function ChatListPage() {
   const [entry, setEntry] = useState<RoomEntryMode | null>(null);
 
   let content: ReactNode;
-  if (isPending) content = <Notice title="채팅방을 불러오는 중이에요" />;
+  if (isPending) content = <Notice loading title="채팅방을 불러오는 중이에요" />;
   else if (!rooms) {
     content = (
       <Notice
@@ -33,8 +34,11 @@ export function ChatListPage() {
   } else if (rooms.length === 0) {
     content = (
       <Notice
+        visual={<Moin />}
         title="아직 채팅방이 없어요"
         body="친구들과 방을 만들고 각자의 AI 비서를 데려오세요."
+        action={{ label: '첫 채팅방 만들기', onClick: () => setEntry('create') }}
+        secondaryAction={{ label: '초대 코드로 참여', onClick: () => setEntry('join') }}
       />
     );
   } else {
@@ -44,25 +48,25 @@ export function ChatListPage() {
           <li key={room.id} className="bg-surface">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
-              className="flex items-center gap-3 px-4 py-3.5 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
+              className="flex items-center gap-4 px-4 py-4 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden
-                className="flex size-12 flex-none items-center justify-center rounded-2xl bg-brand-soft text-[15px] font-semibold text-brand-ink-soft"
+                className="flex size-12 flex-none items-center justify-center rounded-2xl bg-brand-soft text-base font-semibold text-brand-ink-soft"
               >
                 {room.name.slice(0, 1)}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-1.5">
+                <span className="flex items-baseline gap-2">
                   <span className="truncate text-base font-semibold">{room.name}</span>
-                  <span className="flex-none text-[12px] text-sub">
+                  <span className="flex-none text-meta text-sub">
                     멤버 {room.memberCount}명
                     {room.agentCount === undefined ? null : ` · AI ${room.agentCount}개`}
                   </span>
                   {room.lastMessageAt ? (
                     <time
                       dateTime={room.lastMessageAt}
-                      className="ml-auto flex-none text-xs tabular-nums text-sub"
+                      className="ml-auto flex-none text-meta tabular-nums text-sub"
                     >
                       {formatActivity(room.lastMessageAt)}
                     </time>
@@ -81,16 +85,15 @@ export function ChatListPage() {
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-surface">
-      <header className="grid grid-cols-[1fr_auto] items-center gap-x-1 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
-        <h1 className="text-[32px] tracking-tight font-bold">채팅</h1>
+      <header className="grid grid-cols-[1fr_auto] items-center gap-x-2 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),16px)] pb-3">
+        <h1 className="text-title font-semibold tracking-tight">채팅</h1>
         <Link
           to="/sign-out"
-          className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
+          className="-my-2 inline-flex min-h-11 items-center px-2 text-sm text-sub"
         >
           로그아웃
         </Link>
         <nav aria-label="채팅방 참여" className="col-span-full mt-2 flex items-center gap-2">
-          {' '}
           <button
             type="button"
             aria-pressed={entry === 'create'}
@@ -112,9 +115,13 @@ export function ChatListPage() {
       {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
       <ConnectionBanner />
       {rooms && isError ? (
-        <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-2 text-[12px]">
+        <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta">
           최신 목록을 불러오지 못했어요.
-          <button type="button" className="font-semibold text-brand-ink" onClick={() => refetch()}>
+          <button
+            type="button"
+            className="min-h-11 px-2 font-semibold text-brand-ink"
+            onClick={() => refetch()}
+          >
             다시 시도
           </button>
         </p>

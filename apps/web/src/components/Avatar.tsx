@@ -13,7 +13,7 @@ const serviceDotClasses: Record<ServiceId, string> = {
 };
 
 const sizeClasses = {
-  md: 'size-[30px] rounded-xl text-xs',
+  md: 'size-[30px] rounded-xl text-meta',
   sm: 'size-5 rounded-[7px] text-[9.5px]',
   xs: 'size-4 rounded-[5px] text-[8.5px]',
 } as const;
@@ -54,7 +54,7 @@ export function Avatar({
       {service ? (
         <span
           data-service={service}
-          className={`absolute -right-[3px] -bottom-[3px] size-2.5 rounded-full border-2 border-bg ${serviceDotClasses[service]}`}
+          className={`absolute -right-1 -bottom-1 size-3 rounded-full border-2 border-bg ${serviceDotClasses[service]}`}
         />
       ) : null}
     </span>

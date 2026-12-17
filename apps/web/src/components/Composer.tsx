@@ -114,9 +114,9 @@ export function Composer({
     <form
       onSubmit={submit}
       aria-busy={sending}
-      className="relative border-t border-line bg-surface px-3 pt-2 pb-[max(env(safe-area-inset-bottom),16px)]"
+      className="relative border-t border-line bg-surface px-4 pt-2 pb-[max(env(safe-area-inset-bottom),16px)]"
     >
-      <p id={errorId} role="alert" className="empty:hidden mb-1.5 text-[12px] text-brand-ink">
+      <p id={errorId} role="alert" className="empty:hidden mb-2 text-meta text-brand-ink">
         {message}
       </p>
       {(sheet || token) && !sending && (
@@ -135,7 +135,7 @@ export function Composer({
             aria-label="약속 잡기"
             aria-expanded={expanded}
             onClick={onAdd}
-            className="size-11 shrink-0 rounded-full bg-fill text-2xl"
+            className="size-11 shrink-0 rounded-full bg-fill text-title font-normal"
           >
             +
           </button>
@@ -145,13 +145,13 @@ export function Composer({
           ref={trigger}
           aria-label="멘션"
           aria-haspopup="dialog"
-          className="min-h-11 min-w-11 rounded-full text-xl font-semibold text-brand"
+          className="min-h-11 min-w-11 shrink-0 rounded-full text-title font-semibold text-brand"
           disabled={sending}
           onClick={() => open(true)}
         >
           @
         </button>
-        <div className="flex max-h-36 overflow-y-auto min-w-0 flex-1 flex-wrap items-center gap-1 rounded-[20px] bg-fill">
+        <div className="flex max-h-36 min-w-0 flex-1 flex-wrap items-center gap-1 overflow-y-auto rounded-[20px] bg-fill">
           {chips.map((chip, index) => (
             <Fragment key={chip.kind + chip.id}>
               {chip.before && (
@@ -214,7 +214,7 @@ export function Composer({
               }
             }}
             enterKeyHint="send"
-            className="min-h-11 min-w-[72px] w-0 flex-1 rounded-[20px] bg-fill px-3 py-[5px] text-base text-ink outline-none placeholder:text-sub focus-visible:ring-2 focus-visible:ring-brand/40"
+            className="min-h-11 w-0 min-w-[72px] flex-1 rounded-[20px] bg-fill px-3 py-2 text-base text-ink outline-none placeholder:text-sub focus-visible:ring-2 focus-visible:ring-brand-ink"
           />
         </div>
         <button

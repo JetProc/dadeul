@@ -20,7 +20,7 @@ export function ConnectionBanner() {
   } else text = '연결이 끊겼어요. 다시 연결하는 중이에요. 그동안은 보낼 수 없어요.';
 
   return (
-    <div className="flex items-center gap-2 border-b border-line bg-fill px-3.5 py-2 text-[12px] text-ink">
+    <div className="flex items-center gap-2 border-b border-line bg-fill px-4 py-1 text-meta text-ink">
       <p role="status" className="flex-1">
         {text}
       </p>
@@ -28,7 +28,7 @@ export function ConnectionBanner() {
         <button
           type="button"
           onClick={() => api.connection.reconnect()}
-          className="min-h-8 flex-none rounded-lg bg-brand-ink px-3 text-[12px] font-semibold text-white"
+          className="min-h-11 flex-none rounded-lg bg-brand-ink px-3 text-meta font-semibold text-on-brand"
         >
           다시 연결
         </button>

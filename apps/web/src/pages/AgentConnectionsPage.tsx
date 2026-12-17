@@ -40,9 +40,9 @@ const FALLBACK_ASSISTANTS = [
 ];
 
 const button =
-  'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-[14px] font-semibold focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
-const primary = `${button} bg-brand-ink text-white`;
-const secondary = `${button} border border-line text-brand-ink`;
+  'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
+const primary = `${button} bg-brand-ink text-on-brand`;
+const secondary = `${button} border border-line bg-surface text-brand-ink`;
 
 /** "피클 · 연결 코드로 연결됨" for code connections, the name alone otherwise (FR-023). */
 export function connectionTitle(c: AgentConnection): string {
@@ -136,27 +136,30 @@ export function AgentConnectionsPage() {
   }
 
   let currentView: ReactNode = null;
-  if (isPending) currentView = <Notice title="연결된 AI 비서를 불러오는 중이에요" />;
+  if (isPending)
+    currentView = <Notice compact loading title="연결된 AI 비서를 불러오는 중이에요" />;
   else if (isError || !data)
     currentView = (
       <Notice
+        compact
         role="alert"
         title="연결된 AI 비서를 불러오지 못했어요"
+        body="잠시 후 다시 시도해 주세요."
         action={{ label: '다시 시도', onClick: () => void refetch() }}
       />
     );
   else if (current)
     currentView = (
-      <section aria-label="지금 연결된 AI 비서" className="px-4 pt-4">
-        <ul className="flex flex-col gap-3">
+      <section aria-label="지금 연결된 AI 비서" className="flex flex-col gap-4">
+        <ul className="flex flex-col gap-4">
           {data.map((c) => (
             <li key={c.id} className="min-w-0 [overflow-wrap:anywhere]">
               <ProfileEditor connection={c} refresh={refetch} />
-              <h2 className="text-xs text-sub">
+              <h2 className="text-meta text-sub">
                 {connectionTitle(c)}
                 {c.provider_verified ? '와 연동됨' : ''}
               </h2>
-              <dl className="mt-1 grid grid-cols-[auto_1fr] tabular-nums gap-x-3 text-[13px]">
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 text-sm tabular-nums">
                 <dt className="text-sub">연결</dt>
                 <dd>{timeFormat.format(new Date(c.created_at))}</dd>
                 <dt className="text-sub">마지막 사용</dt>
@@ -164,13 +167,13 @@ export function AgentConnectionsPage() {
                   {c.last_used_at ? timeFormat.format(new Date(c.last_used_at)) : '사용 기록 없음'}
                 </dd>
               </dl>
-              <ul className="mt-2 list-disc pl-5 text-[13px]">
+              <ul className="mt-2 list-disc pl-5 text-sm">
                 {c.scopes.map((s) => (
                   <li key={s.scope}>{s.label}</li>
                 ))}
               </ul>
               {c.transport === 'pairing_code' ? (
-                <details className="mt-2 text-[13px]">
+                <details className="mt-2 text-sm">
                   <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
                     자세히 보기
                   </summary>
@@ -207,19 +210,21 @@ export function AgentConnectionsPage() {
     (confirmed?.id !== current.id || confirmed.provider !== choice)
   )
     action = (
-      <div>
+      <div className="flex flex-col gap-3">
         <p>{replacementQuestion(current.provider_name, nameOf(choice))}</p>
         <p>새 AI가 연결되면 지금 연결은 끊겨요.</p>
-        <button type="button" className={secondary} onClick={() => setChoice(null)}>
-          취소
-        </button>
-        <button
-          type="button"
-          className={primary}
-          onClick={() => setConfirmed({ id: current.id, provider: choice })}
-        >
-          바꾸기
-        </button>
+        <div className="flex gap-2">
+          <button type="button" className={secondary} onClick={() => setChoice(null)}>
+            취소
+          </button>
+          <button
+            type="button"
+            className={primary}
+            onClick={() => setConfirmed({ id: current.id, provider: choice })}
+          >
+            바꾸기
+          </button>
+        </div>
       </div>
     );
   else if (choice === AssistantChoice.Claude)
@@ -239,7 +244,7 @@ export function AgentConnectionsPage() {
           다들 주소 복사
         </button>
         {copied ? <p role="status">다들 주소를 복사했어요.</p> : null}
-        <ol className="list-decimal pl-5 text-[13px] text-sub">
+        <ol className="list-decimal pl-5 text-sm text-sub">
           <li>다들 주소를 복사하고 Claude 설정을 여세요.</li>
           <li>‘추가’ → ‘커스텀 커넥터 추가’를 눌러 이름에 다들, 주소에 복사한 값을 입력하세요.</li>
           <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
@@ -257,11 +262,11 @@ export function AgentConnectionsPage() {
         >
           연결 문장 복사
         </button>
-        <ol className="list-decimal pl-5 text-[13px] text-sub">
+        <ol className="list-decimal pl-5 text-sm text-sub">
           <li>{nameOf(choice)} 대화창에 붙여 넣고 보내세요.</li>
         </ol>
         {code && code.provider === choice ? (
-          <div className="rounded-lg border border-line bg-surface p-3 text-[13px]">
+          <div className="rounded-lg border border-line bg-surface p-3 text-sm">
             {secondsLeft > 0 ? (
               <p role="status">
                 {copied ? '연결 문장을 복사했어요. ' : ''}
@@ -282,10 +287,10 @@ export function AgentConnectionsPage() {
             </button>
           </div>
         ) : (
-          <p className="text-[13px] text-sub">{CONNECT_SECRET_WARNING}</p>
+          <p className="text-sm text-sub">{CONNECT_SECRET_WARNING}</p>
         )}
         {choice === AssistantChoice.ChatGPT ? (
-          <details className="text-[13px]">
+          <details className="text-sm">
             <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
               직접 추가하는 방법 보기
             </summary>
@@ -304,7 +309,7 @@ export function AgentConnectionsPage() {
             </button>
           </details>
         ) : null}
-        <details className="text-[13px]">
+        <details className="text-sm">
           <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">잘 안 되면</summary>
           <ul className="mt-1 list-disc pl-5 text-sub">
             <li>{connectFailureMessage('unsupported_assistant')}</li>
@@ -316,32 +321,30 @@ export function AgentConnectionsPage() {
 
   return (
     <div className="settings-shell">
-      <main className="flex flex-col gap-4 px-4 pb-6">
-        <header className="-mx-4 flex items-center gap-4 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),8px)] pb-2">
-          <Link
-            to="/"
-            className="inline-flex min-h-11 items-center text-[13px] font-semibold text-brand-ink"
-          >
-            채팅 목록
-          </Link>
-          <h1 className="text-lg font-bold">내 AI 연결</h1>
-        </header>
+      <main className="flex flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),16px)] pb-6">
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-ink"
+        >
+          채팅 목록
+        </Link>
+        <h1 className="text-title font-semibold">내 AI 연결</h1>
         {disconnect.isError ? (
-          <p role="alert" className="px-4 pt-3 text-[13px] text-brand-ink">
+          <p role="alert" className="px-4 pt-3 text-sm text-brand-ink">
             연결을 해제하지 못했어요. 잠시 후 다시 시도해 주세요.
           </p>
         ) : null}
         {currentView}
         {!isPending && !isError && !current ? (
-          <p className="px-4 pt-4 text-[13px] text-sub">연결된 AI 비서가 없어요</p>
+          <p className="px-4 pt-4 text-sm text-sub">연결된 AI 비서가 없어요</p>
         ) : null}
-        <section aria-labelledby="pick-assistant" className="flex flex-col gap-3 p-4">
-          <h2 id="pick-assistant" className="text-[15px] font-semibold">
+        <section aria-labelledby="pick-assistant" className="flex flex-col gap-3">
+          <h2 id="pick-assistant" className="text-base font-semibold">
             어떤 AI 비서를 쓰세요?
           </h2>
           <fieldset
             aria-labelledby="pick-assistant"
-            className="m-0 grid border-0 p-0 grid-cols-2 gap-2"
+            className="m-0 grid grid-cols-2 gap-2 border-0 p-0"
           >
             {assistants.map((a) => (
               <button
@@ -361,11 +364,11 @@ export function AgentConnectionsPage() {
             ))}
           </fieldset>
           {sameAsCurrent ? (
-            <p className="text-[13px]">기존 연결은 해제되고 새 연결로 바뀝니다</p>
+            <p className="text-sm">기존 연결은 해제되고 새 연결로 바뀝니다</p>
           ) : null}
           {action}
           {problem ? (
-            <p role="alert" className="text-[14px] text-brand-ink">
+            <p role="alert" className="text-sm text-brand-ink">
               {problem}
             </p>
           ) : null}

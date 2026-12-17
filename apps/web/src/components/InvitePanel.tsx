@@ -40,15 +40,23 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
   return (
     <section
       aria-label="초대하기"
-      className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3.5 py-2.5 text-[12px]"
+      className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-meta"
     >
-      {state.status === 'loading' ? <p>초대 코드를 불러오는 중이에요</p> : null}
+      {state.status === 'loading' ? (
+        <p role="status" className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="spinner size-4 rounded-full border-2 border-line border-t-brand"
+          />
+          초대 코드를 불러오는 중이에요
+        </p>
+      ) : null}
       {state.status === 'failed' ? (
         <p role="alert" className="flex items-center gap-2">
           초대 코드를 불러오지 못했어요.
           <button
             type="button"
-            className="min-h-11 font-semibold text-brand-ink"
+            className="min-h-11 px-2 font-semibold text-brand-ink"
             onClick={() => setAttempt((n) => n + 1)}
           >
             다시 시도
@@ -58,13 +66,13 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
       {state.status === 'ready' ? (
         <>
           <span className="text-sub">초대 코드</span>
-          <code className="rounded bg-fill px-2 py-1 text-[13px] font-semibold select-all">
+          <code className="rounded bg-fill px-2 py-1 text-sm font-semibold tabular-nums select-all">
             {state.code}
           </code>
           <button
             type="button"
             onClick={() => copy(state.code)}
-            className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-white"
+            className="min-h-11 rounded-lg bg-brand-ink px-3 text-sm font-semibold text-on-brand"
           >
             복사
           </button>
@@ -80,7 +88,7 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
           </p>
         </>
       ) : null}
-      <button type="button" onClick={onClose} className="ml-auto min-h-11 px-2 text-sub">
+      <button type="button" onClick={onClose} className="ml-auto min-h-11 px-3 text-sm text-sub">
         닫기
       </button>
     </section>

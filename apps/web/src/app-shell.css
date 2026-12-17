@@ -7,12 +7,12 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 .app-tabs a {
-  @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-sub;
+  @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-meta font-semibold text-sub;
 }
 .app-tabs a[aria-current="page"] {
   @apply text-brand-ink;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
 }
 .app-tabs a[aria-current="page"] svg {
   stroke-width: 2.8;
@@ -25,7 +25,7 @@
 }
 .settings-shell section,
 .plan-card {
-  @apply min-w-0 rounded-2xl border border-line bg-surface p-4;
+  @apply min-w-0 rounded-2xl border border-line bg-surface p-6;
   overflow-wrap: anywhere;
 }
 .settings-shell main > * {

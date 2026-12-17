@@ -2,17 +2,32 @@ import type { ReactNode } from 'react';
 
 function PublicPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main style={{ maxWidth: '46rem', margin: '0 auto', padding: '2rem 1rem', lineHeight: 1.7 }}>
-      <h1>{title}</h1>
-      {children}
-      <footer>
-        <p>
-          게시자 다들 · 문의 담당 파라디 ·{' '}
-          <a href="mailto:official@dadeul.app">official@dadeul.app</a>
-        </p>
-        <nav aria-label="서비스 안내">
-          <a href="/privacy">개인정보 처리방침</a> · <a href="/terms">이용약관</a> ·{' '}
-          <a href="/support">고객지원</a>
+    <main className="mx-auto max-w-xl px-4 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+      <h1 className="mb-4 text-title font-semibold">{title}</h1>
+      <div className="flex flex-col gap-4 text-ink [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:text-sm [&_li]:leading-relaxed [&_p]:text-sm [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5">
+        {children}
+      </div>
+      <footer className="mt-8 border-t border-line pt-4 text-sm text-sub">
+        <p>게시자 다들 · 문의 담당 파라디 · official@dadeul.app</p>
+        <nav aria-label="서비스 안내" className="mt-2 flex flex-wrap gap-x-4">
+          <a
+            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            href="/privacy"
+          >
+            개인정보 처리방침
+          </a>
+          <a
+            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            href="/terms"
+          >
+            이용약관
+          </a>
+          <a
+            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            href="/support"
+          >
+            고객지원
+          </a>
         </nav>
       </footer>
     </main>

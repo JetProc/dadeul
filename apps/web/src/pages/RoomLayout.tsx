@@ -36,7 +36,12 @@ export function RoomLayout() {
     };
   }, [userId, name, queryClient]);
 
-  if (!api) return null;
+  if (!api)
+    return (
+      <div className="h-full">
+        <Notice loading title="연결을 준비하는 중이에요" />
+      </div>
+    );
   return (
     <RoomApiProvider api={api}>
       <ChatSession />
@@ -79,11 +84,14 @@ function ChatSession() {
 
   if (check === 'failed') {
     return (
-      <Notice
-        title="연결 상태를 확인하지 못했어요"
-        body="네트워크를 확인한 뒤 다시 시도해 주세요."
-        action={{ label: '다시 시도', onClick: value.retry }}
-      />
+      <div className="h-full">
+        <Notice
+          role="alert"
+          title="연결 상태를 확인하지 못했어요"
+          body="네트워크를 확인한 뒤 다시 시도해 주세요."
+          action={{ label: '다시 시도', onClick: value.retry }}
+        />
+      </div>
     );
   }
   return (

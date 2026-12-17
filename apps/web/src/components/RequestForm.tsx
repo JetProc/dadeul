@@ -54,13 +54,13 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
     );
   };
 
-  const field = 'min-h-11 min-w-0 rounded-xl border border-line bg-bg px-2 text-base';
+  const field = 'min-h-11 min-w-0 rounded-xl border border-line bg-bg px-3 text-base';
   return (
     <form
       onSubmit={submit}
       noValidate
       aria-label="약속 잡기"
-      className="grid max-h-[60dvh] overflow-y-auto grid-cols-2 gap-2 border-b border-line bg-surface px-3.5 py-3 text-[12px]"
+      className="grid max-h-[60dvh] grid-cols-2 gap-2 overflow-y-auto border-b border-line bg-surface px-4 py-3 text-meta"
     >
       <label htmlFor={ids.title} className="col-span-2 text-sub">
         무엇을 할까요
@@ -70,7 +70,7 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder="예: 송년회"
-        className={`col-span-2 ${field}`}
+        className={`col-span-2 placeholder:text-sub ${field}`}
       />
       <label htmlFor={ids.from} className="text-sub">
         시작 날짜
@@ -95,7 +95,7 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
       <label htmlFor={ids.len} className="text-sub">
         길이
       </label>
-      <span />
+      <span aria-hidden />
       <select
         id={ids.len}
         value={duration}
@@ -108,28 +108,29 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
           </option>
         ))}
       </select>
-      <label htmlFor={ids.win} className="flex min-h-11 items-center gap-2">
+      <label htmlFor={ids.win} className="flex min-h-11 items-center gap-2 text-sm">
         <input
           id={ids.win}
           type="checkbox"
+          className="size-5 shrink-0 accent-brand"
           checked={evening}
           onChange={(e) => setEvening(e.target.checked)}
         />
         저녁(18–23시)만
       </label>
       {error ? (
-        <p role="alert" className="col-span-2">
+        <p role="alert" className="col-span-2 text-meta text-brand-ink">
           {error}
         </p>
       ) : null}
       <div className="col-span-2 flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="min-h-11 px-2 text-sub">
+        <button type="button" onClick={onDone} className="min-h-11 px-3 text-sm text-sub">
           취소
         </button>
         <button
           type="submit"
           disabled={pending}
-          className="min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-white disabled:opacity-50"
+          className="min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-on-brand disabled:opacity-50"
         >
           {pending ? '후보를 찾는 중' : '후보 찾기'}
         </button>

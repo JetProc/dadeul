@@ -44,6 +44,7 @@ import {
   SystemLine,
 } from '../components/MessageRow';
 import { DayDivider } from '../components/MessageTime';
+import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
 import { PendingReplies, useReplies } from '../components/PendingReplies';
 import { RequestCard } from '../components/RequestCard';
@@ -107,7 +108,7 @@ function ChatRoom({ roomId }: { roomId: string }) {
   if (room.isPending) {
     return (
       <Wrapper>
-        <Notice title="채팅방을 불러오는 중이에요" />
+        <Notice loading title="채팅방을 불러오는 중이에요" />
       </Wrapper>
     );
   }
@@ -136,7 +137,7 @@ function ChatRoom({ roomId }: { roomId: string }) {
 
 function Wrapper({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-[13px]">
+    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-sm">
       {children}
     </div>
   );
@@ -338,7 +339,7 @@ function RoomView({
   if (leave === 'checking') {
     return (
       <Wrapper>
-        <Notice title="나가기 결과를 확인하는 중이에요" />
+        <Notice loading title="나가기 결과를 확인하는 중이에요" />
       </Wrapper>
     );
   }
@@ -398,7 +399,8 @@ function RoomView({
   };
 
   let log: ReactNode;
-  if (timeline.status === 'loading' || !me.data) log = <Notice title="대화를 불러오는 중이에요" />;
+  if (timeline.status === 'loading' || !me.data)
+    log = <Notice loading title="대화를 불러오는 중이에요" />;
   else if (timeline.status === 'error') {
     log = (
       <Notice
@@ -409,7 +411,7 @@ function RoomView({
       />
     );
   } else if (timeline.messages.length === 0) {
-    log = <Notice title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
+    log = <Notice visual={<Moin />} title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
   } else {
     log = timeline.messages.map((message, index) => (
       <div key={message.id}>
@@ -438,26 +440,26 @@ function RoomView({
   }
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-[13px] tracking-[-0.1px]">
+    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-sm tracking-[-0.1px]">
       <RoomHeader
         title={room.name}
         subtitle={room.status}
         participants={
-          <details className="relative text-xs">
+          <details className="relative text-meta">
             <summary
-              className="flex min-h-11 cursor-pointer items-center gap-1 px-2 text-sub"
+              className="flex min-h-11 cursor-pointer items-center gap-1 px-2 text-sm text-sub"
               aria-label="참가자 목록"
             >
               {room.members.length}명{room.agentCount !== undefined && ` · AI ${room.agentCount}`} ▾
             </summary>
-            <div className="absolute right-0 z-10 max-h-64 w-52 overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-md">
-              <p className="font-semibold">참가자</p>
+            <div className="absolute right-0 z-10 max-h-64 w-56 overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-soft">
+              <p className="text-meta font-semibold">참가자</p>
               <ul>
                 {room.members.map((m) => (
-                  <li key={m.id} className="mt-2 break-words [overflow-wrap:anywhere]">
+                  <li key={m.id} className="mt-2 text-sm break-words [overflow-wrap:anywhere]">
                     {m.name}
                     {hasAi(m) && (
-                      <span className="mt-1 flex items-center gap-2 text-sub">
+                      <span className="mt-1 flex items-center gap-2 text-meta text-sub">
                         <AiAvatar profile={m.profile} />
                         {aiName(m)}
                       </span>
@@ -474,12 +476,12 @@ function RoomView({
               type="button"
               aria-expanded={inviteOpen}
               onClick={() => setInviteOpen((open) => !open)}
-              className="inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub"
+              className="inline-flex min-h-11 flex-none items-center px-2 text-sm text-sub"
             >
               초대하기
             </button>
             <Link
-              className="inline-flex min-h-11 items-center px-2 text-sub"
+              className="inline-flex min-h-11 items-center px-2 text-sm text-sub"
               to={`/rooms/${roomId}/privacy`}
             >
               공개 설정
@@ -492,7 +494,7 @@ function RoomView({
                 setLeave('confirming');
               }}
               disabled={leave !== 'idle' && leave !== 'failed'}
-              className="inline-flex min-h-11 flex-none items-center px-2 text-[12px] text-sub disabled:opacity-50"
+              className="inline-flex min-h-11 flex-none items-center px-2 text-sm text-sub disabled:opacity-50"
             >
               나가기
             </button>
@@ -510,16 +512,16 @@ function RoomView({
             aria-modal="true"
             aria-labelledby="leave-title"
             onKeyDown={onLeaveDialogKeyDown}
-            className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3.5 py-2.5 text-[12px]"
+            className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-sm"
           >
             <p id="leave-title" className="flex-1">
               이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
             </p>
             {ownership.data?.isOwner && (
-              <label className="w-full">
+              <label className="w-full text-meta text-sub">
                 다음 방장{' '}
                 <select
-                  className="min-h-11"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-line bg-bg px-2 text-base text-ink"
                   value={successor}
                   disabled={leave === 'leaving'}
                   onChange={(e) => setSuccessor(e.target.value)}
@@ -540,7 +542,7 @@ function RoomView({
               type="button"
               onClick={cancelLeave}
               disabled={leave === 'leaving'}
-              className="min-h-9 rounded-lg px-3 text-sub"
+              className="min-h-11 rounded-lg px-3 text-sm text-sub"
             >
               취소
             </button>
@@ -548,28 +550,28 @@ function RoomView({
               type="button"
               onClick={confirmLeave}
               disabled={leave === 'leaving'}
-              className="min-h-9 rounded-lg bg-brand-ink px-3 font-semibold text-white disabled:opacity-50"
+              className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-on-brand disabled:opacity-50"
             >
               {leave === 'leaving' ? '나가는 중' : '나가기'}
             </button>
           </div>
         ) : null}
         {leave === 'failed' ? (
-          <p role="alert" className="bg-fill px-3.5 py-2 text-[12px]">
+          <p role="alert" className="bg-fill px-4 py-2 text-meta">
             아직 이 방에 있어요. 나가지 못했으니 다시 시도해 주세요.
           </p>
         ) : null}
         {timeline.recovery === 'recovering' ? (
-          <p role="status" className="bg-fill px-3.5 py-2 text-[12px]">
+          <p role="status" className="bg-fill px-4 py-2 text-meta">
             놓친 대화를 불러오는 중이에요.
           </p>
         ) : null}
         {timeline.recovery === 'failed' ? (
-          <p role="alert" className="flex items-center gap-2 bg-fill px-3.5 py-2 text-[12px]">
+          <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta">
             놓친 대화를 불러오지 못했어요.
             <button
               type="button"
-              className="font-semibold text-brand-ink"
+              className="min-h-11 px-2 font-semibold text-brand-ink"
               onClick={() => timeline.timeline?.retry()}
             >
               다시 시도
@@ -581,7 +583,7 @@ function RoomView({
           ref={logRef}
           role="log"
           aria-label="메시지"
-          className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-2"
+          className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-2"
         >
           {log}
         </div>

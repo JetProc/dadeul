@@ -60,7 +60,7 @@ function Delay({ since }: { since: number }) {
     const timer = setTimeout(() => set(true), Math.max(0, since + 30000 - Date.now()));
     return () => clearTimeout(timer);
   }, [since]);
-  return slow ? <small>조금 걸려요</small> : null;
+  return slow ? <small className="text-meta text-sub">조금 걸려요</small> : null;
 }
 export function PendingReplies({
   rows,
@@ -79,7 +79,7 @@ export function PendingReplies({
       <Moin />
       <div
         role="status"
-        className="min-w-0 rounded-2xl rounded-tl-sm [overflow-wrap:anywhere] border border-line bg-surface p-3"
+        className="min-w-0 rounded-2xl rounded-tl-sm border border-line bg-surface p-3 text-sm [overflow-wrap:anywhere]"
       >
         {rows.map((row) => (
           <div key={row.ownerId} className="flex flex-wrap items-center gap-2">
@@ -90,7 +90,7 @@ export function PendingReplies({
                 type="button"
                 disabled={disabled}
                 onClick={() => retry(row)}
-                className="min-h-11 text-brand"
+                className="min-h-11 px-1 font-semibold text-brand-ink disabled:opacity-50"
               >
                 · 다시 요청
               </button>
