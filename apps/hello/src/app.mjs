@@ -4,8 +4,9 @@
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
-const PUBLIC_DIR = new URL('../public/', import.meta.url).pathname;
+const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const BODY_LIMIT = 2048;
 const EMAIL_MAX = 254;
 // Local part and domain with at least one dot; no spaces, no angle brackets or quotes.
@@ -22,6 +23,8 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.woff2': 'font/woff2',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
 };

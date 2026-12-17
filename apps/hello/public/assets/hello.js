@@ -75,55 +75,59 @@ function renderCard(card) {
   return box;
 }
 
-function renderRoom(key) {
-  const room = ROOMS[key];
-  document.getElementById('room-name').textContent = room.name;
-  const chat = document.getElementById('chat');
-  chat.setAttribute('aria-labelledby', `tab-${key}`);
-  chat.replaceChildren();
-  let prev = null;
-  room.messages.forEach((m, i) => {
+function renderRoom(section) {
+  const key = section.dataset.room;
+  const chat = section.querySelector('.chat');
+  ROOMS[key].messages.forEach((m, index) => {
     const li = el('li', `msg${m.mine ? ' mine' : ''}${m.ai ? ' ai' : ''}`);
-    li.style.setProperty('--i', String(i));
-    if (!m.mine && prev !== m.from) {
-      const who = el('p', 'who');
-      if (m.ai) who.append(el('span', 'ai-tag', 'AI'));
-      who.append(document.createTextNode(m.from));
-      li.append(who);
+    const who = el('p', 'who');
+    const avatar = el('img', 'avatar');
+    const assistants = {
+      trip: [
+        ['Rhasspy', 'rhasspy.png'],
+        ['OpenClaw', 'openclaw.svg'],
+      ],
+      family: [['Leon', 'leon.svg']],
+      friends: [['OpenClaw', 'openclaw.svg']],
+      couple: [['Rhasspy', 'rhasspy.png']],
+    };
+    if (m.ai) {
+      const [name, file] = assistants[key][key === 'trip' ? index - 2 : 0];
+      avatar.src = `/hello/assets/${file}`;
+      avatar.alt = name;
+    } else {
+      avatar.src = `/hello/assets/${m.mine || key === 'couple' ? 'partner.jpg' : 'friend.jpg'}`;
+      avatar.alt = '';
     }
+    who.append(avatar, document.createTextNode(m.from));
+    li.append(who);
     const bubble = el('div', 'bubble');
     if (m.mention) bubble.append(el('span', 'mention', `${m.mention} `));
     bubble.append(document.createTextNode(m.text));
     li.append(bubble);
     if (m.card) li.append(renderCard(m.card));
     chat.append(li);
-    prev = m.from;
   });
 }
 
-function setupTabs() {
-  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-  const select = (tab, focus) => {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute('aria-selected', String(on));
-      t.tabIndex = on ? 0 : -1;
-    }
-    if (focus) tab.focus();
-    renderRoom(tab.id.replace('tab-', ''));
-  };
-  tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => select(tab, false));
-    tab.addEventListener('keydown', (e) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (e.key === 'Home') select(tabs[0], true);
-      else if (e.key === 'End') select(tabs[tabs.length - 1], true);
-      else if (step) select(tabs[(i + step + tabs.length) % tabs.length], true);
-      else return;
-      e.preventDefault();
-    });
-  });
-  renderRoom('trip');
+function setupStories() {
+  for (const section of document.querySelectorAll('.story')) renderRoom(section);
+  if (!('IntersectionObserver' in window)) return;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.remove('pending');
+          observer.unobserve(entry.target);
+        }
+      }
+    },
+    { rootMargin: '0px 0px -12% 0px' },
+  );
+  for (const message of document.querySelectorAll('.msg')) {
+    message.classList.add('pending');
+    observer.observe(message);
+  }
 }
 
 const EMAIL_RE =
@@ -256,5 +260,5 @@ async function setupSignup() {
   retry.addEventListener('click', send);
 }
 
-setupTabs();
+setupStories();
 setupSignup();

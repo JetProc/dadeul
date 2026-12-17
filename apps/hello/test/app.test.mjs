@@ -77,6 +77,12 @@ describe('page (US1)', () => {
     assert.match(html, /각자 쓰던 AI와/);
     assert.match(html, /준비 중인 대화 예시/);
     for (const tab of ['여행방', '가족방', '친구방', '커플방']) assert.match(html, new RegExp(tab));
+    const rooms = Array.from(html.matchAll(/data-room="([^"]+)"/g), (match) => match[1]);
+    assert.deepEqual(rooms, ['trip', 'family', 'friends', 'couple']);
+    assert.ok(html.indexOf('data-room="couple"') < html.indexOf('<form id="signup"'));
+    assert.equal((html.match(/type="email"/g) ?? []).length, 1);
+    assert.equal((html.match(/type="checkbox"/g) ?? []).length, 2);
+    assert.doesNotMatch(html, /href="#signup"/);
     // Independent page: no app bundle, no API, no third-party hosts.
     assert.doesNotMatch(html, /\/api\/|\/assets\/index-|https?:\/\/(?!dadeul)/);
   });
