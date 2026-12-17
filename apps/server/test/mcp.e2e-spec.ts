@@ -113,7 +113,10 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       const { $schema: _b, ...wanted } = expected as Record<string, unknown>;
       expect(actual, tool.name).toEqual(wanted);
       expect(tool.title, tool.name).toBeTruthy();
-      expect(tool.annotations?.readOnlyHint !== undefined, tool.name).toBe(true);
+      expect(typeof tool.annotations?.readOnlyHint, tool.name).toBe('boolean');
+      expect(typeof tool.annotations?.openWorldHint, tool.name).toBe('boolean');
+      expect(typeof tool.annotations?.destructiveHint, tool.name).toBe('boolean');
+      if (tool.annotations?.readOnlyHint) expect(tool.annotations.destructiveHint).toBe(false);
     }
     const list = tools.find((tool) => tool.name === 'rooms.list');
     expect(list?.annotations?.readOnlyHint).toBe(true);
