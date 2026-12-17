@@ -632,3 +632,10 @@ model OAuthAssertion {
   @@index([expiresAt])
   @@map("oauth_assertions")
 }
+
+model AccountDeletion {
+  accountHash String @id @map("account_hash")
+  deletedAt DateTime @default(now()) @map("deleted_at") @db.Timestamptz(6)
+
+  @@map("account_deletions")
+}

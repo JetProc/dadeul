@@ -37,6 +37,10 @@ export class RealtimeService {
     this.server?.in(userRoom(userId)).socketsJoin(chatRoom(roomId));
   }
 
+  disconnectUser(userId: string): void {
+    this.server?.in(userRoom(userId)).disconnectSockets(true);
+  }
+
   removeMember(userId: string, roomId: string): void {
     for (const initial of this.pending) {
       if (initial.userId === userId) initial.left.add(roomId);

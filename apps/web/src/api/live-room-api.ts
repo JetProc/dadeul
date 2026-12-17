@@ -82,13 +82,13 @@ export function toMessage(message: ChatMessage): Message {
       sentAt: message.created_at,
     };
   }
-  if (message.author_kind === 'system' || message.user_id === null) {
+  if (message.author_kind === 'system') {
     return { kind: 'system', id: message.id, text: message.text, sentAt: message.created_at };
   }
   return {
     kind: 'text',
     id: message.id,
-    senderId: message.user_id,
+    senderId: message.user_id ?? '탈퇴한 이용자',
     text: message.text,
     sentAt: message.created_at,
     ...(message.author_kind === 'human' ? {} : { answeredBy: message.author_kind }),
