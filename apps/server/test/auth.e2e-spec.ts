@@ -2,7 +2,14 @@ import request from 'supertest';
 import { SESSION_COOKIE } from '../src/auth/cookies.js';
 import { sha256 } from '../src/auth/crypto.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { connectSocket, createTestApp, hasDatabase, signIn, type TestApp } from './helpers.js';
+import {
+  connectSocket,
+  createTestApp,
+  hasDatabase,
+  signIn,
+  type TestApp,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
   let t: TestApp;
@@ -14,6 +21,33 @@ describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
 
   afterAll(async () => {
     await t.app.close();
+  });
+
+  it('withdraws only the authenticated account and preserves its room messages anonymously', async () => {
+    const { a, b, rooms } = await twoUsersThreeRooms(t);
+    const db = t.app.get(PrismaService);
+    const message = await db.message.create({
+      data: {
+        roomId: rooms.shared,
+        userId: a.userId,
+        authorKind: 'human',
+        text: '남길 메시지',
+      },
+    });
+    await http().delete('/auth/me').expect(401);
+    await http()
+      .delete('/auth/me')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ userId: b.userId })
+      .expect(204);
+    await http().get('/auth/me').set('Authorization', `Bearer ${a.token}`).expect(401);
+    await http().get('/auth/me').set('Authorization', `Bearer ${b.token}`).expect(200);
+    expect(await db.message.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({
+      userId: null,
+      text: '남길 메시지',
+    });
+    const hash = Buffer.from(sha256(a.userId), 'base64url').toString('hex');
+    expect(await db.accountDeletion.findUnique({ where: { accountHash: hash } })).toBeTruthy();
   });
 
   it('disconnects an open socket when its session expires', async () => {

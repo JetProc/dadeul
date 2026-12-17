@@ -16,6 +16,7 @@ import { PROXY_MODEL, proxyModelFromEnv } from '../proxy/proxy-model.js';
 import { ProxyRuntime } from '../proxy/proxy-runtime.js';
 import { SchedulingController } from '../scheduling/scheduling.controller.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
+import { AccountDeletionController } from './account-deletion.controller.js';
 import { ChatGateway } from './chat.gateway.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -26,6 +27,7 @@ import { RoomsService } from './rooms.service.js';
 @Module({
   imports: [AuditModule],
   controllers: [
+    AccountDeletionController,
     RoomsController,
     HeldMessagesController,
     PrivacySettingsController,

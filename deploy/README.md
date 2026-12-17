@@ -69,6 +69,8 @@ sudo usermod -aG docker ubuntu && exit   # 다시 SSH 접속해서 그룹 반영
 git clone https://github.com/JetProc/dadeul.git ~/dadeul
 ```
 
+운영 로그 전용 저널은 배포 전 서버에서 `sudo ./deploy/setup-logs.sh`로 설정한다. 로그는 `journalctl --namespace=dadeul`로 조회한다. 전용 저널은 매일 회전하며 최대 30일 보관한다.
+
 ## 3. 비밀값 설정
 
 ```sh
@@ -133,8 +135,10 @@ crontab -e                                      # 매일 04:00 UTC
 0 4 * * * cd /home/ubuntu/dadeul/deploy && ./backup.sh >> backups/cron.log 2>&1
 
 # 복구
-gunzip -c backups/<파일>.sql.gz | docker compose exec -T postgres psql -U dadeul dadeul
+./restore.sh backups/<파일>.sql.gz
 ```
+
+복구는 현 DB의 최신 삭제 대장을 보존하고 새 DB에서 마이그레이션과 삭제 재적용이 끝난 후 교체한다. 대장이 없으면 서비스는 중지 상태로 남는다. 호스트 전체 손실 시에는 최신 대장을 별도로 확보하기 전까지 공개하지 않는다. 새 복구 스크립트는 빈 DB에 적재할 수 있는 덤프를 요구한다.
 
 인스턴스 자체가 사라지는 경우를 대비해 가끔 백업 파일을 로컬로 받아 둔다:
 `scp -i dadeul.pem 'ubuntu@<IP>:dadeul/deploy/backups/*.sql.gz' .`

@@ -3,9 +3,17 @@
 #   docker compose up -d --build
 name: dadeul-staging
 
+x-service-logs: &service-logs
+  driver: syslog
+  options:
+    syslog-address: "unixgram:///run/systemd/journal.dadeul/dev-log"
+    tag: "dadeul-{{.Name}}"
+    cache-disabled: "true"
+
 services:
   postgres:
     image: postgres:17
+    logging: *service-logs
     restart: unless-stopped
     environment:
       POSTGRES_USER: dadeul
@@ -27,6 +35,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: server
+    logging: *service-logs
     restart: unless-stopped
     depends_on:
       postgres:
@@ -70,6 +79,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: hello
+    logging: *service-logs
     restart: unless-stopped
     environment:
       PORT: "3100"
@@ -92,6 +102,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       target: web
+    logging: *service-logs
     restart: unless-stopped
     depends_on:
       - server
