@@ -1,0 +1,74 @@
+# 작업 — Stitch 디자인 시스템과 주요 화면 시안 적용
+
+**Input**: `/specs/034-stitch-design-system/`의 spec.md와 헌법 점검을 통과한 plan.md
+
+## Phase 1 — 준비
+
+- [ ] T001 시안 7개 `code.html`과 `.ui-skill/dadeul_design_system.md`에서 토큰·컴포넌트·문구·미구현 요소를 정리하고 기준선을 캡처한다.
+- [ ] T002 `Gaegu`·`Noto Sans KR` woff2 파일과 OFL 라이선스를 `apps/web/public/fonts/`, `apps/hello/public/assets/fonts/`에 자체 호스팅한다.
+
+## Phase 2 — 공통 기반 (US1)
+
+### 자동 테스트
+
+- [ ] T003 [P] [US1] US1.1–US1.2 — `apps/web/src/design-tokens.test.ts` — 새 색·타이포·간격·반경·모션 토큰 값, Gaegu/Noto Sans KR 선언, 라이트 단일, 입력 16px 규칙 검증.
+- [ ] T004 [P] [US1] US1.4 — `apps/web/src/components/Icon.test.tsx` — 모든 아이콘이 인라인 SVG·`aria-hidden`이고 이모지·외부 아이콘 폰트가 없음을 검증.
+- [ ] T005 [P] [US1] US1.5 — `apps/web/src/components/Mentions.test.tsx` — 시트 `transform` 추적·190ms 보정·reduced-motion 즉시 배치 검증.
+- [ ] T006 [P] [US1] US1.6 — `apps/web/src/components/MessageRow.test.tsx` — 사람/AI/내 말풍선 반경·표면·테두리·AI 배지·근거 문구 검증.
+
+### 구현
+
+- [ ] T007 [US1] `apps/web/src/index.css`, `apps/web/index.html` — `@theme` 토큰 교체, `@font-face` 자체 호스팅, 라이트 테마 색·타이포·반경·모션·스피너·reduced-motion 정리(T003).
+- [ ] T008 [US1] `apps/web/src/components/Icon.tsx` — 손그림 인라인 SVG 아이콘 세트 추가(T004).
+- [ ] T009 [US1] `apps/web/src/components/{MessageRow,Chip,AiAvatar,Avatar,MessageTime,PendingReplies}.tsx` — 말풍선·아바타·칩·시각·대기 말풍선을 새 토큰과 시안 모양으로 변경(T006).
+- [ ] T010 [US1] `apps/web/src/components/MentionPicker.tsx`, `apps/web/src/index.css`, `apps/web/src/app-shell.css` — 바텀시트 스타일·손잡이·transform 190ms·reduced-motion, 하단 탭·셸 토큰 정리(T005).
+
+## Phase 3 — 채팅 목록 (US2)
+
+- [ ] T011 [P] [US2] `apps/web/src/pages/ChatListPage.test.tsx` — US2.1–US2.6 헤더·방 행·시각 표기·안읽음/AI 수 미표시·탭·검색창 미표시 검증.
+- [ ] T012 [P] [US2] `apps/web/src/pages/Accessibility.test.tsx` — US2.2·US2.5 새 토큰 대비·포커스·탭 44px 검증.
+- [ ] T013 [US2] `apps/web/src/pages/ChatListPage.tsx`, `apps/web/src/components/AppTabs.tsx`, `apps/web/src/components/RoomEntryForm.tsx`, `apps/web/src/components/Notice.tsx` — 종이 톤 헤더·모인 마크·Gaegu 제목·방 행 아바타(모자이크/이니셜)·말줄임 위계·하단 탭 손그림 아이콘·빈/로딩/오류 상태(T011–T012).
+
+## Phase 4 — 채팅방 (US3)
+
+- [ ] T014 [P] [US3] `apps/web/src/pages/ChatRoomPage.test.tsx` — US3.1–US3.7 한 줄 헤더·말풍선 구분·카드·입력창·메뉴/대화상자 접근성 회귀 검증.
+- [ ] T015 [P] [US3] `apps/web/src/components/Composer.integration.test.tsx`, `apps/web/src/components/Mentions.test.tsx` — US3.6 입력 폭·칩·전송·첨부 버튼 미표시 검증.
+- [ ] T016 [US3] `apps/web/src/components/RoomHeader.tsx`, `apps/web/src/pages/ChatRoomPage.tsx`, `apps/web/src/components/{Composer,SuggestionBar,WatchBar,RequestCard,CandidateVoteCard,ConfirmationCard,RequestForm,InvitePanel,ConnectionBanner,Notice}.tsx` — 시안 배치·토큰·말풍선·스케치 카드·입력 셸·헤더(참가자 목록 포함) 적용, 기존 동작 유지(T014–T015).
+
+## Phase 5 — 멘션 시트·답 대기 (US4)
+
+- [ ] T017 [P] [US4] `apps/web/src/components/Mentions.test.tsx` — US4.1–US4.5 시트 헤더·검색·후보 구분·선택 칩·드래그·대기 행·추정 수 미표시 검증.
+- [ ] T018 [US4] `apps/web/src/components/{MentionPicker,PendingReplies,Composer}.tsx` — 시안 시트 배치·사람/AI 후보 구분·선택 칩·대기 말풍선·진행 문구 적용, 추정 개수 미표시(T017).
+
+## Phase 6 — 방 공개 설정 (US5)
+
+- [ ] T019 [P] [US5] `apps/web/src/pages/RoomPrivacySettingsPage.test.tsx` — US5.1–US5.5 헤더·보호 배너·세그먼트 수준·열람 범위·방 전체 정책·저장 바·접근성 검증.
+- [ ] T020 [US5] `apps/web/src/pages/RoomPrivacySettingsPage.tsx` — 시안 헤더·보호 배너·스케치 카드·세그먼트 버튼·열람 범위 카드·정책 행·하단 저장 바 적용, 기존 요청·오류 문구 유지(T019).
+
+## Phase 7 — 내 정보 (US6)
+
+- [ ] T021 [P] [US6] `apps/web/src/pages/AccountSettingsPage.test.tsx` — US6.1–US6.5 제목·프로필 카드·연결 AI 요약(있을 때만)·계정 동작 순서·`/hello` 링크·탭·미구현 항목 미표시 검증.
+- [ ] T022 [US6] `apps/web/src/pages/AccountSettingsPage.tsx`, `apps/web/src/components/ProfileEditor.tsx` — 시안 내 정보 배치·스케치 카드·연결 AI 요약 카드·계정 동작 스타일 적용, 기존 표시 이름 편집·계정 연결·로그아웃·탈퇴 흐름 유지(T021).
+
+## Phase 8 — 소개 페이지와 나의 AI (US7)
+
+- [ ] T023 [P] [US7] `apps/hello/test/app.test.mjs` — US7.1–US7.2 `/hello` 새 마크업·폰트·CSP·외부 호스트 없음·기존 예시/신청/동의 유지 검증.
+- [ ] T024 [P] [US7] `apps/web/src/pages/AgentConnectionsPage.test.tsx` — US7.3–US7.5 제목·히어로 카드·연결/해제/복사/오류·3단계 프로필·미구현 항목 미표시 검증.
+- [ ] T025 [US7] `apps/hello/public/{index.html,assets/hello.css,assets/hello.js}` — 시안 `_6` 배치·토큰·문구·손그림 SVG·자체 호스팅 폰트로 개편하되 기존 예시 대화·사전 신청·동의·정책 기능 유지(T023).
+- [ ] T026 [US7] `apps/web/src/pages/AgentConnectionsPage.tsx`, `apps/web/src/components/ProfileEditor.tsx` — 시안 `ai` 제목·히어로 카드·연결됨 칩·프로필 꾸미기 카드·버튼 토큰 적용, 기존 동작 유지(T024).
+
+## Phase 9 — 문구 규칙과 마무리
+
+- [ ] T027 화면 문구 전수 점검 — 개발 용어·금지 표현·용어 통일·시각 표기를 앱과 소개 페이지 전체에서 확인하고 테스트로 고정한다.
+- [ ] T028 전체 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs` 통과 확인.
+- [ ] T029 7개 화면을 390·320·1280에서 시안 HTML과 구현을 나란히 캡처해 `docs/ui/screenshots/034-stitch/`에 저장하고 PR에 첨부한다.
+- [ ] T030 PR 문서 정리 — 시안과 기존 확정 사항 충돌 표, 서버 기능 없어 미표시한 시안 요소 목록, 확인 방법, English summary를 채운다.
+- [ ] T031 로컬 프리뷰 상시 실행 — 5173의 다른 프리뷰를 이 작업공간으로 교체하고 합성 시드·`/sign-in?review`로 띄운 뒤 주소·로그인·재시작 명령을 보고한다.
+
+## 의존성과 실행 순서
+
+T001–T002 → T003–T010(공통 토큰·아이콘·공용 표현) → 화면별 테스트와 구현(T011–T026, 화면 간 병렬 가능) → T027–T031. 공용 토큰·컴포넌트가 바뀌면 화면 캡처를 다시 찍는다.
+
+## 구현 전략
+
+공통 토큰과 공용 표현을 먼저 고정해 화면마다 중복 스타일을 만들지 않는다. 각 화면은 기존 테스트를 새 시안 기대값으로 보강한 뒤 구현하고, 모든 화면이 끝나면 문구 전수 점검과 3개 폭 캡처로 시각 일치를 확인한다. 구현 PR은 별도 검증 워커가 확인하므로 병합하지 않는다.
