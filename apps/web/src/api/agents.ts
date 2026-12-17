@@ -69,10 +69,19 @@ export function useConsentDetails(search: string) {
   });
 }
 
-export function useAgentConnections(refetchInterval: number | false = false) {
+export function useAgentConnections({
+  refetchInterval = false,
+  enabled = true,
+  ownerId,
+}: {
+  refetchInterval?: number | false;
+  enabled?: boolean;
+  ownerId?: string;
+} = {}) {
   return useQuery({
-    queryKey: agentConnectionsKey,
+    queryKey: ownerId ? [...agentConnectionsKey, ownerId] : agentConnectionsKey,
     refetchInterval,
+    enabled,
     queryFn: () => apiFetch<AgentConnection[]>('/agent-connections'),
   });
 }

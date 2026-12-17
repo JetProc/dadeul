@@ -92,6 +92,9 @@ export function toMessage(message: ChatMessage): Message {
     text: message.text,
     sentAt: message.created_at,
     ...(message.author_kind === 'human' ? {} : { answeredBy: message.author_kind }),
+    ...(message.author_kind === 'human' && message.mentions.length
+      ? { mentions: message.mentions }
+      : {}),
     ...(message.author_kind === 'agent' && message.provider_name
       ? { providerName: message.provider_name }
       : {}),
