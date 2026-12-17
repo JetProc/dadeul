@@ -21,6 +21,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { checkAuthorizeRequest, redirectWith } from './authorize-request.js';
+import { isCimdClientId } from './cimd-fetcher.js';
 import { ClientsService, type DcrInput } from './clients.service.js';
 import { mcpResource, publicBaseUrl, webBaseUrl } from './oauth.config.js';
 import { detectProvider, providerDisplayName } from './providers.js';
@@ -281,6 +282,15 @@ export class OAuthController {
         ? body.grant_type
         : 'other';
     const logger = new Logger('OAuthToken');
+    const id = body.client_id;
+    const kind = !id
+      ? 'unspecified'
+      : isCimdClientId(id)
+        ? 'cimd'
+        : id.startsWith('dcr_')
+          ? 'dcr'
+          : 'other';
+    logger.log(`token_request grant=${grant} client_kind=${kind}`);
     try {
       if (body.grant_type === 'authorization_code') {
         const { code, code_verifier, redirect_uri, resource, client_id } = body;
@@ -316,7 +326,7 @@ export class OAuthController {
     } catch (error) {
       const reason =
         error instanceof TokenError
-          ? error.error
+          ? (error.detail ?? error.error)
           : grant === 'other'
             ? 'unsupported_grant_type'
             : 'internal_error';
