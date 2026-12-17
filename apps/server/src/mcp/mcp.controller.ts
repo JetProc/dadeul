@@ -35,12 +35,15 @@ export class McpController {
 
   @All()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
+    res.once('finish', () => this.logger.log(`mcp_response status=${res.statusCode}`));
     if (hasTokenInQuery(req.query)) {
+      this.logger.warn('mcp_auth_failed reason=query_token');
       res.status(400).json({ error: 'invalid_request' });
       return;
     }
     const origin = req.headers.origin;
     if (origin !== undefined && !webOrigins().includes(origin)) {
+      this.logger.warn('mcp_auth_failed reason=origin_not_allowed');
       res.status(403).json({ error: 'origin_not_allowed' });
       return;
     }
@@ -84,6 +87,7 @@ export class McpController {
     if (req.method === 'POST') {
       const needed = requiredScope(body);
       if (needed && !principal.scopes.includes(needed)) {
+        this.logger.warn('mcp_auth_failed reason=insufficient_scope');
         res
           .status(403)
           .setHeader(
@@ -134,6 +138,7 @@ export class McpController {
   }
 
   private challenge(res: Response, error: 'invalid_token' | undefined): void {
+    this.logger.warn(`mcp_auth_failed reason=${error ?? 'missing_bearer'}`);
     const parts = [
       ...(error ? [`error="${error}"`] : []),
       `resource_metadata="${protectedResourceMetadataUrl()}"`,

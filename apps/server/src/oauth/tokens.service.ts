@@ -43,6 +43,13 @@ const LAST_USED_GRANULARITY_MS = 60 * 1000;
 export class TokenError extends Error {
   constructor(
     readonly error: 'invalid_client' | 'invalid_grant' | 'invalid_target' | 'invalid_request',
+    readonly detail?:
+      | 'unknown_code'
+      | 'code_reused'
+      | 'expired_code'
+      | 'client_mismatch'
+      | 'redirect_mismatch'
+      | 'pkce_failed',
   ) {
     super(error);
     this.name = 'TokenError';
@@ -193,19 +200,19 @@ export class TokensService {
       where: { codeHash: sha256(input.code) },
       include: { grant: { include: { client: true } } },
     });
-    if (!row) throw new TokenError('invalid_grant');
+    if (!row) throw new TokenError('invalid_grant', 'unknown_code');
     await this.authenticate(row.grant.client, input);
     if (row.consumedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
-      throw new TokenError('invalid_grant');
+      throw new TokenError('invalid_grant', 'code_reused');
     }
-    if (
-      row.expiresAt <= this.clock.now() ||
-      (input.clientId !== undefined && row.grant.client?.clientId !== input.clientId) ||
-      row.redirectUri !== input.redirectUri ||
-      !verifyPkce(input.codeVerifier, row.codeChallenge)
-    )
-      throw new TokenError('invalid_grant');
+    if (row.expiresAt <= this.clock.now()) throw new TokenError('invalid_grant', 'expired_code');
+    if (input.clientId !== undefined && row.grant.client?.clientId !== input.clientId)
+      throw new TokenError('invalid_grant', 'client_mismatch');
+    if (row.redirectUri !== input.redirectUri)
+      throw new TokenError('invalid_grant', 'redirect_mismatch');
+    if (!verifyPkce(input.codeVerifier, row.codeChallenge))
+      throw new TokenError('invalid_grant', 'pkce_failed');
     if (row.resource !== input.resource) throw new TokenError('invalid_target');
 
     const consumed = await this.prisma.oAuthCode.updateMany({
