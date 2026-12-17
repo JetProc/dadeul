@@ -38,6 +38,12 @@ services:
       WEB_ORIGINS: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in deploy/.env}
       # Issuer and MCP resource of the agent OAuth server (spec 013).
       PUBLIC_BASE_URL: ${PUBLIC_ORIGIN}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      EMAIL_MIGRATION_START_AT: ${EMAIL_MIGRATION_START_AT:-}
+      PUBLIC_LAUNCH_AT: ${PUBLIC_LAUNCH_AT:-}
       # Caddy is the one proxy in front: trust its X-Forwarded-For for per-address limits.
       TRUST_PROXY_HOPS: "1"
       SMTP_URL: ${SMTP_URL:-}

@@ -40,7 +40,7 @@ describe('SmtpMailer failures', () => {
   it('logs only allowlisted fields when the server rejects the recipient', async () => {
     const mailer = new SmtpMailer(smtp.url, 'dadeul <no-reply@localhost>');
     let thrown: unknown;
-    const logs = await captureLogs(() => mailer.sendSignInCode(mail).catch((e) => (thrown = e)));
+    const logs = await captureLogs(() => mailer.sendMigrationCode(mail).catch((e) => (thrown = e)));
 
     expect(JSON.parse(logs)).toEqual({
       event: 'mail.send_failed',
@@ -62,7 +62,7 @@ describe('SmtpMailer failures', () => {
 
   it('logs only allowlisted fields when the server is unreachable', async () => {
     const mailer = new SmtpMailer(await closedSmtpUrl(), 'dadeul <no-reply@localhost>');
-    const logs = await captureLogs(() => mailer.sendSignInCode(mail));
+    const logs = await captureLogs(() => mailer.sendMigrationCode(mail));
     expect(JSON.parse(logs)).toEqual({
       event: 'mail.send_failed',
       code: 'ESOCKET',
@@ -107,11 +107,11 @@ describe('createMailer in development', () => {
     let mailer: unknown;
     const logs = await captureLogs(async () => {
       mailer = createMailer();
-      await (mailer as DevOutboxMailer).sendSignInCode(mail);
+      await (mailer as DevOutboxMailer).sendMigrationCode(mail);
       (mailer as DevOutboxMailer).latestCode(mail.to);
     });
     expect(mailer).toBeInstanceOf(DevOutboxMailer);
-    expect(logs).toBe('DEV_AUTH=1: sign-in codes go to the in-memory dev outbox');
+    expect(logs).toBe('DEV_AUTH=1: migration codes go to the in-memory dev outbox');
     for (const value of forbidden) expect(logs).not.toContain(value);
   });
 

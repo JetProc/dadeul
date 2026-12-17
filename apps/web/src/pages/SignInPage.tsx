@@ -1,52 +1,87 @@
-import { type FormEvent, useEffect, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router';
-import { useMe, useStartEmailSignIn, useUpdateDisplayName, useVerifyEmailCode } from '../api/auth';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router';
+import { meQueryKey, useMe, usePublicAuthOptions, useUpdateDisplayName } from '../api/auth';
 import { ApiError, apiFetch } from '../api/http';
-import { completeHandoff } from '../api/native-handoff';
+import { signInWithSystemBrowser } from '../api/native-handoff';
+import { bridge } from '../lib/bridge';
+import { authButton, SocialButtons } from './SocialButtons';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-[15px]';
-const button =
-  'w-full rounded-lg bg-brand px-3 py-2.5 text-[15px] font-semibold text-white disabled:opacity-50';
 
-function errorText(error: unknown): string | null {
-  if (!error) return null;
-  if (error instanceof ApiError) {
-    if (error.status === 401) return '코드가 맞지 않거나 만료됐어요. 다시 확인해 주세요.';
-    if (error.status === 429) return '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
-    if (error.status === 400) return '입력한 내용을 다시 확인해 주세요.';
-  }
-  return '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-}
-
-/** Only same-app paths, never another origin. */
 function safeNext(next: string | null): string {
-  return next?.startsWith('/') && !next.startsWith('//') ? next : '/';
+  if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '/';
+  const url = new URL(next, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : '/';
 }
 
-/**
- * Email one-time code sign-in. A new address creates the account, then asks for a display name.
- * With `?handoff=<challenge>` (opened by the native shell in the system browser), the finished
- * sign-in is sent back to the app instead of continuing here.
- */
 export function SignInPage() {
   const [params] = useSearchParams();
   const handoff = params.get('handoff');
+  const next = safeNext(params.get('next'));
   const { data: me, isPending } = useMe();
+  const reviewer = !bridge.isNative && !handoff && params.has('review');
+  const options = usePublicAuthOptions(!reviewer && (!me || !!handoff));
+  const queryClient = useQueryClient();
+  const native = useMutation({
+    mutationFn: () => {
+      const url = new URL('/sign-in', window.location.origin);
+      url.searchParams.set('next', next);
+      return signInWithSystemBrowser(url.href);
+    },
+    onSuccess: (user) => queryClient.setQueryData(meQueryKey, user),
+  });
 
   if (isPending) return null;
-  if (me?.displayName) {
-    return handoff ? (
-      <HandoffStep challenge={handoff} />
-    ) : (
-      <Navigate to={safeNext(params.get('next'))} replace />
-    );
-  }
+  if (me?.displayName && !handoff) return <Navigate to={next} replace />;
 
   return (
     <div className="flex h-full flex-col items-center justify-center px-6">
       <div className="w-full max-w-sm">
         <h1 className="mb-6 text-[22px] font-bold">다들</h1>
-        {me ? <NameStep /> : params.has('review') ? <ReviewStep /> : <EmailSteps />}
+        {me && !handoff ? (
+          <NameStep />
+        ) : reviewer ? (
+          <ReviewStep />
+        ) : bridge.isNative ? (
+          <button
+            type="button"
+            className={authButton}
+            disabled={native.isPending}
+            onClick={() => native.mutate()}
+          >
+            브라우저에서 로그인
+          </button>
+        ) : options.data ? (
+          <SocialButtons
+            providers={options.data.providers}
+            purpose="start"
+            next={next}
+            handoff={handoff}
+          />
+        ) : null}
+        {!reviewer && (!me || handoff) ? (
+          <>
+            {options.data?.migration && !bridge.isNative ? (
+              <Link
+                className="mt-4 block text-sm text-sub"
+                to={{ pathname: '/account-migration', search: `?${params.toString()}` }}
+              >
+                이미 이메일로 가입했다면 먼저 이메일로 로그인해 연결하세요
+              </Link>
+            ) : null}
+            {params.get('social') === 'linked' ? (
+              <p role="status" className="mt-4 text-sm">
+                계정을 연결했어요. 연결한 계정으로 로그인해 주세요.
+              </p>
+            ) : null}
+            {params.get('social') === 'failed' || native.isError || options.isError ? (
+              <p role="alert" className="mt-4 text-sm">
+                로그인을 완료하지 못했어요. 다시 시도해 주세요.
+              </p>
+            ) : null}
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -90,89 +125,10 @@ function ReviewStep() {
           required
         />
       </label>
-      <button type="submit" className={button} disabled={pending}>
+      <button type="submit" className={authButton} disabled={pending}>
         심사 계정 로그인
       </button>
       {error && <p role="alert">{error}</p>}
-    </form>
-  );
-}
-
-function EmailSteps() {
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const start = useStartEmailSignIn();
-  const verify = useVerifyEmailCode();
-
-  const onSend = (e: FormEvent) => {
-    e.preventDefault();
-    start.mutate(email.trim(), { onSuccess: () => setSentTo(email.trim()) });
-  };
-  const onVerify = (e: FormEvent) => {
-    e.preventDefault();
-    if (sentTo) verify.mutate({ email: sentTo, code: code.trim() });
-  };
-
-  if (!sentTo) {
-    return (
-      <form onSubmit={onSend} className="flex flex-col gap-3">
-        <label htmlFor="email" className="text-[13px] text-sub">
-          이메일로 로그인하거나 가입해요
-        </label>
-        <input
-          id="email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className={field}
-          placeholder="you@example.com"
-        />
-        <button type="submit" disabled={start.isPending} className={button}>
-          코드 받기
-        </button>
-        <p role="alert" className="text-[13px] text-brand-ink">
-          {errorText(start.error)}
-        </p>
-      </form>
-    );
-  }
-
-  return (
-    <form onSubmit={onVerify} className="flex flex-col gap-3">
-      <label htmlFor="code" className="text-[13px] text-sub">
-        {sentTo}로 보낸 6자리 코드를 입력해 주세요
-      </label>
-      <input
-        id="code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="\d{6}"
-        maxLength={6}
-        required
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        className={field}
-      />
-      <button type="submit" disabled={verify.isPending} className={button}>
-        로그인
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setSentTo(null);
-          setCode('');
-          verify.reset();
-        }}
-        className="text-[13px] text-sub"
-      >
-        다른 이메일 사용
-      </button>
-      <p role="alert" className="text-[13px] text-brand-ink">
-        {errorText(verify.error)}
-      </p>
     </form>
   );
 }
@@ -197,26 +153,16 @@ function NameStep() {
         onChange={(e) => setName(e.target.value)}
         className={field}
       />
-      <button type="submit" disabled={update.isPending} className={button}>
+      <button type="submit" disabled={update.isPending} className={authButton}>
         시작하기
       </button>
       <p role="alert" className="text-[13px] text-brand-ink">
-        {errorText(update.error)}
+        {update.error instanceof ApiError && update.error.status === 400
+          ? '이름을 다시 확인해 주세요.'
+          : update.isError
+            ? '이름을 저장하지 못했어요.'
+            : null}
       </p>
     </form>
-  );
-}
-
-function HandoffStep({ challenge }: { challenge: string }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    completeHandoff(challenge).catch(() => setFailed(true));
-  }, [challenge]);
-  return (
-    <div className="flex h-full items-center justify-center px-6 text-center text-[15px]">
-      {failed
-        ? '앱으로 돌아가지 못했어요. 앱에서 다시 시도해 주세요.'
-        : '앱으로 돌아가는 중이에요…'}
-    </div>
   );
 }

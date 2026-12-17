@@ -107,6 +107,12 @@ export function ChatListPage() {
           내 AI 연결
         </Link>
         <Link
+          to="/settings/account"
+          className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
+        >
+          계정
+        </Link>
+        <Link
           to="/sign-out"
           className="-my-2 inline-flex min-h-11 items-center px-2 text-[13px] text-sub"
         >

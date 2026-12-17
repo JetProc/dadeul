@@ -93,10 +93,10 @@ pnpm --filter @dadeul/server db:deploy   # apply migrations
 pnpm --filter @dadeul/server dev         # http://localhost:3000/health
 ```
 
-Sign in locally: with `DEV_AUTH=1` (the default in `.env.example`) the server does not send email;
-read the code you requested with `curl 'http://localhost:3000/auth/dev/outbox?email=you@example.com'`.
-Set `SMTP_URL` to send real email. Server tests that need the database run when `DATABASE_URL` is
-set: `DATABASE_URL=postgresql://dadeul:dadeul@localhost:5432/dadeul pnpm --filter @dadeul/server test`.
+Sign in through Kakao or Google. For provider environment variables and callback registration, see
+[the authentication setup](deploy/README.md#공개-로그인과-계정-이전).
+Database-backed server tests run when `DATABASE_URL` points to a migrated test database.
+Run them with `pnpm --filter @dadeul/server test`.
 
 Run the native shell: see [apps/mobile/README.md](apps/mobile/README.md).
 

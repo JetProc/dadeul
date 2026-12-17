@@ -32,7 +32,7 @@ fi
 health=$(curl -sS --max-time 15 "$base/api/health" 2>/dev/null || true)
 [[ $(status "$base/api/health") == 200 ]] && ok "API health via /api ($health)" || bad "API health at /api/health"
 [[ $(status "$base/api/auth/me") == 401 ]] && ok "API auth guard answers 401 without a session" || bad "GET /api/auth/me should be 401"
-[[ $(status "$base/api/auth/dev/outbox?email=check@example.com") == 404 ]] && ok "dev outbox is off (DEV_AUTH)" || bad "dev outbox must be 404 on staging"
+[[ $(status "$base/api/auth/public-options") == 200 ]] && ok "public sign-in options" || bad "GET /api/auth/public-options should be 200"
 
 # socket.io handshake over the proxy, then a real WebSocket upgrade (101).
 poll=$(curl -sS --max-time 15 "$base/api/socket.io/?EIO=4&transport=polling" 2>/dev/null || true)

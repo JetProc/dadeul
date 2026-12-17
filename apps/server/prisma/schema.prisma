@@ -13,14 +13,15 @@ datasource db {
 }
 
 model User {
-  id               String                 @id @default(cuid())
+  id               String                  @id @default(cuid())
   /// Name shown in rooms. Null until the user picks one after their first sign-in.
-  displayName      String?                @map("display_name")
-  createdAt        DateTime               @default(now()) @map("created_at")
+  displayName      String?                 @map("display_name")
+  createdAt        DateTime                @default(now()) @map("created_at")
   memberships      RoomMember[]
   messages         Message[]
   sessions         Session[]
   identities       AuthIdentity[]
+  migrationProofs  AccountMigrationProof[]
   handoffs         NativeHandoff[]
   auditEntries     AgentAuditEntry[]
   agentGrants      AgentGrant[]
@@ -62,18 +63,48 @@ model Session {
   @@map("sessions")
 }
 
-/// A one-time sign-in code sent by email. Only a hash of the code is stored.
+/// A one-time migration code sent by email. Only a hash of the code is stored.
 model EmailChallenge {
-  id         String    @id @default(cuid())
-  email      String
-  codeHash   String    @map("code_hash")
-  attempts   Int       @default(0)
-  createdAt  DateTime  @default(now()) @map("created_at")
-  expiresAt  DateTime  @map("expires_at")
-  consumedAt DateTime? @map("consumed_at")
+  id          String    @id @default(cuid())
+  email       String
+  codeHash    String    @map("code_hash")
+  browserHash String?   @map("browser_hash")
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  expiresAt   DateTime  @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
 
   @@index([email, createdAt])
   @@map("email_challenges")
+}
+
+/// Short-lived browser-bound social login or account linking authorization.
+model SocialAuthFlow {
+  stateHash   String   @id @map("state_hash")
+  browserHash String   @map("browser_hash")
+  provider    String
+  purpose     String
+  origin      String
+  nextPath    String   @map("next_path")
+  challenge   String?
+  sessionId   String?  @map("session_id")
+  userId      String?  @map("user_id")
+  proofHash   String?  @map("proof_hash")
+  expiresAt   DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("social_auth_flows")
+}
+
+/// A verified email challenge grants one account link during the migration window.
+model AccountMigrationProof {
+  proofHash String   @id @map("proof_hash")
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("account_migration_proofs")
 }
 
 /// Short-lived code that moves a browser sign-in into the native shell (PKCE-style).

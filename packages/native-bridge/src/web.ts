@@ -128,10 +128,13 @@ function createNativeClient(
         params,
       };
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new BridgeError('internal', `bridge call ${method} timed out`));
-        }, timeoutMs);
+        const timer = setTimeout(
+          () => {
+            pending.delete(id);
+            reject(new BridgeError('internal', `bridge call ${method} timed out`));
+          },
+          method === 'auth.openBrowser' ? Math.max(timeoutMs, 30 * 60_000) : timeoutMs,
+        );
         pending.set(id, { resolve: resolve as (v: unknown) => void, reject, method, timer });
         native.postMessage(JSON.stringify(msg));
       });

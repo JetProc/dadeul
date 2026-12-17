@@ -3,12 +3,8 @@ import type { Me } from './auth';
 import { apiFetch, setSessionToken } from './http';
 
 /**
- * Sign-in that has to happen in the system browser (OAuth providers such as Kakao, later) and
- * return to the native shell. Email sign-in does not need this: it works inside the WebView.
- *
- * Shell: `signInWithSystemBrowser(signInUrl)` opens `<signInUrl>?handoff=<challenge>`.
- * Browser: after signing in, the page calls `completeHandoff(challenge)`, which redirects to
- * `dadeul://auth?code=...`. Shell: the code plus the verifier it kept becomes a bearer session.
+ * The shell opens the system browser with an S256 challenge. The social callback returns
+ * a one-time code to dadeul://auth. The shell trades it with its verifier for a bearer session.
  */
 export const HANDOFF_CALLBACK_PREFIX = 'dadeul://auth';
 

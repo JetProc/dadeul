@@ -34,7 +34,7 @@ export function Shell() {
       }
     });
     const links = Linking.addEventListener('url', ({ url }) => {
-      bridge.emit('deeplink.received', { url });
+      if (!url.startsWith('dadeul://auth?')) bridge.emit('deeplink.received', { url });
     });
     // TODO(bridge): forward expo-notifications events as `push.received`.
     return () => {

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { appRoutes } from '../router';
 import { deferred, FakeChatServer, type FakeSocket, users } from '../test/chat-socket';
+import { meQueryKey } from './auth';
 import { ApiError } from './http';
 
 const env = vi.hoisted(() => ({
@@ -24,17 +25,10 @@ function renderApp(path: string, signOutStatus: () => number = () => 204) {
       if (status === 204) env.user = null;
       return { status };
     },
-    'POST /auth/email/start': () => ({ status: 204 }),
-    'POST /auth/email/verify': () => {
-      env.user = users.b.id;
-      return {
-        status: 200,
-        body: {
-          user: { id: users.b.id, displayName: nameOf(users.b.id), email: null },
-          created: false,
-        },
-      };
-    },
+    'GET /auth/public-options': () => ({
+      status: 200,
+      body: { providers: ['kakao'], migration: false },
+    }),
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
@@ -56,15 +50,6 @@ async function signedInAsA() {
   const socket = server().socketsOf(users.a.id)[0] as FakeSocket;
   await waitFor(() => expect(socket.joined.size).toBe(2));
   return { ...app, socket };
-}
-
-async function signInAsB() {
-  fireEvent.change(await screen.findByLabelText('이메일로 로그인하거나 가입해요'), {
-    target: { value: 'b@example.com' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: '코드 받기' }));
-  fireEvent.change(await screen.findByLabelText(/6자리 코드/), { target: { value: '123456' } });
-  fireEvent.click(screen.getByRole('button', { name: '로그인' }));
 }
 
 beforeEach(() => {
@@ -122,7 +107,7 @@ describe('signing out and switching accounts (US3.4)', () => {
   });
 
   it('shows the next account nothing of the previous one, even late replies and 401s', async () => {
-    const { router, socket, chatQueries, meReads } = await signedInAsA();
+    const { router, socket, chatQueries, meReads, queryClient } = await signedInAsA();
     // A list read and a room read of account a are still in flight when its session ends.
     const late = deferred();
     const late401 = deferred();
@@ -137,7 +122,15 @@ describe('signing out and switching accounts (US3.4)', () => {
     act(() => socket.kick());
     await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
 
-    await signInAsB();
+    // Model the new authenticated identity after completing the social callback.
+    env.user = users.b.id;
+    act(() =>
+      queryClient.setQueryData(meQueryKey, {
+        id: users.b.id,
+        displayName: nameOf(users.b.id),
+        email: null,
+      }),
+    );
     await screen.findByRole('link', { name: /나래 혼자/ });
     const reads = meReads();
     // a's late reply and a late 401 for a arrive now.
