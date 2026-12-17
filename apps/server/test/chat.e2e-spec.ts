@@ -7,6 +7,7 @@ import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import {
   collect,
+  connectAgent,
   connectChat,
   createTestApp,
   emitAck,
@@ -56,6 +57,57 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     return { minji, junho, room };
   }
 
+  it('032 validates selected targets and only lets the owner customize a connected AI', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const socket = await chat(minji.token);
+    const post = (data: object) =>
+      emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+        room_id: room.id,
+        text: '질문',
+        ...data,
+      });
+    for (const data of [
+      { ai_targets: [junho.userId] },
+      { ai_targets: ['1', '2', '3', '4'] },
+      { ai_targets: 'all' },
+      { mentions: ['missing'], strict_mentions: true },
+    ]) {
+      expect(await post(data)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    }
+    await connectAgent(t, junho.token);
+    const list = await as(junho.token).get('/agent-connections').expect(200);
+    const path = `/agent-connections/${list.body[0].id}`;
+    const profile = { name: '보리', face: 1, color: 3 };
+    const save = (token: string, body: object) =>
+      http().put(`${path}/profile`).set('Authorization', `Bearer ${token}`).send(body);
+    await save(minji.token, profile).expect(404);
+    await save(junho.token, { ...profile, face: 8 }).expect(400);
+    await save(junho.token, profile).expect(204);
+    const members = async () => (await as(minji.token).get(`/rooms/${room.id}`)).body.members;
+    expect(await members()).toContainEqual(
+      expect.objectContaining({ user_id: junho.userId, ai_profile: profile }),
+    );
+    const progress = collect<{ stage: string }>(socket, 'mention.progress');
+    const ack = await post({ ai_targets: 'all', evidence: 'calendar' });
+    expect(ack).toMatchObject({ ok: true, data: { mentions: [junho.userId] } });
+    if (!ack.ok) throw new Error('expected accepted message');
+    expect(ack.data).not.toHaveProperty('evidence');
+    await vi.waitFor(() => expect(progress.map((p) => p.stage)).toContain('failed'));
+    const retry = { roomId: room.id, requestId: ack.data.id, ownerId: junho.userId };
+    expect(
+      await emitAck(socket, 'mention.retry', { ...retry, ownerId: minji.userId }),
+    ).toMatchObject({ ok: false });
+    expect(await emitAck(socket, 'mention.retry', retry)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(progress.filter((p) => p.stage === 'failed')).toHaveLength(2));
+    const history = await emitAck<ChatAck<MessageHistoryPage>>(socket, 'message.history', {
+      room_id: room.id,
+    });
+    expect(
+      history.ok && history.data.messages.filter((m) => m.author_kind === 'human'),
+    ).toHaveLength(1);
+    await http().delete(path).set('Authorization', `Bearer ${junho.token}`).expect(204);
+    expect(await members()).not.toContainEqual(expect.objectContaining({ ai_profile: profile }));
+  });
   it('creates, joins, lists and describes rooms', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
     expect(room.invite_code).toMatch(/^[A-Za-z0-9_-]{12}$/);

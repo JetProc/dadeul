@@ -18,7 +18,6 @@ import {
   recheckRoom,
   SendRefusedError,
   SessionEndedError,
-  serviceLabel,
   useConnection,
   useCurrentUser,
   useRoom,
@@ -29,12 +28,14 @@ import { useAgentConnections } from '../api/agents';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
+import { AiAvatar, aiName, hasAi } from '../components/AiAvatar';
 import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { InvitePanel } from '../components/InvitePanel';
 import { MentionHandoff } from '../components/MentionHandoff';
+import type { Target } from '../components/MentionPicker';
 import {
   AgentMessageRow,
   AiTextRow,
@@ -44,6 +45,7 @@ import {
 } from '../components/MessageRow';
 import { DayDivider } from '../components/MessageTime';
 import { Notice } from '../components/Notice';
+import { PendingReplies, useReplies } from '../components/PendingReplies';
 import { RequestCard } from '../components/RequestCard';
 import { RequestForm } from '../components/RequestForm';
 import { RoomHeader } from '../components/RoomHeader';
@@ -168,6 +170,7 @@ function RoomView({
   const navigate = useNavigate();
   const me = useCurrentUser();
   const connection = useConnection();
+  const [sentCount, markSent] = useState(0);
   const [draft, setDraft] = useState('');
   const [send, setSend] = useState<SendState>('idle');
   const [leave, setLeave] = useState<LeaveState>('idle');
@@ -179,6 +182,7 @@ function RoomView({
   const cancelLeaveRef = useRef<HTMLButtonElement>(null);
   const returnFocusToLeave = useRef(false);
   const roomId = room.id;
+  const replies = useReplies(api, roomId, timeline.messages);
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -263,17 +267,26 @@ function RoomView({
     onAccessLost();
   }, [onAccessLost]);
 
-  const onSend = (text: string) => {
+  const onSend = (text: string, targets: Target[] = [], plain = text) => {
     if (sending.current) return;
     const current = timeline.timeline;
     sending.current = true;
     setSend('sending');
-    api.sendMessage({ roomId, text, mentions: mentionedIds(text, members) }).then(
+    const ids = targets.filter((t) => t.kind === 'ai').map((t) => t.id);
+    const aiTargets = targets.some((t) => t.kind === 'all') ? 'all' : ids.length ? ids : undefined;
+    const mentions = [
+      ...new Set([
+        ...mentionedIds(plain, members),
+        ...targets.filter((t) => t.kind === 'person').map((t) => t.id),
+      ]),
+    ];
+    api.sendMessage({ roomId, text, mentions, ...(aiTargets ? { aiTargets } : {}) }).then(
       (message) => {
         sending.current = false;
         if (!alive.current) return;
         current?.add(message);
         setDraft('');
+        markSent((n) => n + 1);
         setSend('idle');
       },
       (error: unknown) => {
@@ -402,6 +415,14 @@ function RoomView({
       <div key={message.id}>
         <DayDivider sentAt={message.sentAt} previous={timeline.messages[index - 1]?.sentAt} />
         {renderMessage(message)}
+        {message.kind === 'text' && (
+          <PendingReplies
+            rows={replies.rows.filter((r) => r.requestId === message.id)}
+            member={memberById}
+            disabled={!ready || send === 'sending' || !!draft}
+            retry={replies.retry}
+          />
+        )}
         {handoffEnabled && mentioned(message) ? (
           <MentionHandoff
             key={agentConnections.data?.[0]?.id}
@@ -435,9 +456,10 @@ function RoomView({
                 {room.members.map((m) => (
                   <li key={m.id} className="mt-2 break-words">
                     {m.name}
-                    {m.service && (
+                    {hasAi(m) && (
                       <span className="block text-sub">
-                        {m.name}의 AI ({serviceLabel[m.service]})
+                        <AiAvatar profile={m.profile} />
+                        {aiName(m)}
                       </span>
                     )}
                   </li>
@@ -575,6 +597,7 @@ function RoomView({
           />
         ) : null}
         <Composer
+          sentCount={sentCount}
           expanded={requestOpen}
           onAdd={() => setRequestOpen((open) => !open)}
           members={members}

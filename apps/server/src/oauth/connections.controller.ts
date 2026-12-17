@@ -1,4 +1,7 @@
+import { AiProfile } from '@dadeul/room-protocol';
 import {
+  BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
@@ -6,6 +9,7 @@ import {
   Inject,
   NotFoundException,
   Param,
+  Put,
 } from '@nestjs/common';
 import { ConnectionEventsService } from '../audit/connection-events.service.js';
 import { CurrentUser } from '../auth/auth.decorators.js';
@@ -44,6 +48,7 @@ export class ConnectionsController {
   async list(@CurrentUser() auth: AuthUser): Promise<AgentConnection[]> {
     const grants = await this.tokens.listForUser(auth.userId);
     return grants.map((g) => ({
+      ...(g.profile ? { profile: AiProfile.parse(g.profile) } : {}),
       id: g.id,
       provider: g.provider,
       provider_name: providerDisplayName(g.provider),
@@ -53,6 +58,15 @@ export class ConnectionsController {
       created_at: g.createdAt.toISOString(),
       last_used_at: g.lastUsedAt?.toISOString() ?? null,
     }));
+  }
+
+  @Put(':id/profile')
+  @HttpCode(204)
+  async saveProfile(@CurrentUser() auth: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    const parsed = AiProfile.safeParse(body);
+    if (!parsed.success) throw new BadRequestException();
+    if (!(await this.tokens.saveProfile(auth.userId, id, parsed.data)))
+      throw new NotFoundException();
   }
 
   @Delete(':id')

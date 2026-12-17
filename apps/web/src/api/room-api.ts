@@ -27,6 +27,10 @@ export interface RoomConnection {
  * from `live-room-api.ts` for the signed-in account; tests use the mock in `mock-api.ts`.
  */
 export interface RoomApi {
+  retryMention?: (p: import('@dadeul/room-protocol').ReplyProgress) => Promise<boolean>;
+  subscribeProgress?: (
+    listener: (p: import('@dadeul/room-protocol').ReplyProgress) => void,
+  ) => () => void;
   /**
    * Query key prefix for this account and session. Every chat query lives under it, so the next
    * account never sees this one's cache and late results land in a dropped scope.

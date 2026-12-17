@@ -10,29 +10,27 @@ const base = {
   sentAt: '2026-12-16T09:00:00Z',
 };
 
-describe('AiTextRow (spec 021 FR-006)', () => {
-  it("marks an agent post as the owner's AI speaking for them, apart from people", () => {
-    render(<AiTextRow message={{ ...base, answeredBy: 'agent' }} owner={owner} />);
-    const row = screen.getByRole('article', { name: '가온의 AI의 메시지 · 대신 전함' });
-    expect(within(row).getByText('가온의 AI가 대신 전함')).toBeVisible();
-    expect(row).toHaveAttribute('data-answered-by', 'agent');
-  });
-
-  it('keeps the proxy label for proxies', () => {
-    render(<AiTextRow message={{ ...base, answeredBy: 'proxy' }} owner={owner} />);
-    expect(
-      screen.getByRole('article', { name: '가온의 AI의 메시지 · 대리인' }),
-    ).toBeInTheDocument();
-  });
-
-  it("022 US4.5 names the provider's display name after the owner's AI", () => {
-    render(
-      <AiTextRow
-        message={{ ...base, answeredBy: 'agent', providerName: 'Claude' }}
-        owner={owner}
-      />,
-    );
-    const row = screen.getByRole('article', { name: '가온의 AI(Claude)의 메시지 · 대신 전함' });
-    expect(within(row).getByText('가온의 AI(Claude)가 대신 전함')).toBeVisible();
-  });
+it('never infers verification from provider or message content', () => {
+  render(
+    <AiTextRow
+      message={{ ...base, text: '일정을 읽었어요', answeredBy: 'agent', providerName: 'Claude' }}
+      owner={owner}
+    />,
+  );
+  const row = screen.getByRole('article', { name: '가온의 AI의 메시지' });
+  expect(within(row).queryByText(/직접 확인|Claude|대리인/)).toBeNull();
+});
+it.each([
+  ['direct', '직접 확인했어요'],
+  ['calendar', '캘린더에서 직접 확인했어요'],
+] as const)('renders only server evidence %s', (evidence, label) => {
+  render(<AiTextRow message={{ ...base, answeredBy: 'agent', evidence }} owner={owner} />);
+  expect(screen.getByText(label)).toBeVisible();
+});
+it('uses the card disclosure for proxy output even with competing evidence', () => {
+  render(
+    <AiTextRow message={{ ...base, answeredBy: 'proxy', evidence: 'calendar' }} owner={owner} />,
+  );
+  expect(screen.getByText(/허용한 정보로/)).toBeVisible();
+  expect(screen.queryByText(/직접 확인|대리인/)).toBeNull();
 });

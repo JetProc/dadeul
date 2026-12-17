@@ -5,7 +5,19 @@ import { providerDisplayName } from '../oauth/providers.js';
 /** socket.io room for a chat room's members. */
 export const chatRoom = (roomId: string) => `room:${roomId}`;
 
-export function toChatMessage(message: Message, clientId?: string): ChatMessage {
+// Only a server-side verification tied to this particular answer may supply evidence.
+// Current MCP posts carry no such record. Never trust a provider label or the answer text.
+export interface VerifiedCheck {
+  roomId: string;
+  ownerId: string;
+  messageId: string;
+  kind: 'calendar' | 'direct';
+}
+export function toChatMessage(
+  message: Message,
+  clientId?: string,
+  check?: VerifiedCheck,
+): ChatMessage {
   return {
     id: message.id,
     room_id: message.roomId,
@@ -14,6 +26,14 @@ export function toChatMessage(message: Message, clientId?: string): ChatMessage 
     user_id: message.userId,
     text: message.text,
     mentions: message.mentions,
+    ...(check &&
+    message.authorKind === 'agent' &&
+    check.roomId === message.roomId &&
+    check.ownerId === message.userId &&
+    check.messageId === message.id
+      ? { evidence: check.kind }
+      : {}),
+    ...(message.replyToId ? { reply_to: message.replyToId } : {}),
     created_at: message.createdAt.toISOString(),
     ...(message.protectionLabels.length > 0
       ? { protection_labels: [...message.protectionLabels] }

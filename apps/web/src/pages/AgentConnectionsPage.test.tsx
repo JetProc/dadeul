@@ -158,7 +158,7 @@ describe('내 AI 연결 (spec 023)', () => {
   it('T-03 US1.5 with a connection: shown first, another assistant is blocked, the same one is replaced', async () => {
     setup([claudeConnection]);
     renderAt('/settings/agents');
-    const connected = await screen.findByRole('heading', { name: 'Claude' });
+    const connected = await screen.findByRole('heading', { name: 'Claude와 연동됨' });
     const picker = screen.getByRole('heading', { name: '어떤 AI 비서를 쓰세요?' });
     expect(
       connected.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -277,4 +277,25 @@ describe('내 AI 연결 (spec 023)', () => {
     await waitFor(() => expect(clipboard).toHaveBeenCalled());
     expectNoDevWords(String(clipboard.mock.calls[0]?.[0]));
   });
+});
+
+it('032 saves a three-step profile on the existing connection only', async () => {
+  const save = vi.fn(() => ({ status: 204 }));
+  mockApi({
+    'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /agent-connections': () => ({ status: 200, body: [claudeConnection] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'PUT /agent-connections/g1/profile': save,
+  });
+  renderAt('/settings/agents');
+  fireEvent.click(await screen.findByRole('button', { name: '민트' }));
+  fireEvent.click(screen.getByRole('button', { name: '윙크' }));
+  fireEvent.click(screen.getByRole('button', { name: '이름 정하기' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /다들에서 쓸 이름/ }), {
+    target: { value: '보리' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '미리 보기' }));
+  fireEvent.click(screen.getByRole('button', { name: '프로필 저장' }));
+  await screen.findByRole('button', { name: '프로필 수정' });
+  expect(save).toHaveBeenCalledWith({ name: '보리', color: 4, face: 1 });
 });

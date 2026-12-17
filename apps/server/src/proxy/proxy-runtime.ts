@@ -7,6 +7,10 @@ import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PROXY_MODEL, type ProxyModel, ProxyModelError } from './proxy-model.js';
 
+type Progress = (
+  ownerId: string,
+  stage: import('@dadeul/room-protocol').ReplyProgress['stage'],
+) => void;
 /** Model calls allowed per room per day (spec 015 P-03). */
 export const PROXY_DAILY_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -14,7 +18,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Fixed server notices. Not model output, so not checked by the output filter. */
 export const PROXY_NOTICE = {
   noCard: (name: string) => `${name}의 AI가 아직 확인하지 않았어요`,
-  noModel: '지금은 대리인이 답할 수 없어요',
+  noModel: '지금은 AI가 답할 수 없어요',
   later: '잠시 후 다시 확인할게요',
   checking: (name: string) => `${name}의 AI가 확인 중이에요`,
   askOwner: (name: string) => `${name}에게 직접 확인이 필요해요`,
@@ -43,9 +47,15 @@ export class ProxyRuntime {
   ) {}
 
   /** Called after a person's message is stored and sent. Never throws. */
-  async onHumanMessage(message: ChatMessage): Promise<void> {
+  async onHumanMessage(message: ChatMessage, progress?: Progress): Promise<void> {
+    const owner = message.mentions.filter((id) => id !== message.user_id).sort()[0];
+    let completed = false;
+    const update: Progress = (id, stage) => {
+      if (stage === 'done') completed = true;
+      progress?.(id, stage);
+    };
     try {
-      await this.answer(message);
+      await this.answer(message, update);
     } catch {
       this.logger.error(
         JSON.stringify({
@@ -54,10 +64,12 @@ export class ProxyRuntime {
           message_id: message.id,
         }),
       );
+    } finally {
+      if (owner && !completed) progress?.(owner, 'failed');
     }
   }
 
-  private async answer(trigger: ChatMessage): Promise<void> {
+  private async answer(trigger: ChatMessage, progress: Progress): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null) return;
     const roomId = trigger.room_id;
     // Same question, one proxy: the lowest member id among those mentioned (012 D-29 a).
@@ -72,6 +84,7 @@ export class ProxyRuntime {
     };
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
+    progress(ownerId, 'reading');
     const [room, owner, author, card] = await Promise.all([
       this.prisma.room.findUnique({
         where: { id: roomId },
@@ -124,6 +137,7 @@ export class ProxyRuntime {
     });
     let text: string;
     try {
+      progress(ownerId, 'writing');
       text = await this.model.reply({
         ownerName,
         roomName: room.name,
@@ -149,6 +163,7 @@ export class ProxyRuntime {
       return this.notice(roomId, PROXY_NOTICE.later);
     }
     const result = await this.messages.post({ ...bot, text });
+    if (result.status === 'posted' || result.status === 'held') progress(ownerId, 'done');
     if (result.status === 'discarded') return this.notice(roomId, PROXY_NOTICE.checking(ownerName));
   }
 

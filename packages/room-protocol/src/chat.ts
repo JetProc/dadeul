@@ -17,6 +17,36 @@ export const MessageKind = z.enum(['chat', 'request', 'vote', 'confirmation', 's
 export type MessageKind = z.infer<typeof MessageKind>;
 
 export const MESSAGE_MAX_LENGTH = 2000;
+export const MAX_AI_MENTIONS = 3;
+export const AiProfile = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(20)
+      .regex(/^[^\p{Cc}\p{Cf}@]+$/u),
+    color: z.number().int().min(0).max(7),
+    face: z.number().int().min(0).max(7),
+  })
+  .strict();
+export type AiProfile = z.infer<typeof AiProfile>;
+export const AiTargets = z.union([
+  z.literal('all'),
+  z
+    .array(z.string().min(1).max(64))
+    .min(1)
+    .max(MAX_AI_MENTIONS)
+    .refine((ids) => new Set(ids).size === ids.length),
+]);
+export type AiTargets = z.infer<typeof AiTargets>;
+export const ReplyProgress = z.object({
+  roomId: z.string(),
+  requestId: z.string(),
+  ownerId: z.string(),
+  stage: z.enum(['reading', 'calendar', 'writing', 'thinking', 'handoff', 'failed', 'done']),
+});
+export type ReplyProgress = z.infer<typeof ReplyProgress>;
 export const MAX_MENTIONS = 20;
 export const ROOM_NAME_MAX_LENGTH = 50;
 
@@ -24,6 +54,8 @@ export const ROOM_NAME_MAX_LENGTH = 50;
 export const ChatMessage = z.object({
   id: z.string().min(1),
   room_id: z.string().min(1),
+  reply_to: z.string().optional(),
+  evidence: z.enum(['direct', 'calendar']).optional(),
   author_kind: AuthorKind,
   kind: MessageKind,
   /** The human owner the message is attributed to; null for system messages. */
@@ -52,6 +84,7 @@ export type ChatMessage = z.infer<typeof ChatMessage>;
 
 export const RoomMember = z.object({
   user_id: z.string().min(1),
+  ai_profile: AiProfile.nullable().optional(),
   display_name: z.string().nullable(),
 });
 export type RoomMember = z.infer<typeof RoomMember>;
@@ -119,6 +152,8 @@ export const ChatEvent = {
 export type ChatEvent = (typeof ChatEvent)[keyof typeof ChatEvent];
 
 export const SendMessageInput = z.object({
+  ai_targets: AiTargets.optional(),
+  strict_mentions: z.boolean().optional(),
   room_id: z.string().min(1),
   text: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
   /** User ids of room members to mention. Ids that are not members are dropped. */

@@ -211,6 +211,20 @@ export class MessagesService {
         },
         select: { id: true },
       });
+      if (
+        bot.authorKind === 'proxy' &&
+        (answered ||
+          (await tx.message.findFirst({
+            where: {
+              roomId: bot.roomId,
+              userId: bot.userId,
+              replyToId: bot.replyToId,
+              authorKind: 'agent',
+            },
+            select: { id: true },
+          })))
+      )
+        return { status: 'denied', reason: 'empty' };
       if (answered) bot.replyToId = undefined;
     }
     const select = {

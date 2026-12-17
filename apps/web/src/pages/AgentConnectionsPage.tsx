@@ -21,6 +21,7 @@ import {
 import { ApiError } from '../api/http';
 import { AppTabs } from '../components/AppTabs';
 import { Notice } from '../components/Notice';
+import { ProfileEditor } from '../components/ProfileEditor';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric',
@@ -150,7 +151,11 @@ export function AgentConnectionsPage() {
         <ul className="flex flex-col gap-3">
           {data.map((c) => (
             <li key={c.id} className="rounded-lg border border-line bg-surface p-4">
-              <h2 className="text-[15px] font-semibold">{connectionTitle(c)}</h2>
+              <ProfileEditor connection={c} refresh={refetch} />
+              <h2 className="text-xs text-sub">
+                {connectionTitle(c)}
+                {c.provider_verified ? '와 연동됨' : ''}
+              </h2>
               <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-[13px]">
                 <dt className="text-sub">연결</dt>
                 <dd>{timeFormat.format(new Date(c.created_at))}</dd>
