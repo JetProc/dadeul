@@ -24,10 +24,10 @@ describe('withKoreanParticle', () => {
 describe('connectFailureMessage', () => {
   it('renders the connected assistant with its particle, including when the name is missing', () => {
     expect(connectFailureMessage('other_assistant_connected', '피클')).toBe(
-      '이미 피클이 연결되어 있어요. 먼저 연결을 지운 뒤 다시 시도해 주세요.',
+      '이미 피클이 연결되어 있어요. 현재 연결을 확인하고 다시 시도해 주세요.',
     );
     expect(connectFailureMessage('other_assistant_connected', '')).toBe(
-      '이미 다른 비서가 연결되어 있어요. 먼저 연결을 지운 뒤 다시 시도해 주세요.',
+      '이미 다른 비서가 연결되어 있어요. 현재 연결을 확인하고 다시 시도해 주세요.',
     );
   });
 });
