@@ -69,6 +69,22 @@ describe('ChatRoomPage', () => {
     ).toEqual(moments.map((at) => at.toISOString()));
   });
 
+  it('inserts an owner-scoped AI mention without sending it', async () => {
+    const { api } = renderAt(room);
+    const send = vi.spyOn(api, 'sendMessage');
+    const input = await screen.findByRole('textbox', { name: '메시지 입력' });
+    fireEvent.change(input, { target: { value: '@준' } });
+    fireEvent.click(await screen.findByRole('button', { name: '준호의 AI (Dots)' }));
+    expect(input).toHaveValue('@준호의 AI ');
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.submit(input);
+    expect(send).toHaveBeenCalledWith({
+      roomId: 'r_classmates',
+      text: '@준호의 AI',
+      mentions: ['u_junho'],
+    });
+  });
+
   it('shows the candidate vote card with the best option first', async () => {
     renderAt(room);
     const card = await screen.findByRole('region', { name: '다음 주 저녁 후보' });

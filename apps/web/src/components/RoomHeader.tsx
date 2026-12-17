@@ -4,11 +4,12 @@ import { Link } from 'react-router';
 export interface RoomHeaderProps {
   title: string;
   subtitle?: string;
+  participants?: ReactNode;
   /** Buttons on the right, e.g. leaving the room. */
   actions?: ReactNode;
 }
 
-export function RoomHeader({ title, subtitle, actions }: RoomHeaderProps) {
+export function RoomHeader({ title, subtitle, participants, actions }: RoomHeaderProps) {
   return (
     <header className="flex flex-wrap items-center gap-x-2 border-b border-line bg-surface px-3.5 pt-[max(env(safe-area-inset-top),8px)] pb-1.5">
       <Link to="/" aria-label="채팅 목록으로" className="flex size-11 items-center justify-center">
@@ -21,6 +22,7 @@ export function RoomHeader({ title, subtitle, actions }: RoomHeaderProps) {
         <h1 className="truncate text-lg font-semibold">{title}</h1>
         {subtitle ? <p className="mt-px truncate text-[11px] text-sub">{subtitle}</p> : null}
       </div>
+      {participants}
       {actions ? (
         <nav
           aria-label="채팅방 동작"

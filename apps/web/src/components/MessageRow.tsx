@@ -61,19 +61,22 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
           <ServiceBadge service={message.service} />
           <span className="ml-1.5">{responder}</span>
         </div>
-        <div className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
-          <p>
-            <MessageText text={message.text} />
-          </p>
-          {message.chips.length > 0 ? (
-            <ChipRow label="근거와 보호" className="mt-1.5">
-              {message.chips.map((chip) => (
-                <Chip key={`${chip.variant}:${chip.label}`} variant={chip.variant}>
-                  {chip.label}
-                </Chip>
-              ))}
-            </ChipRow>
-          ) : null}
+        <div className="flex items-end gap-1.5">
+          <div className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-fill`}>
+            <p>
+              <MessageText text={message.text} />
+            </p>
+            {message.chips.length > 0 ? (
+              <ChipRow label="근거와 보호" className="mt-1.5">
+                {message.chips.map((chip) => (
+                  <Chip key={`${chip.variant}:${chip.label}`} variant={chip.variant}>
+                    {chip.label}
+                  </Chip>
+                ))}
+              </ChipRow>
+            ) : null}
+          </div>
+          <MessageTime sentAt={message.sentAt} />
         </div>
         {message.pendingNote ? (
           <p className="mt-1 flex items-center gap-[5px] text-[10.5px] text-sub">
@@ -116,24 +119,38 @@ export function AiTextRow({
     >
       <Avatar name={owner.name} tone={owner.tone} decorative />
       <div className="min-w-0">
-        <div className="mb-[3px] text-xs text-sub">
-          {isAgent ? (
-            `${withKoreanParticle(speaker, '이/가')} 대신 전함`
-          ) : (
-            <>
-              {speaker}
-              <span className="ml-1.5">{responder}</span>
-            </>
+        <div className="mb-1 flex items-center gap-1 text-xs font-semibold text-sub">
+          {isAgent && message.providerName && (
+            <span aria-hidden className="rounded border border-line bg-surface px-1">
+              {message.providerName.slice(0, 1)}
+            </span>
           )}
+          <span>
+            {isAgent ? (
+              `${withKoreanParticle(speaker, '이/가')} 대신 전함`
+            ) : (
+              <>
+                {speaker}
+                <span className="ml-1.5">{responder}</span>
+              </>
+            )}
+          </span>
         </div>
-        <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-surface`}>
-          <MessageText text={message.text} />
-        </p>
+        <div className="flex items-end gap-1.5">
+          <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-fill`}>
+            <MessageText text={message.text} />
+          </p>
+          <MessageTime sentAt={message.sentAt} />
+        </div>
       </div>
     </article>
   );
 }
 
 export function SystemLine({ text }: { text: string }) {
-  return <p className="text-center text-xs text-sub">{text}</p>;
+  return (
+    <p className="mx-auto w-fit max-w-full rounded-xl bg-fill px-3 py-1.5 text-center text-xs text-sub">
+      {text}
+    </p>
+  );
 }

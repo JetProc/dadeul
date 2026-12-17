@@ -1,8 +1,11 @@
 import { MESSAGE_MAX_LENGTH } from '@dadeul/room-protocol';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
+
+import { type Member, serviceLabel } from '../api';
 
 export interface ComposerProps {
   /** Called with the trimmed text, 1 to 2,000 characters. The parent clears the field once stored. */
+  members?: Member[];
   onSend: (text: string) => void;
   /** Blocks sending (e.g. offline or leaving); typing a draft still works. */
   disabled?: boolean;
@@ -18,6 +21,7 @@ const tooLong = `${MESSAGE_MAX_LENGTH.toLocaleString('ko-KR')}자까지 보낼 �
 
 /** The visible send button and Enter share the same submit handler. */
 export function Composer({
+  members = [],
   onSend,
   disabled = false,
   sending = false,
@@ -31,6 +35,19 @@ export function Composer({
   const text = value ?? ownValue;
   const setText = onChange ?? setOwnValue;
 
+  const input = useRef<HTMLInputElement>(null);
+  const [caret, setCaret] = useState(0);
+  const token = /(?:^|\s)@([^\s@]*)$/u.exec(text.slice(0, caret));
+  const owners = token ? members.filter((m) => m.name.startsWith(token[1] ?? '')) : [];
+  const choose = (name: string) => {
+    if (!token) return;
+    const prefix = text.slice(0, caret - (token[1]?.length ?? 0) - 1);
+    const inserted = `${prefix}@${name} `;
+    setText(inserted + text.slice(caret));
+    setCaret(inserted.length);
+    input.current?.focus();
+    requestAnimationFrame(() => input.current?.setSelectionRange(inserted.length, inserted.length));
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (disabled || sending) return;
@@ -55,8 +72,34 @@ export function Composer({
       <p id={errorId} role="alert" className="empty:hidden mb-1.5 text-[12px] text-brand-ink">
         {message}
       </p>
+      {owners.length > 0 && !sending ? (
+        <ul aria-label="멘션 후보" className="mb-2 max-h-36 overflow-y-auto border-b border-line">
+          {owners.map((member) => (
+            <li key={member.id} className="flex flex-wrap items-center gap-x-3">
+              <button
+                type="button"
+                className="min-h-11 px-2 font-semibold"
+                onClick={() => choose(member.name)}
+              >
+                {member.name}
+              </button>
+              {member.service ? (
+                <button
+                  type="button"
+                  className="min-h-11 px-2 text-sub"
+                  onClick={() => choose(`${member.name}의 AI`)}
+                >
+                  {member.name}의 AI ({serviceLabel[member.service]})
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="flex items-center gap-2">
         <input
+          ref={input}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           aria-label="메시지 입력"
           aria-describedby={message ? errorId : undefined}
           aria-invalid={lengthError || undefined}
@@ -64,6 +107,7 @@ export function Composer({
           value={text}
           readOnly={sending}
           onChange={(e) => {
+            setCaret(e.target.selectionStart ?? 0);
             setText(e.target.value);
             if (lengthError && e.target.value.trim().length <= MESSAGE_MAX_LENGTH) {
               setLengthError(false);

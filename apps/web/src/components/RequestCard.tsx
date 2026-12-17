@@ -283,6 +283,7 @@ function CalendarApproval({
     <div className="mt-2 text-[12px]">
       {mine.status === 'pending' ? (
         <div className="flex flex-wrap items-center gap-2">
+          <span>승인 대기 중</span>
           <span>내 캘린더에 추가할까요?</span>
           <button
             type="button"
@@ -296,13 +297,16 @@ function CalendarApproval({
           </button>
         </div>
       ) : mine.status === 'approved' || mine.status === 'consumed' ? (
-        <button
-          type="button"
-          onClick={download}
-          className="min-h-9 rounded-lg border border-line px-2.5 font-semibold"
-        >
-          캘린더 파일(ICS) 받기
-        </button>
+        <>
+          <span>캘린더 추가를 승인했어요.</span>
+          <button
+            type="button"
+            onClick={download}
+            className="min-h-9 rounded-lg border border-line px-2.5 font-semibold"
+          >
+            캘린더 파일(ICS) 받기
+          </button>
+        </>
       ) : (
         <p className="flex flex-wrap items-center gap-2 text-sub">
           {mine.status === 'rejected' ? '캘린더 추가를 거절했어요' : '승인 요청이 만료됐어요'}
