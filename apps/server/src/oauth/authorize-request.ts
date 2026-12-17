@@ -87,7 +87,14 @@ export async function checkAuthorizeRequest(
     single(query, 'code_challenge_method') !== 'S256'
   )
     return fail('invalid_request');
-  const resource = query.resource;
+  const chatGptDefault =
+    query.resource === undefined &&
+    client.kind === 'dcr' &&
+    exactRedirect &&
+    redirectUri === process.env.CHATGPT_DIRECTORY_CALLBACK &&
+    /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]+$/.test(redirectUri) &&
+    detectProvider(client) === 'chatgpt';
+  const resource = chatGptDefault ? mcpResource() : query.resource;
   const resources = resource === undefined ? [] : Array.isArray(resource) ? resource : [resource];
   const standardMcp = resources.length === 1 && resources[0] === mcpResource();
   const poppyRequired =
