@@ -1,11 +1,11 @@
 import { withKoreanParticle } from '@dadeul/room-protocol';
 import type { AgentMessage, Member, TextMessage } from '../api';
-import { serviceLabel } from '../api';
+import { AiAvatar, aiName } from './AiAvatar';
+
 import { Avatar } from './Avatar';
 import { Chip, ChipRow } from './Chip';
 import { MessageText } from './MessageText';
 import { MessageTime } from './MessageTime';
-import { ServiceBadge } from './ServiceBadge';
 
 const bubbleBase =
   'min-w-0 max-w-[min(69vw,420px)] whitespace-pre-wrap break-keep px-3 py-2 text-[15px] leading-[1.5] [overflow-wrap:anywhere]';
@@ -40,27 +40,34 @@ export function MyMessageRow({ message }: { message: TextMessage }) {
   );
 }
 
-/**
- * An AI speaking for its owner: avatar with service dot, "<owner>의 AI" and
- * the service badge, a bordered bubble with chips, and an optional note that
- * the real agent will follow up.
- */
+function Evidence({ owner, message }: { owner: Member; message: TextMessage | AgentMessage }) {
+  if (message.answeredBy === 'proxy')
+    return (
+      <details className="mt-1 text-xs text-fact">
+        <summary className="cursor-pointer">
+          {withKoreanParticle(owner.name, '이/가')} 허용한 정보로 답했어요 ⓘ
+        </summary>
+        위임 카드에서 허용한 정보만 사용
+      </details>
+    );
+  if (message.kind !== 'text' || message.answeredBy !== 'agent' || !message.evidence) return null;
+  return (
+    <p className="mt-1 text-xs text-fact">
+      {message.evidence === 'calendar' ? '캘린더에서 직접 확인했어요' : '직접 확인했어요'}
+    </p>
+  );
+}
 export function AgentMessageRow({ message, owner }: { message: AgentMessage; owner: Member }) {
-  const responder = message.answeredBy === 'proxy' ? '대리인' : '실제 에이전트';
-  const speaker = `${owner.name}의 AI`;
+  const speaker = aiName(owner);
   return (
     <article
-      aria-label={`${speaker}(${serviceLabel[message.service]})의 메시지 · ${responder}`}
+      aria-label={`${speaker}의 메시지`}
       data-answered-by={message.answeredBy}
       className="flex items-start gap-2"
     >
-      <Avatar name={owner.name} tone={owner.tone} service={message.service} decorative />
+      <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <div className="mb-[3px] text-xs text-sub">
-          {speaker}
-          <ServiceBadge service={message.service} />
-          <span className="ml-1.5">{responder}</span>
-        </div>
+        <div className="mb-1 text-xs font-semibold text-sub">{speaker}</div>
         <div className="flex items-end gap-1.5">
           <div className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-fill`}>
             <p>
@@ -78,6 +85,7 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
           </div>
           <MessageTime sentAt={message.sentAt} />
         </div>
+        <Evidence owner={owner} message={message} />
         {message.pendingNote ? (
           <p className="mt-1 flex items-center gap-[5px] text-[10.5px] text-sub">
             <span
@@ -103,45 +111,23 @@ export function AiTextRow({
   message: TextMessage & { answeredBy: 'proxy' | 'agent' };
   owner: Member;
 }) {
-  // An agent post through MCP says it spoke for its owner (spec 021 FR-006).
-  const isAgent = message.answeredBy === 'agent';
-  const responder = isAgent ? '대신 전함' : '대리인';
-  // Spec 022 US4.5: "<owner>의 AI(Claude)", the provider's display name only.
-  const speaker =
-    isAgent && message.providerName
-      ? `${owner.name}의 AI(${message.providerName})`
-      : `${owner.name}의 AI`;
+  const speaker = aiName(owner);
   return (
     <article
-      aria-label={`${speaker}의 메시지 · ${responder}`}
+      aria-label={`${speaker}의 메시지`}
       data-answered-by={message.answeredBy}
       className="flex items-start gap-2"
     >
-      <Avatar name={owner.name} tone={owner.tone} decorative />
+      <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <div className="mb-1 flex items-center gap-1 text-xs font-semibold text-sub">
-          {isAgent && message.providerName && (
-            <span aria-hidden className="rounded border border-line bg-surface px-1">
-              {message.providerName.slice(0, 1)}
-            </span>
-          )}
-          <span>
-            {isAgent ? (
-              `${withKoreanParticle(speaker, '이/가')} 대신 전함`
-            ) : (
-              <>
-                {speaker}
-                <span className="ml-1.5">{responder}</span>
-              </>
-            )}
-          </span>
-        </div>
+        <div className="mb-1 text-xs font-semibold text-sub">{speaker}</div>
         <div className="flex items-end gap-1.5">
           <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] border border-line bg-fill`}>
             <MessageText text={message.text} />
           </p>
           <MessageTime sentAt={message.sentAt} />
         </div>
+        <Evidence owner={owner} message={message} />{' '}
       </div>
     </article>
   );

@@ -20,6 +20,7 @@ export interface ConsentDetails {
 
 /** One of the owner's connections (spec 013 US3.1, 022 US4.3). */
 export interface AgentConnection {
+  profile?: import('@dadeul/room-protocol').AiProfile;
   id: string;
   provider: string;
   provider_name: string;

@@ -16,7 +16,7 @@ import {
   WebSocketGateway,
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { SessionService } from '../auth/session.service.js';
 import { installSocketAuth, type SocketData } from '../auth/socket-auth.js';
 import { webOrigins } from '../env.js';
@@ -38,6 +38,8 @@ const forbidden = {
  */
 @WebSocketGateway({ cors: { origin: webOrigins(), credentials: true } })
 export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
+  // Only retry a failed call on its originating socket. Keep IDs, never the message text.
+  private readonly failures = new WeakMap<Socket, Set<string>>();
   private readonly logger = new Logger(ChatGateway.name);
 
   constructor(
@@ -77,21 +79,85 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   ): Promise<ChatAck<ChatMessage>> {
     return this.handle(socket, SendMessageInput, body, async (userId, input) => {
       if (!(await this.rooms.isMember(userId, input.room_id))) return forbidden;
+      const people = await this.rooms.filterMembers(input.room_id, input.mentions);
+      if (input.strict_mentions && people.length !== new Set(input.mentions).size)
+        return { ok: false, error: { code: 'invalid_input', message: 'Invalid member' } } as const;
+      let targets: string[] = [];
+      if (input.ai_targets) {
+        const room = await this.rooms.detail(userId, input.room_id);
+        const connected = room.members
+          .filter((m) => m.ai_profile !== undefined)
+          .map((m) => m.user_id);
+        targets = input.ai_targets === 'all' ? connected : input.ai_targets;
+        if (
+          !targets.length ||
+          targets.some((id) => !connected.includes(id)) ||
+          people.length !== new Set(input.mentions).size
+        )
+          return {
+            ok: false,
+            error: { code: 'invalid_input', message: 'Invalid mention target' },
+          } as const;
+      }
       const result = await this.messages.post({
         roomId: input.room_id,
         userId,
         authorKind: 'human',
         kind: 'chat',
         text: input.text,
-        mentions: await this.rooms.filterMembers(input.room_id, input.mentions),
+        mentions: [...new Set([...people, ...targets])],
         clientId: input.client_id,
       });
       // People's messages are not filtered (spec 011 US1.3), so they are always posted.
       if (result.status !== 'posted') throw new Error('Human message was not posted');
       // Proxies answer mentions after the person's message is out (spec 015); not awaited.
-      void this.proxies.onHumanMessage(result.message);
+      if (targets.length) {
+        this.startReply(socket, result.message, targets);
+      } else void this.proxies.onHumanMessage(result.message);
       return { ok: true, data: result.message };
     });
+  }
+
+  private startReply(socket: Socket, message: ChatMessage, targets: string[]) {
+    const failures = this.failures.get(socket) ?? new Set<string>();
+    this.failures.set(socket, failures);
+    const progress = (
+      ownerId: string,
+      stage: import('@dadeul/room-protocol').ReplyProgress['stage'],
+    ) => {
+      if (stage === 'failed') {
+        failures.add(`${message.id}:${ownerId}`);
+        if (failures.size > 100) failures.delete([...failures][0] as string);
+      }
+      socket.emit('mention.progress', {
+        roomId: message.room_id,
+        requestId: message.id,
+        ownerId,
+        stage,
+      });
+    };
+    // 012 and 028 allow one proxy, with other owners explicitly running their own assistants.
+    const owner = targets.filter((id) => id !== message.user_id).sort()[0];
+    for (const id of targets) progress(id, id === owner ? 'thinking' : 'handoff');
+    if (owner) void this.proxies.onHumanMessage({ ...message, mentions: [owner] }, progress);
+  }
+
+  @SubscribeMessage('mention.retry')
+  async retry(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown) {
+    return this.handle(
+      socket,
+      z.object({ roomId: z.string(), requestId: z.string(), ownerId: z.string() }),
+      body,
+      async (userId, input) => {
+        const { roomId, requestId, ownerId } = input;
+        const key = `${requestId}:${ownerId}`;
+        if (!this.failures.get(socket)?.delete(key)) return forbidden;
+        const original = await this.rooms.retrySource(roomId, userId, requestId, ownerId);
+        if (!original) return forbidden;
+        this.startReply(socket, original, [ownerId]);
+        return { ok: true, data: true } as const;
+      },
+    );
   }
 
   @SubscribeMessage(ChatEvent.MessageHistory)

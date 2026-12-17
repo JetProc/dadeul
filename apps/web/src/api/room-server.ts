@@ -39,6 +39,7 @@ export interface RoomServerClient {
     text: string;
     /** User ids of room members to mention. */
     mentions?: string[];
+    aiTargets?: import('@dadeul/room-protocol').AiTargets;
     clientId?: string;
   }): Promise<ChatMessage>;
   /** Every new message in `roomId`, including the caller's own. Returns an unsubscribe function. */
@@ -70,13 +71,15 @@ export function createRoomServerClient(socket: () => Socket = getChatSocket): Ro
       return apiFetch(`/rooms/${encodeURIComponent(roomId)}/messages${query}`);
     },
 
-    async sendMessage({ roomId, text, mentions, clientId }) {
+    async sendMessage({ roomId, text, mentions, aiTargets, clientId }) {
       const ack: ChatAck<ChatMessage> = await socket()
         .timeout(10_000)
         .emitWithAck(ChatEvent.MessageSend, {
           room_id: roomId,
           text,
           mentions,
+          ...(mentions?.length ? { strict_mentions: true } : {}),
+          ...(aiTargets ? { ai_targets: aiTargets } : {}),
           client_id: clientId,
         });
       if (!ack.ok) throw new ChatError(ack.error.code, ack.error.message);

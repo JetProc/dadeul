@@ -307,6 +307,7 @@ enum AgentTransport {
 
 /// A user's single AI assistant connection (spec 013, 022): one per account, whatever the provider.
 model AgentGrant {
+  profile                 Json?
   id                      String         @id @default(cuid())
   userId                  String         @unique @map("user_id")
   /// The OAuth client. Null for connections made with a one-time code (spec 023).

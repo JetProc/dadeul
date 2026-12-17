@@ -4,6 +4,7 @@ import {
   ChatEvent,
   type ChatMessage,
   EventName,
+  ReplyProgress,
   type RequestView,
   type RoomDetail,
   type RoomSummary as WireRoomSummary,
@@ -57,11 +58,15 @@ export function toRoom(room: RoomDetail): Room {
   return {
     id: room.id,
     name: room.name,
+    ...(room.members.some((m) => m.ai_profile !== undefined)
+      ? { agentCount: room.members.filter((m) => m.ai_profile !== undefined).length }
+      : {}),
     members: room.members.map(
       (m): Member => ({
         id: m.user_id,
         name: m.display_name ?? UNKNOWN_NAME,
         tone: toneFor(m.user_id),
+        ...(m.ai_profile !== undefined ? { profile: m.ai_profile } : {}),
       }),
     ),
   };
@@ -87,6 +92,8 @@ export function toMessage(message: ChatMessage): Message {
   }
   return {
     kind: 'text',
+    ...(message.reply_to ? { replyTo: message.reply_to } : {}),
+    ...(message.author_kind === 'agent' && message.evidence ? { evidence: message.evidence } : {}),
     id: message.id,
     senderId: message.user_id ?? '탈퇴한 이용자',
     text: message.text,
@@ -198,6 +205,27 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
   socket.connect();
 
   return {
+    async retryMention({ roomId, requestId, ownerId }) {
+      if (disposed || !socket.connected) return false;
+      try {
+        return (
+          (await socket.timeout(10000).emitWithAck('mention.retry', { roomId, requestId, ownerId }))
+            .ok === true
+        );
+      } catch {
+        return false;
+      }
+    },
+    subscribeProgress(listener) {
+      const receive = (data: unknown) => {
+        const p = ReplyProgress.safeParse(data);
+        if (p.success) listener(p.data);
+      };
+      socket.on('mention.progress', receive);
+      return () => {
+        socket.off('mention.progress', receive);
+      };
+    },
     scope: ['chat', options.user.id, options.serial],
 
     async getCurrentUser() {
@@ -298,12 +326,17 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         roomId,
       ),
 
-    async sendMessage({ roomId, text, mentions }) {
+    async sendMessage({ roomId, text, mentions, aiTargets }) {
       // socket.io would queue an emit while offline and send it later; never let it.
       if (disposed || state.status !== 'ready' || !socket.connected) throw new NotConnectedError();
       try {
         return toMessage(
-          await client.sendMessage({ roomId, text, ...(mentions?.length ? { mentions } : {}) }),
+          await client.sendMessage({
+            roomId,
+            text,
+            ...(aiTargets ? { aiTargets } : {}),
+            ...(mentions?.length ? { mentions } : {}),
+          }),
         );
       } catch (error) {
         if (error instanceof ChatError) {

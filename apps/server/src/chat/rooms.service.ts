@@ -1,4 +1,4 @@
-import type { RoomDetail, RoomSummary } from '@dadeul/room-protocol';
+import { AiProfile, type RoomDetail, type RoomSummary } from '@dadeul/room-protocol';
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { randomSecret } from '../auth/crypto.js';
@@ -49,14 +49,35 @@ export class RoomsService {
     await this.assertMember(userId, roomId);
     const room = await this.prisma.room.findUniqueOrThrow({
       where: { id: roomId },
-      include: { members: { include: { user: true }, orderBy: { joinedAt: 'asc' } } },
+      include: {
+        members: {
+          include: {
+            user: {
+              select: {
+                displayName: true,
+                agentGrants: {
+                  where: { tokens: { some: { revokedAt: null, expiresAt: { gt: new Date() } } } },
+                  select: { profile: true },
+                },
+              },
+            },
+          },
+          orderBy: { joinedAt: 'asc' },
+        },
+      },
     });
     return {
       id: room.id,
       name: room.name,
       invite_code: room.inviteCode,
       created_at: room.createdAt.toISOString(),
-      members: room.members.map((m) => ({ user_id: m.userId, display_name: m.user.displayName })),
+      members: room.members.map((m) => ({
+        user_id: m.userId,
+        display_name: m.user.displayName,
+        ...(m.user.agentGrants[0]
+          ? { ai_profile: AiProfile.nullable().parse(m.user.agentGrants[0].profile) }
+          : {}),
+      })),
     };
   }
 
@@ -107,6 +128,24 @@ export class RoomsService {
     });
     this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
+  }
+
+  async retrySource(roomId: string, userId: string, requestId: string, ownerId: string) {
+    if (!(await this.isMember(userId, roomId))) return null;
+    const room = await this.detail(userId, roomId);
+    if (!room.members.some((m) => m.user_id === ownerId && m.ai_profile !== undefined)) return null;
+    const original = await this.prisma.message.findFirst({
+      where: { roomId, id: requestId, userId, authorKind: 'human', mentions: { has: ownerId } },
+    });
+    if (
+      !original ||
+      (await this.prisma.message.findFirst({
+        where: { roomId, userId: ownerId, replyToId: requestId },
+        select: { id: true },
+      }))
+    )
+      return null;
+    return toChatMessage(original);
   }
 
   async isMember(userId: string, roomId: string): Promise<boolean> {

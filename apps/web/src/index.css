@@ -55,3 +55,17 @@ body,
 body {
   @apply bg-bg font-sans text-ink antialiased;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mention-sheet[open] {
+    animation: sheet-up 190ms ease-out;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}

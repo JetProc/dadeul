@@ -28,16 +28,16 @@ describe('ChatRoomPage', () => {
     expect(mine).toHaveClass('justify-end');
     expect(within(mine).getByText('@다들').tagName).toBe('STRONG');
 
-    const agent = screen.getByRole('article', { name: '준호의 AI(Dots)의 메시지 · 실제 에이전트' });
-    expect(agent).toHaveTextContent('준호의 AIDots');
-    expect(within(agent).getByText('실제 에이전트')).toBeVisible();
+    const agent = screen.getByRole('article', { name: '준호의 AI의 메시지' });
+    expect(agent).toHaveTextContent('준호의 AI');
+    expect(within(agent).queryByText('실제 에이전트')).toBeNull();
     const chips = within(agent).getByRole('group', { name: '근거와 보호' });
     expect(within(chips).getByText('준호 캘린더 기준')).toHaveClass('text-fact');
     expect(within(chips).getByText('일정 이름 비공개')).toHaveClass('text-guard');
-    expect(agent.querySelector('[data-service="dots"]')).not.toBeNull();
+    expect(agent.querySelector('svg')).not.toBeNull();
 
-    const proxy = screen.getByRole('article', { name: '하은의 AI(Duet)의 메시지 · 대리인' });
-    expect(within(proxy).getByText('대리인')).toBeVisible();
+    const proxy = screen.getByRole('article', { name: '하은의 AI의 메시지' });
+    expect(within(proxy).getByText(/허용한 정보로/)).toBeVisible();
     expect(proxy).toHaveAttribute('data-answered-by', 'proxy');
     expect(within(proxy).getByText('즉시 응답')).toHaveClass('text-sub');
     expect(proxy).toHaveTextContent('회사 일정은 Duet이 다음 확인 때 다시 볼게요');
@@ -74,14 +74,15 @@ describe('ChatRoomPage', () => {
     const send = vi.spyOn(api, 'sendMessage');
     const input = await screen.findByRole('textbox', { name: '메시지 입력' });
     fireEvent.change(input, { target: { value: '@준' } });
-    fireEvent.click(await screen.findByRole('button', { name: '준호의 AI (Dots)' }));
-    expect(input).toHaveValue('@준호의 AI ');
+    fireEvent.click(await screen.findByRole('button', { name: '준호의 AI' }));
+    expect(screen.getByRole('button', { name: 'AI 준호의 AI 멘션 삭제' })).toBeVisible();
     expect(send).not.toHaveBeenCalled();
     fireEvent.submit(input);
     expect(send).toHaveBeenCalledWith({
       roomId: 'r_classmates',
       text: '@준호의 AI',
-      mentions: ['u_junho'],
+      mentions: [],
+      aiTargets: ['u_junho'],
     });
   });
 

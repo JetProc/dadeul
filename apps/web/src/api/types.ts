@@ -16,6 +16,7 @@ export const serviceLabel: Record<ServiceId, string> = {
 export type PersonTone = 1 | 2 | 3 | 4;
 
 export interface Member {
+  profile?: import('@dadeul/room-protocol').AiProfile | null;
   id: string;
   name: string;
   tone: PersonTone;
@@ -74,6 +75,8 @@ export interface TextMessage {
   answeredBy?: 'proxy' | 'agent';
   /** For an agent's post: the provider's display name, e.g. `Claude` (spec 022 US4.5). */
   providerName?: string;
+  replyTo?: string;
+  evidence?: 'direct' | 'calendar';
 }
 
 /**
@@ -156,6 +159,7 @@ export type Message =
   | RequestCardMessage;
 
 export interface SendMessageInput {
+  aiTargets?: import('@dadeul/room-protocol').AiTargets;
   roomId: string;
   text: string;
   /** Member ids mentioned with `@name` (spec 015 FR-009). The server keeps current members only. */

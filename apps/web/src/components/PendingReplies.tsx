@@ -1,0 +1,102 @@
+import type { ReplyProgress } from '@dadeul/room-protocol';
+import { useEffect, useState } from 'react';
+import type { Member, Message, RoomApi } from '../api';
+import { aiName } from './AiAvatar';
+import { Moin } from './Moin';
+
+const labels = {
+  reading: '방 읽는 중',
+  calendar: '일정 확인 중',
+  writing: '답 쓰는 중',
+  thinking: '생각 중…',
+  failed: '답을 받지 못했어요',
+  handoff: '주인 실행 대기',
+  done: '',
+};
+export type Waiting = ReplyProgress & { since: number };
+export function useReplies(api: RoomApi, roomId: string, messages: Message[]) {
+  const [rows, set] = useState<Waiting[]>([]);
+  useEffect(
+    () =>
+      api.subscribeProgress?.((p) => {
+        if (p.roomId !== roomId) return;
+        const now = Date.now();
+        set((old) => {
+          const same = (r: Waiting) => r.requestId === p.requestId && r.ownerId === p.ownerId;
+          const rest = old.filter((r) => !same(r));
+          return p.stage === 'done'
+            ? rest
+            : [
+                ...rest,
+                {
+                  ...p,
+                  since: old.find(same)?.stage === 'failed' ? now : (old.find(same)?.since ?? now),
+                },
+              ];
+        });
+      }),
+    [api, roomId],
+  );
+  useEffect(() => {
+    set((old) =>
+      old.filter(
+        (r) =>
+          !messages.some(
+            (m) => m.kind === 'text' && m.replyTo === r.requestId && m.senderId === r.ownerId,
+          ),
+      ),
+    );
+  }, [messages]);
+  return {
+    rows,
+    retry: async (row: Waiting) => {
+      if (!(await api.retryMention?.(row))) set((old) => old.filter((r) => r !== row));
+    },
+  };
+}
+function Delay({ since }: { since: number }) {
+  const [slow, set] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => set(true), Math.max(0, since + 30000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [since]);
+  return slow ? <small>조금 걸려요</small> : null;
+}
+export function PendingReplies({
+  rows,
+  member,
+  retry,
+  disabled,
+}: {
+  rows: Waiting[];
+  member: (id: string) => Member;
+  retry: (row: Waiting) => void;
+  disabled: boolean;
+}) {
+  if (!rows.length) return null;
+  return (
+    <div className="mt-3 flex items-start gap-2">
+      <Moin />
+      <div role="status" className="rounded-2xl rounded-tl-sm border border-line bg-surface p-3">
+        {rows.map((row) => (
+          <div key={row.ownerId} className="flex flex-wrap items-center gap-2">
+            <strong>{aiName(member(row.ownerId))}</strong>
+            {labels[row.stage]}
+            {row.stage === 'failed' ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => retry(row)}
+                className="min-h-11 text-brand"
+              >
+                · 다시 요청
+              </button>
+            ) : row.stage === 'handoff' ? null : (
+              <Delay since={row.since} />
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

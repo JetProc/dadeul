@@ -554,6 +554,22 @@ export class TokensService {
   }
 
   /** The owner's connections, for the management screen. */
+  async saveProfile(
+    userId: string,
+    id: string,
+    profile: import('@dadeul/room-protocol').AiProfile,
+  ) {
+    const result = await this.prisma.agentGrant.updateMany({
+      where: {
+        id,
+        userId,
+        tokens: { some: { revokedAt: null, expiresAt: { gt: this.clock.now() } } },
+      },
+      data: { profile },
+    });
+    return result.count === 1;
+  }
+
   listForUser(userId: string) {
     // Connections whose code was never exchanged have no tokens and are not shown.
     return this.prisma.agentGrant.findMany({
