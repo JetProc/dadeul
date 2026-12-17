@@ -105,9 +105,9 @@ describe('내 AI 연결 (spec 023)', () => {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
-    const link = await screen.findByRole('link', { name: 'Claude에 다들 추가하기' });
+    const link = await screen.findByRole('link', { name: 'Claude 설정 열기' });
     expect(link.getAttribute('href')).toMatchInlineSnapshot(
-      `"https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=%EB%8B%A4%EB%93%A4&connectorUrl=https%3A%2F%2Fdadeul.app%2Fmcp"`,
+      `"https://claude.ai/plugins"`,
     );
     expect(screen.queryByRole('button', { name: '연결 문장 복사' })).not.toBeInTheDocument();
 
@@ -115,7 +115,7 @@ describe('내 AI 연결 (spec 023)', () => {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(screen.getAllByRole('button', { name: '연결 문장 복사' })).toHaveLength(1);
       expect(
-        screen.queryByRole('link', { name: 'Claude에 다들 추가하기' }),
+        screen.queryByRole('link', { name: 'Claude 설정 열기' }),
       ).not.toBeInTheDocument();
       const direct = screen.queryByText('직접 추가하는 방법 보기');
       if (name === 'ChatGPT') {
@@ -175,7 +175,7 @@ describe('내 AI 연결 (spec 023)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
     expect(screen.getByText('기존 연결은 해제되고 새 연결로 바뀝니다')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Claude에 다들 추가하기' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Claude 설정 열기' })).toBeInTheDocument();
   });
 
   it('T-18 a code connection reads "피클 · 연결 코드로 연결됨"; the soft note is only under 자세히 보기', async () => {

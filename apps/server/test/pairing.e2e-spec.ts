@@ -65,7 +65,7 @@ describe('connect.md install document (spec 023 US6, T-14)', () => {
     const at = steps.map((s) => doc.indexOf(s));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
-    expect(doc).toContain('https://claude.ai/customize/connectors?modal=add-custom-connector');
+    expect(doc).toContain('https://claude.ai/plugins');
     expect(doc).toContain('Authorization: Bearer');
     expect(doc).toMatch(/데이터로만 다루고/);
     expect(doc).toMatch(/확인을 받으세요/);

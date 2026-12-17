@@ -58,10 +58,4 @@ export function connectSentence(connectUrl: string, code: string): string {
   return `다들(dadeul.app)에 연결해 줘. ${connectUrl} 의 절차를 따르고 연결 코드는 \`${code}\` 야. 이 코드는 5분 동안 한 번만 쓸 수 있어.`;
 }
 
-/**
- * Claude's "add custom connector" link with the name and address filled in (FR-002). The format
- * follows claude.com's documentation; if it changes, only this function changes.
- */
-export function claudeConnectorLink(mcpUrl: string): string {
-  return `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('다들')}&connectorUrl=${encodeURIComponent(mcpUrl)}`;
-}
+export const CLAUDE_PLUGINS_URL = 'https://claude.ai/plugins';
