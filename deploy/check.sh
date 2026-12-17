@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Post-deploy smoke check: HTTPS, SPA, API through the proxy, WebSocket upgrade, OAuth metadata.
+# Post-deploy smoke check: HTTPS, SPA, API through the proxy, WebSocket upgrade, OAuth metadata,
+# and the /hello intro page (spec 025).
 #   ./deploy/check.sh https://dadeul.3-35-10-20.sslip.io
 #   ./deploy/check.sh http://localhost:8080           (local run; skips the HTTPS checks)
 # Set REQUIRE_OAUTH=1 once spec 013 ships to fail (not warn) on missing /.well-known documents.
@@ -54,6 +55,14 @@ for doc in oauth-protected-resource oauth-authorization-server; do
     warn "/.well-known/$doc is HTTP $code (reaches the server; OAuth from spec 013 not shipped yet)"
   fi
 done
+
+# Intro page and pre-signup (spec 025) come from the hello container, not the SPA.
+hello=$(curl -sS --max-time 15 "$base/hello" 2>/dev/null || true)
+[[ "$hello" == *"각자 쓰던 AI와"* ]] && ok "/hello intro page" || bad "/hello intro page"
+hstatus=$(curl -sS --max-time 15 "$base/hello/api/status" 2>/dev/null || true)
+[[ "$hstatus" == \{\"open\":* ]] && ok "/hello/api/status (${hstatus:0:40})" || bad "/hello/api/status (got: ${hstatus:0:80})"
+[[ $(status -X POST -H 'Content-Type: application/json' -H 'Origin: https://evil.example' --data '{}' "$base/hello/api/signup") =~ ^(403|503)$ ]] \
+  && ok "/hello/api/signup refuses a foreign origin" || bad "/hello/api/signup should refuse a foreign origin"
 
 if [[ $fail == 0 ]]; then echo "all checks passed"; else echo "some checks failed"; fi
 exit $fail

@@ -5,7 +5,8 @@
 ```
 브라우저 ──HTTPS──▶ Caddy (web)  ─┬─ /            → Vite 빌드 정적 파일 (SPA)
                                   ├─ /api/*       → server:3000 (접두사 제거, socket.io 포함)
-                                  └─ /mcp, /oauth/*, /.well-known/* → server:3000 (그대로)
+                                  ├─ /mcp, /oauth/*, /.well-known/* → server:3000 (그대로)
+                                  └─ /hello, /hello/* → hello:3100 (소개 페이지·사전 신청, 025)
                    server (NestJS) ──▶ postgres (볼륨 postgres-data)
 ```
 
@@ -141,6 +142,19 @@ gunzip -c backups/<파일>.sql.gz | docker compose exec -T postgres psql -U dade
 `scp -i dadeul.pem 'ubuntu@<IP>:dadeul/deploy/backups/*.sql.gz' .`
 (EBS 스냅샷은 크레딧을 쓰므로 필요할 때만.)
 
+## 6-1. 사전 신청 데이터 (/hello, 025)
+
+신청 이메일은 PostgreSQL이 아니라 `hello` 컨테이너의 `hello-data` 볼륨(`/data/hello.db`, SQLite)에 있다.
+`backup.sh` 대상이 아니다. 신청 후 1년이 지난 행은 서버가 1시간마다 지운다. 출력은 건수뿐이다.
+
+```sh
+docker compose exec hello node src/admin.mjs count
+docker compose exec hello node src/admin.mjs delete <이메일>    # 철회 요청: 즉시 삭제
+docker compose exec hello node src/admin.mjs purge-all --yes    # 출시 안내 발송 직후 전부 삭제
+```
+
+접수를 잠시 닫으려면 `deploy/.env`에 `HELLO_SIGNUP_OPEN=0`을 넣고 `docker compose up -d hello`.
+
 ## 7. 메모리 예산 (2 GiB + 스왑 2 GiB)
 
 | 컨테이너    | 한도                                 | 로컬 측정 (유휴) |
@@ -148,6 +162,7 @@ gunzip -c backups/<파일>.sql.gz | docker compose exec -T postgres psql -U dade
 | postgres    | 256 MiB (`shared_buffers=64MB`)      | 약 50 MiB        |
 | server      | 384 MiB (`--max-old-space-size=256`) | 약 70 MiB        |
 | web (Caddy) | 128 MiB                              | 약 50 MiB        |
+| hello       | 64 MiB                               | 약 15 MiB        |
 
 ## 8. 로컬에서 같은 구성 확인
 
