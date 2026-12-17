@@ -13,9 +13,9 @@ export const navigation = {
 };
 
 const primary =
-  'min-h-11 flex-1 rounded-lg bg-brand-ink px-4 text-[15px] font-semibold text-white focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
+  'min-h-11 flex-1 rounded-lg bg-brand-ink px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 const secondary =
-  'min-h-11 flex-1 rounded-lg border border-line bg-surface px-4 text-[15px] font-semibold focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50';
+  'min-h-11 flex-1 rounded-lg border border-line bg-surface px-4 text-base font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 
 /** The server's message for a refused approval (spec 022 US1.3, US2.1), if it sent one. */
 function refusalMessage(error: unknown): string | null {
@@ -39,15 +39,22 @@ export function ConnectAgentPage() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  if (isPending) return <Notice title="연결 요청을 확인하는 중이에요" />;
+  if (isPending)
+    return (
+      <div className="h-full">
+        <Notice loading title="연결 요청을 확인하는 중이에요" />
+      </div>
+    );
   if (isError || !data)
     return (
-      <Notice
-        role="alert"
-        title="연결 요청을 확인하지 못했어요"
-        body="AI 비서 앱에서 연결을 처음부터 다시 시작해 주세요."
-        link={{ label: '채팅 목록으로', to: '/' }}
-      />
+      <div className="h-full">
+        <Notice
+          role="alert"
+          title="연결 요청을 확인하지 못했어요"
+          body="AI 비서 앱에서 연결을 처음부터 다시 시작해 주세요."
+          link={{ label: '채팅 목록으로', to: '/' }}
+        />
+      </div>
     );
 
   const answer = async (approve: boolean) => {
@@ -70,16 +77,16 @@ export function ConnectAgentPage() {
 
   const { account } = data;
   return (
-    <main className="flex h-full flex-col items-center justify-center px-6">
-      <div className="w-full max-w-sm">
-        <h1 className="mb-3 text-[22px] font-bold break-keep">{data.title}</h1>
-        <p className="mb-1 text-[13px] text-sub">
+    <main className="flex h-full flex-col items-center justify-end overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),48px)]">
+      <div className="my-auto w-full max-w-sm">
+        <h1 className="mb-3 text-title font-semibold break-keep">{data.title}</h1>
+        <p className="mb-1 text-sm text-sub">
           {account.display_name ?? '이름 없음'}
           {account.masked_email ? ` · ${account.masked_email}` : ''}
         </p>
         <button
           type="button"
-          className="mb-5 min-h-11 text-[13px] font-semibold text-brand-ink underline focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50"
+          className="mb-5 min-h-11 px-1 text-sm font-semibold text-brand-ink underline focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50"
           disabled={busy || signOut.isPending}
           onClick={switchAccount}
         >
@@ -87,12 +94,12 @@ export function ConnectAgentPage() {
         </button>
 
         {data.replace_notice ? (
-          <p className="mb-4 rounded-lg border border-line bg-surface p-3 text-[13px]">
+          <p className="mb-4 rounded-lg border border-line bg-surface p-4 text-sm">
             {data.replace_notice}
           </p>
         ) : null}
 
-        <dl className="mb-5 flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 text-[13px]">
+        <dl className="mb-5 flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 text-sm">
           <div>
             <dt className="text-sub">요청한 권한</dt>
             <dd>
@@ -109,12 +116,12 @@ export function ConnectAgentPage() {
           </div>
         </dl>
 
-        <p className="mb-5 text-[13px] leading-relaxed text-sub">
+        <p className="mb-5 text-sm leading-relaxed text-sub">
           계정마다 AI 비서 하나만 연결할 수 있어요. 연결은 설정에서 언제든 해제할 수 있어요.
         </p>
 
         {data.blocked || failure ? (
-          <p role="alert" className="mb-3 text-[13px] text-brand-ink">
+          <p role="alert" className="mb-3 text-sm text-brand-ink">
             {data.blocked ?? failure}
           </p>
         ) : null}

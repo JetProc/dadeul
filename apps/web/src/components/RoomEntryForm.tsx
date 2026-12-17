@@ -64,9 +64,9 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
     <form
       onSubmit={submit}
       noValidate
-      className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-[13px]"
+      className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-sm"
     >
-      <label htmlFor={inputId} className="w-full text-[12px] text-sub">
+      <label htmlFor={inputId} className="w-full text-meta text-sub">
         {copy.label}
       </label>
       <input
@@ -78,20 +78,20 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
         onChange={(e) => setValue(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className="min-h-11 min-w-0 flex-1 text-base rounded-xl border border-line bg-bg px-3"
+        className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-base"
       />
       <button
         type="submit"
         disabled={enter.isPending}
-        className="min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-white disabled:opacity-50"
+        className="min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-on-brand disabled:opacity-50"
       >
         {enter.isPending ? copy.pending : copy.submit}
       </button>
-      <button type="button" onClick={onCancel} className="min-h-11 px-2 text-sub">
+      <button type="button" onClick={onCancel} className="min-h-11 px-3 text-sm text-sub">
         취소
       </button>
       {error ? (
-        <p id={errorId} role="alert" className="w-full text-[12px]">
+        <p id={errorId} role="alert" className="w-full text-meta text-brand-ink">
           {error}
         </p>
       ) : null}

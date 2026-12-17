@@ -13,7 +13,8 @@ function assistantApp(provider: string | undefined) {
   }
 }
 
-const action = 'min-h-11 inline-flex items-center font-semibold text-brand-ink disabled:opacity-50';
+const action =
+  'min-h-11 inline-flex items-center px-1 text-sm font-semibold text-brand-ink disabled:opacity-50';
 const handoffLabel = '내 AI에게 맡기기';
 
 export function MentionHandoff({
@@ -54,7 +55,7 @@ export function MentionHandoff({
   const appTarget = bridge.isNative ? undefined : '_blank';
 
   return (
-    <div className="ml-10 mt-1 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-2 text-[12px]">
+    <div className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-3 text-sm">
       <p className="sr-only">나를 멘션한 메시지예요.</p>
       {retryConnection ? (
         <div role="alert">

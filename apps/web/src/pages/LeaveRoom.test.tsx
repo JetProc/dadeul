@@ -15,7 +15,11 @@ async function inRoom(roomId = 'r_both') {
   return { server, ...live };
 }
 
-const leaveButton = () => screen.getByRole('button', { name: '나가기' });
+function leaveButton() {
+  if (!screen.queryByRole('menu', { name: '채팅방 메뉴' }))
+    fireEvent.click(screen.getByRole('button', { name: '채팅방 메뉴' }));
+  return screen.getByRole('menuitem', { name: '나가기' });
+}
 const confirm = () =>
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '나가기' }));
 

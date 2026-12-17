@@ -88,11 +88,11 @@ export function MentionPicker({
   const has = (kind: Target['kind'], id: string) =>
     selected.some((t) => t.kind === kind && t.id === id);
   const style =
-    'flex min-h-11 min-w-0 items-center gap-1 rounded-full border border-line px-2 text-left text-sm [overflow-wrap:anywhere] disabled:opacity-45';
+    'flex min-h-11 min-w-0 items-center gap-2 border px-2 text-left text-sm [overflow-wrap:anywhere] disabled:opacity-50';
   const list = (
     <>
       {used >= MAX_AI_MENTIONS && (
-        <p role="status" className="mb-2 text-xs text-sub">
+        <p role="status" className="mb-2 text-meta text-sub">
           AI는 최대 {MAX_AI_MENTIONS}개까지 선택할 수 있어요.
         </p>
       )}
@@ -109,7 +109,7 @@ export function MentionPicker({
         {(!term || '방 전체 ai에게 묻기'.includes(term)) && (
           <button
             type="button"
-            className={`${style} w-full bg-fill font-semibold text-brand`}
+            className={`${style} w-full rounded-2xl border-ai-line bg-ai-surface font-semibold text-brand-ink`}
             disabled={used > 0 || !members.some(hasAi)}
             onClick={() => choose({ kind: 'all', id: 'all', label: '방 전체 AI' })}
           >
@@ -121,7 +121,7 @@ export function MentionPicker({
             <button
               type="button"
               disabled={has('person', m.id)}
-              className={style}
+              className={`${style} rounded-full border-line bg-surface`}
               onClick={() => choose({ kind: 'person', id: m.id, label: m.name })}
             >
               <Avatar name={m.name} tone={m.tone} decorative />
@@ -130,13 +130,14 @@ export function MentionPicker({
             {hasAi(m) && (
               <button
                 type="button"
-                className={style}
+                className={`${style} rounded-2xl border-ai-line bg-ai-surface`}
                 disabled={has('ai', m.id) || used >= MAX_AI_MENTIONS}
                 onClick={() => choose({ kind: 'ai', id: m.id, label: aiName(m) })}
               >
                 <AiAvatar profile={m.profile} size={30} />
                 <span>
-                  {aiName(m)} {m.profile && <small className="text-sub">({m.name}의 AI)</small>}
+                  {aiName(m)}{' '}
+                  {m.profile && <small className="text-meta text-sub">({m.name}의 AI)</small>}
                 </span>
               </button>
             )}
@@ -147,7 +148,7 @@ export function MentionPicker({
   );
   if (!sheet)
     return (
-      <div className="absolute inset-x-0 bottom-full z-20 flex max-h-[min(35dvh,220px)] flex-col rounded-t-2xl border border-line bg-surface p-3 shadow-md">
+      <div className="absolute inset-x-0 bottom-full z-20 flex max-h-[min(35dvh,220px)] flex-col rounded-t-2xl border border-line bg-surface p-4 shadow-soft">
         {list}
       </div>
     );
@@ -167,7 +168,7 @@ export function MentionPicker({
       style={{ height: full ? '95dvh' : '50dvh' }}
     >
       <div
-        className="relative flex min-h-12 shrink-0 touch-none before:absolute before:-top-3 before:inset-x-0 before:h-3 items-center justify-between"
+        className="relative flex min-h-12 shrink-0 touch-none before:absolute before:inset-x-0 before:-top-3 before:h-3 items-center justify-between"
         onPointerDown={(e) => {
           const node = dialog.current;
           if (!node || drag.current || e.button !== 0 || e.target instanceof HTMLButtonElement)
@@ -209,17 +210,17 @@ export function MentionPicker({
         <strong>멘션</strong>
         <button
           type="button"
-          className="min-h-11 px-3"
+          className="min-h-11 px-3 text-sm"
           onClick={(e) => settle(!full, e.detail !== 0)}
         >
           {full ? '절반 보기' : '전체 보기'}
         </button>
-        <button type="button" className="min-h-11 min-w-11 px-2" onClick={close}>
+        <button type="button" className="min-h-11 min-w-11 px-3 text-sm" onClick={close}>
           닫기
         </button>
       </div>
       <input
-        className="mb-3 min-h-11 rounded-xl bg-fill px-3 text-base"
+        className="mb-3 min-h-11 rounded-xl bg-fill px-3 text-base placeholder:text-sub"
         aria-label="사람 또는 AI 이름 검색"
         placeholder="사람 또는 AI 이름 검색"
         value={search}

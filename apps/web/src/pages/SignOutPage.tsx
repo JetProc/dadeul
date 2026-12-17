@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Navigate } from 'react-router';
 import { useSignOut } from '../api/auth';
+import { Notice } from '../components/Notice';
 
 /** Visiting `/sign-out` ends the session on this device and returns to sign-in. */
 export function SignOutPage() {
@@ -13,18 +14,19 @@ export function SignOutPage() {
   }, [mutate]);
   if (isError) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4">
-        <p role="alert">로그아웃하지 못했어요.</p>
-        <button
-          type="button"
-          className="rounded-lg bg-brand px-4 py-2 text-white"
-          onClick={() => mutate()}
-        >
-          다시 시도
-        </button>
+      <div className="h-full">
+        <Notice
+          role="alert"
+          title="로그아웃하지 못했어요."
+          action={{ label: '다시 시도', onClick: () => mutate() }}
+        />
       </div>
     );
   }
   if (isSuccess) return <Navigate to="/sign-in" replace />;
-  return null;
+  return (
+    <div className="h-full">
+      <Notice loading title="로그아웃하는 중이에요" />
+    </div>
+  );
 }

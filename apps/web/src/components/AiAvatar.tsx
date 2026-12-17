@@ -64,6 +64,18 @@ const faces = [
 ];
 export const aiName = (m: Member) => m.profile?.name ?? `${m.name}의 AI`;
 export const hasAi = (m: Member) => m.profile !== undefined || !!m.service;
+
+/** Small neutral tag that marks an AI speaker or option; never uses fact/guard colors. */
+export function AiBadge({ className = '' }: { className?: string }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded border border-ai-line bg-ai-surface px-2 text-meta font-semibold text-sub ${className}`.trim()}
+    >
+      AI
+    </span>
+  );
+}
+
 export function AiAvatar({
   profile,
   size = 34,
@@ -72,7 +84,13 @@ export function AiAvatar({
   size?: number;
 }) {
   return (
-    <svg aria-hidden="true" className="shrink-0" width={size} height={size} viewBox="0 0 64 64">
+    <svg
+      aria-hidden="true"
+      className="shrink-0 rounded-full ring-1 ring-ai-line"
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+    >
       <circle cx="32" cy="32" r="32" fill={profile ? colors[profile.color] : '#887780'} />
       <path fill="#fff6df" d={bubble} />
       <g fill="#412318">{faces[profile?.face ?? 0]}</g>

@@ -3,6 +3,7 @@ import { createMockRoomApi } from '../api';
 import { deferred, FakeChatServer, users } from '../test/chat-socket';
 import { renderAt } from '../test/render-chat';
 import { renderLive } from '../test/render-live';
+import { formatActivity } from './ChatListPage';
 
 describe('ChatListPage', () => {
   it('lists rooms with member counts, last message and a link into the room', async () => {
@@ -14,12 +15,37 @@ describe('ChatListPage', () => {
       'href',
       '/settings/agents',
     );
-    expect(tabs.getByRole('link', { name: '계정' })).toHaveAttribute('href', '/settings/account');
+    expect(tabs.getByRole('link', { name: '내 정보' })).toHaveAttribute(
+      'href',
+      '/settings/account',
+    );
     const link = await screen.findByRole('link', { name: /대학 동기/ });
     expect(link).toHaveAttribute('href', '/rooms/r_classmates');
     expect(link).toHaveTextContent('멤버 4명 · AI 4개');
     expect(link).toHaveTextContent('다음 주 저녁 후보');
     expect(screen.getByRole('link', { name: /등산 모임/ })).toHaveTextContent('물 챙겨 와');
+  });
+
+  it('shows the brand header and icon actions without a logout link', async () => {
+    renderAt('/');
+    expect(screen.getByRole('button', { name: '모인 톡 건드리기' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '채팅' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '방 만들기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '코드로 참여' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '로그아웃' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /대학 동기/ })).toBeInTheDocument();
+    expect(screen.queryByText(/안읽음/)).not.toBeInTheDocument();
+  });
+
+  it('formats activity as time, 어제, this year date, or full date', () => {
+    const now = new Date(2026, 11, 18, 12, 0);
+    const today = new Date(2026, 11, 18, 9, 5);
+    expect(formatActivity(today.toISOString(), now)).toBe(
+      new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' }).format(today),
+    );
+    expect(formatActivity(new Date(2026, 11, 17, 23, 0).toISOString(), now)).toBe('어제');
+    expect(formatActivity(new Date(2026, 2, 2, 10, 0).toISOString(), now)).toBe('3월 2일');
+    expect(formatActivity(new Date(2025, 11, 31, 10, 0).toISOString(), now)).toBe('2025. 12. 31.');
   });
 
   it('shows an empty state when there are no rooms', async () => {

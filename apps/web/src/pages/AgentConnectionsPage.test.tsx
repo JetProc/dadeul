@@ -101,6 +101,7 @@ describe('내 AI 연결 (spec 023)', () => {
     expect(
       await screen.findByRole('heading', { name: '어떤 AI 비서를 쓰세요?' }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '채팅 목록' })).not.toBeInTheDocument();
     for (const name of ['Claude', 'ChatGPT', '피클', '다른 AI 비서'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
 

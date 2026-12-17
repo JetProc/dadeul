@@ -46,7 +46,11 @@ export function RequestCard({
   const api = useRoomApi();
   const queryClient = useQueryClient();
   const key = [...api.scope, 'request', requestId];
-  const { data: request, isError } = useQuery({
+  const {
+    data: request,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: key,
     queryFn: () => api.getRequest(requestId),
   });
@@ -70,8 +74,32 @@ export function RequestCard({
     );
   };
 
-  if (isError) return <p className="text-center text-xs text-sub">약속 카드를 불러오지 못했어요</p>;
-  if (!request) return <p className="text-center text-xs text-sub">약속 카드를 불러오는 중</p>;
+  if (isError)
+    return (
+      <div role="alert" className="plan-card flex flex-col items-center gap-2 text-center">
+        <p className="text-sm text-sub">약속 카드를 불러오지 못했어요</p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold text-brand-ink"
+        >
+          다시 시도
+        </button>
+      </div>
+    );
+  if (!request)
+    return (
+      <div
+        role="status"
+        className="plan-card flex items-center justify-center gap-2 text-sm text-sub"
+      >
+        <span
+          aria-hidden
+          className="spinner size-4 rounded-full border-2 border-line border-t-brand"
+        />
+        약속 카드를 불러오는 중
+      </div>
+    );
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? '나간 구성원';
   const titleId = `${requestId}-title`;
   const confirmed =
@@ -83,7 +111,7 @@ export function RequestCard({
     <section aria-labelledby={titleId} className="plan-card">
       <h2 id={titleId} className="mb-2 text-base font-semibold">
         {request.title}
-        <span className="ml-1.5 text-xs font-normal text-sub">
+        <span className="ml-2 text-meta font-normal text-sub">
           {request.status === 'confirmed'
             ? '확정됨'
             : request.status === 'cancelled'
@@ -93,7 +121,7 @@ export function RequestCard({
       </h2>
       {confirmed ? (
         <>
-          <p className="text-[13px]">{when.format(new Date(confirmed.start))}</p>
+          <p className="text-sm">{when.format(new Date(confirmed.start))}</p>
           <CalendarApproval requestId={requestId} canRerequest={request.can_rerequest_approval} />
         </>
       ) : (
@@ -103,7 +131,7 @@ export function RequestCard({
             return (
               <li
                 key={c.id}
-                className={`mt-1.5 rounded-xl border px-2.5 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
+                className={`mt-2 rounded-xl border px-3 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <b className="font-semibold">{when.format(new Date(c.start))}</b>
@@ -114,7 +142,7 @@ export function RequestCard({
                         disabled={busy || (mine && request.my_vote_by !== 'agent')}
                         aria-pressed={mine}
                         onClick={() => act(() => api.vote(requestId, c.id))}
-                        className="min-h-11 rounded-lg border border-line px-2.5 disabled:opacity-60"
+                        className="min-h-11 rounded-lg border border-line px-3 disabled:opacity-60"
                       >
                         {mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'}
                       </button>
@@ -123,7 +151,7 @@ export function RequestCard({
                           type="button"
                           disabled={busy}
                           onClick={() => act(() => api.confirmRequest(requestId, c.id))}
-                          className="min-h-11 rounded-lg bg-brand-ink px-2.5 font-semibold text-white disabled:opacity-60"
+                          className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-on-brand disabled:opacity-60"
                         >
                           확정
                         </button>
@@ -131,13 +159,13 @@ export function RequestCard({
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-1 text-xs text-sub">
+                <p className="mt-2 text-meta text-sub">
                   {c.statuses
                     .map((s) => `${name(s.user_id)} ${STATUS_LABEL[s.status]}`)
                     .join(' · ')}
                 </p>
                 {c.votes.length ? (
-                  <p className="text-xs">
+                  <p className="text-meta">
                     투표:{' '}
                     {c.votes
                       .map((v) =>
@@ -166,7 +194,7 @@ export function RequestCard({
           type="button"
           disabled={busy}
           onClick={() => act(() => api.cancelRequest(requestId))}
-          className="mt-2 min-h-11 px-2 text-[12px] text-sub disabled:opacity-60"
+          className="mt-2 min-h-11 px-3 text-sm text-sub disabled:opacity-60"
         >
           요청 취소
         </button>
@@ -198,7 +226,7 @@ function AgentVoteNotice({
   const notice = data?.find((n) => n.request_id === requestId);
   const provider = notice?.provider_name ?? 'AI';
   return (
-    <div role="status" className="mt-2 rounded-xl bg-brand-soft px-2.5 py-2 text-[12px]">
+    <div role="status" className="mt-2 rounded-xl bg-brand-soft px-3 py-2 text-meta">
       <p>
         {withKoreanParticle(`내 AI(${provider})`, '이/가')}{' '}
         {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}
@@ -208,7 +236,7 @@ function AgentVoteNotice({
         type="button"
         disabled={busy}
         onClick={onCancel}
-        className="mt-1 min-h-11 rounded-lg border border-line px-2.5 font-semibold disabled:opacity-60"
+        className="mt-1 min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-60"
       >
         AI 투표 취소
       </button>
@@ -279,7 +307,7 @@ function CalendarApproval({
       () => setError('파일을 받지 못했어요.'),
     );
   return (
-    <div className="mt-2 text-[12px]">
+    <div className="mt-2 text-meta">
       {mine.status === 'pending' ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>승인 대기 중</span>
@@ -287,11 +315,11 @@ function CalendarApproval({
           <button
             type="button"
             onClick={() => decide(true)}
-            className="min-h-11 rounded-lg bg-brand-ink px-2.5 font-semibold text-white"
+            className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-on-brand"
           >
             승인
           </button>
-          <button type="button" onClick={() => decide(false)} className="min-h-11 px-2 text-sub">
+          <button type="button" onClick={() => decide(false)} className="min-h-11 px-3 text-sub">
             거절
           </button>
         </div>
@@ -301,7 +329,7 @@ function CalendarApproval({
           <button
             type="button"
             onClick={download}
-            className="min-h-11 rounded-lg border border-line px-2.5 font-semibold"
+            className="min-h-11 rounded-lg border border-line px-3 font-semibold"
           >
             캘린더 파일(ICS) 받기
           </button>
@@ -314,14 +342,18 @@ function CalendarApproval({
               type="button"
               disabled={rerequesting}
               onClick={rerequest}
-              className="min-h-11 rounded-lg border border-line px-2.5 font-semibold text-ink disabled:opacity-60"
+              className="min-h-11 rounded-lg border border-line px-3 font-semibold text-ink disabled:opacity-60"
             >
               다시 요청
             </button>
           ) : null}
         </p>
       )}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-1 text-meta text-brand-ink">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

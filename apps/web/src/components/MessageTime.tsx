@@ -12,7 +12,7 @@ export function MessageTime({ sentAt }: { sentAt: string }) {
   return (
     <time
       dateTime={sentAt}
-      className="mb-0.5 flex-none whitespace-nowrap text-xs tabular-nums text-sub"
+      className="mb-1 flex-none whitespace-nowrap text-meta tabular-nums text-sub"
     >
       {clock.format(at)}
     </time>
@@ -27,7 +27,7 @@ export function DayDivider({ sentAt, previous }: { sentAt: string; previous?: st
   )
     return null;
   return (
-    <p className="my-3 flex items-center gap-3 text-xs text-sub before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+    <p className="my-3 flex items-center gap-3 text-meta text-sub before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
       <time dateTime={sentAt}>{calendar.format(at)}</time>
     </p>
   );

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { apiFetch } from '../api/http';
+import { Notice } from '../components/Notice';
 
 const fields = [
   [
@@ -37,24 +38,44 @@ export function RoomPrivacySettingsPage() {
     onError: () => client.invalidateQueries({ queryKey }),
   });
   return (
-    <main className="mx-auto h-full max-w-lg space-y-5 overflow-auto bg-surface px-5 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),20px)] accent-brand">
-      <Link className="inline-flex min-h-11 items-center text-brand-ink" to={room}>
-        ← 대화로 돌아가기
-      </Link>
-      <h1 className="text-2xl font-bold">이 방의 공개 설정</h1>
-      {query.data ? (
-        <PrivacyForm
-          key={room + query.dataUpdatedAt}
-          data={query.data}
-          pending={save.isPending}
-          submit={save.mutate}
-        />
-      ) : (
-        <p>{query.isError ? '설정을 불러오지 못했어요.' : '설정을 불러오는 중이에요.'}</p>
-      )}
-      {save.isError && <p role="alert">저장하지 못했어요. 설정을 다시 확인해 주세요.</p>}
-      {save.isSuccess && <p role="status">저장했어요.</p>}
-    </main>
+    <div className="settings-shell">
+      <main className="accent-brand flex flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),24px)]">
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-ink"
+          to={room}
+        >
+          ← 대화로 돌아가기
+        </Link>
+        <h1 className="text-title font-semibold">이 방의 공개 설정</h1>
+        {query.data ? (
+          <PrivacyForm
+            key={room + query.dataUpdatedAt}
+            data={query.data}
+            pending={save.isPending}
+            submit={save.mutate}
+          />
+        ) : query.isError ? (
+          <Notice
+            role="alert"
+            title="설정을 불러오지 못했어요."
+            body="잠시 후 다시 시도해 주세요."
+            action={{ label: '다시 시도', onClick: () => void query.refetch() }}
+          />
+        ) : (
+          <Notice loading title="설정을 불러오는 중이에요." />
+        )}
+        {save.isError && (
+          <p role="alert" className="px-1 text-sm text-brand-ink">
+            저장하지 못했어요. 설정을 다시 확인해 주세요.
+          </p>
+        )}
+        {save.isSuccess && (
+          <p role="status" className="px-1 text-sm text-brand-ink">
+            저장했어요.
+          </p>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -70,11 +91,12 @@ function PrivacyForm({
   const [scope, setScope] = useState(data.scope);
   const [consent, setConsent] = useState(false);
   const activating = scope === 'full_room' && scope !== data.scope;
-  const control = 'inline-flex min-h-11 items-center gap-2 pr-4 text-sm';
+  const control = 'inline-flex min-h-11 items-center gap-3 pr-4 text-sm';
   return (
     <>
       <form
         aria-label="내 공개 설정"
+        className="min-w-0 rounded-2xl border border-line bg-surface p-6"
         onSubmit={(event) => {
           event.preventDefault();
           if (pending || (activating && !consent)) return;
@@ -87,14 +109,15 @@ function PrivacyForm({
         }}
       >
         <fieldset disabled={pending} className="space-y-4">
-          <legend className="mb-3 font-semibold">내 AI가 이 방에 공개할 정보</legend>
+          <legend className="mb-3 text-base font-semibold">내 AI가 이 방에 공개할 정보</legend>
           {fields.map(([key, label, options]) => (
             <fieldset key={key} className="min-w-0 border-b border-line pb-2">
-              <legend className="font-semibold">{label}</legend>
+              <legend className="text-base font-semibold">{label}</legend>
               {Object.entries(options).map(([value, text]) => (
                 <label key={value} className={control}>
                   <input
                     type="radio"
+                    className="size-5 shrink-0 accent-brand"
                     name={key}
                     value={value}
                     defaultChecked={data.levels[key] === value}
@@ -105,15 +128,16 @@ function PrivacyForm({
             </fieldset>
           ))}
           <fieldset>
-            <legend className="font-semibold">AI 열람 범위</legend>
+            <legend className="text-base font-semibold">AI 열람 범위</legend>
             {Object.entries({
               mentions: '나와 내 AI를 멘션한 메시지만',
               schedule_signals: '일정 요청·투표·확정, 공지와 멘션',
               full_room: '전체 대화',
             }).map(([value, text]) => (
-              <label className="flex min-h-11 items-center gap-2 text-sm" key={value}>
+              <label className="flex min-h-11 items-center gap-3 text-sm" key={value}>
                 <input
                   type="radio"
+                  className="size-5 shrink-0 accent-brand"
                   name="scope"
                   value={value}
                   checked={scope === value}
@@ -127,13 +151,18 @@ function PrivacyForm({
               </label>
             ))}
           </fieldset>
-          {data.fullRoomForbidden && <p>이 방은 전체 열람이 금지되어 있어요.</p>}
+          {data.fullRoomForbidden && (
+            <p className="text-sm text-sub">이 방은 전체 열람이 금지되어 있어요.</p>
+          )}
           {activating && (
             <div className="rounded-lg border border-line p-3">
-              <p>저장하면 모든 구성원에게 내 이름과 함께 전체 열람 알림이 가요.</p>
-              <label className="flex min-h-11 items-center gap-2">
+              <p className="text-sm">
+                저장하면 모든 구성원에게 내 이름과 함께 전체 열람 알림이 가요.
+              </p>
+              <label className="flex min-h-11 items-center gap-3 text-sm">
                 <input
                   type="checkbox"
+                  className="size-5 shrink-0 accent-brand"
                   checked={consent}
                   onChange={(e) => setConsent(e.target.checked)}
                 />
@@ -151,11 +180,12 @@ function PrivacyForm({
         </fieldset>
       </form>
       {data.canChangePolicy && (
-        <section className="border-t border-line pt-4">
-          <h2 className="font-semibold">방 전체에 적용</h2>
-          <label className="flex min-h-11 items-center gap-2">
+        <section>
+          <h2 className="text-base font-semibold">방 전체에 적용</h2>
+          <label className="flex min-h-11 items-center gap-3 text-sm">
             <input
               type="checkbox"
+              className="size-5 shrink-0 accent-brand"
               disabled={pending}
               checked={data.fullRoomForbidden}
               onChange={(e) =>
@@ -164,7 +194,9 @@ function PrivacyForm({
             />
             전체 열람 금지
           </label>
-          <p>금지하면 모두의 기존 동의가 삭제돼요. 해제해도 자동으로 다시 켜지지 않아요.</p>
+          <p className="text-sm text-sub">
+            금지하면 모두의 기존 동의가 삭제돼요. 해제해도 자동으로 다시 켜지지 않아요.
+          </p>
         </section>
       )}
     </>
