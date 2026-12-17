@@ -184,3 +184,5 @@ EC2 인스턴스 종료 → EBS 볼륨 삭제 확인 → Elastic IP 해제 → �
 기존 `REVIEW_USER_ID`, `REVIEW_ROOM_ID`, `REVIEW_PASSWORD_HASH`는 Claude에 사용한다. ChatGPT는 각각 `CHATGPT_REVIEW_USER_ID`, `CHATGPT_REVIEW_ROOM_ID`, `CHATGPT_REVIEW_PASSWORD_HASH`로 다른 합성 계정과 방을 지정한다. 계정마다 전용 방 한 곳만 가입하고 서로 다른 비밀번호와 소금을 사용한다. 인증 서버에는 해시만 전달한다.
 
 OpenAI 포털이 발급한 공개 확인 문자열은 `OPENAI_APPS_CHALLENGE`에 설정한다. 배포 후 `/.well-known/openai-apps-challenge` 응답 본문이 정확히 일치하는지 확인한다.
+
+OpenAI 심사 포털이 표시한 정확한 OAuth 리디렉션 주소는 `CHATGPT_DIRECTORY_CALLBACK`에 설정한다. ChatGPT 동적 등록 인가 요청에서 대상이 생략된 경우에만 다들의 MCP 주소를 사용한다. 미설정 시 기존 대상 검사를 적용한다.

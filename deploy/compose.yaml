@@ -64,6 +64,7 @@ services:
       # AI connection allow list (spec 022). Empty = built-in default (Claude only).
       AGENT_PROVIDERS: ${AGENT_PROVIDERS:-}
       # Never on staging. The server also ignores it when NODE_ENV=production.
+      CHATGPT_DIRECTORY_CALLBACK: ${CHATGPT_DIRECTORY_CALLBACK:-}
       OPENAI_APPS_CHALLENGE: ${OPENAI_APPS_CHALLENGE:-}
       CHATGPT_REVIEW_USER_ID: ${CHATGPT_REVIEW_USER_ID:-}
       CHATGPT_REVIEW_ROOM_ID: ${CHATGPT_REVIEW_ROOM_ID:-}

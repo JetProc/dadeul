@@ -358,6 +358,52 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       expect(approved.searchParams.get('iss')).toBe(t.url);
     });
 
+    it('defaults an omitted target only for the configured ChatGPT DCR callback', async () => {
+      const callback = 'https://chatgpt.com/connector/oauth/_directoryTest';
+      const clientId = await registerAgent(t, [callback], 'ChatGPT');
+      const { challenge } = pkcePair();
+      const user = await signIn(t);
+      const query = new URLSearchParams(
+        authorizeQuery(t, clientId, challenge, { redirect_uri: callback }),
+      );
+      query.delete('resource');
+      const check = async (params: URLSearchParams, expected: string) => {
+        const redirect = await decide(t, user.token, params.toString(), true);
+        expect(redirect.searchParams.get('error')).toBe(expected);
+        expect(redirect.searchParams.has('code')).toBe(false);
+      };
+      try {
+        vi.stubEnv('CHATGPT_DIRECTORY_CALLBACK', '');
+        await check(query, 'invalid_target');
+        vi.stubEnv('CHATGPT_DIRECTORY_CALLBACK', callback);
+        const redirect = await http().get(`/oauth/authorize?${query}`).expect(302);
+        expect(new URL(redirect.headers.location ?? '').pathname).toBe('/connect-agent');
+        for (const resource of ['', 'https://other.example/mcp']) {
+          const wrong = new URLSearchParams(query);
+          wrong.set('resource', resource);
+          await check(wrong, 'invalid_target');
+        }
+        const repeated = new URLSearchParams(query);
+        repeated.append('resource', t.url + '/mcp');
+        repeated.append('resource', t.url + '/mcp');
+        await check(repeated, 'invalid_target');
+        const missingPkce = new URLSearchParams(query);
+        missingPkce.delete('code_challenge');
+        await check(missingPkce, 'invalid_request');
+        const mismatch = new URLSearchParams(query);
+        mismatch.set('redirect_uri', callback + 'x');
+        await http().get(`/oauth/authorize?${mismatch}`).expect(400);
+        const impostor = new URLSearchParams(query);
+        impostor.set('client_id', await registerAgent(t, [TEST_REDIRECT_URI], 'ChatGPT'));
+        impostor.set('redirect_uri', TEST_REDIRECT_URI);
+        await check(impostor, 'invalid_target');
+        const approved = await decide(t, user.token, query.toString(), true);
+        expect(approved.searchParams.get('code')).toBeTruthy();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('redirects protocol errors back to the client', async () => {
       const clientId = await registerAgent(t);
       const { challenge } = pkcePair();
