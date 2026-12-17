@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Logger,
   Post,
   Query,
   Req,
@@ -275,6 +276,11 @@ export class OAuthController {
   @Header('Cache-Control', 'no-store')
   async token(@Body() raw: unknown): Promise<TokenResponse> {
     const body = form(raw);
+    const grant =
+      body.grant_type === 'authorization_code' || body.grant_type === 'refresh_token'
+        ? body.grant_type
+        : 'other';
+    const logger = new Logger('OAuthToken');
     try {
       if (body.grant_type === 'authorization_code') {
         const { code, code_verifier, redirect_uri, resource, client_id } = body;
@@ -308,6 +314,25 @@ export class OAuthController {
       }
       throw new HttpException({ error: 'unsupported_grant_type' }, 400);
     } catch (error) {
+      const reason =
+        error instanceof TokenError
+          ? error.error
+          : grant === 'other'
+            ? 'unsupported_grant_type'
+            : 'internal_error';
+      const missing =
+        grant === 'authorization_code'
+          ? ['code', 'code_verifier', 'redirect_uri', 'resource']
+              .filter((field) => !body[field])
+              .join(',')
+          : '';
+      logger.warn(
+        'token_request_failed grant=' +
+          grant +
+          ' reason=' +
+          reason +
+          (missing ? ' missing=' + missing : ''),
+      );
       if (error instanceof TokenError) throw new HttpException({ error: error.error }, 400);
       throw error;
     }
