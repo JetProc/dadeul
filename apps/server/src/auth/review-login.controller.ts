@@ -19,6 +19,7 @@ import { RateLimiter } from '../mcp/rate-limiter.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Public } from './auth.decorators.js';
 import { sessionCookie } from './cookies.js';
+import { reviewAccounts } from './review-accounts.js';
 import { SESSION_TTL_SECONDS, SessionService } from './session.service.js';
 
 const derive = promisify(scrypt);
@@ -45,11 +46,18 @@ export class ReviewLoginController {
     @Res({ passthrough: true }) res: Response,
   ) {
     if (process.env.REVIEW_LOGIN_ENABLED !== '1') throw new NotFoundException();
-    const userId = process.env.REVIEW_USER_ID;
-    const roomId = process.env.REVIEW_ROOM_ID;
-    const stored = /^scrypt-16384-8-1:([0-9a-f]{32}):([0-9a-f]{64})$/.exec(
-      process.env.REVIEW_PASSWORD_HASH ?? '',
-    );
+    const [primary, secondary] = reviewAccounts();
+    if (
+      secondary?.userId &&
+      (secondary.userId === primary?.userId ||
+        secondary.roomId === primary?.roomId ||
+        secondary.hash === primary?.hash)
+    )
+      throw new NotFoundException();
+    const account = secondary?.userId === body.id ? secondary : primary;
+    const userId = account?.userId;
+    const roomId = account?.roomId;
+    const stored = /^scrypt-16384-8-1:([0-9a-f]{32}):([0-9a-f]{64})$/.exec(account?.hash ?? '');
     if (!userId || !roomId || !stored?.[1] || !stored[2]) throw new NotFoundException();
     if (this.attempts.take('review')) {
       this.audit.warn('limited');

@@ -2,6 +2,7 @@ import type { RoomDetail, RoomSummary } from '@dadeul/room-protocol';
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { randomSecret } from '../auth/crypto.js';
+import { isReviewer, reviewAccounts } from '../auth/review-accounts.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
@@ -16,7 +17,7 @@ export class RoomsService {
   ) {}
 
   async create(userId: string, name: string): Promise<RoomDetail> {
-    if (userId === process.env.REVIEW_USER_ID) throw new ForbiddenException();
+    if (isReviewer(userId)) throw new ForbiddenException();
     const room = await this.prisma.room.create({
       data: { ownerId: userId, name, inviteCode: newInviteCode(), members: { create: { userId } } },
     });
@@ -61,9 +62,9 @@ export class RoomsService {
 
   /** Join with an invite code. Joining a room you are already in is a no-op. */
   async join(userId: string, inviteCode: string): Promise<RoomDetail> {
-    if (userId === process.env.REVIEW_USER_ID) throw new ForbiddenException();
+    if (isReviewer(userId)) throw new ForbiddenException();
     const room = await this.prisma.room.findUnique({ where: { inviteCode } });
-    if (!room || room.id === process.env.REVIEW_ROOM_ID)
+    if (!room || reviewAccounts().some((account) => account.roomId === room.id))
       throw new NotFoundException('Invite code not found');
     await this.prisma.roomMember.upsert({
       where: { roomId_userId: { roomId: room.id, userId } },
@@ -75,7 +76,7 @@ export class RoomsService {
   }
 
   async leave(userId: string, roomId: string, successorId?: string): Promise<void> {
-    if (userId === process.env.REVIEW_USER_ID) throw new ForbiddenException();
+    if (isReviewer(userId)) throw new ForbiddenException();
     await this.assertMember(userId, roomId);
     // Leaving deletes the owner's audit entries for this room at once (spec 018 A-03).
     await this.prisma.$transaction(async (tx) => {

@@ -7,6 +7,14 @@ describe.skipIf(!hasDatabase)('isolated directory review login', () => {
     const t = await createTestApp();
     try {
       const http = () => request(t.app.getHttpServer());
+      const challenge = '/.well-known/openai-apps-challenge';
+      vi.stubEnv('OPENAI_APPS_CHALLENGE', '');
+      await http().get(challenge).expect(404);
+      vi.stubEnv('OPENAI_APPS_CHALLENGE', 'example-domain-proof');
+      await http()
+        .get(challenge)
+        .expect('Content-Type', /text\/plain/)
+        .expect(200, 'example-domain-proof');
       const reviewer = await signIn(t);
       const other = await signIn(t);
       const create = (token: string) =>
@@ -49,7 +57,20 @@ describe.skipIf(!hasDatabase)('isolated directory review login', () => {
         .set('Authorization', `Bearer ${other.token}`)
         .send({ invite_code: room.body.invite_code })
         .expect(404);
-      for (let i = 0; i < 3; i++) await login(other.userId).expect(401);
+      await http().delete('/auth/me').set('Cookie', cookie).expect(403);
+      const secondPassword = randomBytes(32).toString('hex');
+      vi.stubEnv('CHATGPT_REVIEW_USER_ID', other.userId);
+      vi.stubEnv('CHATGPT_REVIEW_ROOM_ID', foreign.body.id);
+      vi.stubEnv(
+        'CHATGPT_REVIEW_PASSWORD_HASH',
+        `scrypt-16384-8-1:${salt.toString('hex')}:${scryptSync(secondPassword, salt, 32).toString('hex')}`,
+      );
+      const second = await login(other.userId, secondPassword).expect(204);
+      const secondCookie = String(second.headers['set-cookie']).split(';')[0] ?? '';
+      await http().post('/rooms').set('Cookie', secondCookie).send({ name: '새 방' }).expect(403);
+      await http().delete('/auth/me').set('Cookie', secondCookie).expect(403);
+      await login(reviewer.userId, secondPassword).expect(401);
+      await login(other.userId).expect(401);
       await login().expect(429);
     } finally {
       vi.unstubAllEnvs();
