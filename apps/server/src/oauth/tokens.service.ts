@@ -1,3 +1,4 @@
+import { withKoreanParticle } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -31,7 +32,7 @@ export class ConnectionConflict extends Error {
 
 export const conflictMessages = {
   providerConnected: (provider: string) =>
-    `이미 ${providerDisplayName(provider)}가 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요`,
+    `이미 ${withKoreanParticle(providerDisplayName(provider), '이/가')} 연결되어 있습니다. 연결 목록에서 해제한 뒤 연결하세요`,
   externalAccountConnected:
     '이 외부 계정은 이미 다른 다들 계정에 연결되어 있습니다. 그 계정에서 먼저 해제하세요',
 };

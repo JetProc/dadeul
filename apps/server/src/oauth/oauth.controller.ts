@@ -1,3 +1,4 @@
+import { withKoreanParticle } from '@dadeul/room-protocol';
 import {
   BadRequestException,
   Body,
@@ -75,7 +76,7 @@ type DecisionInput = z.infer<typeof DecisionInput>;
  * display name is shown: no client or product names.
  */
 export interface ConsentDetails {
-  /** "<표시 이름> 계정에 <provider 표시 이름>를 연결합니다". */
+  /** "<표시 이름> 계정에 <provider 표시 이름>을/를 연결합니다". */
   title: string;
   provider: string;
   provider_name: string;
@@ -204,7 +205,7 @@ export class OAuthController {
     ]);
     const email = user.identities[0]?.subject;
     return {
-      title: `${user.displayName ?? '내'} 계정에 ${providerName}를 연결합니다`,
+      title: `${user.displayName ?? '내'} 계정에 ${withKoreanParticle(providerName, '을/를')} 연결합니다`,
       provider,
       provider_name: providerName,
       account: {

@@ -1,4 +1,9 @@
-import type { ApprovalView, MemberSlotStatus, RequestView } from '@dadeul/room-protocol';
+import {
+  type ApprovalView,
+  type MemberSlotStatus,
+  type RequestView,
+  withKoreanParticle,
+} from '@dadeul/room-protocol';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { type Member, useRoomApi } from '../api';
@@ -138,7 +143,7 @@ export function RequestCard({
                     {c.votes
                       .map((v) =>
                         v.by === 'agent'
-                          ? `${name(v.user_id)}의 AI(${v.provider_name ?? 'AI'})가 대신 투표`
+                          ? `${name(v.user_id)}의 ${withKoreanParticle(`AI(${v.provider_name ?? 'AI'})`, '이/가')} 대신 투표`
                           : name(v.user_id),
                       )
                       .join(', ')}
@@ -196,7 +201,8 @@ function AgentVoteNotice({
   return (
     <div role="status" className="mt-2 rounded-[10px] bg-brand-soft px-2.5 py-2 text-[12px]">
       <p>
-        내 AI({provider})가 {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}
+        {withKoreanParticle(`내 AI(${provider})`, '이/가')}{' '}
+        {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}
         대신 투표했어요. 다른 후보의 투표 버튼으로 바꿀 수 있어요.
       </p>
       <button

@@ -6,6 +6,7 @@ import {
   type ConnectFailure,
   connectFailureMessage,
   connectSentence,
+  withKoreanParticle,
 } from '@dadeul/room-protocol';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -188,7 +189,8 @@ export function AgentConnectionsPage() {
   if (choice !== null && blocked)
     action = (
       <p role="alert" className="text-[14px]">
-        이미 {current?.provider_name}가 연결되어 있습니다. 해제한 뒤 연결하세요
+        이미 {withKoreanParticle(current.provider_name, '이/가')} 연결되어 있습니다. 해제한 뒤
+        연결하세요
       </p>
     );
   else if (choice === AssistantChoice.Claude)

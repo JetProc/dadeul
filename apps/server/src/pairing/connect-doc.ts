@@ -2,6 +2,7 @@ import {
   CLAUDE_PLUGINS_URL,
   CONNECT_FAILURE_MESSAGES,
   CONNECT_SECRET_WARNING,
+  connectFailureMessage,
 } from '@dadeul/room-protocol';
 import { mcpResource, publicBaseUrl } from '../oauth/oauth.config.js';
 import { PAIRING_ACCESS_TTL_SECONDS } from './pairing.config.js';
@@ -130,7 +131,7 @@ Content-Type: application/json
 | 연결 코드가 만료됐거나 이미 쓰임 (\`code_invalid\`) | ${m.code_invalid} |
 | 너무 많이 시도함 (429) | ${m.rate_limited} |
 | 연결이 오래됐거나 해제됨 (\`token_expired\`, 갱신 실패) | ${m.connection_stale} |
-| 다른 비서가 이미 연결됨 | ${m.other_assistant_connected.replace('{assistant}', '<비서 이름>')} |
+| 다른 비서가 이미 연결됨 | ${connectFailureMessage('other_assistant_connected', '<비서 이름>')} |
 | 이 비서가 직접 연결을 못 함 (GET만 가능 등) | ${m.unsupported_assistant} |
 | 그 밖의 오류 | ${m.unknown} |
 `;

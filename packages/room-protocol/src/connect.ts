@@ -1,3 +1,5 @@
+import { withKoreanParticle } from './korean-particle.js';
+
 /**
  * Connecting an AI assistant in one step (spec 023). Shared by the server, its install document
  * and the web "내 AI 연결" screen so every place says the same thing.
@@ -27,20 +29,22 @@ export type ConnectFailure =
 
 /**
  * One sentence per failure telling the person what to do (FR-005). No developer words or error
- * codes. `{assistant}` is the connected assistant's display name.
+ * codes. `{assistant}` includes the connected assistant’s display name and particle.
  */
 export const CONNECT_FAILURE_MESSAGES: Record<ConnectFailure, string> = {
   code_invalid: '연결 문장이 만료됐어요. 다들에서 ‘연결 문장 복사’를 다시 눌러 주세요.',
   rate_limited: '잠시 뒤 다들에서 연결 문장을 새로 복사해 붙여 넣어 주세요.',
   connection_stale: '연결이 오래됐어요. 다들의 ‘내 AI 연결’에서 연결을 지우고 다시 추가해 주세요.',
   other_assistant_connected:
-    '이미 {assistant}가 연결되어 있어요. 먼저 연결을 지운 뒤 다시 시도해 주세요.',
+    '이미 {assistant} 연결되어 있어요. 먼저 연결을 지운 뒤 다시 시도해 주세요.',
   unsupported_assistant: '이 비서는 아직 다들에 바로 연결할 수 없어요. 다른 비서를 골라 주세요.',
   unknown: '잠시 뒤 다시 시도해 주세요. 계속되면 연결을 지우고 다시 추가해 주세요.',
 };
 
 export function connectFailureMessage(failure: ConnectFailure, assistant = ''): string {
-  return CONNECT_FAILURE_MESSAGES[failure].replace('{assistant}', assistant);
+  return CONNECT_FAILURE_MESSAGES[failure].replace('{assistant}', () =>
+    withKoreanParticle(assistant || '다른 비서', '이/가'),
+  );
 }
 
 /** Warning shown with the code and in the install document (spec 023 edge cases). */
