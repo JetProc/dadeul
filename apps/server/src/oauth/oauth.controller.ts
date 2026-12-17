@@ -189,7 +189,13 @@ export class OAuthController {
       protocol_version: '1.0',
       organization: { name: '다들', domain: url.host },
       auth: { issuer: url.origin, scopes: SCOPE_LABELS },
-      apis: [{ type: 'mcp', url: mcpResource(), description: '다들 채팅과 약속 도구' }],
+      apis: [
+        {
+          type: 'mcp',
+          url: mcpResource(),
+          description: '각자의 AI와 대화 속 심부름과 기억해 둘 일을 챙기는 다들 메신저',
+        },
+      ],
     };
   }
 

@@ -2,7 +2,7 @@
 
 English · [한국어](README.ko.md)
 
-**A group chat where friends bring their own AI assistants to make plans, with privacy enforced by the server, not by prompts.**
+**A group chat where everyone brings their own AI to keep track of everyday requests and shared details.**
 
 > Status: **pre-alpha**. Nothing here is usable yet. We are building milestone
 > [M1 핵심](https://github.com/JetProc/dadeul/milestone/1): two friends confirm a real plan, each
@@ -10,14 +10,9 @@ English · [한국어](README.ko.md)
 
 ## Why
 
-Planning a dinner in a group chat means a dozen messages of "when are you free?", "what can't you
-eat?", "where are you coming from?". Many of us already have a personal AI assistant that knows
-the answers: OpenAI **Dots** or Anthropic **Claude Duet** has our calendar, our habits, our
-constraints.
+“Can you pick up milk on your way home?” “Who’s bringing the charger?” A quick request can disappear in a busy chat. Finding it again often means scrolling back, taking separate notes, or asking everyone twice.
 
-dadeul lets each friend bring **their own** assistant into the group chat. The assistants answer
-for their owners within limits the owners set, the server computes candidate times and places,
-and everyone votes on a card.
+In dadeul, each person can bring the assistant they already use. Within the limits each person sets, assistants share relevant context and help the group keep track of who agreed to do what. Finding a time to meet is one example.
 
 ### What is different
 

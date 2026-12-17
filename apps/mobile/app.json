@@ -1,6 +1,7 @@
 {
   "expo": {
     "name": "다들",
+    "description": "각자 쓰던 AI와 한 채팅방에서 대화하세요. 서로 허용한 범위에서 필요한 맥락을 나누고, 놓치기 쉬운 심부름과 따로 기억해 둘 일을 함께 챙겨요.",
     "slug": "dadeul",
     "scheme": "dadeul",
     "version": "0.0.0",
