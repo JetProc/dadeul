@@ -271,26 +271,28 @@ enum AgentTransport {
 
 /// A user's single AI assistant connection (spec 013, 022): one per account, whatever the provider.
 model AgentGrant {
-  id                String         @id @default(cuid())
-  userId            String         @unique @map("user_id")
+  id                      String         @id @default(cuid())
+  userId                  String         @unique @map("user_id")
   /// The OAuth client. Null for connections made with a one-time code (spec 023).
-  clientId          String?        @map("client_id")
+  clientId                String?        @map("client_id")
   /// Lowercase provider id (`claude`, `chatgpt`, ...) from the client's registration (022 FR-002),
   /// or the one the owner picked for a one-time code (023 FR-012).
-  provider          String
-  transport         AgentTransport @default(mcp_oauth)
+  provider                String
+  transport               AgentTransport @default(mcp_oauth)
   /// False when the provider is only what the owner picked (023 FR-016).
-  providerVerified  Boolean        @default(true) @map("provider_verified")
+  providerVerified        Boolean        @default(true) @map("provider_verified")
   /// The provider's account id, only when the server verified it (022 FR-003). Never logged.
-  externalAccountId String?        @map("external_account_id")
-  scopes            String[]
-  createdAt         DateTime       @default(now()) @map("created_at")
+  externalAccountId       String?        @map("external_account_id")
+  scopes                  String[]
+  createdAt               DateTime       @default(now()) @map("created_at")
   /// Last MCP call authenticated with this connection, to the minute (022 FR-007).
-  lastUsedAt        DateTime?      @map("last_used_at")
-  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client            OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  codes             OAuthCode[]
-  tokens            OAuthToken[]
+  lastUsedAt              DateTime?      @map("last_used_at")
+  /// Inactivity deadline of a code connection, advanced by successful refreshes only (023 US5.4).
+  pairingRefreshExpiresAt DateTime?      @map("pairing_refresh_expires_at")
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client                  OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  codes                   OAuthCode[]
+  tokens                  OAuthToken[]
 
   @@unique([provider, externalAccountId])
   @@index([clientId])
@@ -318,18 +320,25 @@ enum OAuthTokenKind {
   refresh
 }
 
+enum PairingTokenState {
+  pending
+  superseded
+}
+
 /// Access and refresh tokens. Only hashes are stored. A rotated refresh token keeps `revokedAt`
-/// until it expires so that its reuse can be detected.
+/// for reuse detection. A superseded pairing token never triggers that detection.
 model OAuthToken {
-  id        String         @id @default(cuid())
-  tokenHash String         @unique @map("token_hash")
-  grantId   String         @map("grant_id")
-  kind      OAuthTokenKind
-  familyId  String         @map("family_id")
-  resource  String
-  expiresAt DateTime       @map("expires_at")
-  revokedAt DateTime?      @map("revoked_at")
-  grant     AgentGrant     @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  id           String             @id @default(cuid())
+  tokenHash    String             @unique @map("token_hash")
+  grantId      String             @map("grant_id")
+  kind         OAuthTokenKind
+  familyId     String             @map("family_id")
+  resource     String
+  expiresAt    DateTime           @map("expires_at")
+  revokedAt    DateTime?          @map("revoked_at")
+  /// Null for the current pair, confirmed retired pairs, and OAuth tokens.
+  pairingState PairingTokenState? @map("pairing_state")
+  grant        AgentGrant         @relation(fields: [grantId], references: [id], onDelete: Cascade)
 
   @@index([grantId])
   @@index([expiresAt])

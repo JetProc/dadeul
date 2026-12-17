@@ -4,8 +4,11 @@ import { CONNECT_FAILURE_MESSAGES } from '@dadeul/room-protocol';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { ConnectionEventsService } from '../src/audit/connection-events.service.js';
+import { sha256 } from '../src/auth/crypto.js';
 import { ROOM_CONTENT_NOTICE } from '../src/mcp/mcp-tools.js';
 import { connectDocument } from '../src/pairing/connect-doc.js';
+import { PairingService } from '../src/pairing/pairing.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   connectAgent,
@@ -118,6 +121,7 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
     http()
       .post('/pair/exchange')
       .send({ code, ...extra });
+  const refresh = (token: string) => http().post('/pair/refresh').send({ refresh_token: token });
   const prisma = () => t.app.get(PrismaService);
   const events = async (ownerId: string) =>
     (
@@ -384,9 +388,13 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
   it('T-09 the same provider replaces; another provider is refused at issue and at exchange', async () => {
     const owner = await newOwner();
     const first = await pair(owner.token);
+    const pending = (await refresh(first.refresh_token).expect(200)).body;
     const second = await pair(owner.token);
     expect(await prisma().agentGrant.count({ where: { userId: owner.userId } })).toBe(1);
     await agent(first.access_token).get('/agent/whoami').expect(401);
+    await agent(pending.access_token).get('/agent/whoami').expect(401);
+    await refresh(first.refresh_token).expect(400);
+    await refresh(pending.refresh_token).expect(400);
     await agent(second.access_token).get('/agent/whoami').expect(200);
 
     // US4.2: a Claude (MCP + OAuth) connection blocks a pickle code.
@@ -418,6 +426,8 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
   it('T-10 disconnecting ends access and refresh tokens at once', async () => {
     const owner = await newOwner();
     const tokens = await pair(owner.token);
+    const superseded = (await refresh(tokens.refresh_token).expect(200)).body;
+    const pending = (await refresh(tokens.refresh_token).expect(200)).body;
     const [connection] = (
       await http()
         .get('/agent-connections')
@@ -434,7 +444,10 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
       .set('Authorization', `Bearer ${tokens.access_token}`)
       .send({})
       .expect(401);
-    await http().post('/pair/refresh').send({ refresh_token: tokens.refresh_token }).expect(400);
+    for (const pair of [tokens, pending, superseded]) {
+      await agent(pair.access_token).get('/agent/whoami').expect(401);
+      await refresh(pair.refresh_token).expect(400);
+    }
     expect(await events(owner.userId)).toContainEqual({ kind: 'disconnected', reason: null });
   });
 
@@ -455,6 +468,9 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
     expect(Object.keys(refreshed.body).sort()).toEqual([...TOKEN_FIELDS].sort());
     expect(refreshed.body.refresh_token).not.toBe(tokens.refresh_token);
     await agent(refreshed.body.access_token).get('/agent/whoami').expect(200);
+    expect((await agent(tokens.access_token).get('/agent/whoami').expect(401)).body.error).toBe(
+      'invalid_token',
+    );
     // Pairing refresh tokens are not OAuth refresh tokens.
     await http()
       .post('/oauth/token')
@@ -478,6 +494,162 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
     const idle = await pair(owner.token);
     clock.advance(30 * 24 * 60 * 60 * 1000);
     await http().post('/pair/refresh').send({ refresh_token: idle.refresh_token }).expect(400);
+  });
+
+  it('recovers hours after a lost refresh response and rejects the superseded pair without disconnecting', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const lost = (await refresh(current.refresh_token).expect(200)).body;
+    await agent(current.access_token).get('/agent/whoami').expect(200);
+    clock.advance(4 * 60 * 60 * 1000);
+    const recovered = (await refresh(current.refresh_token).expect(200)).body;
+    expect(recovered.access_token === lost.access_token).toBe(false);
+    expect(recovered.refresh_token === lost.refresh_token).toBe(false);
+    expect((await agent(lost.access_token).get('/agent/whoami').expect(401)).body.error).toBe(
+      'invalid_token',
+    );
+    await refresh(lost.refresh_token).expect(400);
+    const client = await sdkClient(recovered.access_token);
+    expect((await client.callTool({ name: 'whoami' })).isError).not.toBe(true);
+    for (const invalid of [lost.refresh_token, current.access_token, current.refresh_token]) {
+      await http().post('/oauth/revoke').type('form').send({ token: invalid }).expect(200);
+    }
+    await agent(recovered.access_token).get('/agent/whoami').expect(200);
+    await refresh(lost.refresh_token).expect(400);
+    expect(
+      (await events(owner.userId)).some((event) => event.kind === 'refresh_reuse_detected'),
+    ).toBe(false);
+    await refresh(current.refresh_token).expect(400);
+    await agent(recovered.access_token).get('/agent/whoami').expect(401);
+    expect(await events(owner.userId)).toContainEqual({
+      kind: 'refresh_reuse_detected',
+      reason: null,
+    });
+  });
+
+  it('confirms a pending pair through refresh and keeps its own new pair pending', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const pending = (await refresh(current.refresh_token).expect(200)).body;
+    const next = (await refresh(pending.refresh_token).expect(200)).body;
+    await agent(current.access_token).get('/agent/whoami').expect(401);
+    await agent(pending.access_token).get('/agent/whoami').expect(200);
+    await agent(next.access_token).get('/agent/whoami').expect(200);
+    await agent(pending.access_token).get('/agent/whoami').expect(401);
+    await refresh(current.refresh_token).expect(400);
+    expect(await events(owner.userId)).toContainEqual({
+      kind: 'refresh_reuse_detected',
+      reason: null,
+    });
+  });
+
+  it('keeps the previous pair active when a pending bearer fails authentication', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const pending = (await refresh(current.refresh_token).expect(200)).body;
+    await agent(pending.access_token).get('/agent/whoami?access_token=placeholder').expect(400);
+    await agent(pending.access_token)
+      .post('/mcp')
+      .set('Origin', 'https://invalid.example')
+      .expect(403);
+    await prisma().oAuthToken.update({
+      where: { tokenHash: sha256(pending.access_token) },
+      data: { resource: 'https://invalid.example/mcp' },
+    });
+    await agent(pending.access_token).get('/agent/whoami').expect(401);
+    await agent(pending.access_token).post('/mcp').expect(401);
+    await agent(current.access_token).get('/agent/whoami').expect(200);
+    await refresh(current.refresh_token).expect(200);
+  });
+
+  it('rolls back revocation and issuance if a rotation cannot be recorded', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const pending = (await refresh(current.refresh_token).expect(200)).body;
+    const audit = vi.spyOn(t.app.get(ConnectionEventsService), 'record');
+    try {
+      audit.mockRejectedValueOnce(new Error('fixture audit failure'));
+      await expect(t.app.get(PairingService).refresh(pending.refresh_token)).rejects.toThrow(
+        'fixture audit failure',
+      );
+    } finally {
+      audit.mockRestore();
+    }
+    await agent(current.access_token).get('/agent/whoami').expect(200);
+    await agent(pending.access_token).get('/agent/whoami').expect(200);
+    await agent(current.access_token).get('/agent/whoami').expect(401);
+  });
+
+  it('serializes concurrent retries and permits first use of exactly one returned pair', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const [firstResponse, secondResponse] = await Promise.all([
+      refresh(current.refresh_token).expect(200),
+      refresh(current.refresh_token).expect(200),
+    ]);
+    const first = firstResponse.body;
+    const second = secondResponse.body;
+    expect(first.refresh_token === second.refresh_token).toBe(false);
+    const [firstAccess, secondAccess] = await Promise.all([
+      agent(first.access_token).get('/agent/whoami'),
+      agent(second.access_token).get('/agent/whoami'),
+    ]);
+    expect([firstAccess.status, secondAccess.status].sort()).toEqual([200, 401]);
+    const rejected = firstAccess.status === 401 ? first : second;
+    await refresh(rejected.refresh_token).expect(400);
+    expect(
+      (await events(owner.userId)).some((event) => event.kind === 'refresh_reuse_detected'),
+    ).toBe(false);
+  });
+
+  it('orders first REST use and a retry on the same grant', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const pending = (await refresh(current.refresh_token).expect(200)).body;
+    const [retry, firstUse] = await Promise.all([
+      refresh(current.refresh_token),
+      agent(pending.access_token).get('/agent/whoami'),
+    ]);
+    if (retry.status === 200) {
+      expect(firstUse.status).toBe(401);
+      await refresh(pending.refresh_token).expect(400);
+      await agent(retry.body.access_token).get('/agent/whoami').expect(200);
+    } else {
+      expect(retry.status).toBe(400);
+      expect(firstUse.status).toBe(200);
+      await agent(pending.access_token).get('/agent/whoami').expect(401);
+      expect(await events(owner.userId)).toContainEqual({
+        kind: 'refresh_reuse_detected',
+        reason: null,
+      });
+    }
+  });
+
+  it('extends the 30-day inactivity deadline on refresh, retaining confirmed reuse through cleanup', async () => {
+    const owner = await newOwner();
+    const current = await pair(owner.token);
+    const day = 24 * 60 * 60 * 1000;
+    const first = (await refresh(current.refresh_token).expect(200)).body;
+    await agent(first.access_token).get('/agent/whoami').expect(200);
+    clock.advance(29 * day);
+    await refresh(first.refresh_token).expect(200);
+    clock.advance(2 * day);
+    await t.app.get(PairingService).purgeExpired();
+    const recovered = (await refresh(first.refresh_token).expect(200)).body;
+    await agent(recovered.access_token).get('/agent/whoami').expect(200);
+    await refresh(current.refresh_token).expect(400);
+    expect(await events(owner.userId)).toContainEqual({
+      kind: 'refresh_reuse_detected',
+      reason: null,
+    });
+
+    const idle = await pair(owner.token);
+    const pending = (await refresh(idle.refresh_token).expect(200)).body;
+    clock.advance(30 * day);
+    await refresh(idle.refresh_token).expect(400);
+    await refresh(pending.refresh_token).expect(400);
+    await t.app.get(PairingService).purgeExpired();
+    expect(await prisma().agentGrant.count({ where: { userId: owner.userId } })).toBe(0);
   });
 
   it('T-12 logs never carry codes or tokens; audit entries hold reason codes only', async () => {
@@ -506,8 +678,8 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
         .post('/pair/refresh')
         .send({ refresh_token: tokens.refresh_token })
         .expect(200);
+      await agent(refreshed.body.access_token).get('/agent/whoami').expect(200);
       await http().post('/pair/refresh').send({ refresh_token: tokens.refresh_token }).expect(400);
-      await agent(tokens.access_token).get('/agent/whoami');
       secrets = [
         old,
         tokens.code,

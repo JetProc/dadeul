@@ -32,7 +32,7 @@ export class PairingModule implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** Delete codes used or expired over a day ago and connection audit entries past retention. */
+  /** Clean up old codes, expired credentials and connections, and audit entries past retention. */
   async purge(): Promise<void> {
     try {
       await this.pairing.purgeExpired();
