@@ -105,6 +105,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
 
   it('US2.1 lists the eight room-protocol tools with the same names and input schemas', async () => {
     const client = await sdkClient(tokenA);
+    expect(client.getServerVersion()?.icons).toEqual([
+      { src: `${t.url}/moin-1024.png`, mimeType: 'image/png', sizes: ['1024x1024'] },
+    ]);
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(Object.values(ToolName).sort());
     for (const tool of tools) {

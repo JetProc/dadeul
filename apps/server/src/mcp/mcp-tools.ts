@@ -18,6 +18,7 @@ import {
 } from '@dadeul/room-protocol';
 import { type CallToolResult, McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { publicBaseUrl } from '../oauth/oauth.config.js';
 import { TOOL_SCOPES } from '../oauth/scopes.js';
 import type { AgentPrincipal } from '../oauth/tokens.service.js';
 
@@ -319,7 +320,13 @@ const OUTPUT_SCHEMAS: Partial<Record<ToolName, z.ZodType>> = {
  */
 export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAccess): McpServer {
   const server = new McpServer(
-    { name: 'dadeul', version: '0.0.0' },
+    {
+      name: 'dadeul',
+      version: '0.0.0',
+      icons: [
+        { src: `${publicBaseUrl()}/moin-1024.png`, mimeType: 'image/png', sizes: ['1024x1024'] },
+      ],
+    },
     { supportedProtocolVersions: MCP_PROTOCOL_VERSIONS },
   );
   for (const name of Object.values(Tools)) {
