@@ -50,6 +50,40 @@ describe('ChatRoomPage', () => {
     expect(within(details).getAllByText('AI').length).toBeGreaterThan(0);
   });
 
+  it('moves through the room menu with arrow keys, Home/End, Escape and Tab', async () => {
+    renderAt(room);
+    await screen.findByRole('heading', { name: '대학 동기' });
+    const menuButton = screen.getByRole('button', { name: '채팅방 메뉴' });
+    fireEvent.click(menuButton);
+    const invite = screen.getByRole('menuitem', { name: '초대하기' });
+    const settings = screen.getByRole('menuitem', { name: '공개 설정' });
+    const leave = screen.getByRole('menuitem', { name: '나가기' });
+    expect(invite).toHaveFocus();
+
+    fireEvent.keyDown(invite, { key: 'ArrowDown' });
+    expect(settings).toHaveFocus();
+    fireEvent.keyDown(settings, { key: 'ArrowDown' });
+    expect(leave).toHaveFocus();
+    fireEvent.keyDown(leave, { key: 'ArrowDown' });
+    expect(invite).toHaveFocus();
+    fireEvent.keyDown(invite, { key: 'ArrowUp' });
+    expect(leave).toHaveFocus();
+    fireEvent.keyDown(leave, { key: 'Home' });
+    expect(invite).toHaveFocus();
+    fireEvent.keyDown(invite, { key: 'End' });
+    expect(leave).toHaveFocus();
+
+    fireEvent.keyDown(leave, { key: 'Tab' });
+    expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
+    expect(menuButton).toHaveFocus();
+
+    fireEvent.click(menuButton);
+    expect(screen.getByRole('menuitem', { name: '초대하기' })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: '초대하기' }), { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
+    expect(menuButton).toHaveFocus();
+  });
+
   it('renders people, my own messages and AI messages differently', async () => {
     renderAt(room);
     const person = await screen.findByRole('article', { name: '준호의 메시지' });

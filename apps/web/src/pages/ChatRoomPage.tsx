@@ -253,6 +253,34 @@ function RoomView({
     };
   }, [menuOpen]);
 
+  // WAI-ARIA menu button: focus the first item whenever the menu opens.
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+  }, [menuOpen]);
+
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+    );
+    if (!items.length) return;
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      setMenuOpen(false);
+      leaveButtonRef.current?.focus();
+      return;
+    }
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next: number | undefined;
+    if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = items.length - 1;
+    if (next === undefined) return;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+
   const onLeaveDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -508,6 +536,7 @@ function RoomView({
               aria-label="채팅방 메뉴"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
+              aria-controls="room-menu"
               onClick={() => setMenuOpen((open) => !open)}
               className="flex size-11 items-center justify-center rounded-full text-sub focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
@@ -525,8 +554,10 @@ function RoomView({
             </button>
             {menuOpen ? (
               <div
+                id="room-menu"
                 role="menu"
                 aria-label="채팅방 메뉴"
+                onKeyDown={onMenuKeyDown}
                 className="absolute top-full right-0 z-30 mt-1 w-48 rounded-2xl border border-line bg-surface p-2 shadow-soft"
               >
                 <button
