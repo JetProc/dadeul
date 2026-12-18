@@ -61,7 +61,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # Empty = the server's default model (spec 015 FR-006).
       OPENAI_MODEL: ${OPENAI_MODEL:-}
-      # AI response guard (spec 039). Empty = server defaults.
+      # AI response guard (spec 039). Empty = server defaults; external calls need approval.
+      AI_GUARD_PROVIDER_APPROVED: ${AI_GUARD_PROVIDER_APPROVED:-}
       OPENAI_MODERATION_MODEL: ${OPENAI_MODERATION_MODEL:-}
       OPENAI_DECISIONS_MODEL: ${OPENAI_DECISIONS_MODEL:-}
       AI_GUARD_COST_CAP_USD: ${AI_GUARD_COST_CAP_USD:-}

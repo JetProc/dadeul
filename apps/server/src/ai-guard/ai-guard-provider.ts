@@ -6,6 +6,7 @@ import {
   type DecisionQuestionName,
   type DecisionResult,
   type GuardModelRequest,
+  type GuardProviderCallOptions,
   GuardProviderError,
   type ModerationResult,
 } from './ai-guard.types.js';
@@ -62,16 +63,32 @@ export const GUARD_DECISION_QUESTIONS = [
   },
 ] as const;
 
+export const REQUIRED_MODERATION_CATEGORIES = [
+  'sexual',
+  'sexual/minors',
+  'harassment',
+  'harassment/threatening',
+  'hate',
+  'hate/threatening',
+  'illicit',
+  'illicit/violent',
+  'self-harm',
+  'self-harm/intent',
+  'self-harm/instructions',
+  'violence',
+  'violence/graphic',
+] as const;
+
 const ModerationResponse = z.object({
   results: z
     .array(
       z.object({
         flagged: z.boolean(),
         categories: z.record(z.string(), z.boolean()),
-        category_scores: z.record(z.string(), z.number().finite()),
+        category_scores: z.record(z.string(), z.number().finite().min(0).max(1)),
       }),
     )
-    .min(1),
+    .length(1),
 });
 
 const DecisionAnswerSchema = z.object({
@@ -117,6 +134,24 @@ export function parseModerationResponse(value: unknown): ModerationResult {
   if (!parsed.success) throw new GuardProviderError('invalid_response');
   const result = parsed.data.results[0];
   if (!result) throw new GuardProviderError('invalid_response');
+  const categoryKeys = Object.keys(result.categories).sort();
+  const scoreKeys = Object.keys(result.category_scores).sort();
+  if (
+    categoryKeys.length !== scoreKeys.length ||
+    categoryKeys.some((key, i) => key !== scoreKeys[i])
+  ) {
+    throw new GuardProviderError('invalid_response');
+  }
+  for (const category of REQUIRED_MODERATION_CATEGORIES) {
+    if (
+      typeof result.categories[category] !== 'boolean' ||
+      typeof result.category_scores[category] !== 'number'
+    ) {
+      throw new GuardProviderError('invalid_response');
+    }
+  }
+  const anyCategory = Object.values(result.categories).some(Boolean);
+  if (result.flagged !== anyCategory) throw new GuardProviderError('invalid_response');
   let maxScore = 0;
   let maxCategory: string | null = null;
   for (const [category, score] of Object.entries(result.category_scores)) {
@@ -182,8 +217,14 @@ export class OpenAiGuardProvider implements AiGuardProvider {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  private async request(url: string, body: unknown): Promise<unknown> {
+  private async request(
+    url: string,
+    body: unknown,
+    options: GuardProviderCallOptions = {},
+  ): Promise<unknown> {
     let res: Response;
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
     try {
       res = await this.fetchImpl(`${this.baseUrl}${url}`, {
         method: 'POST',
@@ -192,9 +233,10 @@ export class OpenAiGuardProvider implements AiGuardProvider {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal,
       });
     } catch (error) {
+      if (options.signal?.aborted) throw new GuardProviderError('aborted');
       const name = error instanceof Error ? error.name : '';
       if (name === 'TimeoutError' || name === 'AbortError') {
         throw new GuardProviderError('timeout');
@@ -209,33 +251,47 @@ export class OpenAiGuardProvider implements AiGuardProvider {
     }
   }
 
-  async moderate(input: string): Promise<ModerationResult> {
-    const body = await this.request('/moderations', {
-      model: this.moderationModel,
-      input,
-    });
+  async moderate(input: string, options: GuardProviderCallOptions = {}): Promise<ModerationResult> {
+    const body = await this.request(
+      '/moderations',
+      { model: this.moderationModel, input },
+      options,
+    );
     return parseModerationResponse(body);
   }
 
-  async decide(input: GuardModelRequest): Promise<DecisionResult> {
+  async decide(
+    input: GuardModelRequest,
+    options: GuardProviderCallOptions = {},
+  ): Promise<DecisionResult> {
     const content: Record<string, unknown>[] = [
       { type: 'input_text', text: classifierEvidence(input) },
     ];
     if (input.data) content.push({ type: 'input_json', data: input.data });
-    const body = await this.request('/decisions', {
-      model: this.decisionsModel,
-      input: [{ role: 'user', content }],
-      questions: GUARD_DECISION_QUESTIONS,
-      ...(input.cacheKey ? { prompt_cache_key: input.cacheKey } : {}),
-    });
+    const body = await this.request(
+      '/decisions',
+      {
+        model: this.decisionsModel,
+        input: [{ role: 'user', content }],
+        questions: GUARD_DECISION_QUESTIONS,
+        ...(input.cacheKey ? { prompt_cache_key: input.cacheKey } : {}),
+      },
+      options,
+    );
     return parseDecisionResponse(body);
   }
 }
 
-/** Provider from environment, or null when `OPENAI_API_KEY` is missing (callers fail closed). */
+/**
+ * Provider from environment, or null when keys or explicit data-policy approval are missing
+ * (callers fail closed; spec 039 T00 requires zero external calls until retention, region and
+ * consent are checked and the operator turns external guard calls on).
+ */
 export function guardProviderFromEnv(env: NodeJS.ProcessEnv = process.env): AiGuardProvider | null {
   const key = env.OPENAI_API_KEY;
   if (!key) return null;
+  const approved = (env.AI_GUARD_PROVIDER_APPROVED ?? '').trim().toLowerCase();
+  if (!['1', 'true', 'yes'].includes(approved)) return null;
   const timeout = Number(env.AI_GUARD_TIMEOUT_MS);
   return new OpenAiGuardProvider(key, {
     ...(env.OPENAI_API_BASE_URL ? { baseUrl: env.OPENAI_API_BASE_URL } : {}),

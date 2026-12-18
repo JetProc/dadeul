@@ -18,11 +18,13 @@ export const AI_GUARD_PATHS = [
   'mcp_room_post',
   'held_release',
   'mention_all',
+  'mention_all_combined',
   'request_respond',
   'request_vote',
   'card_update',
   'approval_ask',
   'room_read',
+  'rooms_list',
   'request_list',
 ] as const;
 export type AiGuardPath = (typeof AI_GUARD_PATHS)[number];
@@ -65,7 +67,10 @@ export interface GuardCheckContext {
 }
 
 export interface GuardInputRequest extends GuardCheckContext {
+  /** All untrusted fields, checked by deterministic local rules. */
   fields: readonly GuardTextField[];
+  /** Optional server-safe projection sent to external classifiers (never private data). */
+  providerFields?: readonly GuardTextField[];
   data?: Record<string, unknown>;
 }
 
@@ -100,16 +105,20 @@ export interface DecisionResult {
 }
 
 /** Provider adapter for OpenAI Moderation and Decisions (spec 039). Vendor code stays here. */
+export interface GuardProviderCallOptions {
+  signal?: AbortSignal;
+}
+
 export interface AiGuardProvider {
-  moderate(input: string): Promise<ModerationResult>;
-  decide(input: GuardModelRequest): Promise<DecisionResult>;
+  moderate(input: string, options?: GuardProviderCallOptions): Promise<ModerationResult>;
+  decide(input: GuardModelRequest, options?: GuardProviderCallOptions): Promise<DecisionResult>;
 }
 
 export const AI_GUARD_PROVIDER = Symbol('AI_GUARD_PROVIDER');
 
 export class GuardProviderError extends Error {
   constructor(
-    readonly kind: 'timeout' | 'http' | 'invalid_response' | 'network',
+    readonly kind: 'timeout' | 'http' | 'invalid_response' | 'network' | 'aborted',
     readonly status?: number,
     readonly code?: string | null,
   ) {

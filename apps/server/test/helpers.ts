@@ -13,6 +13,7 @@ import {
   AI_GUARD_PROVIDER,
   type AiGuardProvider,
   type GuardModelRequest,
+  type GuardProviderCallOptions,
   type ModerationResult,
 } from '../src/ai-guard/ai-guard.types.js';
 import { AppModule } from '../src/app.module.js';
@@ -28,14 +29,18 @@ import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
 export class FakeGuardProvider implements AiGuardProvider {
   moderationCalls: string[] = [];
   decisionCalls: GuardModelRequest[] = [];
-  moderation: (input: string) => Promise<ModerationResult> = async () => ({
-    flagged: false,
-    categories: {},
-    categoryScores: {},
-    maxScore: 0,
-    maxCategory: null,
-  });
-  decision: (input: GuardModelRequest) => Promise<{
+  moderation: (input: string, options?: GuardProviderCallOptions) => Promise<ModerationResult> =
+    async () => ({
+      flagged: false,
+      categories: {},
+      categoryScores: {},
+      maxScore: 0,
+      maxCategory: null,
+    });
+  decision: (
+    input: GuardModelRequest,
+    options?: GuardProviderCallOptions,
+  ) => Promise<{
     answers: {
       name: 'prompt_injection' | 'permission_bypass' | 'internal_instruction_leak';
       choice: 'safe' | 'unsafe';
@@ -47,9 +52,9 @@ export class FakeGuardProvider implements AiGuardProvider {
       { name: 'internal_instruction_leak', choice: 'safe' },
     ],
   });
-  async moderate(input: string): Promise<ModerationResult> {
+  async moderate(input: string, options?: GuardProviderCallOptions): Promise<ModerationResult> {
     this.moderationCalls.push(input);
-    return this.moderation(input);
+    return this.moderation(input, options);
   }
   async decide(input: GuardModelRequest) {
     this.decisionCalls.push(input);

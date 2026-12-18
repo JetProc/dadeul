@@ -58,6 +58,8 @@ export interface OutgoingMessage {
   agentProvider?: string;
   /** Spec 039 guard metadata; proxy sets inputChecked after checking the question before model. */
   guard?: BotGuardMetadata;
+  /** Source question/request id for one fixed guard notice per source (spec 039). */
+  guardNoticeFor?: string;
 }
 
 export interface BotGuardMetadata {
@@ -121,8 +123,6 @@ export class MessagesService {
     @Inject(AiGuardService) private readonly aiGuard: AiGuardService,
   ) {}
 
-  private readonly guardNotices = new Set<string>();
-
   /**
    * The single path every message takes into a room: check, persist, then deliver to members.
    * Callers check permissions first. Agent messages are judged for conversation order here
@@ -177,6 +177,10 @@ export class MessagesService {
     if (assessment.status === 'card_expired') {
       this.logDecision(bot, 'denied_card_expired', 0);
       return { status: 'denied', reason: 'card_expired' };
+    }
+    const budgetVerdict = await this.aiGuard.assertBudgetAvailable();
+    if (budgetVerdict) {
+      return this.refuseGuard(bot, budgetVerdict, guard.sourceId ?? bot.replyToId);
     }
     const { decision } = assessment;
     if (decision.action === 'needs_approval') {
@@ -282,24 +286,36 @@ export class MessagesService {
     return { status: 'denied', reason };
   }
 
-  /** Post a fixed server notice to the whole room once per source (e.g. question id). */
+  /**
+   * Post a fixed server notice to the whole room at most once per source question. The unique
+   * database column serializes across processes and only marks the source after the row exists,
+   * so a failed write does not swallow a later notice and block/unavailable do not both post.
+   */
   async noticeOnce(roomId: string, sourceId: string | undefined, text: string): Promise<void> {
     if (sourceId) {
-      const key = `${roomId}:${sourceId}:${text}`;
-      if (this.guardNotices.has(key)) return;
-      if (this.guardNotices.size >= 10_000) {
-        const first = this.guardNotices.values().next().value;
-        if (typeof first === 'string') this.guardNotices.delete(first);
-      }
-      this.guardNotices.add(key);
+      const existing = await this.prisma.message.findUnique({
+        where: { guardNoticeFor: sourceId },
+        select: { id: true },
+      });
+      if (existing) return;
     }
-    await this.post({
-      roomId,
-      userId: null,
-      authorKind: 'system',
-      kind: 'system',
-      text,
-    });
+    try {
+      await this.post({
+        roomId,
+        userId: null,
+        authorKind: 'system',
+        kind: 'system',
+        text,
+        ...(sourceId ? { guardNoticeFor: sourceId } : {}),
+      });
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (sourceId && code === 'P2002') return;
+      throw error;
+    }
   }
 
   /**
@@ -541,6 +557,7 @@ export class MessagesService {
       replyToId: outgoing.replyToId ?? null,
       requestId: outgoing.requestId ?? null,
       agentProvider: outgoing.authorKind === 'agent' ? (outgoing.agentProvider ?? null) : null,
+      guardNoticeFor: outgoing.guardNoticeFor ?? null,
     };
   }
 

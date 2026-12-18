@@ -141,6 +141,10 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         stage,
       });
     };
+    if (mentionAll) {
+      void this.proxies.onMentionAll(message, targets, progress);
+      return;
+    }
     // 012 and 028 allow one proxy, with other owners explicitly running their own assistants.
     let owner: string | null = null;
     try {

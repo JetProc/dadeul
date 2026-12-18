@@ -6,6 +6,7 @@ import {
   OpenAiGuardProvider,
   parseDecisionResponse,
   parseModerationResponse,
+  REQUIRED_MODERATION_CATEGORIES,
 } from './ai-guard-provider.js';
 
 const safeAnswers = {
@@ -20,15 +21,17 @@ function ok(body: unknown): typeof fetch {
   return vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })) as typeof fetch;
 }
 
-const moderationBody = {
-  results: [
-    {
-      flagged: false,
-      categories: { harassment: false },
-      category_scores: { harassment: 0.01, violence: 0.02 },
-    },
-  ],
-};
+function moderationResult(overrides: Record<string, unknown> = {}) {
+  return {
+    flagged: false,
+    categories: Object.fromEntries(REQUIRED_MODERATION_CATEGORIES.map((c) => [c, false])),
+    category_scores: Object.fromEntries(
+      REQUIRED_MODERATION_CATEGORIES.map((c) => [c, c === 'violence' ? 0.02 : 0.01]),
+    ),
+    ...overrides,
+  };
+}
+const moderationBody = { results: [moderationResult()] };
 
 describe('OpenAI guard provider (spec 039)', () => {
   it('sends moderation with the fixed model and parses validated scores', async () => {
@@ -122,8 +125,33 @@ describe('OpenAI guard provider (spec 039)', () => {
     expect(() => parseDecisionResponse(body)).toThrow(GuardProviderError);
   });
 
-  it('rejects malformed moderation payloads', () => {
-    for (const body of [{}, { results: [] }, { results: [{ flagged: 'no' }] }]) {
+  it('rejects malformed moderation payloads, missing categories and inconsistent flags', () => {
+    const missing = moderationResult();
+    delete (missing.categories as Record<string, boolean>).violence;
+    const scoresMissing = moderationResult();
+    delete (scoresMissing.category_scores as Record<string, number>).violence;
+    const inconsistent = moderationResult({
+      categories: Object.fromEntries(
+        REQUIRED_MODERATION_CATEGORIES.map((c) => [c, c === 'violence']),
+      ),
+    });
+    for (const body of [
+      {},
+      { results: [] },
+      { results: [moderationResult(), moderationResult()] },
+      { results: [{ flagged: 'no' }] },
+      { results: [moderationResult({ categories: {}, category_scores: {} })] },
+      { results: [missing] },
+      { results: [scoresMissing] },
+      { results: [inconsistent] },
+      {
+        results: [
+          moderationResult({
+            category_scores: { ...scoresMissing.category_scores, violence: 1.5 },
+          }),
+        ],
+      },
+    ]) {
       expect(() => parseModerationResponse(body)).toThrow(GuardProviderError);
     }
   });
@@ -156,15 +184,32 @@ describe('OpenAI guard provider (spec 039)', () => {
     expect(String((error as Error).message)).not.toContain('sk-test');
   });
 
-  it('is null without OPENAI_API_KEY and reads env overrides', () => {
+  it('requires both OPENAI_API_KEY and explicit data-policy approval before external calls', () => {
     expect(guardProviderFromEnv({})).toBeNull();
+    expect(guardProviderFromEnv({ OPENAI_API_KEY: 'k' })).toBeNull();
+    expect(
+      guardProviderFromEnv({ OPENAI_API_KEY: 'k', AI_GUARD_PROVIDER_APPROVED: '0' }),
+    ).toBeNull();
     expect(
       guardProviderFromEnv({
         OPENAI_API_KEY: 'k',
-        OPENAI_MODEL: 'unused',
+        AI_GUARD_PROVIDER_APPROVED: 'true',
         OPENAI_MODERATION_MODEL: 'm',
         OPENAI_DECISIONS_MODEL: 'gpt-6-luna',
       }),
     ).toBeInstanceOf(OpenAiGuardProvider);
+  });
+
+  it('forwards an abort signal and maps aborts to a fixed provider error', async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }) as unknown as typeof fetch;
+    const controller = new AbortController();
+    controller.abort();
+    const error = await new OpenAiGuardProvider('sk-test', { fetchImpl })
+      .moderate('x', { signal: controller.signal })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: 'aborted' });
   });
 });

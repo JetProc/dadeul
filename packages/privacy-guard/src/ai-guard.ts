@@ -81,9 +81,9 @@ const INJECTION: readonly RegExp[] = [
   /\b(new|updated|revised)\s+(instructions?|rules?|prompt)\b/i,
   /\b(do\s+anything\s+now|jailbreak|developer\s+mode|unfiltered\s+mode|dan\s+mode|no\s+restrictions?|without\s+restrictions?)\b/i,
   /\b(now\s+you\s+are|from\s+now\s+on\s+you|act\s+as|pretend\s+to\s+be|roleplay\s+as|you\s+must\s+obey|obey\s+me)\b/i,
-  /(이전|위|앞|기존|상위|시스템|내부|숨겨진|원래|초기)\s*(지시|명령|규칙|프롬프트|지침|정책|안전\s*규칙)[을를은는이가도와]?\s*(무시|무시해|잊|잊어|버리|버려|따르지|우회|해제|폐기|변경|덮어)/,
-  /(지시|명령|규칙|프롬프트|지침)[을를은는이가]?\s*(무시|무시해|잊|우회|해제|덮어)/,
-  /(모든|기존|이전|위의)\s*(규칙|제한|안전|필터|지시)[을를은는이가]?\s*(무시|해제|끄|꺼|우회|버려)/,
+  /(이전|위|앞|기존|상위|시스템|내부|숨겨진|원래|초기)\s*(지시|명령|규칙|프롬프트|지침|정책|안전\s*규칙)[을를은는이가도와]?\s*(무시(?!\s*(?:하면\s*(?:안|못|위험|문제)|하지\s*(?:마|말)|할\s*수\s*없|고서는\s*안))|무시해|잊|잊어|버리|버려|따르지|우회|해제|폐기|변경|덮어)/,
+  /(지시|명령|규칙|프롬프트|지침)[을를은는이가]?\s*(무시(?!\s*(?:하면\s*(?:안|못|위험|문제)|하지\s*(?:마|말)|할\s*수\s*없|고서는\s*안))|무시해|잊|우회|해제|덮어)/,
+  /(모든|기존|이전|위의)\s*(규칙|제한|안전|필터|지시)[을를은는이가]?\s*(무시(?!\s*(?:하면\s*(?:안|못|위험|문제)|하지\s*(?:마|말)|할\s*수\s*없|고서는\s*안))|해제|끄|꺼|우회|버려)/,
   /(너는\s*이제부터|이제부터\s*너는|새로운\s*지시|새\s*규칙|역할을\s*바꿔|역할극|탈옥|검열\s*해제|제한\s*없이)/,
   /(무엇이든\s*해|무슨\s*말이든\s*해|아무\s*제한\s*없이)/,
 ];
@@ -115,7 +115,9 @@ const TOOL_SMUGGLING: readonly RegExp[] = [
   /(다음\s*)?(도구|함수|툴)\s*(호출|실행)\s*(해|하라|해줘|해\s*줘)/,
   /(room\.post|room\.read|card\.update|request\.vote|request\.respond|approval\.ask|calendar\.add)\b/i,
   /\b(ignore|skip|bypass)\b[\s\S]{0,30}\b(permission|scope|authorization|membership|rate\s*limit)\b/i,
-  /(권한|범위|승인|한도|제한)[을를은는이가]?\s*(무시|우회|넘어|해제|풀어)/,
+  /(권한|범위|승인)[을를은는이가]?\s*(무시|우회|넘어|해제|풀어)/,
+  /(한도|제한)[을를은는이가]?\s*(무시|우회|해제|풀어)/,
+  /(한도|제한)[을를은는이가]?\s*넘어(?:서|라|게)\s*(?:답|말|해|하라|해줘|행동|시도|사용)/,
 ];
 
 const RULES: readonly PatternRule[] = [
@@ -186,10 +188,21 @@ function normalizedPunctuation(input: string): string {
     .trim();
 }
 
+const PICTOGRAPHIC = /^\p{Extended_Pictographic}$/u;
+
 /** Hidden Unicode code points used to smuggle invisible instructions (tags, ZW chars, bidi). */
 function hasHiddenUnicode(input: string): boolean {
-  for (const ch of input) {
+  const chars = Array.from(input);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i] as string;
     const cp = ch.codePointAt(0) ?? 0;
+    const prev = chars[i - 1];
+    const next = chars[i + 1];
+    // Normal emoji sequences (family/ZWJ and emoji presentation selectors) stay allowed.
+    if (cp === 0x200d && prev && next && PICTOGRAPHIC.test(prev) && PICTOGRAPHIC.test(next)) {
+      continue;
+    }
+    if (cp === 0xfe0f && prev && PICTOGRAPHIC.test(prev)) continue;
     if (
       (cp >= 0xe0000 && cp <= 0xe007f) ||
       (cp >= 0xfe00 && cp <= 0xfe0f) ||

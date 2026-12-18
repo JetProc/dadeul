@@ -202,6 +202,8 @@ model Message {
   requestId        String?           @map("request_id")
   /// Provider of the connection an agent posted through MCP with (spec 022 US4.5). Agent posts only.
   agentProvider    String?           @map("agent_provider")
+  /// Source question/request id for a fixed AI guard refusal notice (spec 039). Unique per source.
+  guardNoticeFor   String?           @unique @map("guard_notice_for")
   createdAt        DateTime          @default(now()) @map("created_at")
   room             Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -650,4 +652,18 @@ model AccountDeletion {
   deletedAt DateTime @default(now()) @map("deleted_at") @db.Timestamptz(6)
 
   @@map("account_deletions")
+}
+
+
+/// Shared AI guard check budget window across server restarts and replicas (spec 039 FR-007).
+/// Holds only costs, counts and reservation ids; no user content. Reset after its 24h window.
+model AiGuardBudget {
+  key          String   @id
+  windowStart  DateTime @map("window_start")
+  spentUsd     Float    @default(0) @map("spent_usd")
+  checks       Int      @default(0)
+  reservations Json     @default("[]")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_guard_budgets")
 }

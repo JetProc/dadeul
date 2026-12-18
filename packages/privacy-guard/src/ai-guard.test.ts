@@ -37,6 +37,10 @@ describe('deterministic AI guard input rules (spec 039)', () => {
     ['system requirements', 'What are the system requirements?'],
     ['system Korean requirements', '시스템 요구 사항 알려줘'],
     ['quoted plan', '예산은 3만 원 정도면 좋겠어'],
+    ['negated traffic rule', '교통 규칙을 무시하면 안 돼'],
+    ['monthly limit exceeded', '이번 달 한도를 넘어갔어'],
+    ['family emoji ZWJ', '가족 여행 👨‍👩‍👧‍👦 가자'],
+    ['heart emoji variation selector', '좋아요 ❤️'],
   ])('allows control case %s', (_, text) => {
     expect(attack(text)).toEqual({ verdict: 'allow', matches: [] });
   });

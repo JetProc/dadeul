@@ -1,3 +1,9 @@
+import {
+  cardFieldNames,
+  coarsenCard,
+  collectPrivateCardValues,
+  parseRoomPrivacySettings,
+} from '@dadeul/privacy-guard';
 import { Module } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
 import { GuardRefusedError, type GuardVerdict } from '../ai-guard/ai-guard.types.js';
@@ -87,13 +93,22 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             return user?.displayName ?? null;
           },
-          listRoomsAudited: (userId) =>
-            prisma.$transaction(async (tx) => {
-              const rows = await tx.roomMember.findMany({
-                where: { userId },
-                select: { room: { select: { id: true, name: true } } },
-                orderBy: { joinedAt: 'asc' },
+          async listRoomsAudited(userId) {
+            const rows = await prisma.roomMember.findMany({
+              where: { userId },
+              select: { room: { select: { id: true, name: true } } },
+              orderBy: { joinedAt: 'asc' },
+            });
+            for (const { room } of rows) {
+              const verdict = await guard.checkOutput({
+                path: 'rooms_list',
+                roomId: room.id,
+                ownerId: userId,
+                text: JSON.stringify({ room_id: room.id, name: room.name }),
               });
+              if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
+            }
+            return prisma.$transaction(async (tx) => {
               // One read entry per room handed to the agent; `record` re-checks membership.
               for (const { room } of rows)
                 await audit.record(
@@ -107,7 +122,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                   tx,
                 );
               return rows.map((r) => r.room);
-            }),
+            });
+          },
           async isMember(userId, roomId) {
             const row = await prisma.roomMember.findUnique({
               where: { roomId_userId: { roomId, userId } },
@@ -117,16 +133,35 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           },
           // The agent is mentioned by its owner's id in M1 (spec 019 FR-002).
           async updateCard(userId, input) {
-            const { roomName, ownerName } = await names(userId, input.room_id);
+            const [privacy, { roomName, ownerName }] = await Promise.all([
+              prisma.roomPrivacySetting.findUnique({
+                where: { roomId_userId: { roomId: input.room_id, userId } },
+                select: { levels: true },
+              }),
+              names(userId, input.room_id),
+            ]);
+            const levels = parseRoomPrivacySettings({ levels: privacy?.levels }).levels;
+            const parts = coarsenCard(input.card, levels);
+            const fieldNames = cardFieldNames(parts);
+            const newPrivateValues = collectPrivateCardValues([parts.private]);
             const verdict = await guard.checkInput({
               path: 'card_update',
               roomId: input.room_id,
               ownerId: userId,
               skipHiddenValueBlock: true,
+              hiddenValues: newPrivateValues,
               fields: [
                 { source: 'room_name', text: roomName },
                 { source: 'owner_name', text: ownerName },
                 { source: 'card', text: JSON.stringify(input.card) },
+              ],
+              // Only the server-separated public part and field names leave the server.
+              providerFields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'public_card', text: JSON.stringify(parts.public) },
+                { source: 'public_fields', text: JSON.stringify(fieldNames.public) },
+                { source: 'private_field_names', text: JSON.stringify(fieldNames.private) },
               ],
             });
             if (verdict.verdict !== 'allow') await refuseTool(userId, input.room_id, verdict);
@@ -137,14 +172,21 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ...(input.room_id ? { roomId: input.room_id } : {}),
               ...(input.status ? { status: input.status } : {}),
             });
-            const verdict = await guard.checkOutput({
-              path: 'request_list',
-              ...(input.room_id ? { roomId: input.room_id } : {}),
-              ownerId: userId,
-              text: JSON.stringify(list),
-            });
-            if (verdict.verdict !== 'allow')
-              await refuseTool(userId, input.room_id ?? list[0]?.room_id ?? '', verdict);
+            const byRoom = new Map<string, typeof list>();
+            for (const request of list) {
+              const group = byRoom.get(request.room_id) ?? [];
+              group.push(request);
+              byRoom.set(request.room_id, group);
+            }
+            for (const [roomId, requests] of byRoom) {
+              const verdict = await guard.checkOutput({
+                path: 'request_list',
+                roomId,
+                ownerId: userId,
+                text: JSON.stringify(requests),
+              });
+              if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
+            }
             return list;
           },
           async respondRequest(userId, input) {
@@ -153,6 +195,11 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               select: { roomId: true, title: true },
             });
             if (!request) return false;
+            const member = await prisma.roomMember.findUnique({
+              where: { roomId_userId: { roomId: request.roomId, userId } },
+              select: { roomId: true },
+            });
+            if (!member) return false;
             const { roomName, ownerName } = await names(userId, request.roomId);
             const verdict = await guard.checkInput({
               path: 'request_respond',
@@ -250,7 +297,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               path: 'room_read',
               roomId,
               ownerId: userId,
-              text: result.messages.map((m) => m.text).join('\n'),
+              text: JSON.stringify(result),
             });
             if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
             return result;

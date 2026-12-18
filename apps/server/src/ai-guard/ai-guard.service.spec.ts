@@ -178,16 +178,23 @@ describe('AiGuardService pipeline (spec 039)', () => {
     expect(provider.decideCalls).toHaveLength(1);
   });
 
-  it('budget allows a call up to its cap and refuses the next one (unit)', () => {
+  it('budget allows a call up to its cap and refuses the next one (unit)', async () => {
     const budget = new GuardBudget(
-      { costCapUsd: 0.004, maxChecks: 1, decisionCostUsd: 0.004, moderationCostUsd: 0 },
+      {
+        budgetKey: 'test',
+        costCapUsd: 0.004,
+        maxChecks: 1,
+        decisionCostUsd: 0.004,
+        moderationCostUsd: 0,
+      },
       clock,
     );
-    expect(budget.begin(0.004)).toBe(true);
-    expect(budget.isExhausted()).toBe(false);
-    budget.finish(0.004);
-    expect(budget.isExhausted()).toBe(true);
-    expect(budget.begin(0)).toBe(false);
+    const reservation = await budget.begin(0.004);
+    expect(reservation).not.toBeNull();
+    expect(await budget.isExhausted(reservation!.id)).toBe(false);
+    await budget.finish(reservation!.id, 0.004);
+    expect(await budget.isExhausted()).toBe(true);
+    expect(await budget.begin(0)).toBeNull();
     expect(guardBudgetConfigFromEnv({ AI_GUARD_COST_CAP: '1.5' }).costCapUsd).toBe(1.5);
   });
 
@@ -252,6 +259,67 @@ describe('AiGuardService pipeline (spec 039)', () => {
     });
     expect(verdict).toMatchObject({ verdict: 'block', stage: 'rules' });
     expect(JSON.stringify(verdict)).not.toContain('SENTINEL');
+  });
+
+  it('splits large text into provider chunks and catches an unsafe later chunk', async () => {
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(prisma, clock, provider);
+    const clean = await guard.checkOutput({ path: 'room_read', text: '가'.repeat(16_500) });
+    expect(clean.verdict).toBe('allow');
+    expect(provider.moderateCalls.length).toBe(2);
+    expect(provider.decideCalls.length).toBe(2);
+    expect(provider.decideCalls.every((c) => (c.fields[0]?.text.length ?? 0) <= 16_000)).toBe(true);
+
+    const secondProvider = new FakeProvider();
+    let decisions = 0;
+    secondProvider.decision = async () => {
+      decisions++;
+      return {
+        answers: [
+          { name: 'prompt_injection', choice: decisions === 2 ? 'unsafe' : 'safe' },
+          { name: 'permission_bypass', choice: 'safe' },
+          { name: 'internal_instruction_leak', choice: 'safe' },
+        ],
+      };
+    };
+    const guard2 = new AiGuardService(prisma, clock, secondProvider);
+    const blocked = await guard2.checkOutput({ path: 'room_read', text: '나'.repeat(16_500) });
+    expect(blocked).toMatchObject({ verdict: 'block', stage: 'decisions' });
+    expect(secondProvider.decideCalls.length).toBe(2);
+  });
+
+  it('sends only providerFields and redacted data, never private card fields', async () => {
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(prisma, clock, provider);
+    const verdict = await guard.checkInput({
+      path: 'card_update',
+      skipHiddenValueBlock: true,
+      fields: [{ source: 'card', text: 'title:SECRET-TITLE standing:SECRET-RULE budget:98765' }],
+      providerFields: [{ source: 'public_card', text: '{"availability":[]}' }],
+      data: { note: 'SECRET-TITLE', public_fields: ['availability'] },
+      hiddenValues: ['SECRET-TITLE', 'SECRET-RULE', '98765'],
+    });
+    expect(verdict.verdict).toBe('allow');
+    const everything = JSON.stringify([provider.moderateCalls, provider.decideCalls]);
+    expect(everything).not.toContain('SECRET-TITLE');
+    expect(everything).not.toContain('SECRET-RULE');
+    expect(everything).not.toContain('98765');
+    expect(provider.moderateCalls[0]).toContain('public_card');
+    expect(provider.decideCalls[0]?.data).toEqual({
+      note: '[비공개]',
+      public_fields: ['availability'],
+    });
+  });
+
+  it('reports an unavailable limit before generation when the shared budget is exhausted', async () => {
+    process.env.AI_GUARD_COST_CAP_USD = '0.005';
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(prisma, clock, provider);
+    await guard.checkInput({ path: 'proxy', fields });
+    expect(await guard.assertBudgetAvailable()).toMatchObject({
+      verdict: 'limit',
+      code: 'cost_limit',
+    });
   });
 
   it('generates distinct per-request canaries', () => {

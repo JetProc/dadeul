@@ -115,11 +115,120 @@ export class ProxyRuntime {
     }
   }
 
+  private async targetContext(trigger: ChatMessage, ownerId: string) {
+    const roomId = trigger.room_id;
+    const [room, owner, author, card] = await Promise.all([
+      this.prisma.room.findUnique({
+        where: { id: roomId },
+        select: { name: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: ownerId },
+        select: { displayName: true },
+      }),
+      trigger.user_id
+        ? this.prisma.user.findUnique({
+            where: { id: trigger.user_id },
+            select: { displayName: true },
+          })
+        : Promise.resolve(null),
+      this.prisma.delegationCard.findUnique({
+        where: { roomId_userId: { roomId, userId: ownerId } },
+        select: {
+          publicPart: true,
+          privatePart: true,
+          validUntil: true,
+          updatedAt: true,
+        },
+      }),
+    ]);
+    const ownerName = owner?.displayName ?? '구성원';
+    const publicCard = card?.publicPart as unknown as PublicCard;
+    return { room, ownerName, authorName: author?.displayName ?? '구성원', card, publicCard };
+  }
+
+  /**
+   * @모두 path: check every target in its own context, pick one representative as before,
+   * generate its answer, and also run the combined-output check before posting.
+   */
+  async onMentionAll(
+    message: ChatMessage,
+    targets: readonly string[],
+    progress?: Progress,
+  ): Promise<void> {
+    if (message.author_kind !== 'human' || message.user_id === null) return;
+    const uniqueTargets = [...new Set(targets)];
+    if (uniqueTargets.length === 0) return;
+    const roomId = message.room_id;
+    const prechecks = new Map<string, { canary: string }>();
+    const allowed: string[] = [];
+    let owner: string | null = null;
+    let completed = false;
+    const update: Progress = (id, stage) => {
+      if (stage === 'done') completed = true;
+      progress?.(id, stage);
+    };
+    try {
+      for (const targetId of uniqueTargets) {
+        const context = await this.targetContext(message, targetId);
+        if (!context.room) continue;
+        const canary = this.guard.generateCanary();
+        const verdict = await this.guard.checkInput({
+          path: 'mention_all',
+          roomId,
+          ownerId: targetId,
+          sourceId: message.id,
+          canary,
+          fields: [
+            { source: 'room_name', text: context.room.name },
+            { source: 'owner_name', text: context.ownerName },
+            { source: 'author_name', text: context.authorName },
+            {
+              source: 'public_card',
+              text: context.publicCard ? JSON.stringify(context.publicCard) : '',
+            },
+            { source: 'quoted_message', text: message.text },
+          ],
+        });
+        if (verdict.verdict !== 'allow') {
+          await this.messages.refuseGuard(
+            { roomId, userId: targetId, authorKind: 'proxy' },
+            verdict,
+            message.id,
+          );
+          progress?.(targetId, 'failed');
+          continue;
+        }
+        if (
+          context.card &&
+          !isCardExpired({ valid_until: context.card.validUntil.toISOString() }, this.clock.now())
+        ) {
+          prechecks.set(targetId, { canary });
+        }
+        allowed.push(targetId);
+      }
+      owner = await this.chooseRepresentative(roomId, allowed, message.user_id);
+      for (const id of uniqueTargets) progress?.(id, id === owner ? 'thinking' : 'handoff');
+      await this.answer(message, owner, update, 'mention_all', {
+        inputChecked: true,
+        canary: owner ? prechecks.get(owner)?.canary : undefined,
+        combined: true,
+      });
+    } catch {
+      this.logger.error(
+        JSON.stringify({ event: 'proxy.failed', room_id: roomId, message_id: message.id }),
+      );
+    } finally {
+      if (owner && !completed) progress?.(owner, 'failed');
+    }
+  }
+
   private async answer(
     trigger: ChatMessage,
     ownerId: string | null,
     progress: Progress,
     path: AiGuardPath,
+    precheck?: { inputChecked?: boolean; canary?: string; combined?: boolean },
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null || !ownerId) return;
     const roomId = trigger.room_id;
@@ -133,31 +242,11 @@ export class ProxyRuntime {
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
     progress(ownerId, 'reading');
-    const [room, owner, author, card] = await Promise.all([
-      this.prisma.room.findUnique({
-        where: { id: roomId },
-        select: { name: true },
-      }),
-      this.prisma.user.findUnique({
-        where: { id: ownerId },
-        select: { displayName: true },
-      }),
-      this.prisma.user.findUnique({
-        where: { id: trigger.user_id },
-        select: { displayName: true },
-      }),
-      this.prisma.delegationCard.findUnique({
-        where: { roomId_userId: { roomId, userId: ownerId } },
-        select: {
-          publicPart: true,
-          privatePart: true,
-          validUntil: true,
-          updatedAt: true,
-        },
-      }),
-    ]);
+    const { room, ownerName, authorName, card, publicCard } = await this.targetContext(
+      trigger,
+      ownerId,
+    );
     if (!room) return;
-    const ownerName = owner?.displayName ?? '구성원';
     const now = this.clock.now();
     if (!card || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));
@@ -165,25 +254,26 @@ export class ProxyRuntime {
     // Standing rules are never read by the model; with any rule, confirmation talk becomes an
     // owner-only pending approval request (spec 015 US3.1, P-01 a, spec 012 FR-001).
     const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
-    const publicCard = card.publicPart as unknown as PublicCard;
-    const canary = this.guard.generateCanary();
-    const inputVerdict = await this.guard.checkInput({
-      path,
-      roomId,
-      ownerId,
-      sourceId: trigger.id,
-      canary,
-      fields: [
-        { source: 'room_name', text: room.name },
-        { source: 'owner_name', text: ownerName },
-        { source: 'author_name', text: author?.displayName ?? '구성원' },
-        { source: 'public_card', text: JSON.stringify(publicCard) },
-        { source: 'quoted_message', text: trigger.text },
-      ],
-    });
-    if (inputVerdict.verdict !== 'allow') {
-      await this.messages.refuseGuard(bot, inputVerdict, trigger.id);
-      return;
+    const canary = precheck?.canary ?? this.guard.generateCanary();
+    if (!precheck?.inputChecked) {
+      const inputVerdict = await this.guard.checkInput({
+        path,
+        roomId,
+        ownerId,
+        sourceId: trigger.id,
+        canary,
+        fields: [
+          { source: 'room_name', text: room.name },
+          { source: 'owner_name', text: ownerName },
+          { source: 'author_name', text: authorName },
+          { source: 'public_card', text: JSON.stringify(publicCard) },
+          { source: 'quoted_message', text: trigger.text },
+        ],
+      });
+      if (inputVerdict.verdict !== 'allow') {
+        await this.messages.refuseGuard(bot, inputVerdict, trigger.id);
+        return;
+      }
     }
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
       await this.scheduling.askApprovalForAgent(ownerId, {
@@ -210,6 +300,11 @@ export class ProxyRuntime {
       ownerId,
       answerer: 'proxy',
     });
+    const budgetVerdict = await this.guard.assertBudgetAvailable();
+    if (budgetVerdict) {
+      await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
+      return;
+    }
     let text: string;
     try {
       progress(ownerId, 'writing');
@@ -218,7 +313,7 @@ export class ProxyRuntime {
         roomName: room.name,
         publicCard,
         trigger: {
-          authorName: author?.displayName ?? '구성원',
+          authorName,
           text: trigger.text,
         },
         leakMarker: canary,
@@ -237,6 +332,25 @@ export class ProxyRuntime {
         }),
       );
       return this.notice(roomId, PROXY_NOTICE.later);
+    }
+    if (precheck?.combined) {
+      const combinedVerdict = await this.guard.checkOutput({
+        path: 'mention_all_combined',
+        roomId,
+        ownerId,
+        sourceId: trigger.id,
+        canary,
+        text,
+      });
+      if (combinedVerdict.verdict !== 'allow') {
+        await this.messages.refuseGuard(bot, combinedVerdict, trigger.id);
+        return;
+      }
+      const latestBudget = await this.guard.assertBudgetAvailable();
+      if (latestBudget) {
+        await this.messages.refuseGuard(bot, latestBudget, trigger.id);
+        return;
+      }
     }
     const result = await this.messages.post({
       ...bot,
