@@ -1,5 +1,6 @@
 import { JOIN_MESSAGES, linkSentence } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { ConnectionLinkService } from '../src/pairing/link.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   connectAgent,
@@ -298,6 +299,49 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     ).toBe(200);
     const audit = await a.get('/audit/connection-entries').expect(200);
     expect(audit.body.filter((e: { kind: string }) => e.kind === 'link_locked')).toHaveLength(1);
+  });
+
+  it('keeps full_claimed link rows for the credential lifetime for anomaly lookups, then cleans up', async () => {
+    const s = await owner();
+    const { issued, token } = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token }).expect(200);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    const claimed = await http()
+      .post('/join/claim')
+      .send({ claim_key: ex.body.claim_key })
+      .expect(200);
+    const grant = await prisma().agentGrant.findUniqueOrThrow({ where: { userId: s.userId } });
+    const linkService = t.app.get(ConnectionLinkService);
+
+    // Beyond the 24h one-time-hash window, the claimed link stays while the 30-day refresh
+    // credential exists so refresh/API anomaly checks can still resolve the link.
+    clock.advance(25 * 60 * 60 * 1000);
+    await linkService.purgeExpired();
+    const kept = await prisma().connectionLink.findUnique({ where: { id: issued.request_id } });
+    expect(kept).toMatchObject({ status: 'full_claimed', grantId: grant.id });
+    const refreshed = await http()
+      .post('/pair/refresh')
+      .send({ refresh_token: claimed.body.refresh_token })
+      .expect(200);
+    expect(
+      (
+        await http()
+          .get('/agent/whoami')
+          .set('Authorization', `Bearer ${refreshed.body.access_token}`)
+      ).status,
+    ).toBe(200);
+
+    // Once the credential is gone, the retained link row can be removed.
+    await prisma().agentGrant.delete({ where: { id: grant.id } });
+    await linkService.purgeExpired();
+    expect(
+      await prisma().connectionLink.findUnique({ where: { id: issued.request_id } }),
+    ).toBeNull();
   });
 
   it('US3.2 code is recomputed across reloads, new per request and leading zeros stay four digits', async () => {

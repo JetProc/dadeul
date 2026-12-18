@@ -152,7 +152,12 @@ describe.skipIf(!hasDatabase)(
 
     it('US3.9/US3.10 cross-role networks succeed; same-role assistant ASN/band change auto-disconnects before data', async () => {
       const s = await owner();
-      const issued = await s.post('/pair/links', { room_id: s.room.id }).expect(201);
+      const issued = await withNet(s.post('/pair/links', { room_id: s.room.id }), {
+        ip: '198.51.100.7',
+        asn: 'AS64501',
+        country: 'KR',
+        region: 'KR-SEOUL',
+      }).expect(201);
       const token = tokenOf(issued.body.link);
       const exchanged = await withNet(
         http().post('/join/exchange').send({ token, provider: 'dots' }),
@@ -191,7 +196,12 @@ describe.skipIf(!hasDatabase)(
 
     it('US3.10 owner mobile-network switch is allowed before blocking criteria; country change is not', async () => {
       const s = await owner();
-      const issued = await s.post('/pair/links', { room_id: s.room.id }).expect(201);
+      const issued = await withNet(s.post('/pair/links', { room_id: s.room.id }), {
+        ip: '198.51.100.7',
+        asn: 'AS64501',
+        country: 'KR',
+        region: 'KR-SEOUL',
+      }).expect(201);
       const cur = await s.get('/pair/links/current').expect(200);
       const ok = await withNet(
         s.post(`/pair/links/${issued.body.request_id}/read-only`, {
@@ -268,6 +278,103 @@ describe.skipIf(!hasDatabase)(
             .set('Authorization', `Bearer ${claimed.body.access_token}`)
         ).status,
       ).toBe(200);
+    });
+
+    it('FR-040 records issuance network so the first approval compares owner network ranges', async () => {
+      const s = await owner();
+      const issued = await withNet(s.post('/pair/links', { room_id: s.room.id }), {
+        ip: '198.51.100.7',
+        asn: 'AS64501',
+        country: 'KR',
+        region: 'KR-SEOUL',
+      }).expect(201);
+      const token = tokenOf(issued.body.link);
+      const ex = await withNet(http().post('/join/exchange').send({ token }), {
+        ip: '203.0.113.10',
+        asn: 'AS64500',
+        country: 'US',
+        region: 'US-WEST',
+      }).expect(200);
+      // Same country/region and ASN, but a different /24 from issuance is not the owner
+      // mobile-network exception (that requires an ASN change) and must be blocked.
+      const blocked = await withNet(
+        s.post(`/pair/links/${ex.body.request_id}/decision`, {
+          approve: true,
+          user_code: ex.body.user_code,
+        }),
+        { ip: '198.51.101.7', asn: 'AS64501', country: 'KR', region: 'KR-SEOUL' },
+      ).expect(403);
+      expect(blocked.body.message).toBe(JOIN_MESSAGES.anomaly);
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.body.request_id } }))
+          .status,
+      ).toBe('revoked');
+      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+    });
+
+    it('FR-040 MCP calls with link credentials apply assistant anomaly and revoke before data', async () => {
+      const s = await owner();
+      const issued = await s.post('/pair/links', { room_id: s.room.id }).expect(201);
+      const token = tokenOf(issued.body.link);
+      const ex = await withNet(http().post('/join/exchange').send({ token }), {
+        ip: '203.0.113.10',
+        asn: 'AS64500',
+        country: 'US',
+        region: 'US-WEST',
+      }).expect(200);
+      await s
+        .post(`/pair/links/${ex.body.request_id}/decision`, {
+          approve: true,
+          user_code: ex.body.user_code,
+        })
+        .expect(200);
+      const claimed = await withNet(
+        http().post('/join/claim').send({ claim_key: ex.body.claim_key }),
+        { ip: '203.0.113.10', asn: 'AS64500', country: 'US', region: 'US-WEST' },
+      ).expect(200);
+      const mcp = (net: { ip: string; asn: string; country: string; region: string }) =>
+        withNet(
+          http()
+            .post('/mcp')
+            .set('Accept', 'application/json, text/event-stream')
+            .set('Content-Type', 'application/json')
+            .set('MCP-Protocol-Version', '2025-11-25')
+            .set('Authorization', `Bearer ${claimed.body.access_token}`)
+            .send({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: { name: 'whoami', arguments: {} },
+            }),
+          net,
+        );
+      expect(
+        (await mcp({ ip: '203.0.113.10', asn: 'AS64500', country: 'US', region: 'US-WEST' }))
+          .status,
+      ).toBe(200);
+      const blocked = await mcp({
+        ip: '198.51.100.200',
+        asn: 'AS64503',
+        country: 'JP',
+        region: 'JP-TOKYO',
+      });
+      expect(blocked.status).toBe(403);
+      expect(blocked.body).toEqual({
+        error: 'connection_revoked',
+        message: JOIN_MESSAGES.anomaly,
+      });
+      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        (
+          await http()
+            .get('/agent/whoami')
+            .set('Authorization', `Bearer ${claimed.body.access_token}`)
+        ).status,
+      ).toBe(401);
+      const audit = await s.get('/audit/connection-entries').expect(200);
+      expect(audit.body.some((e: { kind: string }) => e.kind === 'anomaly_disconnected')).toBe(
+        true,
+      );
     });
 
     it('FR-013 GET /llms.txt rejects any query string fixed 400', async () => {

@@ -62,6 +62,36 @@ export function clientAddress(req: Request): string {
   return (trustedIndex >= 0 ? chain[trustedIndex] : chain[0]) ?? req.ip ?? remote;
 }
 
+function expandIpv6(input: string): string[] | null {
+  let value = (input.split('%')[0] ?? '').toLowerCase();
+  if (!value.includes(':')) return null;
+  // Convert an embedded dotted IPv4 tail (e.g. ::ffff:192.0.2.1) into two hex groups.
+  const lastColon = value.lastIndexOf(':');
+  const tail = value.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const octets = tail.split('.').map((part) => Number(part));
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
+      return null;
+    const [a, b, c, d] = octets as [number, number, number, number];
+    value = `${value.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = value.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups =
+    halves.length === 2
+      ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+      : left;
+  if (groups.length !== 8) return null;
+  const normalized: string[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    normalized.push(Number.parseInt(group, 16).toString(16));
+  }
+  return normalized;
+}
+
 export function bandOf(ip: string): string {
   const normalized = ip.startsWith('::ffff:') ? ip.slice('::ffff:'.length) : ip;
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(normalized)) {
@@ -69,8 +99,9 @@ export function bandOf(ip: string): string {
     return `${a}.${b}.${c}.0/24`;
   }
   if (normalized.includes(':')) {
-    const groups = normalized.split(':').filter(Boolean);
-    return `${groups.slice(0, 3).join(':') || 'v6'}::/48`;
+    const groups = expandIpv6(normalized);
+    if (!groups) return normalized.toLowerCase() || 'unknown';
+    return `${groups.slice(0, 3).join(':')}::/48`;
   }
   return normalized || 'unknown';
 }

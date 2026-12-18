@@ -126,7 +126,7 @@ export class ConnectionLinkService {
   ) {}
 
   async issue(userId: string, roomId: string, signals?: SourceSignals): Promise<LinkIssued> {
-    if (signals && (signals.country || signals.region || signals.asn)) {
+    if (signals) {
       const active = await this.prisma.connectionLink.findFirst({
         where: {
           userId,
@@ -209,7 +209,10 @@ export class ConnectionLinkService {
       );
       return created;
     });
-    if (signals) this.anomaly.establish({ linkId: row.id, role: 'owner', signals });
+    if (signals) {
+      this.anomaly.observe({ linkId: row.id, role: 'owner', signals });
+      this.anomaly.establish({ linkId: row.id, role: 'owner', signals });
+    }
     const link = joinLink(secret);
     return {
       request_id: row.id,
@@ -817,7 +820,7 @@ export class ConnectionLinkService {
             readOnlyExpiresAt: { lte: now },
           },
           {
-            status: { in: ['full_claimed', 'read_only_approved', 'revoked', 'locked'] },
+            status: { in: ['read_only_approved', 'revoked', 'locked'] },
             createdAt: { lte: retention },
           },
         ],
@@ -839,6 +842,22 @@ export class ConnectionLinkService {
       } else if (row.createdAt <= retention) {
         await this.prisma.connectionLink.deleteMany({ where: { id: row.id } });
       }
+    }
+    // Keep a claimed link row while its derived credential lives (up to 30 days of refresh),
+    // because refresh and agent API anomaly checks resolve the link through grantId.
+    const claimed = await this.prisma.connectionLink.findMany({
+      where: { status: 'full_claimed' },
+    });
+    for (const row of claimed) {
+      if (row.createdAt > retention) continue;
+      const grant = row.grantId
+        ? await this.prisma.agentGrant.findUnique({
+            where: { id: row.grantId },
+            select: { pairingRefreshExpiresAt: true },
+          })
+        : null;
+      if (!grant || (grant.pairingRefreshExpiresAt && grant.pairingRefreshExpiresAt <= now))
+        await this.prisma.connectionLink.deleteMany({ where: { id: row.id } });
     }
   }
 
