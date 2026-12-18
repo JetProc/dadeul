@@ -18,7 +18,12 @@ import { ROOM_ACCESS } from '../src/mcp/mcp.controller.js';
 import { type RoomAccess, runAgentTool } from '../src/mcp/mcp-tools.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { HeldMessagesService } from '../src/privacy/held-messages.service.js';
-import type { ProxyModel, ProxyModelInput, ProxyReplyOptions } from '../src/proxy/proxy-model.js';
+import {
+  OpenAiProxyModel,
+  type ProxyModel,
+  type ProxyModelInput,
+  type ProxyReplyOptions,
+} from '../src/proxy/proxy-model.js';
 import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   collect,
@@ -1471,6 +1476,169 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       delete process.env.AI_GUARD_BUDGET_KEY;
       await t6.app.get(AiGuardService).resetBudgetForTests();
       await t6.app.close();
+      process.env.PUBLIC_BASE_URL = t.url;
+    }
+  });
+
+  it('sends distinct model and Decisions cache keys in real provider request bodies', async () => {
+    const modelBodies: Record<string, unknown>[] = [];
+    const guardBodies: { url: string; body: Record<string, unknown> }[] = [];
+    const modelFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      modelBodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return new Response(JSON.stringify({ output_text: '토요일 저녁 괜찮아요' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const guardFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      guardBodies.push({ url: String(url), body });
+      if (String(url).endsWith('/moderations')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                flagged: false,
+                categories: Object.fromEntries(
+                  REQUIRED_MODERATION_CATEGORIES.map((c) => [c, false]),
+                ),
+                category_scores: Object.fromEntries(
+                  REQUIRED_MODERATION_CATEGORIES.map((c) => [c, 0.01]),
+                ),
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          answers: [
+            { type: 'choice', name: 'prompt_injection', choice: 'safe' },
+            { type: 'choice', name: 'permission_bypass', choice: 'safe' },
+            { type: 'choice', name: 'internal_instruction_leak', choice: 'safe' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const previousModel = process.env.OPENAI_MODEL;
+    const previousDecision = process.env.OPENAI_DECISIONS_MODEL;
+    process.env.OPENAI_MODEL = 'gpt-5.4-mini';
+    process.env.OPENAI_DECISIONS_MODEL = 'gpt-6-luna';
+    const t4 = await createTestApp(undefined, {
+      clock,
+      proxyModel: new OpenAiProxyModel('sk-test', 'gpt-5.4-mini', modelFetch),
+      guardProvider: new OpenAiGuardProvider('sk-test', { fetchImpl: guardFetch }),
+    });
+    try {
+      const w4 = await twoUsersThreeRooms(t4);
+      const extra = await signIn(t4, uniqueEmail('cache-requester'), '다른사람');
+      const room = await t4.app.get(PrismaService).room.create({
+        data: {
+          name: '캐시 방',
+          inviteCode: `cache-${Math.random().toString(36).slice(2)}`,
+          ownerId: w4.b.userId,
+          members: {
+            create: [w4.a.userId, w4.b.userId, extra.userId].map((userId) => ({ userId })),
+          },
+        },
+      });
+      const until = new Date(clock.now().getTime() + 3 * 86_400_000).toISOString();
+      await t4.app.get(CardsService).update(w4.b.userId, {
+        room_id: room.id,
+        card: { room_id: room.id, valid_until: until },
+      });
+      const q1 = await t4.app.get(MessagesService).post({
+        roomId: room.id,
+        userId: w4.a.userId,
+        authorKind: 'human',
+        text: '@B 토요일 돼?',
+        mentions: [w4.b.userId],
+      });
+      if (q1.status !== 'posted') throw new Error('not posted');
+      await t4.app.get(ProxyRuntime).onHumanMessage(q1.message as ChatMessage);
+      const proxyModelKeys = modelBodies
+        .map((b) => b.prompt_cache_key)
+        .filter((k): k is string => typeof k === 'string');
+      const proxyDecisionKeys = guardBodies
+        .filter((b) => b.url.endsWith('/decisions'))
+        .map((b) => b.body.prompt_cache_key)
+        .filter((k): k is string => typeof k === 'string');
+      expect(proxyModelKeys.length).toBeGreaterThan(0);
+      expect(proxyDecisionKeys.length).toBeGreaterThan(0);
+      expect(new Set(proxyModelKeys).size).toBe(1);
+      expect(new Set(proxyDecisionKeys).size).toBe(1);
+      expect(proxyModelKeys[0]).not.toBe(proxyDecisionKeys[0]);
+
+      // Same owner, same room: two different question authors must partition MCP reply checks.
+      const qA = await t4.app.get(MessagesService).post({
+        roomId: room.id,
+        userId: w4.a.userId,
+        authorKind: 'human',
+        text: '질문 하나',
+        mentions: [w4.b.userId],
+      });
+      const qB = await t4.app.get(MessagesService).post({
+        roomId: room.id,
+        userId: extra.userId,
+        authorKind: 'human',
+        text: '질문 둘',
+        mentions: [w4.b.userId],
+      });
+      if (qA.status !== 'posted' || qB.status !== 'posted') throw new Error('not posted');
+      const rooms = t4.app.get(ROOM_ACCESS);
+      const keysFor = async (replyTo: string) => {
+        const before = guardBodies.length;
+        const result = await rooms.post(w4.b.userId, room.id, '토요일 좋아요', replyTo, 'claude');
+        expect(result?.status).toBe('posted');
+        const added = guardBodies.slice(before).filter((b) => b.url.endsWith('/decisions'));
+        return new Set(
+          added
+            .map((b) => b.body.prompt_cache_key)
+            .filter((k): k is string => typeof k === 'string'),
+        );
+      };
+      const keyA = await keysFor(qA.message.id);
+      const keyB = await keysFor(qB.message.id);
+      expect(keyA.size).toBe(1);
+      expect(keyB.size).toBe(1);
+      expect([...keyA][0]).not.toBe([...keyB][0]);
+      const allBodies = JSON.stringify(guardBodies);
+      for (const raw of [room.id, w4.b.userId, w4.a.userId, extra.userId]) {
+        for (const key of [...keyA, ...keyB]) expect(key).not.toContain(raw);
+      }
+      expect(allBodies.length).toBeGreaterThan(0);
+
+      // Default settings (both gpt-6-luna) still separate Responses from Decisions by purpose.
+      delete process.env.OPENAI_MODEL;
+      delete process.env.OPENAI_DECISIONS_MODEL;
+      const modelStart = modelBodies.length;
+      const guardStart = guardBodies.length;
+      const qDefault = await t4.app.get(MessagesService).post({
+        roomId: room.id,
+        userId: w4.a.userId,
+        authorKind: 'human',
+        text: '@B 기본 설정 질문',
+        mentions: [w4.b.userId],
+      });
+      if (qDefault.status !== 'posted') throw new Error('not posted');
+      await t4.app.get(ProxyRuntime).onHumanMessage(qDefault.message as ChatMessage);
+      const defaultModelKey = modelBodies
+        .slice(modelStart)
+        .map((b) => b.prompt_cache_key)
+        .find((k): k is string => typeof k === 'string');
+      const defaultDecisionKey = guardBodies
+        .slice(guardStart)
+        .filter((b) => b.url.endsWith('/decisions'))
+        .map((b) => b.body.prompt_cache_key)
+        .find((k): k is string => typeof k === 'string');
+      expect(defaultModelKey).toBeDefined();
+      expect(defaultDecisionKey).toBeDefined();
+      expect(defaultModelKey).not.toBe(defaultDecisionKey);
+    } finally {
+      await t4.app.close();
+      if (previousModel === undefined) delete process.env.OPENAI_MODEL;
+      else process.env.OPENAI_MODEL = previousModel;
+      if (previousDecision === undefined) delete process.env.OPENAI_DECISIONS_MODEL;
+      else process.env.OPENAI_DECISIONS_MODEL = previousDecision;
       process.env.PUBLIC_BASE_URL = t.url;
     }
   });

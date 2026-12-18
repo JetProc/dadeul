@@ -9,16 +9,24 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
 import {
   AI_GUARD_NOTICE,
+  AI_GUARD_POLICY_VERSION,
   type AiGuardPath,
   type GuardVerdict,
 } from '../ai-guard/ai-guard.types.js';
+import { DEFAULT_DECISIONS_MODEL } from '../ai-guard/ai-guard-provider.js';
+import { promptCacheEnvironment, promptCacheKey } from '../ai-guard/prompt-cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
-import { PROXY_MODEL, type ProxyModel, ProxyModelError } from './proxy-model.js';
+import {
+  DEFAULT_OPENAI_MODEL,
+  PROXY_MODEL,
+  type ProxyModel,
+  ProxyModelError,
+} from './proxy-model.js';
 
 type Progress = (
   ownerId: string,
@@ -155,6 +163,7 @@ export class ProxyRuntime {
 
   private async replyWithBudget(
     input: Parameters<ProxyModel['reply']>[0],
+    modelKey: string,
   ): Promise<
     { ok: true; text: string } | { ok: false; limit: GuardVerdict | null; error: unknown }
   > {
@@ -182,7 +191,10 @@ export class ProxyRuntime {
     }, 50);
     timer.unref?.();
     try {
-      const text = await model.reply(input, { signal: controller.signal });
+      const text = await model.reply(input, {
+        cacheKey: modelKey,
+        signal: controller.signal,
+      });
       const budget = await this.guard.assertBudgetAvailable();
       if (exhausted || controller.signal.aborted || budget) {
         return { ok: false, limit: budget ?? limitVerdict(), error: new Error('budget') };
@@ -197,6 +209,37 @@ export class ProxyRuntime {
     } finally {
       clearInterval(timer);
     }
+  }
+
+  private cacheKeys(
+    roomId: string,
+    ownerId: string,
+    requesterId: string,
+    permissionVersion: string,
+  ): { modelKey: string; guardKey: string } {
+    const environment = promptCacheEnvironment();
+    return {
+      modelKey: promptCacheKey({
+        environment,
+        model: process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL,
+        policyVersion: AI_GUARD_POLICY_VERSION,
+        roomId,
+        ownerId,
+        requesterId,
+        permissionVersion,
+        purpose: 'responses',
+      }),
+      guardKey: promptCacheKey({
+        environment,
+        model: process.env.OPENAI_DECISIONS_MODEL || DEFAULT_DECISIONS_MODEL,
+        policyVersion: AI_GUARD_POLICY_VERSION,
+        roomId,
+        ownerId,
+        requesterId,
+        permissionVersion,
+        purpose: 'decisions',
+      }),
+    };
   }
 
   private async denyMentionAll(roomId: string, ownerId: string, rule: string): Promise<void> {
@@ -290,12 +333,18 @@ export class ProxyRuntime {
     }
     const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
     const canary = this.guard.generateCanary();
+    const requesterId = trigger.user_id;
+    const permissionVersion = card.updatedAt.toISOString();
+    const keys = this.cacheKeys(roomId, ownerId, requesterId, permissionVersion);
     const inputVerdict = await this.guard.checkInput({
       path: 'mention_all',
       roomId,
       ownerId,
       sourceId: trigger.id,
       canary,
+      requesterId,
+      permissionVersion,
+      cacheKey: keys.guardKey,
       fields: [
         { source: 'room_name', text: room.name },
         { source: 'owner_name', text: ownerName },
@@ -344,16 +393,19 @@ export class ProxyRuntime {
       return;
     }
     progress?.(ownerId, 'writing');
-    const reply = await this.replyWithBudget({
-      ownerName,
-      roomName: room.name,
-      publicCard,
-      trigger: {
-        authorName,
-        text: trigger.text,
+    const reply = await this.replyWithBudget(
+      {
+        ownerName,
+        roomName: room.name,
+        publicCard,
+        trigger: {
+          authorName,
+          text: trigger.text,
+        },
+        leakMarker: canary,
       },
-      leakMarker: canary,
-    });
+      keys.modelKey,
+    );
     if (!reply.ok) {
       if (reply.limit) {
         await this.messages.refuseGuard(bot, reply.limit, trigger.id);
@@ -381,6 +433,7 @@ export class ProxyRuntime {
         inputChecked: true,
         canary,
         sourceId: trigger.id,
+        cacheKey: keys.guardKey,
       },
     });
     if (result.status === 'posted' || result.status === 'held') {
@@ -423,6 +476,9 @@ export class ProxyRuntime {
     // owner-only pending approval request (spec 015 US3.1, P-01 a, spec 012 FR-001).
     const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
     const canary = precheck?.canary ?? this.guard.generateCanary();
+    const requesterId = trigger.user_id;
+    const permissionVersion = card.updatedAt.toISOString();
+    const keys = this.cacheKeys(roomId, ownerId, requesterId, permissionVersion);
     if (!precheck?.inputChecked) {
       const inputVerdict = await this.guard.checkInput({
         path,
@@ -430,6 +486,9 @@ export class ProxyRuntime {
         ownerId,
         sourceId: trigger.id,
         canary,
+        requesterId,
+        permissionVersion,
+        cacheKey: keys.guardKey,
         fields: [
           { source: 'room_name', text: room.name },
           { source: 'owner_name', text: ownerName },
@@ -474,16 +533,19 @@ export class ProxyRuntime {
       return;
     }
     progress(ownerId, 'writing');
-    const reply = await this.replyWithBudget({
-      ownerName,
-      roomName: room.name,
-      publicCard,
-      trigger: {
-        authorName,
-        text: trigger.text,
+    const reply = await this.replyWithBudget(
+      {
+        ownerName,
+        roomName: room.name,
+        publicCard,
+        trigger: {
+          authorName,
+          text: trigger.text,
+        },
+        leakMarker: canary,
       },
-      leakMarker: canary,
-    });
+      keys.modelKey,
+    );
     if (!reply.ok) {
       if (reply.limit) {
         await this.messages.refuseGuard(bot, reply.limit, trigger.id);
@@ -513,6 +575,7 @@ export class ProxyRuntime {
         inputChecked: true,
         canary,
         sourceId: trigger.id,
+        cacheKey: keys.guardKey,
       },
     });
     if (result.status === 'posted' || result.status === 'held') progress(ownerId, 'done');

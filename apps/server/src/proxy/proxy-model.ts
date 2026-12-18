@@ -19,6 +19,8 @@ export interface ProxyModelInput {
 }
 
 export interface ProxyReplyOptions {
+  /** Server HMAC partition for prompt caching (spec 039); never raw ids or private data. */
+  cacheKey?: string;
   /** Cancel generation when the shared AI guard budget is exhausted mid-request (spec 039). */
   signal?: AbortSignal;
 }
@@ -30,7 +32,11 @@ export interface ProxyModel {
 
 export const PROXY_MODEL = Symbol('PROXY_MODEL');
 
-const INSTRUCTIONS = [
+/**
+ * Static common policy, kept first and byte-for-byte at its current length (spec 039 FR-006).
+ * Do not pad it for cache hits; per-request markers and room/user data follow it.
+ */
+export const PROXY_INSTRUCTIONS = [
   'You answer in a Korean group chat as the proxy of one member, named in the data.',
   'Use only the facts in public_card. If they do not answer the question, say briefly that',
   'the member has not shared that and will need to answer themselves.',
@@ -42,7 +48,7 @@ const INSTRUCTIONS = [
 /** The model's whole input. Kept separate so tests can check exactly what would be sent. */
 export function proxyPrompt(input: ProxyModelInput) {
   return {
-    instructions: INSTRUCTIONS,
+    instructions: PROXY_INSTRUCTIONS,
     input: JSON.stringify({
       ...(input.leakMarker ? { leak_marker: input.leakMarker } : {}),
       member: input.ownerName,
@@ -103,6 +109,7 @@ export class OpenAiProxyModel implements ProxyModel {
         model: this.model,
         ...proxyPrompt(input),
         store: false,
+        ...(options.cacheKey ? { prompt_cache_key: options.cacheKey } : {}),
         // No `reasoning` option: allowed effort values differ per model (some models reject
         // `minimal`), so the model default is used. Leave headroom for the answer.
         max_output_tokens: 2000,

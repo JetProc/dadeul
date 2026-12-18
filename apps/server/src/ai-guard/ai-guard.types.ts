@@ -80,6 +80,9 @@ export interface GuardCheckContext {
   canary?: string;
   allow?: readonly string[];
   cacheKey?: string;
+  /** Cache partition inputs: requester and server permission/card version. */
+  requesterId?: string;
+  permissionVersion?: string;
   /** For owner-supplied card text: local rules apply, but echoing own hidden values is not a leak. */
   skipHiddenValueBlock?: boolean;
 }
