@@ -636,7 +636,8 @@ model AgentConnectionEvent {
 /// Deleted as soon as it is claimed, rejected, cancelled, replaced, disconnected or expired.
 model ConnectionLink {
   id                   String    @id @default(cuid())
-  userId               String    @map("user_id")
+  /// One active link per owner: issuing a new link ends the previous one atomically.
+  userId               String    @unique @map("user_id")
   secretHash           String    @unique @map("secret_hash")
   /// The original expiry of the /j/ link; never extended.
   expiresAt            DateTime  @map("expires_at")

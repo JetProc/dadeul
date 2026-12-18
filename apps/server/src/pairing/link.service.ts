@@ -104,17 +104,18 @@ export class ConnectionLinkService {
 
   /** Issue a fresh link; any earlier active link or pending request of the owner ends first. */
   async issue(userId: string): Promise<LinkIssued> {
-    const now = this.clock.now();
-    await this.expireDueForUser(userId);
-    const existing = await this.prisma.agentGrant.findUnique({
-      where: { userId },
-      select: { id: true, version: true },
-    });
     const secret = randomSecret(32);
-    const expiresAt = new Date(now.getTime() + LINK_TTL_SECONDS * 1000);
     const row = await this.prisma.$transaction(async (tx) => {
+      // Serialize issuance per account: two tabs cannot both create a live link.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      const now = this.clock.now();
+      const expiresAt = new Date(now.getTime() + LINK_TTL_SECONDS * 1000);
+      const existing = await tx.agentGrant.findUnique({
+        where: { userId },
+        select: { id: true, version: true },
+      });
       const active = await tx.connectionLink.findMany({
-        where: { userId, status: { in: ['issued', 'pending', 'approved'] } },
+        where: { userId },
         select: { id: true, expiresAt: true, provider: true },
       });
       if (active.length > 0) {
@@ -163,7 +164,7 @@ export class ConnectionLinkService {
       request_id: row.id,
       link,
       sentence: linkSentence(link),
-      expires_at: expiresAt.toISOString(),
+      expires_at: row.expiresAt.toISOString(),
     };
   }
 
@@ -327,7 +328,6 @@ export class ConnectionLinkService {
       this.unidentifiedFailure('unknown_claim');
       throw new LinkRefusal('unknown');
     }
-    const now = this.clock.now();
     const result = await this.prisma.$transaction(
       async (
         tx,
@@ -337,14 +337,18 @@ export class ConnectionLinkService {
         | { kind: 'invalid'; reason: LinkRefusalReason }
       > => {
         await tx.$queryRaw`SELECT id FROM users WHERE id = ${candidate.userId} FOR UPDATE`;
+        // Read the clock again after acquiring the account lock: a claim that waited past the
+        // original 5-minute expiry must not replace the existing connection.
+        const lockedNow = this.clock.now();
         const row = await tx.connectionLink.findUnique({ where: { id: candidate.id } });
         if (!row) return { kind: 'invalid', reason: 'unknown' };
-        if (row.expiresAt <= now) {
+        if (row.expiresAt <= lockedNow) {
           await tx.connectionLink.delete({ where: { id: row.id } });
           await this.events.record(
             {
               ownerId: row.userId,
               kind: 'link_expired',
+              reason: 'expired',
               transport: 'connection_link',
               requestId: row.id,
               ...(row.provider ? { provider: row.provider } : {}),
@@ -378,7 +382,7 @@ export class ConnectionLinkService {
           return { kind: 'invalid', reason: 'connection_changed' };
         }
         const provider = row.provider ?? 'other';
-        const tokens = buildPairingTokens(now);
+        const tokens = buildPairingTokens(lockedNow);
         if (existing) await tx.agentGrant.delete({ where: { id: existing.id } });
         await tx.agentGrant.create({
           data: {

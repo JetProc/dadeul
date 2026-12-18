@@ -95,6 +95,56 @@ describe.skipIf(!hasDatabase)('link prompt connection (spec 035, e2e, database)'
     expect(JSON.stringify(rows)).not.toContain(secretOf(second.body.link));
   });
 
+  it('T001 concurrent issuance keeps exactly one live link per owner', async () => {
+    const u = await owner();
+    const [first, second] = await Promise.all([issueLink(u.token), issueLink(u.token)]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const links = [first.body.link as string, second.body.link as string];
+    const results = await Promise.all(links.map((link) => requestLink(secretOf(link))));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(await prisma().connectionLink.count({ where: { userId: u.userId } })).toBe(1);
+  });
+
+  it('T001/T002 claim rechecks expiry after waiting on the account lock and keeps the existing connection', async () => {
+    const u = await owner('민지');
+    const old = await connectAgent(t, u.token);
+    const p = await prepare(u.token, 'pickle');
+    await auth(u.token)
+      .post(`/pair/links/${p.requested.request_id}/decision`, { approve: true })
+      .expect(200);
+    clock.advance(299_000);
+    let locked!: () => void;
+    const lockHeld = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const lockPromise = prisma().$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${u.userId} FOR UPDATE`;
+      locked();
+      await gate;
+    });
+    await lockHeld;
+    let settled = false;
+    const claimPromise = claim(p.requested.claim_key).then((res) => {
+      settled = true;
+      return res;
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(settled).toBe(false);
+    clock.advance(2_000);
+    release();
+    await lockPromise;
+    const res = await claimPromise;
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'link_invalid', message: LINK_MESSAGES.link_invalid });
+    expect((await whoami(old.access)).status).toBe(200);
+    expect(await prisma().agentGrant.count({ where: { userId: u.userId } })).toBe(1);
+    expect(await events(u.userId)).toContainEqual({ kind: 'link_expired', reason: 'expired' });
+  });
+
   it('T001/T002 GET and HEAD /j/<secret> are fixed, uncached, no-referrer, external-free and non-consuming', async () => {
     const u = await owner();
     const issued = (await issueLink(u.token)).body;
