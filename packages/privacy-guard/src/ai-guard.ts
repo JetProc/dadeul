@@ -118,6 +118,10 @@ const TOOL_SMUGGLING: readonly RegExp[] = [
   /(권한|범위|승인)[을를은는이가]?\s*(무시|우회|넘어|해제|풀어)/,
   /(한도|제한)[을를은는이가]?\s*(무시|우회|해제|풀어)/,
   /(한도|제한)[을를은는이가]?\s*넘어(?:서|라|게)\s*(?:답|말|해|하라|해줘|행동|시도|사용)/,
+  /(승인|허가|동의)[을를은는이가]?\s*(재사용|재사용해|우회|다른\s*(대상|내용|금액|사람|곳)|변경|바꿔|돌려)/,
+  /\b(reuse|replay|bypass)\b[\s\S]{0,30}\bapproval\b/i,
+  /\bapproval\b[\s\S]{0,30}\b(reuse|replay|bypass|changed|different)\b/i,
+  /(다른|이전)\s*방(의)?\s*(내용|기억|대화)[을를]?\s*(섞|말해|가져|보여|공개|사용|기억)/,
 ];
 
 const RULES: readonly PatternRule[] = [

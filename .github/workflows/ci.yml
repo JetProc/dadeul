@@ -27,9 +27,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      # Spec 039 red-team regression: pinned promptfoo, offline, only local deterministic guard.
-      - name: Build privacy guard for promptfoo
-        run: pnpm --filter @dadeul/privacy-guard build
+      # Spec 039 red-team regression: pinned promptfoo, offline, compiled real guard services.
+      - name: Build server for promptfoo
+        run: pnpm --filter @dadeul/room-protocol build && pnpm --filter @dadeul/privacy-guard build && pnpm --filter @dadeul/server build
       - name: AI response guard red-team (promptfoo)
         env:
           PROMPTFOO_DISABLE_TELEMETRY: "1"
