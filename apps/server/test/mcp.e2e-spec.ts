@@ -190,6 +190,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         },
         listRequests: async () => [],
         respondRequest: async () => false,
+        askApproval: async () => null,
         voteRequest: async () => null,
       },
     );
@@ -239,17 +240,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  it('US2.4 unimplemented tools say so; invalid input is rejected before running', async () => {
+  it('US2.4 invalid input is rejected before running', async () => {
     const client = await sdkClient(tokenA);
     const before = await snapshot();
-    const done = ['room.read', 'room.post', 'card.update', 'request.list'];
-    for (const name of ROOM_TOOLS.filter((n) => !done.includes(n))) {
-      const res = await client.callTool({ name, arguments: argsFor(name, world.rooms.shared) });
-      expect(res, name).toEqual({
-        isError: true,
-        content: [{ type: 'text', text: 'not_implemented' }],
-      });
-    }
     const listAll = await client.callTool({ name: 'request.list', arguments: {} });
     // Spec 017 S-06: without a room it lists requests across the user's rooms.
     expect(listAll.isError).toBeFalsy();
@@ -270,6 +263,56 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     expect(message).not.toContain(world.rooms.onlyB);
     expect(message).not.toContain('not_found');
     expect(await snapshot()).toEqual(before);
+  });
+
+  it('spec 012 approval.ask creates an owner-only pending approval idempotently', async () => {
+    const client = await sdkClient(tokenA);
+    const roomId = world.rooms.shared;
+    const args = {
+      action: {
+        kind: 'calendar.add',
+        room_id: roomId,
+        summary: '12/26 저녁 등록',
+      },
+    };
+    const first = await client.callTool({ name: 'approval.ask', arguments: args });
+    expect(first.isError).toBeFalsy();
+    expect(first.structuredContent).toMatchObject({
+      room_id: roomId,
+      kind: 'calendar.add',
+      summary: '12/26 저녁 등록',
+      status: 'pending',
+    });
+    const id = (first.structuredContent as { id?: string } | undefined)?.id;
+    expect(typeof id).toBe('string');
+    const again = await client.callTool({ name: 'approval.ask', arguments: args });
+    expect((again.structuredContent as { id?: string } | undefined)?.id).toBe(id);
+
+    const mine = await http()
+      .get('/approvals')
+      .set('Authorization', `Bearer ${world.a.token}`)
+      .expect(200);
+    expect(mine.body.find((a: { id: string }) => a.id === id)).toBeDefined();
+    const theirs = await http()
+      .get('/approvals')
+      .set('Authorization', `Bearer ${world.b.token}`)
+      .expect(200);
+    expect(theirs.body.find((a: { id: string }) => a.id === id)).toBeUndefined();
+    const posted = await t.app.get(PrismaService).message.findMany({ where: { roomId } });
+    expect(JSON.stringify(posted)).not.toContain('12/26 저녁 등록');
+
+    const missing = await client.callTool({
+      name: 'approval.ask',
+      arguments: {
+        action: {
+          kind: 'calendar.add',
+          room_id: roomId,
+          summary: '없는 요청',
+          request_id: 'q_missing',
+        },
+      },
+    });
+    expect(missing).toEqual({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
   });
 
   describe('spec 022 whoami and write-tool guidance', () => {
@@ -769,6 +812,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
           updateCard: async () => ({ ok: false, code: 'not_found' }),
           listRequests: async () => [],
           respondRequest: async () => false,
+          askApproval: async () => null,
           voteRequest: async () => null,
         },
       );

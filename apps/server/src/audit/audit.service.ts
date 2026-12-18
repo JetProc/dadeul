@@ -43,6 +43,10 @@ export type AuditRecord = Base &
     /** A refused read (A-05, attempt only) or a post refused by conversation order (012). */
     /** The agent voted for its owner with request.vote (spec 024 US4.4). Ids only. */
     | { kind: 'vote'; requestId: string; candidateId: string; provider: string }
+    /** The agent listed scheduling requests (spec 017/018); ids only, never titles or answers. */
+    | { kind: 'request_list'; requestIds: readonly string[] }
+    /** The agent recorded the owner's opinion with request.respond (spec 017/018). */
+    | { kind: 'request_respond'; requestId: string }
     | { kind: 'denied'; action: 'read' | 'post' | 'card_update' | 'vote'; rule?: string }
   );
 
@@ -51,6 +55,7 @@ export interface AuditRefs {
   cardVersion?: string;
   holdId?: string;
   requestId?: string;
+  requestIds?: string[];
   candidateId?: string;
   provider?: string;
 }
@@ -205,6 +210,7 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
               provider: refs.provider ?? null,
             }
           : {}),
+        ...(refs.requestIds ? { request_ids: refs.requestIds } : {}),
         ...((r.snapshot as AuditSnapshot | null) ?? {}),
       };
     });
@@ -315,6 +321,10 @@ function refsOf(entry: AuditRecord): AuditRefs {
         candidateId: entry.candidateId,
         provider: entry.provider,
       };
+    case 'request_list':
+      return { requestIds: [...entry.requestIds] };
+    case 'request_respond':
+      return { requestId: entry.requestId };
     case 'denied':
       return {};
   }

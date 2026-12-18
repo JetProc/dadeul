@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  evaluateUnmentioned,
   judgeConversationOrder,
   type OrderMessage,
   type OrderRequest,
+  pickRepresentative,
   RATE_WINDOW_MS,
 } from './conversation-order.js';
 
@@ -149,5 +151,34 @@ describe('judgeConversationOrder (012 US2, 021 US2)', () => {
   it('is deterministic for the same input', () => {
     const input = req([human(0), bot(1)]);
     expect(judgeConversationOrder(input)).toEqual(judgeConversationOrder(input));
+  });
+});
+
+describe('unmentioned silence and representative (012 US3, US4)', () => {
+  it('denies an unmentioned post by default (US3.1)', () => {
+    expect(evaluateUnmentioned()).toEqual({ action: 'deny', rule: 'unmentioned_silent' });
+  });
+
+  it('allows room-wide calls and pending card answers (exceptions 1 and 2)', () => {
+    expect(evaluateUnmentioned('room_wide_call')).toEqual({ action: 'allow' });
+    expect(evaluateUnmentioned('pending_card_answer')).toEqual({ action: 'allow' });
+  });
+
+  it('sends watch-room conflicts to the owner only (exception 3)', () => {
+    expect(evaluateUnmentioned('watch_conflict')).toEqual({ action: 'notify_owner' });
+  });
+
+  it('picks one deterministic representative, preferring mentioned members and IDs on ties', () => {
+    const candidates = [
+      { ownerId: 'u_c', requestedAt: 2 },
+      { ownerId: 'u_a', requestedAt: 1 },
+      { ownerId: 'u_b', requestedAt: 1 },
+    ];
+    expect(pickRepresentative(candidates, { mentions: ['u_c', 'u_a'] })).toBe('u_a');
+    expect(pickRepresentative(candidates, { mentions: ['u_c'] })).toBe('u_c');
+    expect(pickRepresentative(candidates, { mentions: [] })).toBe('u_a');
+    expect(pickRepresentative([], { mentions: ['u_a'] })).toBeNull();
+    const reversed = [...candidates].reverse();
+    expect(pickRepresentative(reversed, { mentions: [] })).toBe('u_a');
   });
 });

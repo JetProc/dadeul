@@ -1,4 +1,6 @@
 import {
+  type ApprovalAskInput,
+  ApprovalView,
   type CardUpdateInput,
   CardUpdateOutput,
   type RequestListInput,
@@ -53,6 +55,11 @@ export interface RoomAccess {
   listRequests(userId: string, input: RequestListInput): Promise<RequestView[]>;
   /** Store the user's opinion (S-05). False when the request is not in the user's rooms. */
   respondRequest(userId: string, input: RequestRespondInput): Promise<boolean>;
+  /**
+   * Create or return the owner's pending approval (spec 012 FR-001, D-23). Null when the room
+   * membership or optional request is not visible to the owner. Throws when nothing may be stored.
+   */
+  askApproval(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null>;
   /**
    * Vote for the user on a candidate when it is within their delegation card (spec 024). Null when
    * the request or candidate is not in the user's rooms. Throws when nothing may be stored.
@@ -179,7 +186,8 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
   },
   [Tools.ApprovalAsk]: {
     title: '승인 요청 / Ask for approval',
-    description: `Ask the user to approve an external action. Not available yet.`,
+    description:
+      'Record a pending approval request for one external action the user must approve themselves. It is visible only to the user, expires after one hour, and repeated asks with the same user, room, kind and request return the same pending approval.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
 };
@@ -295,6 +303,10 @@ export async function runAgentTool(
         const ok = await rooms.respondRequest(principal.userId, args as RequestRespondInput);
         return ok ? done({ status: 'recorded' }) : fail('not_found');
       }
+      case Tools.ApprovalAsk: {
+        const output = await rooms.askApproval(principal.userId, args as ApprovalAskInput);
+        return output === null ? fail('not_found') : done(output);
+      }
       default:
         return fail('not_implemented');
     }
@@ -311,6 +323,7 @@ const OUTPUT_SCHEMAS: Partial<Record<ToolName, z.ZodType>> = {
   [Tools.CardUpdate]: CardUpdateOutput,
   [Tools.RequestList]: RequestListOutput,
   [Tools.RequestVote]: RequestView,
+  [Tools.ApprovalAsk]: ApprovalView,
 };
 
 /**

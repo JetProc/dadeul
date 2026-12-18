@@ -4,7 +4,7 @@ import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { PROXY_NOTICE, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
-import { createTestApp, hasDatabase, type TestApp, twoUsersThreeRooms } from './helpers.js';
+import { createTestApp, hasDatabase, signIn, type TestApp, twoUsersThreeRooms } from './helpers.js';
 
 const SECRET = 'SENTINEL-PRIVATE-4411';
 
@@ -36,20 +36,28 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     model.answer = async () => '금요일 18시 이후 비어 있대요';
   });
 
-  async function freshRoom() {
+  async function freshRoom(extraMembers: string[] = []) {
     const room = await db().room.create({
       data: {
         name: '대리인 방',
         inviteCode: `c${Math.random().toString(36).slice(2)}`,
         ownerId: world.a.userId,
-        members: { create: [{ userId: world.a.userId }, { userId: world.b.userId }] },
+        members: {
+          create: [world.a.userId, world.b.userId, ...extraMembers].map((userId) => ({
+            userId,
+          })),
+        },
       },
     });
     return room.id;
   }
-  async function cardFor(roomId: string, extra: Record<string, unknown> = {}) {
+  async function cardFor(
+    roomId: string,
+    extra: Record<string, unknown> = {},
+    userId = world.b.userId,
+  ) {
     const until = new Date(Date.now() + 3 * 86_400_000).toISOString();
-    const res = await t.app.get(CardsService).update(world.b.userId, {
+    const res = await t.app.get(CardsService).update(userId, {
       room_id: roomId,
       card: {
         room_id: roomId,
@@ -159,6 +167,25 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     const rows = await after(roomId, q.id);
     expect(rows.map((r) => r.text)).toEqual([PROXY_NOTICE.askOwner('다라')]);
     expect(model.inputs).toHaveLength(0);
+    const approval = await db().approval.findFirst({
+      where: { roomId, ownerId: world.b.userId, kind: 'calendar.add' },
+    });
+    expect(approval).toMatchObject({ status: 'pending' });
+    expect(approval?.summary).toContain('금요일로 확정할까');
+  });
+
+  it('US4.1 prefers a mentioned proxy with a valid card over a cardless mentioned member', async () => {
+    const c = await signIn(t, undefined, '세라');
+    const roomId = await freshRoom([c.userId]);
+    await cardFor(roomId, {}, c.userId);
+    const q = await ask(roomId, '@B @세라 돼?', [world.b.userId, c.userId]);
+    const replies = (await after(roomId, q.id)).filter(
+      (r) => r.createdAt.getTime() >= Date.parse(q.created_at),
+    );
+    const proxies = replies.filter((r) => r.authorKind === 'proxy');
+    expect(proxies).toHaveLength(1);
+    expect(proxies[0]?.userId).toBe(c.userId);
+    expect(model.inputs).toHaveLength(1);
   });
 
   it('P-04 posts a fixed notice when the provider fails', async () => {

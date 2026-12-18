@@ -112,13 +112,13 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       if (result.status !== 'posted') throw new Error('Human message was not posted');
       // Proxies answer mentions after the person's message is out (spec 015); not awaited.
       if (targets.length) {
-        this.startReply(socket, result.message, targets);
+        void this.startReply(socket, result.message, targets);
       } else void this.proxies.onHumanMessage(result.message);
       return { ok: true, data: result.message };
     });
   }
 
-  private startReply(socket: Socket, message: ChatMessage, targets: string[]) {
+  private async startReply(socket: Socket, message: ChatMessage, targets: string[]) {
     const failures = this.failures.get(socket) ?? new Set<string>();
     this.failures.set(socket, failures);
     const progress = (
@@ -137,7 +137,12 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       });
     };
     // 012 and 028 allow one proxy, with other owners explicitly running their own assistants.
-    const owner = targets.filter((id) => id !== message.user_id).sort()[0];
+    let owner: string | null = null;
+    try {
+      owner = await this.proxies.chooseRepresentative(message.room_id, targets, message.user_id);
+    } catch {
+      owner = targets.filter((id) => id !== message.user_id).sort()[0] ?? null;
+    }
     for (const id of targets) progress(id, id === owner ? 'thinking' : 'handoff');
     if (owner) void this.proxies.onHumanMessage({ ...message, mentions: [owner] }, progress);
   }
@@ -154,7 +159,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         if (!this.failures.get(socket)?.delete(key)) return forbidden;
         const original = await this.rooms.retrySource(roomId, userId, requestId, ownerId);
         if (!original) return forbidden;
-        this.startReply(socket, original, [ownerId]);
+        void this.startReply(socket, original, [ownerId]);
         return { ok: true, data: true } as const;
       },
     );

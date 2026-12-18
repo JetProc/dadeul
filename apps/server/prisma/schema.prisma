@@ -240,6 +240,10 @@ enum AgentAuditKind {
   card_update
   /// The agent voted for its owner with request.vote (spec 024 US4.4). Request and candidate ids.
   vote
+  /// The agent listed scheduling requests with request.list (spec 017/018). Request ids only.
+  request_list
+  /// The agent recorded the owner's opinion with request.respond (spec 017/018). Request id only.
+  request_respond
 }
 
 /// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).

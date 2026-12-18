@@ -3,7 +3,7 @@
 exports[`MCP tools (e2e, database) > spec 022 whoami and write-tool guidance > lists factual directory descriptions without model instructions 1`] = `
 [
   {
-    "description": "Ask the user to approve an external action. Not available yet.",
+    "description": "Record a pending approval request for one external action the user must approve themselves. It is visible only to the user, expires after one hour, and repeated asks with the same user, room, kind and request return the same pending approval.",
     "name": "approval.ask",
   },
   {

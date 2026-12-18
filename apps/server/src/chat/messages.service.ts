@@ -1,4 +1,5 @@
 import {
+  evaluateUnmentioned,
   judgeConversationOrder,
   type OrderDecision,
   type OrderMessage,
@@ -61,7 +62,9 @@ export type PostResult =
   | { status: 'denied'; reason: 'card_expired' | 'empty' }
   /** Not posted: conversation order (spec 012, 021). Nothing was stored or checked. */
   | { status: 'denied'; reason: 'consecutive_bot' }
-  | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date };
+  | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date }
+  /** Not posted: an unmentioned proxy post without exception ①/②/③ (spec 012 US3.1). */
+  | { status: 'denied'; reason: 'unmentioned_silent' };
 /** A proxy answer the output filter would hold: dropped, never stored (spec 015 P-06). */
 export type DiscardedResult = { status: 'discarded' };
 
@@ -214,6 +217,34 @@ export class MessagesService {
       if (answered) {
         if (bot.authorKind === 'proxy') return { status: 'denied', reason: 'empty' };
         bot.replyToId = undefined;
+      }
+    }
+    // Default silence for an unmentioned proxy post: only exception ② (an active voting card
+    // where this AI's owner has no vote yet) allows it (012 FR-005, 017 US3.3, 024 US4.3).
+    if (bot.replyToId === undefined && bot.authorKind === 'proxy') {
+      const pending = await tx.schedulingRequest.findFirst({
+        where: {
+          roomId: bot.roomId,
+          status: 'voting',
+          votes: { none: { userId: bot.userId } },
+        },
+        select: { id: true },
+      });
+      const unmentioned = evaluateUnmentioned(pending ? 'pending_card_answer' : undefined);
+      if (unmentioned.action !== 'allow') {
+        await this.audit.record(
+          {
+            kind: 'denied',
+            action: 'post',
+            rule: 'unmentioned_silent',
+            roomId: bot.roomId,
+            ownerId: bot.userId,
+            answerer: bot.authorKind,
+          },
+          tx,
+        );
+        this.logDecision(bot, 'denied_unmentioned_silent', 0);
+        return { status: 'denied', reason: 'unmentioned_silent' };
       }
     }
     const select = {

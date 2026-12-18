@@ -6,6 +6,7 @@ import {
 } from '@dadeul/privacy-guard';
 import type {
   AgentVoteNoticeView,
+  ApprovalAskInput,
   ApprovalView,
   CandidateView,
   CreateRequestInput,
@@ -398,7 +399,14 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         select: { userId: true },
       });
       for (const m of members)
-        await this.askApproval(tx, m.userId, request.roomId, requestId, current.title, now);
+        await this.createCalendarApproval(
+          tx,
+          m.userId,
+          request.roomId,
+          requestId,
+          current.title,
+          now,
+        );
     });
     await this.say(
       request.roomId,
@@ -546,7 +554,58 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** `request.list` for an agent (US3.1, S-06): requests in the owner's rooms. */
+  /**
+   * `approval.ask` for an owner's agent (spec 012 FR-001, D-23): create one pending approval bound
+   * to the owner, room, action kind and optional request. Repeating the same key returns the same
+   * pending row. Null when the room membership or optional request is not visible to the owner.
+   */
+  async askApprovalForAgent(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null> {
+    const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
+    await this.expireApprovals();
+    const now = this.clock.now();
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const member = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+        select: { roomId: true },
+      });
+      if (!member) return null;
+      if (requestId !== undefined) {
+        const request = await tx.schedulingRequest.findFirst({
+          where: { id: requestId, roomId },
+          select: { id: true },
+        });
+        if (!request) return null;
+      }
+      const existing = await tx.approval.findFirst({
+        where: {
+          ownerId: userId,
+          roomId,
+          kind,
+          requestId: requestId ?? null,
+          status: 'pending',
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing) return toApprovalView(existing);
+      const created = await tx.approval.create({
+        data: {
+          ownerId: userId,
+          roomId,
+          kind,
+          summary,
+          requestId: requestId ?? null,
+          expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
+        },
+      });
+      return toApprovalView(created);
+    });
+  }
+
+  /**
+   * `request.list` for an agent (US3.1, S-06): requests in the owner's rooms. One audit `read`
+   * style entry per checked room is stored before any result is returned (spec 018 FR-001).
+   */
   async listForAgent(
     userId: string,
     filter: { roomId?: string; status?: 'open' | 'closed' },
@@ -568,20 +627,51 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { createdAt: 'desc' },
       take: 20,
-      select: { id: true },
+      select: { id: true, roomId: true },
     });
+    if (rooms.length > 0) {
+      await this.prisma.$transaction(async (tx) => {
+        for (const { roomId } of rooms) {
+          await this.audit.record(
+            {
+              kind: 'request_list',
+              roomId,
+              ownerId: userId,
+              answerer: 'agent',
+              requestIds: rows.filter((r) => r.roomId === roomId).map((r) => r.id),
+            },
+            tx,
+          );
+        }
+      });
+    }
     return Promise.all(rows.map((r) => this.view(userId, r.id)));
   }
 
-  /** `request.respond`: the member's opinion only (US3.2, S-05). Null when out of scope. */
+  /**
+   * `request.respond`: the member's opinion only (US3.2, S-05). Null when out of scope. The
+   * response and the owner's audit reference commit together (spec 018 FR-001, fail closed).
+   */
   async respond(userId: string, requestId: string, answer: unknown): Promise<boolean> {
     const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
     if (!request || !(await this.isMember(userId, request.roomId))) return false;
     const data = { answer: answer as Prisma.InputJsonValue };
-    await this.prisma.requestResponse.upsert({
-      where: { requestId_userId: { requestId, userId } },
-      create: { requestId, userId, ...data },
-      update: data,
+    await this.prisma.$transaction(async (tx) => {
+      await tx.requestResponse.upsert({
+        where: { requestId_userId: { requestId, userId } },
+        create: { requestId, userId, ...data },
+        update: data,
+      });
+      await this.audit.record(
+        {
+          kind: 'request_respond',
+          roomId: request.roomId,
+          ownerId: userId,
+          answerer: 'agent',
+          requestId,
+        },
+        tx,
+      );
     });
     return true;
   }
@@ -598,7 +688,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.agentVoteNotice.deleteMany({ where: { createdAt: { lt: before } } });
   }
 
-  private async askApproval(
+  private async createCalendarApproval(
     tx: Db,
     ownerId: string,
     roomId: string,

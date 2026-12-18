@@ -350,6 +350,21 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
           where: { requestId: foreign.body.id },
         }),
       ).toBe(0);
+      const entries = await t.app.get(PrismaService).agentAuditEntry.findMany({
+        where: { ownerId: b.userId, roomId },
+        orderBy: { createdAt: 'asc' },
+      });
+      const listEntries = entries.filter((e) => e.kind === 'request_list');
+      expect(
+        listEntries.some((e) =>
+          (e.refs as { requestIds?: string[] }).requestIds?.includes(created.body.id),
+        ),
+      ).toBe(true);
+      const respondEntry = entries.find((e) => e.kind === 'request_respond');
+      expect(respondEntry?.refs).toMatchObject({ requestId: created.body.id });
+      const auditText = JSON.stringify(entries);
+      expect(auditText).not.toContain('송년회');
+      expect(auditText).not.toContain('강남');
     } finally {
       await client.close();
     }
