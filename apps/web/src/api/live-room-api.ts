@@ -4,6 +4,12 @@ import {
   ChatEvent,
   type ChatMessage,
   EventName,
+  MentionAllHandoff,
+  MentionAllHandoffEvent,
+  MentionAllNotice,
+  MentionAllNoticeEvent,
+  MentionAllProgress,
+  MentionAllProgressEvent,
   ReplyProgress,
   type RequestView,
   type RoomDetail,
@@ -102,6 +108,8 @@ export function toMessage(message: ChatMessage): Message {
     ...(message.author_kind === 'human' && message.mentions.length
       ? { mentions: message.mentions }
       : {}),
+    ...(message.mention_all ? { mentionAll: true } : {}),
+    ...(message.bundle_id ? { bundleId: message.bundle_id } : {}),
     ...(message.author_kind === 'agent' && message.provider_name
       ? { providerName: message.provider_name }
       : {}),
@@ -122,7 +130,13 @@ export interface LiveRoomApiOptions {
   /** REST side. Defaults to the room server over HTTP. Sending and live messages use `socket`. */
   rest?: Pick<
     RoomServerClient,
-    'listRooms' | 'getRoom' | 'listMessages' | 'leaveRoom' | 'createRoom' | 'joinRoom'
+    | 'listRooms'
+    | 'getRoom'
+    | 'listMessages'
+    | 'leaveRoom'
+    | 'createRoom'
+    | 'joinRoom'
+    | 'listMentionAllHandoffs'
   >;
   /** How long to wait for `ready` after connecting. */
   readyTimeoutMs?: number;
@@ -226,6 +240,36 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         socket.off('mention.progress', receive);
       };
     },
+    subscribeMentionAll(listener) {
+      const receive = (data: unknown) => {
+        const parsed = MentionAllNotice.safeParse(data);
+        if (parsed.success) listener(parsed.data);
+      };
+      socket.on(MentionAllNoticeEvent, receive);
+      return () => {
+        socket.off(MentionAllNoticeEvent, receive);
+      };
+    },
+    subscribeMentionAllProgress(listener) {
+      const receive = (data: unknown) => {
+        const parsed = MentionAllProgress.safeParse(data);
+        if (parsed.success) listener(parsed.data);
+      };
+      socket.on(MentionAllProgressEvent, receive);
+      return () => {
+        socket.off(MentionAllProgressEvent, receive);
+      };
+    },
+    subscribeMentionAllHandoff(listener) {
+      const receive = (data: unknown) => {
+        const parsed = MentionAllHandoff.safeParse(data);
+        if (parsed.success) listener(parsed.data);
+      };
+      socket.on(MentionAllHandoffEvent, receive);
+      return () => {
+        socket.off(MentionAllHandoffEvent, receive);
+      };
+    },
     scope: ['chat', options.user.id, options.serial],
 
     async getCurrentUser() {
@@ -235,6 +279,8 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
     listRooms: () => call(async () => (await rest.listRooms()).map(toRoomSummary)),
 
     getRoom: (roomId) => call(async () => toRoom(await rest.getRoom(roomId)), roomId),
+
+    listMentionAllHandoffs: (roomId) => call(() => rest.listMentionAllHandoffs(roomId), roomId),
 
     listMessages: (roomId, page) =>
       call(async () => {

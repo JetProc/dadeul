@@ -41,7 +41,9 @@ export type HoldRefusal =
   /** Nothing left to post after the check. */
   | 'empty'
   /** Already approved, rejected or expired (US2.7, double approval). */
-  | 'not_pending';
+  | 'not_pending'
+  /** An @모두 answer's target/connection/window no longer allows posting (spec 036). */
+  | 'not_eligible';
 
 /**
  * The owner's review of held proxy and agent messages (spec 011 US2). Every query is scoped to
@@ -152,6 +154,8 @@ export class HeldMessagesService {
       mentions: await this.rooms.filterMembers(roomId, hold.mentions),
       ...(hold.replyToId ? { replyToId: hold.replyToId } : {}),
       ...(hold.requestId ? { requestId: hold.requestId } : {}),
+      ...(hold.bundleId ? { bundleId: hold.bundleId } : {}),
+      ...(hold.agentProvider ? { agentProvider: hold.agentProvider } : {}),
       text: revised ?? hold.text,
     };
     // Conversation order comes before the output filter (012 US5.1, FR-006).
@@ -220,6 +224,14 @@ function orderRefusal(reason: string): HoldRefusal {
       return 'empty';
     case 'card_expired':
       return 'card_expired';
+    case 'closed':
+    case 'duplicate':
+    case 'expired':
+    case 'late':
+    case 'not_targeted':
+    case 'connection_changed':
+    case 'scope':
+      return 'not_eligible';
     default:
       return 'consecutive_bot';
   }

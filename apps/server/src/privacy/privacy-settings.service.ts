@@ -17,8 +17,10 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { toChatMessage } from '../chat/chat-room.js';
+import { revokeHiddenMentionAllHandoffs } from '../chat/mention-all-scope.js';
 import { storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
+import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -85,6 +87,7 @@ export class PrivacySettingsService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
+    @Inject(CLOCK) private readonly clock: Clock,
     @Optional() @Inject(CardLevelsChanged) private readonly cards?: CardLevelsChanged,
   ) {}
   async get(userId: string, roomId: string) {
@@ -137,6 +140,14 @@ export class PrivacySettingsService {
         throw error;
       }
     }
+    if (input.scope)
+      await revokeHiddenMentionAllHandoffs(
+        this.db,
+        this.realtime,
+        roomId,
+        this.clock.now(),
+        userId,
+      );
     return this.get(userId, roomId);
   }
   async setPolicy(userId: string, roomId: string, fullRoomForbidden: boolean) {
@@ -160,6 +171,7 @@ export class PrivacySettingsService {
         });
       }
     });
+    await revokeHiddenMentionAllHandoffs(this.db, this.realtime, roomId, this.clock.now());
     return this.get(userId, roomId);
   }
 }

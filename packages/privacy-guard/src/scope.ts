@@ -36,6 +36,8 @@ export interface ScopedMessage {
   kind: MessageKind;
   /** Ids of the members and agents the message mentions. */
   mentions: readonly string[];
+  /** True when the message called every connected AI in the room (spec 036). */
+  mentionAll?: boolean;
 }
 
 /** The owner whose agent is reading, and that agent. Mentioning either counts. */
@@ -47,8 +49,8 @@ export interface AgentOwner {
 /**
  * Keep only the messages an agent may read at the given scope.
  * - `mentions`: messages that mention the owner or their agent.
- * - `schedule_signals`: scheduling requests, votes, confirmations, system notices and mentions;
- *   no ordinary chat.
+ * - `schedule_signals`: scheduling requests, votes, confirmations, system notices, an @모두
+ *   question (spec 036) and mentions; no ordinary chat.
  * - `full_room`: everything.
  *
  * Pass the scope from `resolveScope`, never a stored scope directly: `full_room` is only valid
@@ -67,7 +69,9 @@ export function filterForScope<M extends ScopedMessage>(
     case 'mentions':
       return messages.filter(mentionsOwner);
     case 'schedule_signals':
-      return messages.filter((m) => SIGNAL_KINDS.has(m.kind) || mentionsOwner(m));
+      return messages.filter(
+        (m) => SIGNAL_KINDS.has(m.kind) || m.mentionAll === true || mentionsOwner(m),
+      );
     case 'full_room':
       return [...messages];
   }

@@ -18,6 +18,7 @@ import { SchedulingController } from '../scheduling/scheduling.controller.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AccountDeletionController } from './account-deletion.controller.js';
 import { ChatGateway } from './chat.gateway.js';
+import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
 import { RoomsController } from './rooms.controller.js';
@@ -42,6 +43,7 @@ import { RoomsService } from './rooms.service.js';
     RealtimeService,
     RoomsService,
     MessagesService,
+    MentionAllService,
     OutputContextBuilder,
     OutputGate,
     HeldMessagesService,

@@ -40,6 +40,8 @@ export function toChatMessage(
       : {}),
     ...(clientId ? { client_id: clientId } : {}),
     ...(message.requestId ? { request_id: message.requestId } : {}),
+    ...(message.mentionAll ? { mention_all: true } : {}),
+    ...(message.bundleId ? { bundle_id: message.bundleId } : {}),
     // Only the provider's display name leaves the server (spec 022 FR-011).
     ...(message.authorKind === 'agent' && message.agentProvider
       ? { provider_name: providerDisplayName(message.agentProvider) }

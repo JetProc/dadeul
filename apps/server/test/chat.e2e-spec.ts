@@ -69,7 +69,6 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     for (const data of [
       { ai_targets: [junho.userId] },
       { ai_targets: ['1', '2', '3', '4'] },
-      { ai_targets: 'all' },
       { mentions: ['missing'], strict_mentions: true },
     ]) {
       expect(await post(data)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
@@ -87,18 +86,15 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     expect(await members()).toContainEqual(
       expect.objectContaining({ user_id: junho.userId, ai_profile: profile }),
     );
-    const progress = collect<{ stage: string }>(socket, 'mention.progress');
+    const progress = collect<{ pending: number; done: boolean }>(socket, 'mention.all.progress');
     const ack = await post({ ai_targets: 'all', evidence: 'calendar' });
-    expect(ack).toMatchObject({ ok: true, data: { mentions: [junho.userId] } });
+    // Spec 036: @모두 stores a bundle flag instead of expanding personal mentions.
+    expect(ack).toMatchObject({ ok: true, data: { mentions: [], mention_all: true } });
     if (!ack.ok) throw new Error('expected accepted message');
     expect(ack.data).not.toHaveProperty('evidence');
-    await vi.waitFor(() => expect(progress.map((p) => p.stage)).toContain('failed'));
+    await vi.waitFor(() => expect(progress.some((p) => p.pending > 0 && !p.done)).toBe(true));
     const retry = { roomId: room.id, requestId: ack.data.id, ownerId: junho.userId };
-    expect(
-      await emitAck(socket, 'mention.retry', { ...retry, ownerId: minji.userId }),
-    ).toMatchObject({ ok: false });
-    expect(await emitAck(socket, 'mention.retry', retry)).toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(progress.filter((p) => p.stage === 'failed')).toHaveLength(2));
+    expect(await emitAck(socket, 'mention.retry', retry)).toMatchObject({ ok: false });
     const history = await emitAck<ChatAck<MessageHistoryPage>>(socket, 'message.history', {
       room_id: room.id,
     });

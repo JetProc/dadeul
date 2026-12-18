@@ -68,6 +68,10 @@ export interface TextMessage {
   sentAt: string;
   /** Member IDs confirmed by the server for a human message. */
   mentions?: string[];
+  /** True for a human message that called every connected AI (spec 036). */
+  mentionAll?: boolean;
+  /** For an AI answer inside an @모두 bundle: the original question id (spec 036). */
+  bundleId?: string;
   /**
    * Set when the owner's proxy or real agent wrote it. The room server does not say which
    * service, so screens show only who answered, without a badge or chips.

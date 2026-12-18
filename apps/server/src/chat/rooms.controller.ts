@@ -22,6 +22,7 @@ import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { ChatHttpErrorFilter } from './chat-error-log.js';
+import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
 import { RoomsService } from './rooms.service.js';
 
@@ -31,6 +32,7 @@ export class RoomsController {
   constructor(
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(MessagesService) private readonly messages: MessagesService,
+    @Inject(MentionAllService) private readonly mentionAll: MentionAllService,
   ) {}
 
   @Get()
@@ -76,6 +78,13 @@ export class RoomsController {
     await this.rooms.leave(auth.userId, roomId, input?.successorId);
   }
 
+  /** The signed-in owner's currently allowed @모두 handoffs in this room (spec 036). */
+  @Get(':roomId/mention-all/handoffs')
+  async mentionAllHandoffs(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string) {
+    await this.rooms.assertMember(auth.userId, roomId);
+    return { handoffs: await this.mentionAll.listHandoffs(auth.userId, roomId) };
+  }
+
   /** History over HTTP, same as the `message.history` socket event. */
   @Get(':roomId/messages')
   async history(
@@ -84,6 +93,7 @@ export class RoomsController {
     @Query(new ZodValidationPipe(MessageHistoryQuery)) query: MessageHistoryQuery,
   ): Promise<MessageHistoryPage> {
     await this.rooms.assertMember(auth.userId, roomId);
+    await this.mentionAll.sweepDue();
     return this.messages.history(roomId, query.limit, query.before);
   }
 }

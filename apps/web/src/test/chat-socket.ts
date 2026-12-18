@@ -44,6 +44,11 @@ const BASE = Date.parse('2026-12-16T00:00:00.000Z');
 export class FakeChatServer {
   readonly rooms = new Map<string, Room>();
   readonly names = new Map<string, string | null>();
+  readonly aiProfiles = new Map<string, import('@dadeul/room-protocol').AiProfile | null>();
+  readonly handoffs = new Map<
+    string,
+    { message_id: string; provider: string; expires_at?: string }
+  >();
   readonly messages: ChatMessage[] = [];
   readonly sockets = new Set<FakeSocket>();
   /** Every REST call, in order. */
@@ -104,6 +109,36 @@ export class FakeChatServer {
     return this.rooms.get(roomId)?.members.includes(userId) ?? false;
   }
 
+  /** Mark a member as having a connected AI (ai_profile is present on room detail). */
+  setAi(userId: string, profile: import('@dadeul/room-protocol').AiProfile | null = null): void {
+    this.aiProfiles.set(userId, profile);
+  }
+
+  /** Record an owner-only @모두 handoff for restore through the REST endpoint. */
+  setHandoff(
+    userId: string,
+    roomId: string,
+    messageId: string,
+    provider: string,
+    expiresAt?: string,
+  ): void {
+    this.handoffs.set(`${userId}:${roomId}:${messageId}`, {
+      message_id: messageId,
+      provider,
+      ...(expiresAt ? { expires_at: expiresAt } : {}),
+    });
+  }
+
+  clearHandoff(userId: string, roomId: string, messageId: string): void {
+    this.handoffs.delete(`${userId}:${roomId}:${messageId}`);
+  }
+
+  handoffsFor(userId: string, roomId: string) {
+    return [...this.handoffs.entries()]
+      .filter(([key]) => key.startsWith(`${userId}:${roomId}:`))
+      .map(([, value]) => structuredClone(value));
+  }
+
   /** Leave on the server: every device of the user stops receiving the room. */
   leave(userId: string, roomId: string): void {
     const room = this.rooms.get(roomId);
@@ -140,6 +175,7 @@ export class FakeChatServer {
       members: room.members.map((id) => ({
         user_id: id,
         display_name: this.names.get(id) ?? null,
+        ...(this.aiProfiles.has(id) ? { ai_profile: this.aiProfiles.get(id) ?? null } : {}),
       })),
     };
   }
@@ -175,6 +211,10 @@ export class FakeChatServer {
       joinRoom: () => Promise.reject(new Error('not used')),
       sendMessage: () => Promise.reject(new Error('use the socket')),
       subscribeToRoom: () => () => {},
+      listMentionAllHandoffs: (roomId) =>
+        run({ op: 'getRoom', userId, roomId }, () => ({
+          handoffs: this.handoffsFor(userId, roomId),
+        })),
     };
   }
 
@@ -217,6 +257,9 @@ export class FakeChatServer {
           const limit = Number(url.searchParams.get('limit') ?? 50);
           return json(200, await client.listMessages(roomId, { before, limit }));
         }
+        if (method === 'GET' && parts[2] === 'mention-all' && parts[3] === 'handoffs') {
+          return json(200, await client.listMentionAllHandoffs(roomId));
+        }
       } catch (error) {
         if (error instanceof ApiError) return json(error.status, { message: error.message });
         throw error;
@@ -237,6 +280,13 @@ export class FakeChatServer {
   socketsOf(userId: string): FakeSocket[] {
     return [...this.sockets].filter((s) => s.userId === userId);
   }
+}
+
+interface SendPayload {
+  room_id: string;
+  text: string;
+  mentions?: string[];
+  ai_targets?: 'all' | string[];
 }
 
 /** How a socket answers `message.send`. */
@@ -350,17 +400,18 @@ export class FakeSocket {
     }
   }
 
+  /** Simulate a private server event to this socket (e.g. an @모두 notice). */
+  emitServer(event: string, payload: unknown): void {
+    if (this.connected) this.fire(event, structuredClone(payload));
+  }
+
   timeout(_ms: number) {
     return {
-      emitWithAck: (event: string, payload: { room_id: string; text: string }) =>
-        this.emitWithAck(event, payload),
+      emitWithAck: (event: string, payload: SendPayload) => this.emitWithAck(event, payload),
     };
   }
 
-  private emitWithAck(
-    event: string,
-    payload: { room_id: string; text: string },
-  ): Promise<ChatAck<ChatMessage>> {
+  private emitWithAck(event: string, payload: SendPayload): Promise<ChatAck<ChatMessage>> {
     this.emitted.push({ event, payload });
     if (this.ackMode === 'timeout') return Promise.reject(new Error('operation has timed out'));
     const reply = (): ChatAck<ChatMessage> => {
@@ -371,7 +422,12 @@ export class FakeSocket {
       if (!this.server.isMember(this.userId, payload.room_id)) {
         return { ok: false, error: { code: 'forbidden', message: 'Not a member of this room' } };
       }
-      return { ok: true, data: this.server.post(this.userId, payload.room_id, text) };
+      const posted = this.server.post(this.userId, payload.room_id, text);
+      if (payload.ai_targets === 'all') posted.mention_all = true;
+      for (const id of payload.mentions ?? []) {
+        if (id !== this.userId && !posted.mentions.includes(id)) posted.mentions.push(id);
+      }
+      return { ok: true, data: structuredClone(posted) };
     };
     if (this.ackMode === 'hold') {
       return new Promise((resolve) => this.held.push(() => resolve(reply())));

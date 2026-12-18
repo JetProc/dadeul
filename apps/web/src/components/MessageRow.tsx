@@ -117,6 +117,15 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
  * An AI spoke for its owner, but the server did not say which service or what it checked:
  * show only that it was the owner's AI and who answered, with no provider badge or chips.
  */
+export function aiSourceLabel(
+  owner: Member,
+  message: { answeredBy: 'proxy' | 'agent'; providerName?: string; replyTo?: string },
+): string {
+  if (message.answeredBy === 'proxy') return `${owner.name}의 AI · 바로 답변`;
+  const speaker = `${owner.name}의 ${message.providerName ?? 'AI'}`;
+  return message.replyTo ? `${withKoreanParticle(speaker, '이/가')} 대신 전함` : speaker;
+}
+
 export function AiTextRow({
   message,
   owner,
@@ -124,7 +133,11 @@ export function AiTextRow({
   message: TextMessage & { answeredBy: 'proxy' | 'agent' };
   owner: Member;
 }) {
-  const speaker = aiName(owner);
+  const speaker =
+    message.answeredBy === 'proxy'
+      ? `${owner.name}의 AI`
+      : `${owner.name}의 ${message.providerName ?? 'AI'}`;
+  const label = aiSourceLabel(owner, message);
   return (
     <article
       aria-label={`${speaker}의 메시지`}
@@ -133,7 +146,7 @@ export function AiTextRow({
     >
       <AiAvatar profile={owner.profile} />
       <div className="min-w-0">
-        <SenderLabel name={speaker} ai />
+        <SenderLabel name={label} ai />
         <div className="flex items-end gap-2">
           <p className={aiBubble}>
             <MessageText text={message.text} />

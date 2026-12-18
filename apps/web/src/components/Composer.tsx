@@ -90,6 +90,9 @@ export function Composer({
         .filter((c) => c !== chip),
     );
   }
+  const mixedAll =
+    chips.some((c) => c.kind === 'all') &&
+    chips.some((c) => c.kind === 'person' || c.kind === 'ai');
   const composed = [...chips.flatMap((c) => [c.before.trim(), `@${c.label}`]), text.trim()]
     .filter(Boolean)
     .join(' ');
@@ -119,6 +122,11 @@ export function Composer({
       <p id={errorId} role="alert" className="empty:hidden mb-2 text-meta text-brand-ink">
         {message}
       </p>
+      {mixedAll ? (
+        <p role="status" className="mb-2 text-meta text-sub">
+          전체 호출 한 번으로 처리돼요.
+        </p>
+      ) : null}
       {(sheet || token) && !sending && (
         <MentionPicker
           query={sheet ? null : query}

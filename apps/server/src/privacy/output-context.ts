@@ -94,12 +94,13 @@ export class OutputContextBuilder {
                     OR: [
                       { kind: { in: ['request', 'vote', 'confirmation', 'system'] } },
                       { mentions: { has: speaker.ownerId } },
+                      { mentionAll: true },
                     ],
                   }),
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: OTHER_ROOM_MESSAGE_LIMIT,
-          select: { text: true, kind: true, mentions: true },
+          select: { text: true, kind: true, mentions: true, mentionAll: true },
         });
         // Same rule again in code, so the query cannot widen what the scope allows.
         return filterForScope(rows, scope, owner).map((m) => m.text);

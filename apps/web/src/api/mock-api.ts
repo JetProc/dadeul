@@ -109,6 +109,11 @@ export function createMockRoomApi(): MockRoomApi {
       });
     },
 
+    async listMentionAllHandoffs(roomId) {
+      findRoom(roomId);
+      return { handoffs: [] };
+    },
+
     async listMessages(roomId, page = {}) {
       findRoom(roomId);
       const all = messages[roomId] ?? [];
@@ -118,13 +123,14 @@ export function createMockRoomApi(): MockRoomApi {
       return { messages: structuredClone(all.slice(start, stop)), hasMore: start > 0 };
     },
 
-    async sendMessage({ roomId, text }) {
+    async sendMessage({ roomId, text, aiTargets }) {
       findRoom(roomId);
       const message: Message = {
         kind: 'text',
         id: `local_${nextId++}`,
         senderId: mockCurrentUser.id,
         text,
+        ...(aiTargets === 'all' ? { mentionAll: true } : {}),
         sentAt: new Date().toISOString(),
       };
       deliver(roomId, message);

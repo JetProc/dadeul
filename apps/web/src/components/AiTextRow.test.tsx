@@ -10,16 +10,37 @@ const base = {
   sentAt: '2026-12-16T09:00:00Z',
 };
 
-it('never infers verification from provider or message content', () => {
+it('shows the verified source label and never infers verification from provider or message content (spec 035 FR-005)', () => {
   render(
     <AiTextRow
       message={{ ...base, text: '일정을 읽었어요', answeredBy: 'agent', providerName: 'Claude' }}
       owner={owner}
     />,
   );
-  const row = screen.getByRole('article', { name: '가온의 AI의 메시지' });
-  expect(within(row).queryByText(/직접 확인|Claude|대리인/)).toBeNull();
+  const row = screen.getByRole('article', { name: '가온의 Claude의 메시지' });
+  expect(within(row).getByText('가온의 Claude')).toBeVisible();
+  expect(within(row).queryByText(/직접 확인|대리인/)).toBeNull();
 });
+
+it('labels a proxy answer, an actual assistant answer, and a relayed request distinctly', () => {
+  const { rerender } = render(
+    <AiTextRow message={{ ...base, answeredBy: 'proxy' }} owner={owner} />,
+  );
+  expect(screen.getByText('가온의 AI · 바로 답변')).toBeVisible();
+  expect(screen.getByRole('article', { name: '가온의 AI의 메시지' })).toBeVisible();
+  rerender(
+    <AiTextRow
+      message={{ ...base, answeredBy: 'agent', providerName: 'Claude', replyTo: 'm0' }}
+      owner={owner}
+    />,
+  );
+  expect(screen.getByText('가온의 Claude가 대신 전함')).toBeVisible();
+  rerender(
+    <AiTextRow message={{ ...base, answeredBy: 'agent', providerName: 'Claude' }} owner={owner} />,
+  );
+  expect(screen.getByText('가온의 Claude')).toBeVisible();
+});
+
 it.each([
   ['direct', '직접 확인했어요'],
   ['calendar', '캘린더에서 직접 확인했어요'],

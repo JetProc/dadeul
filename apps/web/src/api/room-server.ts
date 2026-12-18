@@ -44,6 +44,10 @@ export interface RoomServerClient {
   }): Promise<ChatMessage>;
   /** Every new message in `roomId`, including the caller's own. Returns an unsubscribe function. */
   subscribeToRoom(roomId: string, onMessage: (message: ChatMessage) => void): () => void;
+  /** Currently allowed @모두 handoffs for the signed-in owner in a room. */
+  listMentionAllHandoffs(roomId: string): Promise<{
+    handoffs: { message_id: string; provider: string; expires_at?: string }[];
+  }>;
 }
 
 /**
@@ -62,6 +66,8 @@ export function createRoomServerClient(socket: () => Socket = getChatSocket): Ro
         method: 'POST',
         ...(successorId ? { body: { successorId } } : {}),
       }),
+    listMentionAllHandoffs: (roomId) =>
+      apiFetch(`/rooms/${encodeURIComponent(roomId)}/mention-all/handoffs`),
 
     listMessages(roomId, page = {}) {
       const params = new URLSearchParams();
