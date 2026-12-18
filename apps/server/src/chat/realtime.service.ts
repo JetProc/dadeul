@@ -53,6 +53,11 @@ export class RealtimeService {
     this.server?.to(chatRoom(roomId)).emit(event.type, event);
   }
 
+  /** A private event to every connected device of one person (spec 036 notices). */
+  emitToUser(userId: string, event: string, payload: unknown): void {
+    this.server?.in(userRoom(userId)).emit(event, payload);
+  }
+
   broadcast(message: ChatMessage): void {
     this.server?.to(chatRoom(message.room_id)).emit(ChatEvent.MessageNew, message);
   }

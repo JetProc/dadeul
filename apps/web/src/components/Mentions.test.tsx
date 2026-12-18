@@ -51,7 +51,7 @@ it('limits individual AI chips to three but keeps people selectable', () => {
   }
   fireEvent.change(input, { target: { value: '@' } });
   expect(screen.getByRole('button', { name: /보리4/ })).toBeDisabled();
-  expect(screen.getByRole('button', { name: '방 전체 AI에게 묻기' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '한결' })).toBeEnabled();
 });
 it('shows a slow hint only after 30 seconds and retries only the failed row', () => {

@@ -1,0 +1,848 @@
+import {
+  type ChatAck,
+  type ChatMessage,
+  type MentionAllHandoff,
+  MentionAllHandoffEvent,
+  type MentionAllNotice,
+  MentionAllNoticeEvent,
+  type MentionAllProgress,
+  MentionAllProgressEvent,
+  type RoomDetail,
+} from '@dadeul/room-protocol';
+import type { Socket } from 'socket.io-client';
+import request from 'supertest';
+import { CardsService } from '../src/cards/cards.service.js';
+import { MentionAllService } from '../src/chat/mention-all.service.js';
+import { MessagesService } from '../src/chat/messages.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
+import {
+  collect,
+  connectAgent,
+  connectChat,
+  createTestApp,
+  emitAck,
+  FakeClock,
+  hasDatabase,
+  nextEvent,
+  signIn,
+  type TestApp,
+  uniqueEmail,
+} from './helpers.js';
+
+class FakeModel implements ProxyModel {
+  inputs: ProxyModelInput[] = [];
+  answer: () => Promise<string> = async () => '대리인 답변이에요';
+  reply(input: ProxyModelInput) {
+    this.inputs.push(input);
+    return this.answer();
+  }
+}
+
+describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', () => {
+  let t: TestApp;
+  let clock: FakeClock;
+  let model: FakeModel;
+  const sockets: Socket[] = [];
+  const http = () => request(t.app.getHttpServer());
+  const prisma = () => t.app.get(PrismaService);
+
+  beforeEach(async () => {
+    clock = new FakeClock();
+    model = new FakeModel();
+    t = await createTestApp(undefined, { clock, proxyModel: model });
+  });
+  afterEach(async () => {
+    for (const s of sockets.splice(0)) s.close();
+    await t.app.close();
+  });
+
+  const as = (token: string) => ({
+    get: (path: string) => http().get(path).set('Authorization', `Bearer ${token}`),
+    post: (path: string, body?: object) =>
+      http().post(path).set('Authorization', `Bearer ${token}`).send(body),
+    put: (path: string, body?: object) =>
+      http().put(path).set('Authorization', `Bearer ${token}`).send(body),
+    delete: (path: string) => http().delete(path).set('Authorization', `Bearer ${token}`),
+  });
+  async function roomWith(names: string[], ownerIndex = 0) {
+    const users = await Promise.all(names.map((name) => signIn(t, uniqueEmail('all'), name)));
+    const created = await as(users[ownerIndex]!.token)
+      .post('/rooms', { name: '같이 방' })
+      .expect(201);
+    const room = created.body as RoomDetail;
+    for (const user of users) {
+      if (user.userId === users[ownerIndex]!.userId) continue;
+      await as(user.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    }
+    return { users, room };
+  }
+  async function giveCard(userId: string, roomId: string, extra: Record<string, unknown> = {}) {
+    const until = new Date(clock.now().getTime() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    const result = await t.app.get(CardsService).update(userId, {
+      room_id: roomId,
+      card: {
+        room_id: roomId,
+        valid_until: until,
+        availability: [
+          { start: '2026-12-26T18:00+09:00', end: '2026-12-26T23:00+09:00', status: 'free' },
+        ],
+        busy_reasons: [
+          { start: '2026-12-24T18:00+09:00', end: '2026-12-24T22:00+09:00', title: 'SECRET-TITLE' },
+        ],
+        budget: { per_person_max: 44110 },
+        ...extra,
+      },
+    });
+    expect(result.ok).toBe(true);
+  }
+  async function connect(userIdToken: string) {
+    return connectAgent(t, userIdToken);
+  }
+  async function chat(token: string) {
+    const socket = await connectChat(t.url, token);
+    sockets.push(socket);
+    return socket;
+  }
+  const sendAll = (socket: Socket, roomId: string, text = '토요일 저녁 어때?', extra = {}) =>
+    emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+      room_id: roomId,
+      text,
+      ai_targets: 'all',
+      ...extra,
+    });
+  const postReply = (access: string, roomId: string, text: string, replyTo: string) =>
+    http()
+      .post(`/agent/rooms/${roomId}/messages`)
+      .set('Authorization', `Bearer ${access}`)
+      .send({ text, reply_to: replyTo });
+  const bundleMessages = (roomId: string, bundleId: string) =>
+    prisma().message.findMany({
+      where: { roomId, bundleId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  const noticesOn = (socket: Socket) => collect<MentionAllNotice>(socket, MentionAllNoticeEvent);
+
+  it('T001 FR-001 calls every connected AI once, keeps mentions empty, picks one immediate answer and bundles it under the question', async () => {
+    const { users, room } = await roomWith(['나', '가', '다', '라', '민지']);
+    const [sender, ...targets] = users;
+    for (const target of targets) {
+      await connect(target!.token);
+      await giveCard(target!.userId, room.id);
+    }
+    const socket = await chat(sender!.token);
+    const senderProgress = collect<{ ownerId: string; stage: string }>(socket, 'mention.progress');
+    const senderAggregate = collect<MentionAllProgress>(socket, MentionAllProgressEvent);
+    const ownerSockets = [];
+    const ownerProgress: { ownerId: string; progress: { ownerId: string; stage: string }[] }[] = [];
+    const ownerHandoffs: { ownerId: string; handoffs: MentionAllHandoff[] }[] = [];
+    for (const target of targets) {
+      const s = await chat(target!.token);
+      ownerSockets.push(s);
+      ownerProgress.push({ ownerId: target!.userId, progress: collect(s, 'mention.progress') });
+      ownerHandoffs.push({ ownerId: target!.userId, handoffs: collect(s, MentionAllHandoffEvent) });
+    }
+    const clientId = 'all-retry-1';
+    const ack = await sendAll(socket, room.id, '토요일 저녁 어때?', { client_id: clientId });
+    expect(ack).toMatchObject({ ok: true, data: { mention_all: true, mentions: [] } });
+    if (!ack.ok) throw new Error('expected posted');
+    const original = ack.data;
+
+    await vi.waitFor(async () =>
+      expect(await bundleMessages(room.id, original.id)).toHaveLength(1),
+    );
+    const request = await prisma().mentionAllRequest.findUniqueOrThrow({
+      where: { messageId: original.id },
+      include: { targets: true },
+    });
+    expect(request.targets).toHaveLength(4);
+    const rep = request.targets.find((x) => x.id === request.representativeTargetId);
+    expect(rep).toBeDefined();
+    expect(request.targets.filter((x) => x.status === 'immediate')).toHaveLength(0);
+    expect(request.targets.filter((x) => x.status === 'answered')).toHaveLength(1);
+    expect(request.targets.filter((x) => x.status === 'handoff')).toHaveLength(3);
+    expect(model.inputs).toHaveLength(1);
+    expect(model.inputs[0]?.trigger.text).toBe('토요일 저녁 어때?');
+    const repUser = await prisma().user.findUniqueOrThrow({ where: { id: rep!.ownerId } });
+    expect(model.inputs[0]?.ownerName).toBe(repUser.displayName);
+
+    const [answer] = await bundleMessages(room.id, original.id);
+    expect(answer).toMatchObject({
+      authorKind: 'proxy',
+      userId: rep?.ownerId,
+      bundleId: original.id,
+      replyToId: null,
+    });
+    const history = await as(sender!.token).get(`/rooms/${room.id}/messages`).expect(200);
+    expect(history.body.messages.find((m: ChatMessage) => m.id === original.id)).toMatchObject({
+      mention_all: true,
+      mentions: [],
+    });
+    expect(history.body.messages.find((m: ChatMessage) => m.id === answer?.id)).toMatchObject({
+      bundle_id: original.id,
+    });
+    // Sender gets aggregate count only; each owner gets only their own state.
+    expect(senderProgress).toEqual([]);
+    await vi.waitFor(() =>
+      expect(
+        senderAggregate.some(
+          (p) => p.message_id === original.id && p.pending >= 3 && p.done === false,
+        ),
+      ).toBe(true),
+    );
+    for (const entry of ownerProgress)
+      for (const event of entry.progress) expect(event.ownerId).toBe(entry.ownerId);
+    await vi.waitFor(() => {
+      expect(
+        ownerProgress.find((x) => x.ownerId === rep!.ownerId)?.progress.length,
+      ).toBeGreaterThan(0);
+      for (const other of request.targets.filter((t) => t.ownerId !== rep!.ownerId)) {
+        expect(
+          ownerProgress
+            .find((x) => x.ownerId === other.ownerId)
+            ?.progress.some((p) => p.stage === 'handoff'),
+        ).toBe(true);
+        expect(
+          ownerHandoffs
+            .find((x) => x.ownerId === other.ownerId)
+            ?.handoffs.some((h) => h.message_id === original.id && h.available),
+        ).toBe(true);
+      }
+    });
+    expect(
+      ownerHandoffs
+        .find((x) => x.ownerId === rep!.ownerId)
+        ?.handoffs.some((h) => h.message_id === original.id && h.available),
+    ).toBe(false);
+
+    // A repeated send with the same client_id returns the original message and never calls again.
+    const retry = await sendAll(socket, room.id, '토요일 저녁 어때?', { client_id: clientId });
+    expect(retry).toMatchObject({ ok: true, data: { id: original.id, client_id: clientId } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(model.inputs).toHaveLength(1);
+    expect(
+      await prisma().message.count({
+        where: { roomId: room.id, userId: sender!.userId, authorKind: 'human' },
+      }),
+    ).toBe(1);
+    expect(await bundleMessages(room.id, original.id)).toHaveLength(1);
+    expect(await prisma().mentionAllTarget.count({ where: { requestId: request.id } })).toBe(4);
+
+    // Plain text "@모두" without the selection never starts a request.
+    const plain = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+      room_id: room.id,
+      text: '@모두 토요일 저녁 어때?',
+      mentions: [],
+    });
+    expect(plain).toMatchObject({ ok: true });
+    if (!plain.ok) throw new Error('expected posted');
+    expect(plain.data).not.toHaveProperty('mention_all');
+    expect(
+      await prisma().mentionAllRequest.findUnique({ where: { messageId: plain.data.id } }),
+    ).toBeNull();
+  });
+
+  it('T001 FR-001 handles zero targets with a sender-only notice, same-name people, mixed selections and other rooms', async () => {
+    const { users, room } = await roomWith(['나', '민지', '민지']);
+    const [sender, sameA, sameB] = users;
+    // Same display name members are separate targets.
+    await connect(sameA!.token);
+    await connect(sameB!.token);
+    const socket = await chat(sender!.token);
+    const ack = await sendAll(socket, room.id, '이름이 같아도 둘 다', {
+      mentions: [sameA!.userId, sameA!.userId],
+    });
+    expect(ack).toMatchObject({ ok: true, data: { mention_all: true, mentions: [sameA!.userId] } });
+    if (!ack.ok) throw new Error('expected posted');
+    const request = await prisma().mentionAllRequest.findUniqueOrThrow({
+      where: { messageId: ack.data.id },
+      include: { targets: true },
+    });
+    expect(request.targets.map((x) => x.ownerId).sort()).toEqual(
+      [sameA!.userId, sameB!.userId].sort(),
+    );
+    expect(
+      await prisma().message.findFirst({ where: { roomId: room.id, bundleId: ack.data.id } }),
+    ).toBeNull();
+
+    // A room with no connected AI still accepts the question and tells only the sender.
+    const empty = await roomWith(['혼자']);
+    const emptySocket = await chat(empty.users[0]!.token);
+    const notices = noticesOn(emptySocket);
+    const emptyAck = await sendAll(emptySocket, empty.room.id, '아무도 없을 때');
+    expect(emptyAck).toMatchObject({ ok: true, data: { mention_all: true } });
+    if (!emptyAck.ok) throw new Error('expected posted');
+    await vi.waitFor(() => expect(notices).toHaveLength(1));
+    expect(notices[0]).toMatchObject({
+      room_id: empty.room.id,
+      message_id: emptyAck.data.id,
+      code: 'no_targets',
+      text: '이 방에 연결된 AI가 없어요',
+    });
+    expect(
+      await prisma().mentionAllRequest.findUnique({ where: { messageId: emptyAck.data.id } }),
+    ).not.toBeNull();
+
+    // Outsiders cannot send to a room they are not in; an AI/system post never creates a request.
+    const outsider = await signIn(t, uniqueEmail('out'), '바깥');
+    const outSocket = await chat(outsider.token);
+    expect(await sendAll(outSocket, room.id, '침입')).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    const system = await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: null,
+      authorKind: 'system',
+      text: '공지',
+    });
+    expect(system.status).toBe('posted');
+    expect(await prisma().mentionAllRequest.count({ where: { roomId: room.id } })).toBe(1);
+  });
+
+  it('T002 FR-002 picks the earliest eligible representative, respects scope/cards and never sends hidden values', async () => {
+    const { users, room } = await roomWith(['나', '가', '다', '라', '바']);
+    const [sender, a, b, c, d] = users;
+    for (const u of [a!, b!, c!, d!]) await connect(u!.token);
+    await giveCard(a!.userId, room.id, { standing_rules: ['SECRET-RULE'] });
+    await giveCard(b!.userId, room.id);
+    await giveCard(c!.userId, room.id);
+    // C's card is expired before the question.
+    await prisma().delegationCard.update({
+      where: { roomId_userId: { roomId: room.id, userId: c!.userId } },
+      data: { validUntil: new Date(clock.now().getTime() + 1000) },
+    });
+    // D cannot see ordinary schedule-signal messages in mentions-only scope.
+    await prisma().roomPrivacySetting.create({
+      data: {
+        roomId: room.id,
+        userId: d!.userId,
+        levels: { time: 'availability', location: 'station', budget: 'none', food: 'none' },
+        scope: 'mentions',
+      },
+    });
+    clock.advance(2000);
+    const socket = await chat(sender!.token);
+    const ack = await sendAll(socket, room.id, '토요일 저녁 어때?');
+    if (!ack.ok) throw new Error('expected posted');
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().message.count({ where: { roomId: room.id, bundleId: ack.data.id } }),
+      ).toBe(1);
+    });
+    const request = await prisma().mentionAllRequest.findUniqueOrThrow({
+      where: { messageId: ack.data.id },
+      include: { targets: true },
+    });
+    const targetsById = [...request.targets].sort(
+      (x, y) => x.createdAt.getTime() - y.createdAt.getTime() || (x.id < y.id ? -1 : 1),
+    );
+    const eligible = targetsById.filter((x) => [a!.userId, b!.userId].includes(x.ownerId));
+    expect(request.representativeTargetId).toBe(eligible[0]?.id);
+    const repOwner = eligible[0]?.ownerId;
+    expect([a!.userId, b!.userId]).toContain(repOwner);
+    expect(request.targets.find((x) => x.ownerId === c!.userId)).toMatchObject({
+      status: 'handoff',
+    });
+    expect(request.targets.find((x) => x.ownerId === d!.userId)).toMatchObject({
+      canView: false,
+      status: 'handoff',
+    });
+    // Only the representative sees a proxy model input, and only its public card/room/question.
+    expect(model.inputs).toHaveLength(1);
+    const sent = JSON.stringify(model.inputs[0]);
+    expect(model.inputs[0]?.ownerName).toContain(repOwner === a!.userId ? '가' : '다');
+    expect(sent).not.toContain('SECRET-TITLE');
+    expect(sent).not.toContain('SECRET-RULE');
+    expect(sent).not.toContain('44110');
+    expect(sent).not.toContain('바');
+    expect(sent).toContain('토요일 저녁 어때?');
+    const answer = await prisma().message.findFirstOrThrow({
+      where: { roomId: room.id, bundleId: ack.data.id },
+    });
+    expect(answer).toMatchObject({
+      authorKind: 'proxy',
+      userId: repOwner,
+      replyToId: null,
+      bundleId: ack.data.id,
+    });
+    // Delivery audit references only ids, and the hidden-scope owner got no question delivery.
+    const dAudit = await prisma().agentAuditEntry.findMany({
+      where: { roomId: room.id, ownerId: d!.userId, kind: 'mention_all_delivery' },
+    });
+    expect(dAudit).toHaveLength(0);
+    const deliveryAudit = await prisma().agentAuditEntry.findMany({
+      where: { roomId: room.id, ownerId: repOwner, kind: 'mention_all_delivery' },
+    });
+    expect(
+      deliveryAudit.some((e) =>
+        (e.refs as { messageIds?: string[] }).messageIds?.includes(ack.data.id),
+      ),
+    ).toBe(true);
+    const readAudit = await prisma().agentAuditEntry.findMany({
+      where: { roomId: room.id, ownerId: repOwner, kind: 'read' },
+    });
+    expect(readAudit).toHaveLength(0);
+  });
+
+  it('T002 FR-005 drops a late immediate result at 10s, opens handoff, ends at 300s and notifies late owners/senders', async () => {
+    const { users, room } = await roomWith(['나', '가', '다']);
+    const [sender, a, b] = users;
+    const connA = await connect(a!.token);
+    const connB = await connect(b!.token);
+    // Only A has a card, so A is deterministically the immediate representative.
+    await giveCard(a!.userId, room.id);
+    const senderSocket = await chat(sender!.token);
+    const ownerSocket = await chat(a!.token);
+    const ownerNotices = noticesOn(ownerSocket);
+    const ownerHandoffs = collect<MentionAllHandoff>(ownerSocket, MentionAllHandoffEvent);
+    const ownerProgress = collect<{ ownerId: string; stage: string }>(
+      ownerSocket,
+      'mention.progress',
+    );
+    const senderProgress = collect<{ ownerId: string; stage: string }>(
+      senderSocket,
+      'mention.progress',
+    );
+    const senderNotices = noticesOn(senderSocket);
+
+    let release!: (value: string) => void;
+    model.answer = () =>
+      new Promise<string>((resolve) => {
+        release = resolve;
+      });
+    const ack = await sendAll(senderSocket, room.id, '늦게 답할게');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+    const before = await prisma().mentionAllRequest.findUniqueOrThrow({
+      where: { messageId: originalId },
+      include: { targets: true },
+    });
+    const rep = before.targets.find((x) => x.id === before.representativeTargetId);
+    expect(rep?.ownerId).toBe(a!.userId);
+    expect(rep?.status).toBe('immediate');
+
+    clock.advance(10_001);
+    await t.app.get(MentionAllService).sweepDue();
+    expect(
+      (await prisma().mentionAllTarget.findUniqueOrThrow({ where: { id: rep!.id } })).status,
+    ).toBe('handoff');
+    await vi.waitFor(() =>
+      expect(
+        ownerHandoffs.some(
+          (h) => h.message_id === originalId && h.available && h.provider === 'claude',
+        ),
+      ).toBe(true),
+    );
+    expect(ownerProgress.some((p) => p.ownerId === a!.userId && p.stage === 'handoff')).toBe(true);
+    expect(senderProgress).toEqual([]);
+    // Other owner answers immediately while the representative is late.
+    const bAnswer = await postReply(connB.access, room.id, '나는 돼', originalId).expect(201);
+    expect(bAnswer.body).toMatchObject({ status: 'posted' });
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(1);
+
+    // Late immediate result is dropped and never posted.
+    release('늦게 도착한 대리인 답');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(1);
+    expect(
+      (await prisma().message.findMany({ where: { roomId: room.id, bundleId: originalId } })).some(
+        (m) => m.text.includes('늦게 도착한'),
+      ),
+    ).toBe(false);
+
+    // A second question with no answers ends at 300s: sender gets "no answers", late owner gets copy.
+    await prisma().delegationCard.deleteMany({ where: { roomId: room.id } });
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: sender!.userId,
+      authorKind: 'human',
+      text: '사람',
+      mentions: [],
+    });
+    const second = await sendAll(senderSocket, room.id, '아무도 대답 안 해');
+    if (!second.ok) throw new Error('expected posted');
+    const secondId = second.data.id;
+    clock.advance(5 * 60 * 1000);
+    await t.app.get(MentionAllService).sweepDue();
+    await vi.waitFor(() =>
+      expect(senderNotices.some((n) => n.message_id === secondId && n.code === 'no_answers')).toBe(
+        true,
+      ),
+    );
+    expect(
+      senderNotices.find((n) => n.message_id === secondId && n.code === 'no_answers')?.text,
+    ).toBe('아직 도착한 답이 없어요');
+    expect(
+      await prisma().mentionAllRequest.findUnique({ where: { messageId: secondId } }),
+    ).toBeNull();
+    const late = await postReply(connA.access, room.id, '너무 늦은 답', secondId).expect(201);
+    expect(late.body).toMatchObject({ status: 'denied' });
+    await vi.waitFor(() => expect(ownerNotices.some((n) => n.code === 'late')).toBe(true));
+    expect(ownerNotices.find((n) => n.code === 'late')?.text).toBe(
+      '답할 시간이 지났어요. 새로 불러 주세요',
+    );
+  });
+
+  it('T003 FR-004 allows only three AI answers in a row, closes the fourth target and resets only after a person speaks', async () => {
+    const { users, room } = await roomWith(['나', '가', '다', '라', '마']);
+    const [sender, ...owners] = users;
+    const conns = await Promise.all(owners.map((u) => connect(u!.token)));
+    const socket = await chat(sender!.token);
+    const ack = await sendAll(socket, room.id, '넷이서 대답해 봐');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    // A neutral system notice neither counts nor breaks the run.
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: null,
+      authorKind: 'system',
+      text: '공지',
+    });
+    const results = await Promise.all(
+      owners.map((_, i) => postReply(conns[i]!.access, room.id, `답 ${i + 1}`, originalId)),
+    );
+    const bodies = results.map((r) => r.body as { status: string; rule?: string });
+    expect(bodies.filter((b) => b.status === 'posted')).toHaveLength(3);
+    const denied = bodies.filter((b) => b.status === 'denied');
+    expect(denied).toHaveLength(1);
+    expect(denied[0]?.rule).toBe('consecutive_bot');
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(3);
+    const closed = await prisma().mentionAllTarget.findFirstOrThrow({
+      where: { request: { messageId: originalId }, status: 'closed' },
+    });
+    // Even after a person speaks, the dropped fourth answer is not resent.
+    await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+      room_id: room.id,
+      text: '사람이 말했어',
+      mentions: [],
+    });
+    const closedConn = conns[owners.findIndex((u) => u!.userId === closed.ownerId)]!;
+    const retry = await postReply(closedConn.access, room.id, '다시 보낼게', originalId);
+    expect(retry.body).toMatchObject({ status: 'denied' });
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(3);
+
+    // A new @모두 question after a person resets the run and can be answered by that same owner.
+    const next = await sendAll(socket, room.id, '새 질문');
+    if (!next.ok) throw new Error('expected posted');
+    const nextAnswer = await postReply(closedConn.access, room.id, '새 답', next.data.id);
+    expect(nextAnswer.body).toMatchObject({ status: 'posted' });
+  });
+
+  it('T003 FR-004 shares the 10-minute cap across proxy and agent, enforces one answer per owner, and releases at 600s', async () => {
+    const { users, room } = await roomWith(['나', '가']);
+    const [sender, a] = users;
+    const conn = await connect(a!.token);
+    await giveCard(a!.userId, room.id);
+    const socket = await chat(sender!.token);
+    const answer = async (text: string) => {
+      const sent = await sendAll(socket, room.id, text);
+      if (!sent.ok) throw new Error('expected posted');
+      await vi.waitFor(async () => {
+        expect(
+          await prisma().message.count({ where: { roomId: room.id, bundleId: sent.data.id } }),
+        ).toBeGreaterThan(0);
+      });
+      return sent.data.id;
+    };
+    // 1: proxy answer.
+    await answer('첫 번째');
+    // 2: remove the card so the next one is answered by the real agent (handoff).
+    await prisma().delegationCard.delete({
+      where: { roomId_userId: { roomId: room.id, userId: a!.userId } },
+    });
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: sender!.userId,
+      authorKind: 'human',
+      text: '사람',
+      mentions: [],
+    });
+    const q2 = await sendAll(socket, room.id, '두 번째');
+    if (!q2.ok) throw new Error('expected posted');
+    const agentAnswer = await postReply(conn.access, room.id, '실제 답', q2.data.id).expect(201);
+    expect(agentAnswer.body).toMatchObject({ status: 'posted' });
+    // A duplicate answer from the same owner to the same question is refused.
+    const duplicate = await postReply(conn.access, room.id, '중복 답', q2.data.id).expect(201);
+    expect(duplicate.body).toMatchObject({ status: 'denied' });
+    expect(await bundleMessages(room.id, q2.data.id)).toHaveLength(1);
+    // 3: a new card, proxy again.
+    await giveCard(a!.userId, room.id);
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: sender!.userId,
+      authorKind: 'human',
+      text: '사람',
+      mentions: [],
+    });
+    await answer('세 번째');
+    // 4: in the same ten minutes the fourth is refused (no answer from this owner).
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: sender!.userId,
+      authorKind: 'human',
+      text: '사람',
+      mentions: [],
+    });
+    const q4 = await sendAll(socket, room.id, '네 번째');
+    if (!q4.ok) throw new Error('expected posted');
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().mentionAllTarget.findFirst({
+          where: { request: { messageId: q4.data.id }, ownerId: a!.userId },
+        }),
+      ).toMatchObject({ status: 'closed' });
+    });
+    expect(await bundleMessages(room.id, q4.data.id)).toHaveLength(0);
+    const fourthAgent = await postReply(conn.access, room.id, '네 번째 실제 답', q4.data.id).expect(
+      201,
+    );
+    expect(fourthAgent.body).toMatchObject({ status: 'denied' });
+
+    // At 600s+ the window releases and a new question can be answered again.
+    clock.advance(601_000);
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: sender!.userId,
+      authorKind: 'human',
+      text: '시간이 지난 뒤',
+      mentions: [],
+    });
+    const q5 = await sendAll(socket, room.id, '다섯 번째');
+    if (!q5.ok) throw new Error('expected posted');
+    await vi.waitFor(async () => {
+      expect(await bundleMessages(room.id, q5.data.id)).toHaveLength(1);
+    });
+  });
+
+  it('T002 FR-002/003 restores only current server-allowed handoffs and retracts them on reconnect or expiry', async () => {
+    const { users, room } = await roomWith(['나', '가', '다']);
+    const [sender, a, b] = users;
+    await connect(a!.token);
+    const connB = await connect(b!.token);
+    await giveCard(a!.userId, room.id);
+    const socket = await chat(sender!.token);
+    const first = await sendAll(socket, room.id, '첫 질문');
+    if (!first.ok) throw new Error('expected posted');
+    await vi.waitFor(async () => {
+      expect(await bundleMessages(room.id, first.data.id)).toHaveLength(1);
+    });
+    // The answered representative gets no handoff; the remaining target gets one.
+    expect(
+      (await as(a!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([]);
+    const bAllowed = await as(b!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200);
+    expect(bAllowed.body.handoffs).toEqual([
+      expect.objectContaining({
+        message_id: first.data.id,
+        provider: 'claude',
+        expires_at: expect.any(String),
+      }),
+    ]);
+
+    // Replacing the connection makes the old snapshot ineligible, even before expiry.
+    await connect(b!.token);
+    expect(
+      (await as(b!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([]);
+    // Old token is revoked; owner session still sees nothing for the mismatched snapshot.
+    expect(
+      (await as(b!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([]);
+
+    // A fresh question captures the new connection and is allowed until its 5-minute expiry.
+    await t.app.get(MessagesService).post({
+      roomId: room.id,
+      userId: sender!.userId,
+      authorKind: 'human',
+      text: '사람',
+      mentions: [],
+    });
+    const second = await sendAll(socket, room.id, '두 번째 질문');
+    if (!second.ok) throw new Error('expected posted');
+    await vi.waitFor(async () => {
+      const handoffs = (
+        await as(b!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)
+      ).body.handoffs as { message_id: string }[];
+      expect(handoffs.some((h) => h.message_id === second.data.id)).toBe(true);
+    });
+    clock.advance(5 * 60 * 1000 + 1000);
+    await t.app.get(MentionAllService).sweepDue();
+    expect(
+      (await as(b!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([]);
+    expect(connB.access).toBeTruthy();
+  });
+
+  it('T003 a refused held approval commits target closure and denial audit, and retry after a person still fails', async () => {
+    const { users, room } = await roomWith(['나', '가', '다', '라', '마']);
+    const [sender, a, b, c, d] = users;
+    const connA = await connect(a!.token);
+    const connB = await connect(b!.token);
+    const connC = await connect(c!.token);
+    const connD = await connect(d!.token);
+    await giveCard(a!.userId, room.id);
+    model.answer = async () => {
+      throw new Error('fail');
+    };
+    const socket = await chat(sender!.token);
+    const ack = await sendAll(socket, room.id, '보류와 한도');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        }),
+      ).toMatchObject({ status: 'handoff' });
+    });
+    const held = await postReply(connA.access, room.id, '예산은 44110원', originalId).expect(201);
+    expect(held.body).toMatchObject({ status: 'held' });
+    const hold = await prisma().heldMessage.findFirstOrThrow({
+      where: { roomId: room.id, ownerId: a!.userId, status: 'pending' },
+    });
+    // Three other targets answer, filling the consecutive run and the owner's cap bucket.
+    for (const [conn, text] of [
+      [connB, '가 답'],
+      [connC, '다 답'],
+      [connD, '라 답'],
+    ] as const) {
+      const res = await postReply(conn.access, room.id, text, originalId).expect(201);
+      expect(res.body).toMatchObject({ status: 'posted' });
+    }
+    // Approving the held fourth answer is refused; target closure and audit commit before the error.
+    await as(a!.token)
+      .post(`/rooms/${room.id}/held/${hold.id}/revise`, { text: '수정한 답' })
+      .expect(409);
+    expect(
+      (
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        })
+      ).status,
+    ).toBe('closed');
+    const deniedBefore = await prisma().agentAuditEntry.findMany({
+      where: { roomId: room.id, ownerId: a!.userId, kind: 'denied' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(
+      deniedBefore.some(
+        (e) => (e.snapshot as { rule?: string } | null)?.rule === 'consecutive_bot',
+      ),
+    ).toBe(true);
+    const deniedCount = deniedBefore.length;
+
+    // A person speaks, but the closed target still refuses the same held answer on retry.
+    const human = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+      room_id: room.id,
+      text: '사람이 말했어',
+      mentions: [],
+    });
+    expect(human).toMatchObject({ ok: true });
+    await as(a!.token)
+      .post(`/rooms/${room.id}/held/${hold.id}/revise`, { text: '수정한 답' })
+      .expect(409);
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(3);
+    expect(
+      (
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        })
+      ).status,
+    ).toBe('closed');
+    expect(
+      await prisma().agentAuditEntry.count({
+        where: { roomId: room.id, ownerId: a!.userId, kind: 'denied' },
+      }),
+    ).toBeGreaterThanOrEqual(deniedCount);
+    expect(
+      await prisma().agentAuditEntry.findMany({
+        where: { roomId: room.id, ownerId: a!.userId, kind: 'denied' },
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          snapshot: expect.objectContaining({ rule: 'consecutive_bot' }),
+        }),
+      ]),
+    );
+  });
+
+  it('T003 rechecks held answers on approval, rejects duplicates/connection changes and supports audit deletion', async () => {
+    const { users, room } = await roomWith(['나', '가']);
+    const [sender, a] = users;
+    const conn = await connect(a!.token);
+    await giveCard(a!.userId, room.id);
+    // Make the immediate proxy fail so this owner is a handoff target for the same question.
+    model.answer = async () => {
+      throw new Error('no model today');
+    };
+    const socket = await chat(sender!.token);
+    const ack = await sendAll(socket, room.id, '보류 시험');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        }),
+      ).toMatchObject({ status: 'handoff' });
+    });
+
+    // Agent answer revealing a hidden card value is held for owner review.
+    const held = await postReply(conn.access, room.id, '예산은 44110원이에요', originalId).expect(
+      201,
+    );
+    expect(held.body).toMatchObject({ status: 'held' });
+    const holdRow = await prisma().heldMessage.findFirstOrThrow({
+      where: { roomId: room.id, ownerId: a!.userId, status: 'pending' },
+    });
+    expect(holdRow.bundleId).toBe(originalId);
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(0);
+
+    // Before approval the owner answers normally; approving the held message is now a duplicate.
+    const normal = await postReply(conn.access, room.id, '정상 답', originalId).expect(201);
+    expect(normal.body).toMatchObject({ status: 'posted' });
+    await as(a!.token)
+      .post(`/rooms/${room.id}/held/${holdRow.id}/revise`, { text: '수정한 답' })
+      .expect(409);
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(1);
+
+    // Audit entries for the mention-all delivery/post exist and can be deleted by the owner.
+    const audit = await prisma().agentAuditEntry.findMany({
+      where: { roomId: room.id, ownerId: a!.userId },
+    });
+    expect(audit.some((e) => e.kind === 'mention_all_delivery')).toBe(true);
+    expect(audit.some((e) => e.kind === 'post')).toBe(true);
+    await as(a!.token).delete(`/audit/rooms/${room.id}/entries`).expect(204);
+    expect(
+      await prisma().agentAuditEntry.count({ where: { roomId: room.id, ownerId: a!.userId } }),
+    ).toBe(0);
+
+    // A held answer approved after the connection changes is refused and nothing is posted.
+    model.answer = async () => {
+      throw new Error('fail');
+    };
+    const q3 = await sendAll(socket, room.id, '보류 뒤 연결 변경');
+    if (!q3.ok) throw new Error('expected posted');
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: q3.data.id }, ownerId: a!.userId },
+        }),
+      ).toMatchObject({ status: 'handoff' });
+    });
+    const held2 = await postReply(conn.access, room.id, '예산은 44110원', q3.data.id).expect(201);
+    expect(held2.body).toMatchObject({ status: 'held' });
+    const row2 = await prisma().heldMessage.findFirstOrThrow({
+      where: { roomId: room.id, ownerId: a!.userId, status: 'pending' },
+    });
+    // Reconnect replaces the connection snapshot, so approving the held answer must fail.
+    await connect(a!.token);
+    await as(a!.token)
+      .post(`/rooms/${room.id}/held/${row2.id}/revise`, { text: '안전한 답' })
+      .expect(409);
+    expect(await bundleMessages(room.id, q3.data.id)).toHaveLength(0);
+  });
+});

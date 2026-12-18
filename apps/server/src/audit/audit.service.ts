@@ -47,6 +47,8 @@ export type AuditRecord = Base &
     | { kind: 'request_list'; requestIds: readonly string[] }
     /** The agent recorded the owner's opinion with request.respond (spec 017/018). */
     | { kind: 'request_respond'; requestId: string }
+    /** An @모두 question delivered to one target; not an actual agent room.read (spec 036). */
+    | { kind: 'mention_all_delivery'; messageId: string; stage: 'immediate' | 'handoff' }
     | { kind: 'denied'; action: 'read' | 'post' | 'card_update' | 'vote'; rule?: string }
   );
 
@@ -64,6 +66,7 @@ export interface AuditSnapshot {
   findings?: AuditFinding[];
   action?: 'read' | 'post' | 'card_update' | 'vote';
   rule?: string;
+  stage?: 'immediate' | 'handoff';
 }
 
 /**
@@ -309,6 +312,7 @@ function refsOf(entry: AuditRecord): AuditRefs {
       return { messageIds: [...entry.messageIds], cardVersion: entry.cardVersion };
     case 'post':
     case 'redacted':
+    case 'mention_all_delivery':
       return { messageIds: [entry.messageId] };
     case 'card_update':
       return { cardVersion: entry.cardVersion };
@@ -339,6 +343,8 @@ function snapshotOf(entry: AuditRecord): AuditSnapshot | undefined {
       return entry.rule === undefined
         ? { action: entry.action }
         : { action: entry.action, rule: entry.rule };
+    case 'mention_all_delivery':
+      return { stage: entry.stage };
     default:
       return undefined;
   }

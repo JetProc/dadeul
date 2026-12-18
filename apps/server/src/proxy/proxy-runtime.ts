@@ -7,6 +7,7 @@ import {
 import type { ChatMessage } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
+import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -55,6 +56,7 @@ export class ProxyRuntime {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SchedulingService) private readonly scheduling: SchedulingService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(MentionAllService) private readonly mentionAll: MentionAllService,
     @Optional()
     @Inject(PROXY_MODEL)
     private readonly model: ProxyModel | null = null,
@@ -124,7 +126,7 @@ export class ProxyRuntime {
     };
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
-    progress(ownerId, 'reading');
+    progress?.(ownerId, 'reading');
     const [room, owner, author, card] = await Promise.all([
       this.prisma.room.findUnique({
         where: { id: roomId },
@@ -185,7 +187,7 @@ export class ProxyRuntime {
     });
     let text: string;
     try {
-      progress(ownerId, 'writing');
+      progress?.(ownerId, 'writing');
       text = await this.model.reply({
         ownerName,
         roomName: room.name,
@@ -213,6 +215,167 @@ export class ProxyRuntime {
     const result = await this.messages.post({ ...bot, text });
     if (result.status === 'posted' || result.status === 'held') progress(ownerId, 'done');
     if (result.status === 'discarded') return this.notice(roomId, PROXY_NOTICE.checking(ownerName));
+  }
+
+  private async denyMentionAll(roomId: string, ownerId: string, rule: string): Promise<void> {
+    try {
+      await this.audit.record({
+        kind: 'denied',
+        action: 'post',
+        rule,
+        roomId,
+        ownerId,
+        answerer: 'proxy',
+      });
+    } catch {
+      this.logger.warn(
+        JSON.stringify({ event: 'proxy.mention_all_audit_failed', room_id: roomId }),
+      );
+    }
+  }
+
+  /**
+   * Immediate representative answer for an @모두 question (spec 036). It runs only within the
+   * 10-second window, never posts a public refusal/card/limit notice, and opens the owner's
+   * handoff path instead on any failure or late result.
+   */
+  async onMentionAll(trigger: ChatMessage, ownerId: string, progress?: Progress): Promise<void> {
+    let settled = false;
+    const finish = (stage: 'done' | 'handoff') => {
+      if (settled) return;
+      settled = true;
+      progress?.(ownerId, stage);
+    };
+    try {
+      await this.answerMentionAll(trigger, ownerId, progress, finish);
+    } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          event: 'proxy.mention_all_failed',
+          room_id: trigger.room_id,
+          message_id: trigger.id,
+        }),
+      );
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+    }
+  }
+
+  private async answerMentionAll(
+    trigger: ChatMessage,
+    ownerId: string,
+    progress: Progress | undefined,
+    finish: (stage: 'done' | 'handoff') => void,
+  ): Promise<void> {
+    if (trigger.author_kind !== 'human' || trigger.user_id === null) return;
+    const roomId = trigger.room_id;
+    const bot = {
+      roomId,
+      userId: ownerId,
+      authorKind: 'proxy' as const,
+      text: '',
+      bundleId: trigger.id,
+    };
+    const refused = await this.messages.refuseByOrder({ ...bot });
+    if (refused) {
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    progress?.(ownerId, 'reading');
+    const [room, owner, author, card] = await Promise.all([
+      this.prisma.room.findUnique({ where: { id: roomId }, select: { name: true } }),
+      this.prisma.user.findUnique({ where: { id: ownerId }, select: { displayName: true } }),
+      this.prisma.user.findUnique({
+        where: { id: trigger.user_id },
+        select: { displayName: true },
+      }),
+      this.prisma.delegationCard.findUnique({
+        where: { roomId_userId: { roomId, userId: ownerId } },
+        select: {
+          publicPart: true,
+          privatePart: true,
+          validUntil: true,
+          updatedAt: true,
+        },
+      }),
+    ]);
+    if (!room) {
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    const now = this.clock.now();
+    if (!card) {
+      await this.denyMentionAll(roomId, ownerId, 'no_card');
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    if (isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+      await this.denyMentionAll(roomId, ownerId, 'card_expired');
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
+    if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
+      await this.denyMentionAll(roomId, ownerId, 'standing_rule');
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    if (!this.model) {
+      await this.denyMentionAll(roomId, ownerId, 'no_model');
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {
+      await this.denyMentionAll(roomId, ownerId, 'daily_limit');
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    const publicCard = card.publicPart as unknown as PublicCard;
+    await this.audit.record({
+      kind: 'proxy_input',
+      messageIds: [trigger.id],
+      cardVersion: card.updatedAt.toISOString(),
+      roomId,
+      ownerId,
+      answerer: 'proxy',
+    });
+    let text: string;
+    try {
+      progress?.(ownerId, 'writing');
+      text = await this.model.reply({
+        ownerName: owner?.displayName ?? '구성원',
+        roomName: room.name,
+        publicCard,
+        trigger: {
+          authorName: author?.displayName ?? '구성원',
+          text: trigger.text,
+        },
+      });
+    } catch (err) {
+      const reason =
+        err instanceof ProxyModelError
+          ? { status: err.status, code: err.code }
+          : { error: err instanceof Error ? err.name : 'unknown' };
+      this.logger.warn(JSON.stringify({ event: 'proxy.model_failed', room_id: roomId, ...reason }));
+      await this.denyMentionAll(roomId, ownerId, 'model_failed');
+      await this.mentionAll.markHandoff(trigger.id, ownerId);
+      finish('handoff');
+      return;
+    }
+    const result = await this.messages.post({ ...bot, text });
+    if (result.status === 'posted' || result.status === 'held') {
+      finish('done');
+      return;
+    }
+    await this.mentionAll.markHandoff(trigger.id, ownerId);
+    finish('handoff');
   }
 
   private async callsToday(roomId: string, now: Date): Promise<number> {

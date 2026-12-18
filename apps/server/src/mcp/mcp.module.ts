@@ -96,14 +96,20 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           }),
         async post(userId, roomId, text, replyTo, provider) {
           let mentionReply = false;
+          let bundleId: string | undefined;
           if (replyTo !== undefined) {
             const target = await prisma.message.findFirst({
               where: { id: replyTo, roomId },
-              select: { authorKind: true, mentions: true },
+              select: { authorKind: true, mentions: true, mentionAll: true },
             });
             if (!target) return null;
-            // A person's message that mentioned the owner or their agent (owner id in M1).
-            mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
+            if (target.mentionAll) {
+              // A separate @모두 bundle reference (spec 036): never a personal mention reply.
+              bundleId = replyTo;
+            } else {
+              // A person's message that mentioned the owner or their agent (owner id in M1).
+              mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
+            }
           }
           const result = await messages.post({
             roomId,
@@ -112,12 +118,13 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             agentProvider: provider,
             text,
             ...(mentionReply ? { replyToId: replyTo } : {}),
+            ...(bundleId ? { bundleId } : {}),
           });
           if (result.status === 'posted')
             return { status: 'posted', message_id: result.message.id };
           // Agents are never discarded; only proxies are (spec 015 P-06).
           if (result.status === 'held' || result.status === 'discarded') return { status: 'held' };
-          if (result.reason === 'rate_limit')
+          if (result.reason === 'rate_limit' && 'retryAfter' in result)
             return {
               status: 'denied',
               rule: 'rate_limit',

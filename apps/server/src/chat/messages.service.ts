@@ -23,6 +23,7 @@ import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
+import { MentionAllService } from './mention-all.service.js';
 import { RealtimeService } from './realtime.service.js';
 
 /** A held message expires this long after it was held (spec 011 D-14). */
@@ -50,17 +51,33 @@ export interface OutgoingMessage {
   requestId?: string;
   /** For an agent's post through its connection: the provider (spec 022 US4.5). */
   agentProvider?: string;
+  /** True for a human message that called every connected AI (spec 036). */
+  mentionAll?: boolean;
+  /** For an AI answer inside an @모두 bundle: the original question id (spec 036). */
+  bundleId?: string;
 }
 
 /**
  * What the speaker learns. A held message tells a proxy or agent only that it was held: no
  * finding kinds, positions or values, and no hold id (spec 011 D-17 a).
  */
+export type DeniedReason =
+  | 'card_expired'
+  | 'empty'
+  | 'consecutive_bot'
+  | 'rate_limit'
+  | 'duplicate'
+  | 'closed'
+  | 'late'
+  | 'expired'
+  | 'not_targeted'
+  | 'connection_changed'
+  | 'scope';
 export type PostResult =
   | { status: 'posted'; message: ChatMessage }
   | { status: 'held' }
   /** Not posted: the proxy's card expired (D-16), or nothing was left after the check. */
-  | { status: 'denied'; reason: 'card_expired' | 'empty' }
+  | { status: 'denied'; reason: DeniedReason }
   /** Not posted: conversation order (spec 012, 021). Nothing was stored or checked. */
   | { status: 'denied'; reason: 'consecutive_bot' }
   | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date }
@@ -86,6 +103,7 @@ export class MessagesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(MentionAllService) private readonly mentions: MentionAllService,
   ) {}
 
   /**
@@ -140,8 +158,12 @@ export class MessagesService {
       if (refused) return refused;
       return this.persistChecked(tx, bot, decision);
     });
-    if (stored && 'status' in stored) return stored;
+    if (stored && 'status' in stored) {
+      if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
+      return stored;
+    }
     if (!stored) return { status: 'denied', reason: 'empty' };
+    if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
     return { status: 'posted', message: this.deliver(stored, bot.clientId) };
   }
 
@@ -174,6 +196,8 @@ export class MessagesService {
       },
       tx,
     );
+    if (bot.bundleId !== undefined)
+      await this.mentions.markAnswered(tx, bot.bundleId, bot.userId, stored.id);
     this.logDecision(bot, labels.length > 0 ? 'redact' : 'allow', decision.findings.length, {
       message_id: stored.id,
     });
@@ -202,10 +226,37 @@ export class MessagesService {
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     await lockRoom(tx, bot.roomId);
     const now = this.clock.now();
+    if (bot.bundleId !== undefined) {
+      const check = await this.mentions.validateAnswer(tx, {
+        roomId: bot.roomId,
+        messageId: bot.bundleId,
+        ownerId: bot.userId,
+        authorKind: bot.authorKind,
+        now,
+      });
+      if (!check.ok) {
+        if (check.reason === 'expired')
+          void this.mentions.notify(bot.userId, bot.roomId, bot.bundleId, 'late');
+        await this.audit.record(
+          {
+            kind: 'denied',
+            action: 'post',
+            rule: check.rule,
+            roomId: bot.roomId,
+            ownerId: bot.userId,
+            answerer: bot.authorKind,
+          },
+          tx,
+        );
+        this.logDecision(bot, `denied_${check.rule}`, 0);
+        return { status: 'denied', reason: check.reason };
+      }
+    }
     // Only the first answer to a mention skips the cap (spec 021 FR-001, 036 FR-004). Another
     // answer by the same owner's proxy or agent is an ordinary post: it is counted, and stored
-    // without `replyToId`. A proxy never answers the same question twice.
-    if (bot.replyToId !== undefined) {
+    // without `replyToId`. A proxy never answers the same question twice. Mention-all answers
+    // have a separate bundle reference and never count as personal mention replies.
+    if (bot.replyToId !== undefined && bot.bundleId === undefined) {
       const answered = await tx.message.findFirst({
         where: {
           roomId: bot.roomId,
@@ -243,7 +294,9 @@ export class MessagesService {
             select: { id: true },
           })
         : null;
-      const unmentioned = evaluateUnmentioned(pending ? 'pending_card_answer' : undefined);
+      const unmentioned = evaluateUnmentioned(
+        bot.bundleId !== undefined ? 'room_wide_call' : pending ? 'pending_card_answer' : undefined,
+      );
       if (unmentioned.action !== 'allow') {
         await this.audit.record(
           {
@@ -267,6 +320,7 @@ export class MessagesService {
       userId: true,
       createdAt: true,
       replyToId: true,
+      bundleId: true,
     } as const;
     const nonNeutralKind = {
       kind: { notIn: ['system', 'vote', 'confirmation'] as ('system' | 'vote' | 'confirmation')[] },
@@ -299,16 +353,17 @@ export class MessagesService {
         kind: m.kind,
         ownerId: m.userId,
         createdAt: m.createdAt,
-        mentionReply: m.replyToId !== null,
+        mentionReply: m.replyToId !== null && m.bundleId === null,
       }));
     const decision: OrderDecision = judgeConversationOrder({
       ownerId: bot.userId,
       authorKind: bot.authorKind,
-      mentionReply: bot.replyToId !== undefined,
+      mentionReply: bot.replyToId !== undefined && bot.bundleId === undefined,
       now,
       recent,
     });
     if (decision.allow) return null;
+    if (bot.bundleId !== undefined) await this.mentions.closeTarget(bot.bundleId, bot.userId, tx);
     await this.audit.record(
       {
         kind: 'denied',
@@ -347,6 +402,8 @@ export class MessagesService {
           mentions: bot.mentions ?? [],
           replyToId: bot.replyToId ?? null,
           requestId: bot.requestId ?? null,
+          bundleId: bot.bundleId ?? null,
+          agentProvider: bot.authorKind === 'agent' ? (bot.agentProvider ?? null) : null,
           // The candidate with phone numbers, addresses and account numbers already replaced
           // (005 US2.2); findings without spans or values, for the owner's review.
           text: decision.text,
@@ -383,6 +440,8 @@ export class MessagesService {
       mentions: outgoing.mentions ?? [],
       replyToId: outgoing.replyToId ?? null,
       requestId: outgoing.requestId ?? null,
+      mentionAll: outgoing.authorKind === 'human' ? (outgoing.mentionAll ?? false) : false,
+      bundleId: outgoing.bundleId ?? null,
       agentProvider: outgoing.authorKind === 'agent' ? (outgoing.agentProvider ?? null) : null,
     };
   }
@@ -494,4 +553,30 @@ export class MessagesService {
 /** Keep the notice atomic with consent. The caller broadcasts only after commit. */
 export function storeSystemNotice(tx: Prisma.TransactionClient, roomId: string, text: string) {
   return tx.message.create({ data: { roomId, kind: 'system', authorKind: 'system', text } });
+}
+
+/** The single message-row creation helper used by plain human messages and @모두 questions. */
+export function createHumanMessageRow(
+  tx: Prisma.TransactionClient,
+  data: {
+    roomId: string;
+    userId: string;
+    text: string;
+    mentions: string[];
+    mentionAll?: boolean;
+    clientId?: string | null;
+  },
+) {
+  return tx.message.create({
+    data: {
+      roomId: data.roomId,
+      userId: data.userId,
+      authorKind: 'human',
+      kind: 'chat',
+      text: data.text,
+      mentions: data.mentions,
+      mentionAll: data.mentionAll ?? false,
+      clientId: data.clientId ?? null,
+    },
+  });
 }

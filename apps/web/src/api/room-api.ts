@@ -31,6 +31,22 @@ export interface RoomApi {
   subscribeProgress?: (
     listener: (p: import('@dadeul/room-protocol').ReplyProgress) => void,
   ) => () => void;
+  /** Owner/sender-only notices for @모두 requests (spec 036). */
+  subscribeMentionAll?: (
+    listener: (p: import('@dadeul/room-protocol').MentionAllNotice) => void,
+  ) => () => void;
+  /** Sender-only aggregate @모두 progress (count only; no per-owner state). */
+  subscribeMentionAllProgress?: (
+    listener: (p: import('@dadeul/room-protocol').MentionAllProgress) => void,
+  ) => () => void;
+  /** Owner-only @모두 handoff availability. */
+  subscribeMentionAllHandoff?: (
+    listener: (p: import('@dadeul/room-protocol').MentionAllHandoff) => void,
+  ) => () => void;
+  /** Server-allowed @모두 handoffs for the current user, restored on load/reconnect. */
+  listMentionAllHandoffs: (roomId: string) => Promise<{
+    handoffs: { message_id: string; provider: string; expires_at?: string }[];
+  }>;
   /**
    * Query key prefix for this account and session. Every chat query lives under it, so the next
    * account never sees this one's cache and late results land in a dropped scope.
