@@ -251,27 +251,41 @@ export function revokeReadOnly(requestId: string): Promise<void> {
   });
 }
 
-export function fetchReplyView(replyRef: string): Promise<ReplyView> {
-  return apiFetch<ReplyView>(`/r/${encodeURIComponent(replyRef)}`);
-}
-
-export function prepareReply(replyRef: string, draft: string): Promise<ReplyPrepared> {
-  return apiFetch<ReplyPrepared>(`/r/${encodeURIComponent(replyRef)}/prepare`, {
+/** Keep a signed-out reply reference server-side behind a short-lived opaque HttpOnly cookie. */
+export function rememberReplyIntent(replyRef: string): Promise<void> {
+  return apiFetch<void>('/auth/reply-intent', {
     method: 'POST',
-    body: { draft },
+    body: { reply_ref: replyRef },
   });
 }
 
+export function fetchReplyView(replyRef?: string): Promise<ReplyView> {
+  return apiFetch<ReplyView>(replyRef ? `/r/${encodeURIComponent(replyRef)}` : '/r');
+}
+
+export function prepareReply(replyRef: string | undefined, draft: string): Promise<ReplyPrepared> {
+  return apiFetch<ReplyPrepared>(
+    replyRef ? `/r/${encodeURIComponent(replyRef)}/prepare` : '/r/prepare',
+    {
+      method: 'POST',
+      body: { draft },
+    },
+  );
+}
+
 export function confirmReply(
-  replyRef: string,
+  replyRef: string | undefined,
   draft: string,
   displayHash: string,
   confirmNonce: string,
 ): Promise<ReplyConfirmResult> {
-  return apiFetch<ReplyConfirmResult>(`/r/${encodeURIComponent(replyRef)}/confirm`, {
-    method: 'POST',
-    body: { draft, display_hash: displayHash, confirm_nonce: confirmNonce },
-  });
+  return apiFetch<ReplyConfirmResult>(
+    replyRef ? `/r/${encodeURIComponent(replyRef)}/confirm` : '/r/confirm',
+    {
+      method: 'POST',
+      body: { draft, display_hash: displayHash, confirm_nonce: confirmNonce },
+    },
+  );
 }
 
 /** The owner's rooms for picking the link room when opened from settings. */

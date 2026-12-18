@@ -33,11 +33,11 @@ function messageOf(error: unknown): string {
  * draft shown by their assistant in the conversation, previews the server's checked text, and
  * confirms once with "보내기". GET never posts.
  */
-export function ReplyConfirm() {
+export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } = {}) {
   const params = useParams();
-  const replyRef = params.replyRef ?? params.reply_ref ?? '';
+  const replyRef = replyRefProp ?? params.replyRef ?? params.reply_ref ?? undefined;
   const viewQuery = useQuery<ReplyView>({
-    queryKey: ['reply', replyRef],
+    queryKey: ['reply', replyRef ?? 'intent'],
     queryFn: () => fetchReplyView(replyRef),
     retry: false,
   });

@@ -57,11 +57,14 @@ function allowedOrigin(origin: string | undefined): string {
   return origin;
 }
 
-function sameOriginPath(path: string | undefined): string {
+export function sameOriginPath(path: string | undefined): string {
   if (!path?.startsWith('/') || path.startsWith('//') || path.includes('\\')) return '/';
   const reference = 'https://local.invalid';
   const url = new URL(path, reference);
-  return url.origin === reference ? url.pathname + url.search + url.hash : '/';
+  if (url.origin !== reference) return '/';
+  // Reply confirmation return state lives in an HttpOnly intent cookie, never in login URLs.
+  if (url.pathname === '/r' || url.pathname.startsWith('/r/')) return '/r';
+  return url.pathname + url.search + url.hash;
 }
 
 function browserPage(origin: string, page: string, params: Record<string, string>): string {

@@ -25,6 +25,7 @@ import {
 import type { Request, Response } from 'express';
 import { CurrentUser, Public } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { authCookie, readCookie } from '../auth/cookies.js';
 import { sha256 } from '../auth/crypto.js';
 import { assertSessionWrite } from '../auth/csrf.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -45,6 +46,11 @@ import {
   LinkNotFound,
 } from './link.service.js';
 import { ReadOnlyFailure, ReadonlyService, ReplyNotFound } from './readonly.service.js';
+import {
+  REPLY_INTENT_COOKIE,
+  REPLY_INTENT_TTL_SECONDS,
+  ReplyIntentService,
+} from './reply-intent.service.js';
 
 interface ErrorBody {
   error: string;
@@ -152,6 +158,7 @@ export class LinkController {
   constructor(
     @Inject(ConnectionLinkService) private readonly links: ConnectionLinkService,
     @Inject(ReadonlyService) private readonly readonly: ReadonlyService,
+    @Inject(ReplyIntentService) private readonly replyIntents: ReplyIntentService,
     @Inject(CLOCK) clock: Clock,
   ) {
     const now = () => clock.now().getTime();
@@ -337,6 +344,26 @@ export class LinkController {
     return undefined;
   }
 
+  /** Public signed-out reply intent: stores the reference server-side behind an opaque cookie. */
+  @Public()
+  @Post('auth/reply-intent')
+  @HttpCode(204)
+  rememberReplyIntent(
+    @Req() req: Request,
+    @Body() rawBody: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): void {
+    setCommonHeaders(res);
+    if (Object.keys(req.query).length > 0)
+      throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    const body = asObject(rawBody) ?? {};
+    if (!strictKeys(body, ['reply_ref']) || typeof body.reply_ref !== 'string')
+      throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    const id = this.replyIntents.create(body.reply_ref);
+    if (!id) throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    res.setHeader('Set-Cookie', authCookie(REPLY_INTENT_COOKIE, id, REPLY_INTENT_TTL_SECONDS));
+  }
+
   // ---- owner session endpoints ----
 
   @Post('pair/links')
@@ -501,6 +528,48 @@ export class LinkController {
 
   // ---- reply links ----
 
+  @Get('r')
+  async replyViewPending(
+    @CurrentUser() auth: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    setCommonHeaders(res);
+    this.checkSimpleQuery(req);
+    const replyRef = this.pendingReplyRef(req);
+    return this.replyViewOrFail(auth.userId, replyRef);
+  }
+
+  @Post('r/prepare')
+  @HttpCode(200)
+  async replyPreparePending(
+    @CurrentUser() auth: AuthUser,
+    @Req() req: Request,
+    @Body() rawBody: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    setCommonHeaders(res);
+    assertSessionWrite(req, auth);
+    this.checkSimpleQuery(req);
+    const replyRef = this.pendingReplyRef(req);
+    return this.replyPrepareOrFail(auth, req, replyRef, rawBody);
+  }
+
+  @Post('r/confirm')
+  @HttpCode(200)
+  async replyConfirmPending(
+    @CurrentUser() auth: AuthUser,
+    @Req() req: Request,
+    @Body() rawBody: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    setCommonHeaders(res);
+    assertSessionWrite(req, auth);
+    this.checkSimpleQuery(req);
+    const replyRef = this.pendingReplyRef(req);
+    return this.replyConfirmOrFail(auth, req, replyRef, rawBody);
+  }
+
   @Get('r/:replyRef')
   async replyView(
     @CurrentUser() auth: AuthUser,
@@ -561,6 +630,82 @@ export class LinkController {
     setCommonHeaders(res);
     assertSessionWrite(req, auth);
     this.checkSimpleQuery(req);
+    const body = asObject(rawBody) ?? {};
+    if (
+      !strictKeys(body, ['draft', 'display_hash', 'confirm_nonce']) ||
+      typeof body.draft !== 'string' ||
+      typeof body.display_hash !== 'string' ||
+      typeof body.confirm_nonce !== 'string'
+    )
+      throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    try {
+      return await this.readonly.confirm(
+        auth.userId,
+        auth.sessionId,
+        replyRef,
+        body.draft,
+        body.display_hash,
+        body.confirm_nonce,
+        extractSignals(req),
+      );
+    } catch (error) {
+      const mapped = failureResponse(error);
+      if (!mapped) throw error;
+      throw new HttpException(mapped.body, mapped.status);
+    }
+  }
+
+  private pendingReplyRef(req: Request): string {
+    const id = readCookie(req.headers.cookie, REPLY_INTENT_COOKIE);
+    const ref = this.replyIntents.resolve(id);
+    if (!ref)
+      throw new HttpException(
+        { error: 'reply_invalid', message: JOIN_MESSAGES.reply_guide },
+        HttpStatus.NOT_FOUND,
+      );
+    return ref;
+  }
+
+  private async replyViewOrFail(userId: string, replyRef: string) {
+    try {
+      return await this.readonly.viewReply(userId, replyRef);
+    } catch (error) {
+      const mapped = failureResponse(error);
+      if (!mapped) throw error;
+      throw new HttpException(mapped.body, mapped.status);
+    }
+  }
+
+  private async replyPrepareOrFail(
+    auth: AuthUser,
+    req: Request,
+    replyRef: string,
+    rawBody: unknown,
+  ) {
+    const body = asObject(rawBody) ?? {};
+    if (!strictKeys(body, ['draft']) || typeof body.draft !== 'string')
+      throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    try {
+      return await this.readonly.prepare(
+        auth.userId,
+        auth.sessionId,
+        replyRef,
+        body.draft,
+        extractSignals(req),
+      );
+    } catch (error) {
+      const mapped = failureResponse(error);
+      if (!mapped) throw error;
+      throw new HttpException(mapped.body, mapped.status);
+    }
+  }
+
+  private async replyConfirmOrFail(
+    auth: AuthUser,
+    req: Request,
+    replyRef: string,
+    rawBody: unknown,
+  ) {
     const body = asObject(rawBody) ?? {};
     if (
       !strictKeys(body, ['draft', 'display_hash', 'confirm_nonce']) ||

@@ -7,7 +7,7 @@
 	# Spec 035: never log link paths, queries, reply refs or Referer for these routes, before
 	# and after the /api prefix is stripped. Public /r/* is only the SPA confirmation screen;
 	# the reply API is /api/r/* which Caddy strips to /r/* on the server.
-	@sensitive_links path /join /join/* /llms.txt /r /r/* /api/join /api/join/* /api/llms.txt /api/r /api/r/*
+	@sensitive_links path /join /join/* /llms.txt /r /r/* /sign-in /sign-in/* /api/join /api/join/* /api/llms.txt /api/r /api/r/* /api/sign-in /api/sign-in/* /auth/reply-intent /api/auth/reply-intent
 	log_skip @sensitive_links
 	header @sensitive_links Referrer-Policy "no-referrer"
 
@@ -21,6 +21,7 @@
 	request_header -X-Join-Country
 	request_header -X-Join-Region
 	request_header -X-Asn
+	request_header -X-Forwarded-Asn
 	request_header -X-Asn-Number
 	request_header -X-Country
 	request_header -X-Country-Code

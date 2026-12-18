@@ -735,6 +735,8 @@ model AiGuardBudget {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@map("ai_guard_budgets")
+}
+
 /// A link-based connection request bound to one owner and one room (spec 035).
 /// Only hashes and re-derivation nonces are stored; tokens, claim keys and the 4-digit code
 /// itself are never stored. Rows are kept briefly as terminal tombstones so a second exchange

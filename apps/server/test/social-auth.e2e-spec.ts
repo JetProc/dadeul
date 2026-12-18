@@ -178,6 +178,22 @@ describe.skipIf(!hasDatabase)('public social auth and email account migration', 
     expect(options.body).toEqual({ providers: ['kakao', 'google'], migration: false });
   });
 
+  it('keeps reply references out of the login return URL and stored nextPath', async () => {
+    const flow = await start('kakao', 'start', '', { next: '/r/secret-reply-ref?draft=leak' });
+    const stored = await prisma().socialAuthFlow.findFirst({
+      where: { stateHash: sha256(flow.state ?? '') },
+    });
+    expect(stored?.nextPath).toBe('/r');
+    expect(JSON.stringify(stored)).not.toContain('secret-reply-ref');
+    const result = await callback(flow).expect(303);
+    const location = redirectLocation(result);
+    expect(location.searchParams.get('next')).toBe('/r');
+    expect(location.href).not.toContain('secret-reply-ref');
+    expect(location.href).not.toContain('secret-reply-ref'.replace(/-/g, '%2D'));
+    expect(location.href).not.toContain(encodeURIComponent('secret-reply-ref'));
+    expect(decodeURIComponent(location.href)).not.toContain('secret-reply-ref');
+  });
+
   it('uses provider and lossless subject only, retaining the same user on repeated sign-in', async () => {
     const existing = await signIn(t);
     profileEmail = existing.email;

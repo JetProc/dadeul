@@ -6,6 +6,7 @@ const ROOT = join(import.meta.dirname, '../../../..');
 const caddy = readFileSync(join(ROOT, 'deploy/Caddyfile'), 'utf8');
 const dockerfile = readFileSync(join(ROOT, 'deploy/Dockerfile'), 'utf8');
 const agents = readFileSync(join(ROOT, 'apps/web/src/api/agents.ts'), 'utf8');
+const anomaly = readFileSync(join(ROOT, 'apps/server/src/pairing/anomaly.ts'), 'utf8');
 
 function lineStarting(text: string, prefix: string): string {
   const line = text.split('\n').find((l) => l.trim().startsWith(prefix));
@@ -24,9 +25,15 @@ describe('deploy path for link onboarding, reply screen and log redaction (spec 
     expect(caddy).toMatch(/try_files \{path\} \/index\.html/);
     // The web build uses /api so the same route maps to the server API under /api/r/*.
     expect(dockerfile).toContain('ARG VITE_API_URL=/api');
-    expect(agents).toContain('apiFetch<ReplyView>(`/r/${encodeURIComponent(replyRef)}`)');
-    expect(agents).toContain('`/r/${encodeURIComponent(replyRef)}/prepare`');
-    expect(agents).toContain('`/r/${encodeURIComponent(replyRef)}/confirm`');
+    expect(agents).toContain(
+      "apiFetch<ReplyView>(replyRef ? `/r/${encodeURIComponent(replyRef)}` : '/r')",
+    );
+    expect(agents).toContain(
+      "replyRef ? `/r/${encodeURIComponent(replyRef)}/prepare` : '/r/prepare'",
+    );
+    expect(agents).toContain(
+      "replyRef ? `/r/${encodeURIComponent(replyRef)}/confirm` : '/r/confirm'",
+    );
   });
 
   it('redacts logs and Referer before and after /api prefix stripping', () => {
@@ -42,6 +49,9 @@ describe('deploy path for link onboarding, reply screen and log redaction (spec 
       '/api/llms.txt',
       '/api/r',
       '/api/r/*',
+      '/sign-in',
+      '/sign-in/*',
+      '/api/auth/reply-intent',
     ]) {
       expect(matcher).toContain(path);
     }

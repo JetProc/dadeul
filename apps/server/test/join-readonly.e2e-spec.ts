@@ -33,6 +33,7 @@ describe.skipIf(!hasDatabase)(
       const csrf = me.body.csrf_token as string;
       return {
         token,
+        csrf,
         sql: (path: string) => path,
         get: (path: string) => http().get(path).set('Authorization', `Bearer ${token}`),
         post: (path: string, body?: object) =>
@@ -330,6 +331,94 @@ describe.skipIf(!hasDatabase)(
       clock.advance(5 * 60 * 1000 + 1);
       const expired = await http().get(`/join/summary?pass=${pass2}`).expect(404);
       expect(expired.body.message).toBe(JOIN_MESSAGES.read_only_ended);
+    });
+
+    it('signed-out reply intent stores the reference server-side behind an opaque HttpOnly cookie and completes after login', async () => {
+      const s = await owner();
+      await s
+        .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
+        .expect(200);
+      const { issued } = await issue(s);
+      const current = await s.get('/pair/links/current').expect(200);
+      const approved = await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['messages'],
+        })
+        .expect(200);
+      const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
+      const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
+      const replyRef = summary.body.reply.reply_ref as string;
+
+      const created = await http()
+        .post('/auth/reply-intent')
+        .send({ reply_ref: replyRef })
+        .expect(204);
+      expect(created.body).toEqual({});
+      expect(created.headers['cache-control']).toContain('no-store');
+      expect(created.headers['referrer-policy']).toBe('no-referrer');
+      const rawCookies = (created.headers['set-cookie'] ?? []) as unknown as string[];
+      const intentCookie = rawCookies.find((c) => c.startsWith('dadeul_reply_intent=')) ?? '';
+      expect(intentCookie).toContain('HttpOnly');
+      expect(intentCookie).toContain('SameSite=Lax');
+      expect(intentCookie).toContain('Max-Age=600');
+      expect(intentCookie).not.toContain(replyRef);
+      expect(intentCookie).not.toContain(encodeURIComponent(replyRef));
+      const cookieHeader = intentCookie.split(';')[0] ?? '';
+
+      // Unknown body/query fields are rejected; no reference appears in the login intent response.
+      await http().post('/auth/reply-intent').send({ reply_ref: replyRef, next: '/r' }).expect(400);
+      await http()
+        .post(`/auth/reply-intent?next=/r/${replyRef}`)
+        .send({ reply_ref: replyRef })
+        .expect(400);
+
+      // After sign-in the cookie-only API resolves the same reply view; without it nothing leaks.
+      const view = await http()
+        .get('/r')
+        .set('Authorization', `Bearer ${s.token}`)
+        .set('Cookie', cookieHeader)
+        .expect(200);
+      expect(view.body).toMatchObject({ room_name: '가족 모임', max_chars: 500 });
+      await http().get('/r').set('Authorization', `Bearer ${s.token}`).expect(404);
+      await http().get('/r').set('Cookie', cookieHeader).expect(401);
+      const other = await owner('다라');
+      const forbidden = await http()
+        .get('/r')
+        .set('Authorization', `Bearer ${other.token}`)
+        .set('Cookie', cookieHeader)
+        .expect(403);
+      expect(forbidden.body).toEqual({
+        error: 'reply_owner_only',
+        message: '이 답장은 주인만 보낼 수 있어요.',
+      });
+      const prepared = await http()
+        .post('/r/prepare')
+        .set('Authorization', `Bearer ${s.token}`)
+        .set('Origin', ORIGIN)
+        .set('X-CSRF-Token', s.csrf)
+        .set('Cookie', cookieHeader)
+        .send({ draft: '토요일 저녁 어때요?' })
+        .expect(200);
+      expect(prepared.body.preview).toBe('토요일 저녁 어때요?');
+      const confirmed = await http()
+        .post('/r/confirm')
+        .set('Authorization', `Bearer ${s.token}`)
+        .set('Origin', ORIGIN)
+        .set('X-CSRF-Token', s.csrf)
+        .set('Cookie', cookieHeader)
+        .send({
+          draft: '토요일 저녁 어때요?',
+          display_hash: prepared.body.display_hash,
+          confirm_nonce: prepared.body.confirm_nonce,
+        })
+        .expect(200);
+      expect(confirmed.body.status).toBe('posted');
+      const storedMessages = await prisma().message.findMany({
+        where: { roomId: s.room.id, authorKind: 'agent' },
+      });
+      expect(storedMessages).toHaveLength(1);
     });
 
     it('US4.5–US4.7 reply URL has no draft, owner-only, prepare/confirm once, tamper and concurrent tabs fail safely', async () => {

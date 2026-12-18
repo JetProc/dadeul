@@ -6,6 +6,7 @@ import { AnomalyService } from './anomaly.js';
 import { LinkController } from './link.controller.js';
 import { ConnectionLinkService } from './link.service.js';
 import { ReadonlyService } from './readonly.service.js';
+import { ReplyIntentService } from './reply-intent.service.js';
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -17,6 +18,7 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
     ConnectionLinkService,
     ReadonlyService,
     AnomalyService,
+    ReplyIntentService,
     { provide: CLOCK, useValue: systemClock },
   ],
   exports: [ConnectionLinkService, ReadonlyService, AnomalyService],

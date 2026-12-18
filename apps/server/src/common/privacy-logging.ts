@@ -1,6 +1,14 @@
 import type { NextFunction, Request, Response } from 'express';
 
-const SENSITIVE_PATHS = ['/join', '/join/', '/r/', '/r', '/llms.txt'];
+const SENSITIVE_PATHS = [
+  '/join',
+  '/join/',
+  '/r/',
+  '/r',
+  '/llms.txt',
+  '/sign-in',
+  '/auth/reply-intent',
+];
 
 export function isSensitiveLinkPath(path: string): boolean {
   return SENSITIVE_PATHS.some(
@@ -24,6 +32,8 @@ export function redactSensitiveUrl(raw: string): string {
       : '/r';
   }
   if (pathOnly === '/llms.txt') return '/llms.txt';
+  if (pathOnly === '/sign-in' || pathOnly.startsWith('/sign-in/')) return pathOnly;
+  if (pathOnly === '/auth/reply-intent') return pathOnly;
   if (pathOnly.startsWith('/pair/links/')) return '/pair/links/[redacted]';
   return pathOnly;
 }
