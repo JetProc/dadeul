@@ -2,10 +2,12 @@
 
 [한국어 원문](constitution.md) · English translation. The Korean original governs discrepancies.
 
-dadeul (다들) is an open-source group chat where each friend brings their own personal AI agent to
-make plans together. This constitution holds the rules every spec, plan and pull request must
-follow. It is derived from [docs/product-spec.md](../../docs/product-spec.md). Where the two
-disagree, the Korean constitution wins until it is amended.
+dadeul (다들) is an open-source everyday messenger for ordinary people who do not write code,
+used mainly in three room types: a friends group chat, a family chat and a couple's chat, to
+lighten errands, things to remember and small household chores. This constitution holds the rules
+every spec, plan and pull request must follow. It is derived from
+[docs/product-spec.md](../../docs/product-spec.md). Where the two disagree, the Korean
+constitution wins until it is amended.
 
 Each principle ends with a **Check**: the question a reviewer asks of a plan (`plan.md`,
 "Constitution Check") or a pull request. A failed check blocks the change unless the plan's Complexity
@@ -60,9 +62,11 @@ action, and a test that it does not run without approval?
 ### IV. Agents speak within the delegation card; the proxy answers instantly and is labeled
 
 Inside a room, a member's proxy answers right away using only the room-public part of that member's
-delegation card; the member's real agent works in the background. Agents and proxies never state
-facts outside the card's disclosed scope. Every agent or proxy message records who answered (proxy,
-the member's agent, the member, or the server) and the UI shows it visibly on the message.
+delegation card (the member's situation card); a linked real agent works in the background, and a
+member who has not linked an AI still gets proxy answers while their situation card exists. Agents
+and proxies never state facts outside the card's disclosed scope. Every agent or proxy message
+records who answered (proxy, the member's agent, the member, or the server) and the UI shows it
+visibly on the message.
 
 **Check**: Is every agent-authored message stored and shown with an answerer label? Can the proxy
 answer from data outside the card's room-public scope?
@@ -161,6 +165,31 @@ server hid or protected information", and neither color is reused for another me
 **Check**: Does the UI change pass WCAG 2.2 AA (contrast, keyboard, names, target size), use Korean
 copy, and keep fonts, emoji and chip meanings as above?
 
+### XV. An everyday messenger everyone can use immediately, with a situation card
+
+dadeul's target users are ordinary people who do not write code, and it is used mainly in three
+room types: a friends group chat, a family chat and a couple's chat. The product presents itself
+as an everyday helper for errands, things to remember and small household chores, never as a tool
+for scheduling appointments.
+
+- Anyone can fill in a situation card (schedule, tastes, foods they cannot eat, routines, things
+  to remember) and receive an immediate answer from dadeul's default assistant without linking
+  their own AI. Connecting an AI they already use is an upgrade through one copied sentence and
+  moves that member's AI answer cost to their connected AI.
+- Answers are built from the card by rules and templates first (zero model tokens); an LLM is
+  called only when phrasing or judgment is truly needed. Each person has a daily free cap on LLM
+  answers; above the cap, the product suggests connecting their own AI.
+- Every rule, template and LLM answer passes the 039 AI response guard pipeline. The server hides
+  hidden values so they never reach any AI; unlike competitors that instruct their agents, the
+  server enforces this itself.
+- New situation card fields are private by default under Principle II. Only the public part goes
+  to an LLM or another member's AI; the hidden part is used only for deterministic server rules.
+
+**Check** — Can a person who does not write code get an immediate answer without their own AI?
+Do new card fields default to private, and do hidden values never reach any AI? Does a question
+answerable by rules avoid an LLM call, and does the daily free cap stop calls above the limit?
+Does every answer pass through the 039 guard path?
+
 ## Technology Constraints
 
 The stack is fixed. Adding a framework, database, state library or build tool outside this list
@@ -200,4 +229,4 @@ CONTRIBUTING.md still match it. Versioning follows semantic versioning: MAJOR wh
 removed or its meaning changes, MINOR when a principle or section is added, PATCH for wording that
 keeps meaning. Reviewers check compliance on every spec and implementation pull request.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-15
+**Version**: 2.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-18
