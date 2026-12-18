@@ -14,6 +14,7 @@ import {
   useCurrentLink,
   useRoomsForConnect,
 } from '../../api/agents';
+import { useMe } from '../../api/auth';
 import { ApiError } from '../../api/http';
 import { FeltAccordion, FeltToast } from '../../components/FeltControls';
 import { Notice } from '../../components/Notice';
@@ -50,6 +51,8 @@ function failureMessage(error: unknown): string {
  */
 export function ConnectLink() {
   const queryClient = useQueryClient();
+  const me = useMe();
+  const signedOut = me.isSuccess && !me.data?.displayName;
   const linkQuery = useCurrentLink({ refetchInterval: 1500 });
   const rooms = useRoomsForConnect();
   const options = useConnectOptions();
@@ -552,12 +555,14 @@ export function ConnectLink() {
             <p className="text-sub">{JOIN_MESSAGES.link_cannot_open_app}</p>
             <p className="text-sub">{JOIN_MESSAGES.link_cannot_open}</p>
             <p className="text-sub">{JOIN_MESSAGES.unsupported}</p>
-            <a
-              className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
-              href="/sign-in"
-            >
-              {JOIN_MESSAGES.advanced_sign_in}
-            </a>
+            {signedOut ? (
+              <a
+                className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
+                href="/sign-in"
+              >
+                {JOIN_MESSAGES.advanced_sign_in}
+              </a>
+            ) : null}
           </div>
         </FeltAccordion>
 
