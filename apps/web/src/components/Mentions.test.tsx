@@ -15,8 +15,27 @@ it('places the mention trigger and 72px-min input inside one rounded field', () 
   const input = screen.getByRole('textbox', { name: '메시지 입력' });
   expect(mention).toHaveClass('size-11');
   expect(mention.parentElement).toContainElement(input);
-  expect(mention.parentElement).toHaveClass('rounded-[20px]');
+  expect(mention.parentElement).toHaveClass('rounded-full', 'items-center');
+  expect(mention.parentElement?.parentElement).toHaveClass('items-center');
+  expect(screen.getByRole('button', { name: '보내기' })).toHaveClass('size-11');
+  expect(input).toHaveClass('min-h-11', 'text-base');
   expect(input).toHaveClass('min-w-[72px]');
+});
+it('puts mention chips on a full-width row above the input with a 44px delete target', () => {
+  render(<Composer members={members} onSend={vi.fn()} />);
+  const input = screen.getByRole('textbox', { name: '메시지 입력' });
+  expect(input).toHaveAttribute('placeholder', '메시지 입력');
+  fireEvent.change(input, { target: { value: '@보리1' } });
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: '보리1' }));
+  const remove = screen.getByRole('button', { name: 'AI 보리1 멘션 삭제' });
+  expect(remove).toHaveClass('size-11');
+  const chip = remove.closest('.felt-chip') as HTMLElement;
+  expect(chip.closest('.felt-input')).toBeNull();
+  expect(chip.parentElement).toHaveClass('flex', 'flex-wrap');
+  expect(
+    (chip.parentElement as HTMLElement).compareDocumentPosition(input) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });
 it('sorts connected owners, searches names and keeps chips at the cursor', () => {
   const send = vi.fn();
@@ -144,4 +163,195 @@ it('keeps the half sheet on pointer cancellation and expands only past the drag 
     proto.showModal = modal;
     proto.close = close;
   }
+});
+
+it('shows the Stitch mention sheet chrome and the integrated composer preview', () => {
+  const proto = HTMLDialogElement.prototype;
+  const modal = proto.showModal,
+    close = proto.close;
+  proto.showModal = function () {
+    this.open = true;
+  };
+  proto.close = function () {
+    this.open = false;
+  };
+  try {
+    render(<Composer members={members} onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: '멘션' })).toHaveClass(
+      'font-title',
+      'text-title',
+    );
+    expect(within(dialog).getByText('AI 0/3 선택')).toHaveClass('tabular-nums');
+    expect(within(dialog).getByRole('searchbox', { name: '사람 또는 AI 이름 검색' })).toHaveClass(
+      'text-base',
+    );
+    expect(
+      within(dialog).getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' }),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: '전체 보기' })).toHaveClass('min-h-11');
+    expect(within(dialog).getByRole('button', { name: '닫기' })).toHaveClass('min-h-11');
+    expect(dialog.querySelector('.touch-none')).toHaveClass('pb-2');
+    const input = within(dialog).getByRole('textbox', { name: '멘션 메시지 입력' });
+    expect(input).toHaveClass('min-h-11', 'text-base');
+    expect(within(dialog).getByRole('button', { name: '보내기' })).toBeDisabled();
+    const aiOption = within(dialog).getByRole('button', { name: '보리1' });
+    expect(aiOption).toHaveClass('felt-card');
+    expect(aiOption).not.toHaveClass('felt-surface');
+    fireEvent.click(aiOption);
+    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+    const again = screen.getByRole('dialog');
+    expect(within(again).getByText('AI 1/3 선택')).toBeVisible();
+    expect(within(again).getByText('@보리1')).toBeVisible();
+    expect(within(again).getByRole('button', { name: 'AI 보리1 멘션 삭제' })).toHaveClass(
+      'size-11',
+    );
+    fireEvent.click(within(again).getByRole('button', { name: '닫기' }));
+  } finally {
+    proto.showModal = modal;
+    proto.close = close;
+  }
+});
+
+it('tracks the finger with transform and settles in 190ms, skipping motion when reduced', () => {
+  const proto = HTMLDialogElement.prototype;
+  const modal = proto.showModal,
+    close = proto.close;
+  proto.showModal = function () {
+    this.open = true;
+  };
+  proto.close = function () {
+    this.open = false;
+  };
+  const restoreMatchMedia = window.matchMedia;
+  const restoreAnimate = Element.prototype.animate;
+  try {
+    const animate = vi.fn();
+    Element.prototype.animate = animate;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    render(<Composer members={members} onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+    const dialog = screen.getByRole('dialog');
+    Object.defineProperty(dialog, 'getBoundingClientRect', {
+      value: () => ({
+        top: dialog.style.height === '95dvh' ? 100 : 0,
+        left: 0,
+        right: 390,
+        bottom: dialog.style.height === '95dvh' ? 900 : 500,
+        width: 390,
+        height: dialog.style.height === '95dvh' ? 800 : 500,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+    const handle = within(dialog).getByText('멘션');
+    Object.defineProperty(handle.parentElement, 'setPointerCapture', { value: vi.fn() });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 300, button: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 340 });
+    expect(dialog.style.transform).toBe('translateY(40px)');
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 340 });
+    expect(dialog.style.height).toBe('50dvh');
+    expect(dialog.style.transform).toBe('');
+    expect(animate).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ duration: 190, easing: 'cubic-bezier(0.22,1,0.36,1)' }),
+    );
+    animate.mockClear();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    fireEvent.click(within(dialog).getByRole('button', { name: '전체 보기' }), { detail: 1 });
+    expect(dialog.style.height).toBe('95dvh');
+    expect(animate).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+  } finally {
+    proto.showModal = modal;
+    proto.close = close;
+    window.matchMedia = restoreMatchMedia;
+    Element.prototype.animate = restoreAnimate;
+  }
+});
+
+it('starts dragging from the visible drag handle itself', () => {
+  const proto = HTMLDialogElement.prototype;
+  const modal = proto.showModal,
+    close = proto.close;
+  proto.showModal = function () {
+    this.open = true;
+  };
+  proto.close = function () {
+    this.open = false;
+  };
+  const restoreAnimate = Element.prototype.animate;
+  try {
+    Element.prototype.animate = vi.fn();
+    render(<Composer members={members} onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+    const dialog = screen.getByRole('dialog');
+    Object.defineProperty(dialog, 'getBoundingClientRect', {
+      value: () => ({
+        top: dialog.style.height === '95dvh' ? 100 : 0,
+        left: 0,
+        right: 320,
+        bottom: dialog.style.height === '95dvh' ? 900 : 500,
+        width: 320,
+        height: dialog.style.height === '95dvh' ? 800 : 500,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+    const handle = dialog.querySelector('.bg-absent');
+    expect(handle).not.toBeNull();
+    const dragRegion = dialog.querySelector('.touch-none');
+    expect(dragRegion).not.toBeNull();
+    Object.defineProperty(dragRegion, 'setPointerCapture', { value: vi.fn() });
+    fireEvent.pointerDown(handle as HTMLElement, { pointerId: 7, clientY: 300, button: 0 });
+    fireEvent.pointerMove(handle as HTMLElement, { pointerId: 7, clientY: 340 });
+    expect(dialog.style.transform).toBe('translateY(40px)');
+    fireEvent.pointerUp(handle as HTMLElement, { pointerId: 7, clientY: 340 });
+    expect(dialog.style.height).toBe('50dvh');
+    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+  } finally {
+    proto.showModal = modal;
+    proto.close = close;
+    Element.prototype.animate = restoreAnimate;
+  }
+});
+
+it('styles pending replies as an AI sketch bubble with Moin avatar and progress labels', () => {
+  const row: Waiting = {
+    since: Date.now(),
+    requestId: 'r',
+    roomId: 'a',
+    ownerId: '1',
+    stage: 'calendar',
+  };
+  const { container } = render(
+    <PendingReplies
+      rows={[row]}
+      member={(id) => members.find((m) => m.id === id) as Member}
+      retry={vi.fn()}
+      disabled={false}
+    />,
+  );
+  const status = screen.getByRole('status');
+  expect(status).toHaveClass(
+    'bg-ai-surface',
+    'border-ai-line',
+    'border-l-ai-accent',
+    'rounded-bubble',
+  );
+  expect(within(status).getByText('보리1')).toBeVisible();
+  expect(within(status).getByText('일정 확인 중')).toBeVisible();
+  expect(status.querySelector('.bg-ai-surface')).toBeNull();
+  expect(container.querySelector('button[aria-label="모인 톡 건드리기"]')).toBeInTheDocument();
 });

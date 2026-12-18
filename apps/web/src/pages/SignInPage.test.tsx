@@ -70,6 +70,41 @@ describe('sign-in', () => {
     );
   });
 
+  it.each(['/sign-in', '/sign-in?review', '/sign-in?handoff=challenge'])(
+    'signed-in visitors at %s see no sign-in or account-link UI',
+    async (path) => {
+      mockApi({
+        'GET /auth/me': () => ({
+          status: 200,
+          body: { id: 'u1', displayName: '민지', email: null },
+        }),
+        'GET /auth/public-options': () => ({
+          status: 200,
+          body: { providers: ['kakao', 'google'], migration: false },
+        }),
+      });
+      const router = renderAt(path);
+      expect(await screen.findByRole('heading', { name: '채팅' })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/');
+      expect(screen.queryByRole('button', { name: /카카오|Google/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/심사 계정/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('signed-in visitors are redirected away from account migration without social buttons', async () => {
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: { id: 'u1', displayName: '민지', email: null } }),
+      'GET /auth/public-options': () => ({
+        status: 200,
+        body: { providers: ['kakao', 'google'], migration: true },
+      }),
+    });
+    const router = renderAt('/account-migration');
+    expect(await screen.findByRole('heading', { name: '채팅' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+    expect(screen.queryByRole('button', { name: /카카오|Google/ })).not.toBeInTheDocument();
+  });
+
   it('asks for a display name after the social callback', async () => {
     mockApi({
       'GET /auth/me': () => ({ status: 200, body: { id: 'u1', displayName: null, email: null } }),

@@ -38,7 +38,7 @@ export function RoomLayout() {
 
   if (!api)
     return (
-      <div className="h-full">
+      <div className="felt-screen h-full">
         <Notice loading title="연결을 준비하는 중이에요" />
       </div>
     );
@@ -84,7 +84,7 @@ function ChatSession() {
 
   if (check === 'failed') {
     return (
-      <div className="h-full">
+      <div className="felt-screen h-full">
         <Notice
           role="alert"
           title="연결 상태를 확인하지 못했어요"

@@ -25,7 +25,7 @@ describe('text contrast on brand colors (WCAG AA 4.5:1)', () => {
     expect(color).toMatch(/^rgb\(/);
     expect(backgroundColor).toMatch(/^rgb\(/);
     expect(backgroundColor).toBe('rgb(181, 36, 98)');
-    expect(color).toBe('rgb(255, 255, 255)');
+    expect(color).toBe('rgb(251, 243, 226)');
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 

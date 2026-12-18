@@ -3,7 +3,15 @@ import { useEffect, useId, useRef } from 'react';
 const seeds = [3, 11, 19, 31];
 export const moinHandoffEvent = 'dadeul:mention-handoff';
 
-export function Moin() {
+export type MoinVariant = 'mark' | 'bare' | 'avatar';
+
+export interface MoinProps {
+  /** `mark` = raspberry rounded square (home), `bare` = cream sketch (chat header), `avatar` = circle. */
+  variant?: MoinVariant;
+  size?: number;
+}
+
+export function Moin({ variant = 'mark', size = 36 }: MoinProps) {
   const filter = useId();
   const art = useRef<SVGSVGElement>(null);
   const bounce = useRef(-Infinity);
@@ -72,9 +80,9 @@ export function Moin() {
       onClick={() => {
         bounce.current = performance.now();
       }}
-      className="grid size-11 shrink-0 place-items-center rounded-full"
+      className="felt-control felt-round felt-press grid size-11 shrink-0 place-items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
     >
-      <svg ref={art} aria-hidden="true" width="38" height="38" viewBox="0 0 64 64">
+      <svg ref={art} aria-hidden="true" width={size} height={size} viewBox="0 0 64 64">
         <defs>
           <filter id={filter}>
             <feTurbulence
@@ -93,6 +101,8 @@ export function Moin() {
             />
           </filter>
         </defs>
+        {variant === 'mark' ? <rect width="64" height="64" rx="18" fill="#B52462" /> : null}
+        {variant === 'avatar' ? <circle cx="32" cy="32" r="31" fill="#B52462" /> : null}
         <g
           className="moin-body"
           style={{ transformBox: 'fill-box', transformOrigin: 'center bottom' }}
@@ -101,7 +111,8 @@ export function Moin() {
             filter={'url(#' + filter + ')'}
             fill="#FFF5E7"
             stroke="#361625"
-            strokeWidth="1.7"
+            strokeWidth={variant === 'bare' ? 2.4 : 1.9}
+            strokeLinejoin="round"
             d="M11 37C6 30 7 21 13 16C18 12 25 12 32 17C39 12 47 13 52 18C59 24 59 34 53 40C48 46 40 47 33 43L27 49Q23 52 24 47L24 45C18 45 14 42 11 37Z"
           />
           <g

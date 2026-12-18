@@ -1,6 +1,7 @@
 import { CreateRequestInput } from '@dadeul/room-protocol';
 import { type FormEvent, useId, useState } from 'react';
 import { useRoomApi } from '../api';
+import { FeltCheckbox, FeltInput, FeltSelect } from './FeltControls';
 
 const DURATIONS = [60, 90, 120, 180] as const;
 
@@ -54,23 +55,22 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
     );
   };
 
-  const field = 'min-h-11 min-w-0 rounded-xl border border-line bg-bg px-3 text-base';
   return (
     <form
       onSubmit={submit}
       noValidate
       aria-label="약속 잡기"
-      className="grid max-h-[60dvh] grid-cols-2 gap-2 overflow-y-auto border-b border-line bg-surface px-4 py-3 text-meta"
+      className="felt-surface grid max-h-[60dvh] grid-cols-2 gap-3 overflow-y-auto border-b border-line px-4 py-4 text-meta"
     >
       <label htmlFor={ids.title} className="col-span-2 text-sub">
         무엇을 할까요
       </label>
-      <input
+      <FeltInput
         id={ids.title}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder="예: 송년회"
-        className={`col-span-2 placeholder:text-sub ${field}`}
+        className="col-span-2 placeholder:text-sub-chip"
       />
       <label htmlFor={ids.from} className="text-sub">
         시작 날짜
@@ -78,59 +78,48 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
       <label htmlFor={ids.to} className="text-sub">
         끝 날짜
       </label>
-      <input
-        id={ids.from}
-        type="date"
-        value={from}
-        onChange={(e) => setFrom(e.target.value)}
-        className={field}
-      />
-      <input
-        id={ids.to}
-        type="date"
-        value={to}
-        onChange={(e) => setTo(e.target.value)}
-        className={field}
-      />
+      <FeltInput id={ids.from} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+      <FeltInput id={ids.to} type="date" value={to} onChange={(e) => setTo(e.target.value)} />
       <label htmlFor={ids.len} className="text-sub">
         길이
       </label>
       <span aria-hidden />
-      <select
+      <FeltSelect
         id={ids.len}
         value={duration}
         onChange={(e) => setDuration(Number(e.target.value))}
-        className={field}
       >
         {DURATIONS.map((m) => (
           <option key={m} value={m}>
             {m % 60 ? `${Math.floor(m / 60)}시간 30분` : `${m / 60}시간`}
           </option>
         ))}
-      </select>
-      <label htmlFor={ids.win} className="flex min-h-11 items-center gap-2 text-sm">
-        <input
+      </FeltSelect>
+      <div className="col-span-2">
+        <FeltCheckbox
           id={ids.win}
-          type="checkbox"
-          className="size-5 shrink-0 accent-brand"
+          label="저녁(18–23시)만"
           checked={evening}
           onChange={(e) => setEvening(e.target.checked)}
         />
-        저녁(18–23시)만
-      </label>
+      </div>
       {error ? (
         <p role="alert" className="col-span-2 text-meta text-brand-ink">
           {error}
         </p>
       ) : null}
       <div className="col-span-2 flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="min-h-11 px-3 text-sm text-sub">
+        <button
+          type="button"
+          onClick={onDone}
+          className="felt-control felt-press min-h-11 px-3 text-sm text-sub-chip"
+        >
           취소
         </button>
         <button
           type="submit"
           disabled={pending}
-          className="min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-on-brand disabled:opacity-50"
+          className="felt-brand felt-press min-h-11 rounded-md bg-brand px-4 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
         >
           {pending ? '후보를 찾는 중' : '후보 찾기'}
         </button>

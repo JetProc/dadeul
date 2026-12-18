@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { type SocialProvider, startSocial } from '../api/auth';
 
 export const authButton =
-  'min-h-11 w-full rounded-xl bg-brand px-4 py-2 text-base font-semibold text-on-brand disabled:opacity-50';
+  'felt-brand felt-press min-h-11 w-full rounded-md bg-brand px-4 py-2 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50';
 
 export function SocialButtons({
   providers,

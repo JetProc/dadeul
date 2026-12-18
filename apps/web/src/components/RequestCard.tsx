@@ -76,7 +76,10 @@ export function RequestCard({
 
   if (isError)
     return (
-      <div role="alert" className="plan-card flex flex-col items-center gap-2 text-center">
+      <div
+        role="alert"
+        className="felt-surface flex flex-col items-center gap-2 rounded-card border border-line p-4 text-center"
+      >
         <p className="text-sm text-sub">약속 카드를 불러오지 못했어요</p>
         <button
           type="button"
@@ -91,7 +94,7 @@ export function RequestCard({
     return (
       <div
         role="status"
-        className="plan-card flex items-center justify-center gap-2 text-sm text-sub"
+        className="felt-surface flex items-center justify-center gap-2 rounded-card border border-line p-4 text-sm text-sub"
       >
         <span
           aria-hidden
@@ -108,7 +111,7 @@ export function RequestCard({
       : undefined;
 
   return (
-    <section aria-labelledby={titleId} className="plan-card">
+    <section aria-labelledby={titleId} className="felt-surface rounded-card border border-line p-4">
       <h2 id={titleId} className="mb-2 text-base font-semibold">
         {request.title}
         <span className="ml-2 text-meta font-normal text-sub">
@@ -131,7 +134,8 @@ export function RequestCard({
             return (
               <li
                 key={c.id}
-                className={`mt-2 rounded-xl border px-3 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
+                data-selected={mine ? 'true' : undefined}
+                className={`felt-row mt-2 rounded-xl border px-3 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <b className="font-semibold">{when.format(new Date(c.start))}</b>
@@ -142,7 +146,7 @@ export function RequestCard({
                         disabled={busy || (mine && request.my_vote_by !== 'agent')}
                         aria-pressed={mine}
                         onClick={() => act(() => api.vote(requestId, c.id))}
-                        className="min-h-11 rounded-lg border border-line px-3 disabled:opacity-60"
+                        className="felt-control felt-press min-h-11 rounded-md border border-line px-3 disabled:opacity-60"
                       >
                         {mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'}
                       </button>
@@ -151,7 +155,7 @@ export function RequestCard({
                           type="button"
                           disabled={busy}
                           onClick={() => act(() => api.confirmRequest(requestId, c.id))}
-                          className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-on-brand disabled:opacity-60"
+                          className="felt-brand felt-press min-h-11 rounded-md bg-brand px-3 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-60"
                         >
                           확정
                         </button>
@@ -226,7 +230,7 @@ function AgentVoteNotice({
   const notice = data?.find((n) => n.request_id === requestId);
   const provider = notice?.provider_name ?? 'AI';
   return (
-    <div role="status" className="mt-2 rounded-xl bg-brand-soft px-3 py-2 text-meta">
+    <div role="status" className="felt-toast mt-2 px-3 py-2 text-meta text-brand-ink">
       <p>
         {withKoreanParticle(`내 AI(${provider})`, '이/가')}{' '}
         {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}

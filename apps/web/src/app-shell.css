@@ -2,30 +2,30 @@
 #root {
   height: 100dvh;
 }
-.app-tabs {
-  @apply mx-auto flex w-full max-w-[640px] shrink-0 border-t border-line bg-surface;
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.app-tabs a {
-  @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-meta font-normal text-sub;
-}
-.app-tabs a[aria-current="page"] {
-  @apply font-semibold text-brand-ink;
-}
-.app-tabs a[aria-current="page"] svg {
-  stroke-width: 2.4;
-}
 .settings-shell {
-  @apply mx-auto flex h-full max-w-[640px] flex-col bg-bg;
+  @apply mx-auto flex h-full w-full max-w-[640px] flex-col;
+  background: transparent;
 }
-.settings-shell main {
+.settings-shell > main {
   @apply min-h-0 flex-1 overflow-y-auto;
 }
 .settings-shell section,
 .plan-card {
-  @apply min-w-0 rounded-2xl border border-line bg-surface p-6;
+  @apply min-w-0;
   overflow-wrap: anywhere;
 }
 .settings-shell main > * {
   flex-shrink: 0;
+}
+.sketch-card {
+  @apply relative rounded-card border-2 border-ai-line bg-surface;
+}
+.primary-button {
+  @apply relative inline-flex min-h-11 items-center justify-center gap-1 rounded-full border-2 border-brand bg-brand px-4 py-2 text-base font-semibold text-on-brand transition-colors hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50;
+}
+.secondary-button {
+  @apply relative inline-flex min-h-11 items-center justify-center gap-1 rounded-full border-2 border-dashed border-ai-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50;
+}
+.icon-button {
+  @apply relative inline-flex size-11 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-line bg-surface transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink;
 }

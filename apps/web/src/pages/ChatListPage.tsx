@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useRooms } from '../api';
 import { AppTabs } from '../components/AppTabs';
 import { ConnectionBanner } from '../components/ConnectionBanner';
+import { Icon } from '../components/Icon';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
@@ -23,7 +24,7 @@ export function formatActivity(iso: string, now = new Date()): string {
 }
 
 const iconButton =
-  'flex size-11 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+  'felt-control felt-round felt-press inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
 
 export function ChatListPage() {
   const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
@@ -52,40 +53,41 @@ export function ChatListPage() {
     );
   } else {
     content = (
-      <ul className="divide-y divide-line bg-surface">
+      <ul className="room-list mx-3 mt-3 overflow-hidden rounded-card border border-line bg-surface">
         {rooms.map((room) => (
-          <li key={room.id} className="bg-surface">
+          <li key={room.id} className="room-list-item">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
-              className="flex items-center gap-3 px-4 py-3 hover:bg-bg focus-visible:bg-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
+              aria-label={`${room.name}, 멤버 ${room.memberCount}명${room.agentCount === undefined ? '' : `, AI ${room.agentCount}개`}`}
+              className="flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-fill/60 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden
-                className="flex size-12 flex-none items-center justify-center rounded-2xl bg-brand-soft text-base font-semibold text-brand-ink-soft"
+                className="felt-room-avatar felt-soft-brand flex size-12 flex-none items-center justify-center rounded-card border border-line bg-brand-soft text-base font-semibold text-brand-ink"
               >
                 {room.name.slice(0, 1)}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-2">
-                  <span className="min-w-0 flex-1 truncate text-base font-semibold">
-                    {room.name}
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="flex min-w-0 items-baseline gap-1">
+                    <span className="truncate text-base font-semibold text-ink">{room.name}</span>
+                    <span className="shrink-0 text-meta text-sub-chip tabular-nums">
+                      {room.memberCount}
+                      {room.agentCount === undefined ? '' : ` · AI ${room.agentCount}`}
+                    </span>
                   </span>
                   {room.lastMessageAt ? (
                     <time
                       dateTime={room.lastMessageAt}
-                      className="flex-none text-meta tabular-nums text-sub"
+                      className="flex-none text-meta text-sub-chip tabular-nums"
                     >
                       {formatActivity(room.lastMessageAt)}
                     </time>
                   ) : null}
                 </span>
                 {room.lastMessage ? (
-                  <span className="mt-1 block truncate text-sm text-sub">{room.lastMessage}</span>
+                  <span className="block truncate text-sm text-sub-chip">{room.lastMessage}</span>
                 ) : null}
-                <span className="mt-1 block truncate text-meta text-sub">
-                  멤버 {room.memberCount}명
-                  {room.agentCount === undefined ? null : ` · AI ${room.agentCount}개`}
-                </span>
               </span>
             </Link>
           </li>
@@ -95,57 +97,37 @@ export function ChatListPage() {
   }
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-surface">
-      <header className="flex items-center gap-2 border-b border-line bg-surface px-4 pt-[max(env(safe-area-inset-top),8px)] pb-2">
-        <Moin />
-        <h1 className="min-w-0 flex-1 truncate text-title font-semibold tracking-tight">채팅</h1>
-        <button
-          type="button"
-          aria-label="방 만들기"
-          aria-pressed={entry === 'create'}
-          onClick={() => setEntry(entry === 'create' ? null : 'create')}
-          className={`${iconButton} ${entry === 'create' ? 'bg-brand text-on-brand' : 'bg-fill text-ink'}`}
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
+    <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col">
+      <header className="room-list-header sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Moin variant="mark" size={36} />
+          <h1 className="truncate font-title text-title font-bold text-ink">채팅</h1>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            aria-label="방 만들기"
+            aria-pressed={entry === 'create'}
+            onClick={() => setEntry(entry === 'create' ? null : 'create')}
+            className={`${iconButton} ${entry === 'create' ? 'felt-brand text-on-brand' : 'text-ink'}`}
           >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          aria-label="코드로 참여"
-          aria-pressed={entry === 'join'}
-          onClick={() => setEntry(entry === 'join' ? null : 'join')}
-          className={`${iconButton} ${entry === 'join' ? 'bg-brand text-on-brand' : 'bg-fill text-ink'}`}
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            <Icon name="plus" size={20} />
+          </button>
+          <button
+            type="button"
+            aria-label="코드로 참여"
+            aria-pressed={entry === 'join'}
+            onClick={() => setEntry(entry === 'join' ? null : 'join')}
+            className={`${iconButton} ${entry === 'join' ? 'felt-brand text-on-brand' : 'text-ink'}`}
           >
-            <path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1" />
-            <path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1" />
-          </svg>
-        </button>
+            <Icon name="link" size={19} />
+          </button>
+        </div>
       </header>
       {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
       <ConnectionBanner />
       {rooms && isError ? (
-        <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta">
+        <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta text-ink">
           최신 목록을 불러오지 못했어요.
           <button
             type="button"
@@ -156,7 +138,7 @@ export function ChatListPage() {
           </button>
         </p>
       ) : null}
-      <main className="min-h-0 flex-1 overflow-y-auto bg-surface">{content}</main>
+      <main className="min-h-0 flex-1 overflow-y-auto">{content}</main>
       <AppTabs />
     </div>
   );

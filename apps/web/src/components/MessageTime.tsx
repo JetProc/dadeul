@@ -3,7 +3,7 @@ const calendar = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric',
   month: 'long',
   day: 'numeric',
-  weekday: 'short',
+  weekday: 'long',
 });
 
 export function MessageTime({ sentAt }: { sentAt: string }) {
@@ -12,7 +12,7 @@ export function MessageTime({ sentAt }: { sentAt: string }) {
   return (
     <time
       dateTime={sentAt}
-      className="mb-1 flex-none whitespace-nowrap text-meta tabular-nums text-sub"
+      className="mb-1 flex-none text-meta whitespace-nowrap text-sub-chip tabular-nums"
     >
       {clock.format(at)}
     </time>
@@ -27,8 +27,13 @@ export function DayDivider({ sentAt, previous }: { sentAt: string; previous?: st
   )
     return null;
   return (
-    <p className="my-3 flex items-center gap-3 text-meta text-sub before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-      <time dateTime={sentAt}>{calendar.format(at)}</time>
+    <p className="my-2 flex justify-center">
+      <time
+        dateTime={sentAt}
+        className="day-divider rounded-full bg-fill px-3 py-1 text-meta text-sub-chip tabular-nums"
+      >
+        {calendar.format(at)}
+      </time>
     </p>
   );
 }

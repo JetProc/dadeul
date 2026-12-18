@@ -55,7 +55,7 @@ export function MentionHandoff({
   const appTarget = bridge.isNative ? undefined : '_blank';
 
   return (
-    <div className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-3 text-sm">
+    <div className="felt-control felt-card mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-card border border-ai-line px-3 text-sm text-ink">
       <p className="sr-only">나를 멘션한 메시지예요.</p>
       {retryConnection ? (
         <div role="alert">
@@ -106,7 +106,7 @@ export function MentionHandoff({
               <p className="mt-2 text-meta font-semibold">복사용 원문</p>
               <textarea
                 aria-label="AI에게 보낼 요청"
-                className="mt-1 w-full rounded border border-line bg-bg p-2"
+                className="mt-1 w-full rounded-md border border-ai-line bg-bg p-2 text-ink"
                 rows={5}
                 value={request}
                 readOnly

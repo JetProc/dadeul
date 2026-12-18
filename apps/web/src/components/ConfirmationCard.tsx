@@ -4,11 +4,11 @@ import type { ConfirmationMessage } from '../api';
 export function ConfirmationCard({ message }: { message: ConfirmationMessage }) {
   const titleId = `${message.id}-title`;
   return (
-    <section aria-labelledby={titleId} className="plan-card">
+    <section aria-labelledby={titleId} className="felt-surface rounded-card border border-line p-4">
       <h2 id={titleId} className="text-meta font-normal text-sub">
         약속이 확정됐어요
       </h2>
-      <p className="mt-1 mb-2 text-title font-semibold">
+      <p className="mt-1 mb-2 font-title text-title font-bold">
         {message.when}
         {message.place ? (
           <span className="block text-sm font-semibold text-sub">{message.place}</span>

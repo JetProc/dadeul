@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import { AiAvatar } from './AiAvatar';
 import { AiTextRow } from './MessageRow';
 
 const owner = { id: 'u_a', name: '가온', tone: 1 as const };
@@ -54,4 +55,11 @@ it('uses the card disclosure for proxy output even with competing evidence', () 
   );
   expect(screen.getByText(/허용한 정보로/)).toBeVisible();
   expect(screen.queryByText(/직접 확인|대리인/)).toBeNull();
+});
+
+it('keeps the AI avatar border solid without dashed stitching', () => {
+  const { container } = render(<AiAvatar profile={{ face: 0, color: 0 }} />);
+  const svg = container.querySelector('svg');
+  expect(svg).toHaveClass('border', 'border-ai-line');
+  expect(svg).not.toHaveClass('border-dashed');
 });

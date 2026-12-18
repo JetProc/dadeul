@@ -1,7 +1,9 @@
 import { JOIN_MESSAGES, JOIN_SERVICE_NAMES, joinSentence } from '@dadeul/room-protocol';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
+import { ConnectLink } from './ConnectLink';
 
 const me = { id: 'u1', displayName: '민지', email: null };
 const room = { id: 'r1', name: '가족 모임' };
@@ -100,6 +102,30 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     // No extra code/token block, no text boxes.
     expect(screen.getAllByText(/https:\/\/dadeul\.app\/join\?token=/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('aligns the connect screen with the felt system: six neutral name chips and one felt copy action', async () => {
+    setup({ 'POST /pair/links': () => ({ status: 201, body: linkA }) });
+    renderAt('/settings/agents');
+    const heading = await screen.findByRole('heading', { name: JOIN_MESSAGES.header });
+    expect(heading.closest('.felt-surface')).toBeTruthy();
+    const chips = screen.getByRole('list', { name: '연결할 수 있는 AI 비서' });
+    const items = [...chips.querySelectorAll('li')];
+    expect(items.map((item) => item.textContent)).toEqual([...JOIN_SERVICE_NAMES]);
+    for (const item of items) expect(item).toHaveClass('felt-chip');
+    expect(chips.querySelectorAll('button, a, [role="button"]')).toHaveLength(0);
+    const bring = screen.getByRole('button', { name: JOIN_MESSAGES.bring_ai });
+    expect(bring).toHaveClass('felt-brand');
+    expect(document.querySelector('section[aria-labelledby="bring-ai"]')?.className).not.toMatch(
+      /dashed/,
+    );
+    fireEvent.click(bring);
+    expect(await screen.findByText(linkA.sentence)).toBeVisible();
+    const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_sentence });
+    expect(copy).toHaveClass('felt-brand', 'rounded-full');
+    expect(screen.getAllByRole('button', { name: JOIN_MESSAGES.copy_sentence })).toHaveLength(1);
+    for (const name of JOIN_SERVICE_NAMES)
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
   it('US1.3 copies the whole sentence and shows the long-press message on refusal', async () => {
@@ -227,16 +253,36 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     expect(screen.getByText(JOIN_MESSAGES.link_cannot_open_app)).toBeVisible();
     expect(screen.getByText(JOIN_MESSAGES.link_cannot_open)).toBeVisible();
     expect(screen.getByText(JOIN_MESSAGES.unsupported)).toBeVisible();
-    expect(screen.getByRole('link', { name: JOIN_MESSAGES.advanced_sign_in })).toHaveAttribute(
-      'href',
-      '/sign-in',
-    );
+    expect(
+      screen.queryByRole('link', { name: JOIN_MESSAGES.advanced_sign_in }),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.advanced_copy_address }));
     await waitFor(() => expect(clipboard).toHaveBeenCalledWith('https://dadeul.app/mcp'));
     // No assistant selection buttons or tabs.
     for (const name of JOIN_SERVICE_NAMES)
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
+});
+
+it('US1.6 shows the sign-in link in advanced connection only for signed-out visitors', async () => {
+  mockApi({
+    'GET /auth/me': () => ({ status: 401, body: { error: 'unauthorized' } }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'GET /pair/links/current': () => ({ status: 200, body: null }),
+    'GET /rooms': () => ({ status: 200, body: [room] }),
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ConnectLink />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText(JOIN_MESSAGES.link_not_open));
+  expect(await screen.findByRole('link', { name: JOIN_MESSAGES.advanced_sign_in })).toHaveAttribute(
+    'href',
+    '/sign-in',
+  );
 });
 
 it('US3.3/US3.9 shows the lock/anomaly owner alert even after the link is no longer active', async () => {

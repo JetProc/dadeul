@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 
 function PublicPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="mx-auto max-w-xl px-4 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
-      <h1 className="mb-4 text-title font-semibold">{title}</h1>
+    <main className="felt-screen mx-auto max-w-[576px] px-4 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+      <h1 className="mb-4 font-title text-title font-bold text-ink">{title}</h1>
       <div className="flex flex-col gap-4 text-ink [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:text-sm [&_li]:leading-relaxed [&_p]:text-sm [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5">
         {children}
       </div>

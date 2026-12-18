@@ -1,15 +1,13 @@
 import type { ReactNode } from 'react';
 
 /**
- * Chip kinds from mockup v4 (docs/ui/flow-v4.html):
+ * Chip kinds:
  * - `fact` (blue): the AI checked its owner's real context, e.g. "캘린더 확인함".
  * - `guard` (green): the server hid or protected information, e.g. "예산 금액은 비공개".
  * - `mute` (grey): a neutral note, e.g. "즉시 응답".
  */
 export type ChipVariant = 'fact' | 'guard' | 'mute';
 
-// guard and mute keep their shared color tokens, re-pointed on the chip itself to the
-// slightly darker chip shades so the text reaches 4.5:1 (see index.css).
 const variantClasses: Record<ChipVariant, string> = {
   fact: 'bg-fact-soft text-fact',
   guard: 'bg-guard-soft text-guard [--color-guard:var(--color-guard-chip)]',
@@ -25,7 +23,7 @@ export function Chip({ variant = 'fact', children }: ChipProps) {
   return (
     <span
       data-variant={variant}
-      className={`whitespace-nowrap rounded-[5px] px-[7px] py-0.5 text-[10.5px] font-medium ${variantClasses[variant]}`}
+      className={`felt-chip whitespace-nowrap rounded-chip border px-2 py-1 text-meta leading-[1.2] font-medium ${variantClasses[variant]}`}
     >
       {children}
     </span>

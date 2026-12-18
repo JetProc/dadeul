@@ -73,23 +73,102 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.ok(html.includes('대화 속에서 놓치기 쉬운 일을 각자의 AI와 함께 챙겨요.'));
-    assert.ok(html.includes('민수의 AI와 지수의 AI가 같은 방에서 준비물을 나눠 맡아요'));
-    assert.ok(html.includes('부모님의 부탁을 내 AI가 내 맥락으로 기억해요'));
-    assert.ok(html.includes('잊고 있던 영상 링크를 친구의 AI가 찾아 줘요'));
-    assert.ok(html.includes('우리가 갔던 식당을 각자의 AI가 함께 기억해요'));
-    assert.ok(html.includes('각자의 AI가 모이는 방, 가장 먼저 초대할게요.'));
-    assert.match(html, /각자 쓰던 AI와/);
-    assert.match(html, /준비 중인 대화 예시/);
-    for (const tab of ['여행방', '가족방', '친구방', '커플방']) assert.match(html, new RegExp(tab));
+    assert.match(html, /친구·가족과 쓰는 단톡방에/);
+    assert.match(html, /각자의 AI 비서를 데려오세요/);
+    assert.match(html, /내 사정 카드/);
+    assert.match(html, /연결 문장 하나를/);
+    assert.match(html, /친구 단톡방/);
+    assert.match(html, /가족 톡방/);
+    assert.match(html, /연인/);
+    assert.match(html, /개인정보 보호/);
+    assert.match(html, /비공개로 둔 정보는/);
+    assert.match(html, /자주 묻는 질문/);
+    assert.match(html, /다들 출시 알림 받기/);
+    assert.match(html, /class="btn secondary" href="#how"/);
+    assert.match(html, /세 단계면 충분해요/);
+    assert.match(html, /이런 대화를 나눠요/);
+    for (const room of ['여행 친구들', '가족 톡방', '친구 단톡방', '연인']) {
+      assert.match(html, new RegExp(room));
+    }
     const rooms = Array.from(html.matchAll(/data-room="([^"]+)"/g), (match) => match[1]);
     assert.deepEqual(rooms, ['trip', 'family', 'friends', 'couple']);
     assert.ok(html.indexOf('data-room="couple"') < html.indexOf('<form id="signup"'));
     assert.equal((html.match(/type="email"/g) ?? []).length, 1);
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 2);
-    assert.doesNotMatch(html, /href="#signup"/);
+    assert.match(html, /href="#signup"/);
+    assert.doesNotMatch(html, /대리인|약속 시간 조율|MCP|OAuth|API|토큰|JSON|URL/);
+    assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
     // Independent page: no app bundle, no API, no third-party hosts.
     assert.doesNotMatch(html, /\/api\/|\/assets\/index-|https?:\/\/(?!dadeul)/);
+  });
+
+  test('US7.1–US7.2 follows the Stitch design system with self-hosted fonts and hand-drawn marks', async () => {
+    const html = await (await fetch(`${app.base}/hello`)).text();
+    assert.match(html, /각자의 AI 비서를 데려오세요/);
+    assert.match(html, /내 사정 카드/);
+    assert.match(html, /세 단계면 충분해요/);
+    assert.match(html, /이런 대화를 나눠요/);
+    assert.match(html, /비공개로 둔 정보는/);
+    assert.match(html, /자주 묻는 질문/);
+    const beforeApply = html.slice(0, html.indexOf('<section class="apply'));
+    assert.deepEqual(
+      Array.from(beforeApply.matchAll(/data-room="([^"]+)"/g), (m) => m[1]),
+      ['trip', 'family', 'friends', 'couple'],
+    );
+    assert.ok(html.includes('rel="stylesheet" href="/hello/assets/fonts.css"'));
+    assert.ok(html.includes('href="#how"'));
+    assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+    assert.doesNotMatch(html, /style="/);
+    assert.match(html, /<svg[^>]+aria-hidden="true"/);
+    const fontsCss = await fetch(`${app.base}/hello/assets/fonts.css`);
+    assert.equal(fontsCss.status, 200);
+    const fontCss = await fontsCss.text();
+    assert.doesNotMatch(fontCss, /Gaegu/i);
+    assert.match(fontCss, /font-family: ["']Noto Sans KR["']/);
+    assert.match(fontCss, /url\(\/hello\/assets\/fonts\/[^)]+\.woff2\)/);
+    const fontUrl = fontCss.match(/url\(([^)]+\.woff2)\)/)?.[1];
+    assert.ok(fontUrl);
+    const font = await fetch(`${app.base}${fontUrl}`);
+    assert.equal(font.status, 200);
+    assert.equal(font.headers.get('content-type'), 'font/woff2');
+    assert.match(html, /name="theme-color" content="#F2E7D3"/);
+    const css = await (await fetch(`${app.base}/hello/assets/hello.css`)).text();
+    assert.match(css, /--font-title: "Noto Sans KR"/);
+    assert.match(css, /#signup\s*\{[^}]*scroll-margin-top:/);
+    assert.match(css, /#how,[\s\S]*?#faq\s*\{[^}]*scroll-margin-top:/);
+    assert.doesNotMatch(css, /Gaegu/i);
+    assert.doesNotMatch(html, /Gaegu/i);
+    assert.match(css, /font-size: 16px/);
+    assert.match(css, /min-height: 44px/);
+    assert.match(css, /--bg:\s*#f2e7d3/);
+    assert.match(css, /--surface:\s*#fbf3e2/);
+    assert.match(css, /--brand:\s*#b52462/);
+    assert.match(css, /--ease-spring:\s*cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
+    assert.match(css, /--felt-texture:\s*url\("data:image\/svg\+xml,/);
+    assert.match(css, /feTurbulence/);
+    assert.match(css, /background-image:\s*var\(--felt-vignette\),\s*var\(--felt-texture\)/);
+    assert.match(css, /--on-brand:\s*#fbf3e2/);
+    assert.match(css, /border:\s*2px solid rgb\(138 117 96/);
+    assert.doesNotMatch(css, /dashed/);
+    assert.doesNotMatch(html, /카카오|Google|로그인/);
+    assert.match(css, /border-radius:\s*9999px/);
+    assert.match(css, /scale\(1\.02,\s*0\.97\)/);
+    assert.match(css, /appearance:\s*none/);
+    assert.match(
+      css,
+      /\.signup a,\s*\.foot a,\s*\.privacy-body a,\s*\.mail-link\s*\{[^}]*min-height:\s*44px/,
+    );
+    assert.match(css, /prefers-reduced-motion:\s*reduce/);
+    assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*?\.btn[\s\S]*?transition:/);
+    assert.match(
+      css,
+      /prefers-reduced-motion:\s*reduce[\s\S]*?:root \.btn:active[\s\S]*?transform:\s*none/,
+    );
+    assert.doesNotMatch(css, /backdrop-filter/);
+    assert.doesNotMatch(css, /--neu-|\bneu-|\bglass-/);
+    assert.doesNotMatch(css, /font-size:\s*26px/);
+    assert.doesNotMatch(css, /#2563eb|#0a84ff|#007aff|prefers-color-scheme:\s*dark/);
+    assert.doesNotMatch(css, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
   });
 
   test('serves assets and refuses traversal', async () => {
@@ -115,6 +194,7 @@ describe('page (US1)', () => {
 
   test('preview script holds the four example rooms with the two-assistant trip first', () => {
     const js = readFileSync(new URL('../public/assets/hello.js', import.meta.url), 'utf8');
+    assert.match(js, /mail-link/);
     assert.match(js, /우리 내일 뭐 챙겨 가면 돼\?/);
     assert.match(js, /민수가 보조배터리를 챙긴대요\. 멀티탭도 필요할까요\?/);
     assert.match(js, /그럼 멀티탭은 지수가 챙길게요\./);

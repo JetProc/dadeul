@@ -1,23 +1,23 @@
 import { Fragment } from 'react';
 
-const MENTION = /(@다들)/;
-
-/** Message text with "@다들" mentions in bold. */
-export function MessageText({ text }: { text: string }) {
-  const parts = text.split(MENTION);
-  return (
-    <>
-      {parts.map((part, i) =>
-        part === '@다들' ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: parts of one immutable string
-          <strong key={i} className="font-semibold">
-            {part}
-          </strong>
-        ) : (
-          // biome-ignore lint/suspicious/noArrayIndexKey: parts of one immutable string
-          <Fragment key={i}>{part}</Fragment>
-        ),
-      )}
-    </>
-  );
+export function MessageText({ text, onBrand = false }: { text: string; onBrand?: boolean }) {
+  const tokens = [...text.matchAll(/@[^\s@]+/g)];
+  if (!tokens.length) return <>{text}</>;
+  const out = [];
+  let last = 0;
+  for (const token of tokens) {
+    const start = token.index ?? 0;
+    if (start > last) out.push(<Fragment key={`text-${last}`}>{text.slice(last, start)}</Fragment>);
+    out.push(
+      <strong
+        key={`mention-${start}`}
+        className={`font-semibold ${onBrand ? 'underline decoration-brand-soft underline-offset-2' : ''}`.trim()}
+      >
+        {token[0]}
+      </strong>,
+    );
+    last = start + token[0].length;
+  }
+  if (last < text.length) out.push(<Fragment key={`text-${last}`}>{text.slice(last)}</Fragment>);
+  return <>{out}</>;
 }

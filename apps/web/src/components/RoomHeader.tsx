@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { Icon } from './Icon';
 import { Moin } from './Moin';
 
 export interface RoomHeaderProps {
@@ -9,19 +10,19 @@ export interface RoomHeaderProps {
   menu: ReactNode;
 }
 
-/** Single-row mobile chat header: back, room info, Moin brand character and menu. */
+/** Single-row mobile chat header: back, room info, Moin character and menu. */
 export function RoomHeader({ info, menu }: RoomHeaderProps) {
   return (
-    <header className="flex items-center gap-1 border-b border-line bg-surface px-2 pt-[max(env(safe-area-inset-top),8px)] pb-2">
+    <header className="room-header sticky top-0 z-20 flex min-h-14 items-center justify-between gap-1 border-b border-line px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
       <Link
         to="/"
         aria-label="채팅 목록으로"
-        className="flex size-11 shrink-0 items-center justify-center"
+        className="room-icon-button inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
       >
-        <span aria-hidden className="block size-3 rotate-45 border-b-2 border-l-2 border-ink" />
+        <Icon name="chevron-left" size={22} strokeWidth={2.2} />
       </Link>
       <div className="min-w-0 flex-1">{info}</div>
-      <Moin />
+      <Moin variant="bare" size={28} />
       {menu}
     </header>
   );
