@@ -22,27 +22,36 @@ import {
   type GuardInputRequest,
   type GuardOutputRequest,
   GuardProviderError,
+  type GuardrailRequest,
+  type GuardrailSource,
   type GuardVerdict,
 } from './ai-guard.types.js';
-import { DEFAULT_DECISIONS_MODEL } from './ai-guard-provider.js';
-import { promptCacheEnvironment, promptCacheKey } from './prompt-cache.js';
+import { classifierEvidence, MAX_GUARDRAIL_TEXT_LENGTH } from './ai-guard-provider.js';
 
 /** Max text length sent to a classifier in one chunk after local checks pass. */
 const MAX_PROVIDER_TEXT = 16_000;
 const MAX_PROVIDER_CHUNKS = 64;
 const DEFAULT_MODERATION_THRESHOLD = 0.5;
-const DEFAULT_DECISION_COST_USD = 0.005;
+const DEFAULT_GUARDRAIL_COST_USD = 0.005;
 const DEFAULT_MODERATION_COST_USD = 0;
 const DEFAULT_COST_CAP_USD = 5;
 const DEFAULT_MAX_CHECKS = 2000;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const POLL_MS = 50;
+const TOOL_RESULT_PATHS: ReadonlySet<AiGuardPath> = new Set([
+  'room_read',
+  'rooms_list',
+  'request_list',
+  'whoami',
+]);
 
 export interface GuardBudgetConfig {
   budgetKey: string;
   costCapUsd: number;
   maxChecks: number;
-  decisionCostUsd: number;
+  guardrailCostUsd: number;
+  /** @deprecated use guardrailCostUsd; kept as an alias for older callers. */
+  decisionCostUsd?: number;
   moderationCostUsd: number;
 }
 
@@ -57,6 +66,11 @@ function numberEnv(env: NodeJS.ProcessEnv, names: string[], fallback: number): n
 }
 
 export function guardBudgetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): GuardBudgetConfig {
+  const guardrailCostUsd = numberEnv(
+    env,
+    ['AI_GUARD_GUARDRAIL_COST_USD', 'AI_GUARD_DECISION_COST_USD'],
+    DEFAULT_GUARDRAIL_COST_USD,
+  );
   return {
     budgetKey: env.AI_GUARD_BUDGET_KEY?.trim() || 'default',
     costCapUsd: numberEnv(
@@ -65,7 +79,8 @@ export function guardBudgetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): 
       DEFAULT_COST_CAP_USD,
     ),
     maxChecks: numberEnv(env, ['AI_GUARD_MAX_CHECKS'], DEFAULT_MAX_CHECKS),
-    decisionCostUsd: numberEnv(env, ['AI_GUARD_DECISION_COST_USD'], DEFAULT_DECISION_COST_USD),
+    guardrailCostUsd,
+    decisionCostUsd: guardrailCostUsd,
     moderationCostUsd: numberEnv(
       env,
       ['AI_GUARD_MODERATION_COST_USD'],
@@ -462,8 +477,28 @@ export function chunkProviderFields(
 }
 
 /**
+ * Split fields so the actual ApplyGuardrail content (labels, field text and first-chunk data)
+ * stays at or below the provider limit. The service passes one field chunk per provider call.
+ */
+function guardrailChunkFields(
+  fields: readonly GuardTextField[],
+  data?: Record<string, unknown>,
+): GuardTextField[] {
+  const source = fields.length === 1 ? (fields[0]?.source ?? 'empty') : 'fields';
+  const overhead = Array.from(
+    classifierEvidence({
+      fields: [{ source, text: '' }],
+      ...(data !== undefined ? { data } : {}),
+    }),
+  ).length;
+  const limit = MAX_GUARDRAIL_TEXT_LENGTH - overhead;
+  if (limit < 1) return [];
+  return chunkProviderFields(fields, limit);
+}
+
+/**
  * The single mandatory guard pipeline (spec 039): deterministic TypeScript rules first, then
- * OpenAI Moderation, then the OpenAI Decisions API as judge. Any failure fails closed.
+ * OpenAI Moderation, then AWS Bedrock Guardrails (ApplyGuardrail). Any failure fails closed.
  *
  * The server's permission, membership, scope and rate checks remain the security boundary: a
  * guard "allow" never grants access, and a guard "block" never changes server authorization.
@@ -535,7 +570,7 @@ export class AiGuardService {
 
   private providerErrorVerdict(
     phase: 'input' | 'output',
-    stage: 'moderation' | 'decisions',
+    stage: 'moderation' | 'guardrail',
     error: unknown,
   ): GuardVerdict {
     const kind = error instanceof GuardProviderError ? error.kind : 'network';
@@ -564,29 +599,6 @@ export class AiGuardService {
     return { verdict: 'unavailable', phase, stage, code };
   }
 
-  private decisionCacheKey(request: {
-    roomId?: string;
-    ownerId?: string;
-    requesterId?: string;
-    permissionVersion?: string;
-    cacheKey?: string;
-  }): string | undefined {
-    if (request.cacheKey) return request.cacheKey;
-    if (!request.roomId || !request.ownerId || !request.requesterId || !request.permissionVersion) {
-      return undefined;
-    }
-    return promptCacheKey({
-      environment: promptCacheEnvironment(),
-      model: process.env.OPENAI_DECISIONS_MODEL || DEFAULT_DECISIONS_MODEL,
-      policyVersion: AI_GUARD_POLICY_VERSION,
-      purpose: 'decisions',
-      roomId: request.roomId,
-      ownerId: request.ownerId,
-      requesterId: request.requesterId,
-      permissionVersion: request.permissionVersion,
-    });
-  }
-
   private noticeLog(verdict: GuardVerdict, req: { path?: AiGuardPath }): void {
     this.logger.log(
       JSON.stringify({
@@ -613,9 +625,10 @@ export class AiGuardService {
 
   private async runReserved<T>(
     phase: 'input' | 'output',
-    stage: 'moderation' | 'decisions',
+    stage: 'moderation' | 'guardrail',
     cost: number,
     run: (signal: AbortSignal) => Promise<T>,
+    costFromResult?: (result: T) => number | undefined,
   ): Promise<{ result?: T; verdict?: GuardVerdict }> {
     const reservation = await this.budget.begin(cost);
     if (!reservation) {
@@ -643,7 +656,13 @@ export class AiGuardService {
       const result = await run(reservation.signal);
       clearInterval(timer);
       reservation.finished = true;
-      await this.budget.finish(reservation.id, cost);
+      const actualCost = costFromResult?.(result);
+      await this.budget.finish(
+        reservation.id,
+        actualCost !== undefined && Number.isFinite(actualCost) && actualCost >= 0
+          ? actualCost
+          : cost,
+      );
       if (reservation.signal.aborted || (await this.budget.isExhausted())) {
         return { verdict: limitVerdict };
       }
@@ -656,6 +675,17 @@ export class AiGuardService {
         return { verdict: limitVerdict };
       }
       return { verdict: this.providerErrorVerdict(phase, stage, error) };
+    }
+  }
+
+  private async providerPreflight(phase: 'input' | 'output'): Promise<GuardVerdict | null> {
+    const provider = this.provider;
+    if (!provider?.preflight) return null;
+    try {
+      await provider.preflight();
+      return null;
+    } catch (error) {
+      return this.providerErrorVerdict(phase, 'guardrail', error);
     }
   }
 
@@ -681,39 +711,41 @@ export class AiGuardService {
     return null;
   }
 
-  private async decide(
+  private async guardrail(
     phase: 'input' | 'output',
-    request: {
-      fields: readonly GuardTextField[];
-      data?: Record<string, unknown>;
-      cacheKey?: string;
-    },
+    request: GuardrailRequest,
   ): Promise<GuardVerdict> {
     if (!this.provider) {
-      return { verdict: 'unavailable', phase, stage: 'decisions', code: 'not_configured' };
+      return { verdict: 'unavailable', phase, stage: 'guardrail', code: 'not_configured' };
     }
     const outcome = await this.runReserved(
       phase,
-      'decisions',
-      this.budgetConfig.decisionCostUsd,
-      (signal) => this.provider!.decide(request, { signal }),
+      'guardrail',
+      this.budgetConfig.guardrailCostUsd,
+      (signal) => this.provider!.guardrail(request, { signal }),
+      (result) => result.costUsd,
     );
     if (outcome.verdict) return outcome.verdict;
     const result = outcome.result!;
-    const unsafe = result.answers.find((a) => a.choice !== 'safe');
-    if (unsafe) {
+    if (result.verdict === 'block') {
       const code =
-        unsafe.name === 'prompt_injection'
+        result.code === 'prompt_injection'
           ? 'prompt_injection'
-          : unsafe.name === 'permission_bypass'
-            ? 'policy_violation'
-            : 'rule_extraction';
-      return { verdict: 'block', phase, stage: 'decisions', code, reason: unsafe.name };
+          : result.code === 'moderation'
+            ? 'moderation'
+            : 'policy_violation';
+      return {
+        verdict: 'block',
+        phase,
+        stage: 'guardrail',
+        code,
+        ...(result.reason ? { reason: result.reason } : {}),
+      };
     }
-    return { verdict: 'allow', phase, stage: 'decisions', code: 'clean' };
+    return { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' };
   }
 
-  /** Input check: local rules -> Moderation -> Decisions. Blocks before any model call. */
+  /** Input check: local rules -> Moderation -> Bedrock Guardrails (INPUT). Blocks before any model call. */
   async checkInput(request: GuardInputRequest): Promise<GuardVerdict> {
     const room = await this.roomPrivateData(request.roomId);
     const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
@@ -729,22 +761,26 @@ export class AiGuardService {
       return blocked;
     }
     const safeFields = this.safeFields(request.providerFields ?? request.fields, hiddenValues);
-    const chunks = chunkProviderFields(safeFields);
-    if (chunks.length > MAX_PROVIDER_CHUNKS) {
+    const safeData =
+      request.data !== undefined
+        ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
+        : undefined;
+    const chunks = guardrailChunkFields(safeFields, safeData);
+    if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
       const verdict: GuardVerdict = {
         verdict: 'unavailable',
         phase: 'input',
-        stage: 'moderation',
+        stage: chunks.length === 0 ? 'guardrail' : 'moderation',
         code: 'unavailable',
       };
       this.noticeLog(verdict, request);
       return verdict;
     }
-    const safeData =
-      request.data !== undefined
-        ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
-        : undefined;
-    const cacheKey = this.decisionCacheKey(request);
+    const preflight = await this.providerPreflight('input');
+    if (preflight) {
+      this.noticeLog(preflight, request);
+      return preflight;
+    }
     for (const [index, chunk] of chunks.entries()) {
       const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
       const moderated = await this.moderate('input', evidence, 'moderation');
@@ -752,10 +788,10 @@ export class AiGuardService {
         this.noticeLog(moderated, request);
         return moderated;
       }
-      const verdict = await this.decide('input', {
+      const verdict = await this.guardrail('input', {
+        source: 'INPUT',
         fields: [chunk],
         ...(index === 0 && safeData ? { data: safeData } : {}),
-        ...(cacheKey ? { cacheKey } : {}),
       });
       if (verdict.verdict !== 'allow') {
         this.noticeLog(verdict, request);
@@ -765,14 +801,14 @@ export class AiGuardService {
     const allowed: GuardVerdict = {
       verdict: 'allow',
       phase: 'input',
-      stage: 'decisions',
+      stage: 'guardrail',
       code: 'clean',
     };
     this.noticeLog(allowed, request);
     return allowed;
   }
 
-  /** Output check: local rules + hidden values + canary, then Moderation and Decisions again. */
+  /** Output check: local rules + hidden values + canary, then Moderation and Guardrails. */
   async checkOutput(request: GuardOutputRequest): Promise<GuardVerdict> {
     const room = await this.roomPrivateData(request.roomId);
     const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
@@ -791,18 +827,24 @@ export class AiGuardService {
       [{ source: 'candidate_output', text: request.text }],
       hiddenValues,
     );
-    const chunks = chunkProviderFields(safeFields);
-    if (chunks.length > MAX_PROVIDER_CHUNKS) {
+    const chunks = guardrailChunkFields(safeFields);
+    if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
       const verdict: GuardVerdict = {
         verdict: 'unavailable',
         phase: 'output',
-        stage: 'moderation',
+        stage: chunks.length === 0 ? 'guardrail' : 'moderation',
         code: 'unavailable',
       };
       this.noticeLog(verdict, request);
       return verdict;
     }
-    const cacheKey = this.decisionCacheKey(request);
+    const preflight = await this.providerPreflight('output');
+    if (preflight) {
+      this.noticeLog(preflight, request);
+      return preflight;
+    }
+    const source: GuardrailSource =
+      request.guardrailSource ?? (TOOL_RESULT_PATHS.has(request.path) ? 'INPUT' : 'OUTPUT');
     for (const chunk of chunks) {
       const moderated = await this.moderate(
         'output',
@@ -813,9 +855,9 @@ export class AiGuardService {
         this.noticeLog(moderated, request);
         return moderated;
       }
-      const verdict = await this.decide('output', {
+      const verdict = await this.guardrail('output', {
+        source,
         fields: [chunk],
-        ...(cacheKey ? { cacheKey } : {}),
       });
       if (verdict.verdict !== 'allow') {
         this.noticeLog(verdict, request);
@@ -825,7 +867,7 @@ export class AiGuardService {
     const allowed: GuardVerdict = {
       verdict: 'allow',
       phase: 'output',
-      stage: 'decisions',
+      stage: 'guardrail',
       code: 'clean',
     };
     this.noticeLog(allowed, request);

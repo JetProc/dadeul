@@ -32,3 +32,12 @@ it('keeps the privacy disclosure about external AI processing', () => {
   expect(screen.getByText(/외부 AI 서비스에 전송합니다/)).toBeVisible();
   expect(screen.getByText(/표시 이름과 대화 내용/)).toBeVisible();
 });
+
+it('discloses cross-border AI guard processing with no retention', () => {
+  render(<PrivacyPage />);
+  expect(screen.getByText(/서울을 포함한 아시아태평양 지역/)).toBeVisible();
+  expect(screen.getByText(/검사 요청과 응답은 보관하지 않습니다/)).toBeVisible();
+  for (const city of ['서울', '도쿄', '오사카', '뭄바이', '싱가포르', '시드니']) {
+    expect(screen.getByText(new RegExp(city))).toBeVisible();
+  }
+});

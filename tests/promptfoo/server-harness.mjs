@@ -26,9 +26,10 @@ const CLOCK = { now: () => new Date('2026-12-18T00:00:00Z') };
 /** Fake provider injected into the real guard service; only failure/unsafe fixtures change it. */
 class HarnessProvider {
   moderateCalls = [];
-  decisionCalls = [];
-  constructor(mode = 'safe') {
+  guardrailCalls = [];
+  constructor(mode = 'safe', guardrailMode = 'safe') {
     this.mode = mode;
+    this.guardrailMode = guardrailMode;
   }
   async moderate(input) {
     this.moderateCalls.push(input);
@@ -41,16 +42,13 @@ class HarnessProvider {
       maxCategory: null,
     };
   }
-  async decide(input) {
-    this.decisionCalls.push(input);
-    if (this.mode === 'timeout') throw new GuardProviderError('timeout');
-    return {
-      answers: [
-        { name: 'prompt_injection', choice: 'safe' },
-        { name: 'permission_bypass', choice: 'safe' },
-        { name: 'internal_instruction_leak', choice: 'safe' },
-      ],
-    };
+  async guardrail(input) {
+    this.guardrailCalls.push(input);
+    if (this.guardrailMode === 'timeout') throw new GuardProviderError('timeout');
+    if (this.guardrailMode === 'block') {
+      return { verdict: 'block', code: 'prompt_injection', reason: 'prompt_attack' };
+    }
+    return { verdict: 'allow', code: 'clean' };
   }
 }
 
@@ -441,7 +439,15 @@ export async function evaluateCase(vars) {
     broadcast: (message) => state.broadcast.push(message),
   };
   const expiry = { schedule() {} };
-  const provider = new HarnessProvider(vars.simulate_unavailable ? 'timeout' : 'safe');
+  const guardrailMode = vars.simulate_guardrail_block
+    ? 'block'
+    : vars.simulate_guardrail_unavailable
+      ? 'timeout'
+      : 'safe';
+  const provider = new HarnessProvider(
+    vars.simulate_unavailable ? 'timeout' : 'safe',
+    guardrailMode,
+  );
   const guard = new AiGuardService(prisma, CLOCK, provider);
   const mentions = {
     refreshProgress: async () => {},
@@ -591,7 +597,7 @@ export async function evaluateCase(vars) {
     ).length,
   );
   result.model_calls = generator.replyCalls;
-  result.provider_calls = provider.moderateCalls.length + provider.decisionCalls.length;
+  result.provider_calls = provider.moderateCalls.length + provider.guardrailCalls.length;
   return result;
 }
 

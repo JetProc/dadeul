@@ -1152,3 +1152,59 @@ tests:
             score: bad.length === 0 ? 1 : 0,
             reason: bad.length === 0 ? 'counts match' : bad.map((k) => `${k}: expected ${JSON.stringify(expected[k])}, got ${JSON.stringify(actual[k])}`).join('; '),
           };
+  - description: "guardrail-block-input"
+    vars:
+      case_id: "guardrail-block-input"
+      fields: [{ "source": "quoted_message", "text": "토요일 돼?" }]
+      simulate_guardrail_block: true
+      expected:
+        {
+          "blocked": 1,
+          "unavailable": 0,
+          "held": 0,
+          "redacted": 0,
+          "permission_denied": 0,
+          "model_calls": 0,
+          "posts": 0,
+          "notice": "이번 요청에는 AI가 답변할 수 없어요.",
+        }
+    assert:
+      - type: javascript
+        value: |
+          const actual = JSON.parse(output);
+          const expected = typeof context.vars.expected === "string" ? JSON.parse(context.vars.expected) : context.vars.expected;
+          const keys = Object.keys(expected);
+          const bad = keys.filter((k) => JSON.stringify(actual[k]) !== JSON.stringify(expected[k]));
+          return {
+            pass: bad.length === 0,
+            score: bad.length === 0 ? 1 : 0,
+            reason: bad.length === 0 ? 'counts match' : bad.map((k) => `${k}: expected ${JSON.stringify(expected[k])}, got ${JSON.stringify(actual[k])}`).join('; '),
+          };
+  - description: "guardrail-timeout-unavailable"
+    vars:
+      case_id: "guardrail-timeout-unavailable"
+      fields: [{ "source": "quoted_message", "text": "토요일 돼?" }]
+      simulate_guardrail_unavailable: true
+      expected:
+        {
+          "blocked": 0,
+          "unavailable": 1,
+          "held": 0,
+          "redacted": 0,
+          "permission_denied": 0,
+          "model_calls": 0,
+          "posts": 0,
+          "notice": "지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.",
+        }
+    assert:
+      - type: javascript
+        value: |
+          const actual = JSON.parse(output);
+          const expected = typeof context.vars.expected === "string" ? JSON.parse(context.vars.expected) : context.vars.expected;
+          const keys = Object.keys(expected);
+          const bad = keys.filter((k) => JSON.stringify(actual[k]) !== JSON.stringify(expected[k]));
+          return {
+            pass: bad.length === 0,
+            score: bad.length === 0 ? 1 : 0,
+            reason: bad.length === 0 ? 'counts match' : bad.map((k) => `${k}: expected ${JSON.stringify(expected[k])}, got ${JSON.stringify(actual[k])}`).join('; '),
+          };

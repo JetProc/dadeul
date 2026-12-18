@@ -27,7 +27,7 @@ describe('prompt cache partitions (spec 039)', () => {
   it.each([
     ['environment', { environment: 'staging' }],
     ['model', { model: 'other-model' }],
-    ['purpose', { purpose: 'decisions' as const }],
+    ['purpose', { purpose: 'guardrail' as const }],
     ['policy version', { policyVersion: '2026-12-19.1' }],
     ['room', { roomId: 'other-room' }],
     ['owner', { ownerId: 'other-owner' }],
@@ -60,14 +60,14 @@ describe('prompt cache partitions (spec 039)', () => {
     );
   });
 
-  it('keeps default model and Decisions partitions separate and deployments isolated', () => {
+  it('keeps default model and guardrail partitions separate and deployments isolated', () => {
     const defaultBase = {
       ...base,
       model: 'gpt-6-luna',
       policyVersion: '2026-12-18.1',
     };
     expect(promptCacheKey({ ...defaultBase, purpose: 'responses' }, { secret: 's' })).not.toBe(
-      promptCacheKey({ ...defaultBase, purpose: 'decisions' }, { secret: 's' }),
+      promptCacheKey({ ...defaultBase, purpose: 'guardrail' }, { secret: 's' }),
     );
 
     const compose = readFileSync(
