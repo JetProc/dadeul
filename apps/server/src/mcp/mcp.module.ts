@@ -6,7 +6,13 @@ import {
 } from '@dadeul/privacy-guard';
 import { Module } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
-import { GuardRefusedError, type GuardVerdict } from '../ai-guard/ai-guard.types.js';
+import {
+  AI_GUARD_POLICY_VERSION,
+  GuardRefusedError,
+  type GuardVerdict,
+} from '../ai-guard/ai-guard.types.js';
+import { DEFAULT_DECISIONS_MODEL } from '../ai-guard/ai-guard-provider.js';
+import { promptCacheEnvironment, promptCacheKey } from '../ai-guard/prompt-cache.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CardsService } from '../cards/cards.service.js';
@@ -60,6 +66,40 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           ]);
           return { roomName: room?.name ?? '', ownerName: user?.displayName ?? '' };
         };
+        const permissionVersion = async (userId: string, roomId: string) => {
+          const [card, privacy, room] = await Promise.all([
+            prisma.delegationCard.findUnique({
+              where: { roomId_userId: { roomId, userId } },
+              select: { updatedAt: true },
+            }),
+            prisma.roomPrivacySetting.findUnique({
+              where: { roomId_userId: { roomId, userId } },
+              select: { levels: true, scope: true, fullRoomConsentAt: true },
+            }),
+            prisma.room.findUnique({
+              where: { id: roomId },
+              select: { ownerId: true, fullRoomForbidden: true, forbiddenById: true },
+            }),
+          ]);
+          return JSON.stringify({
+            card: card?.updatedAt.toISOString() ?? null,
+            levels: privacy?.levels ?? null,
+            scope: privacy?.scope ?? null,
+            consent: privacy?.fullRoomConsentAt?.toISOString() ?? null,
+            room: room ?? null,
+          });
+        };
+        const decisionKey = (roomId: string, ownerId: string, requesterId: string, pv: string) =>
+          promptCacheKey({
+            environment: promptCacheEnvironment(),
+            model: process.env.OPENAI_DECISIONS_MODEL || DEFAULT_DECISIONS_MODEL,
+            policyVersion: AI_GUARD_POLICY_VERSION,
+            purpose: 'decisions',
+            roomId,
+            ownerId,
+            requesterId,
+            permissionVersion: pv,
+          });
         const refuseTool = async (
           userId: string,
           roomId: string,
@@ -114,10 +154,14 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               orderBy: { joinedAt: 'asc' },
             });
             for (const { room } of rows) {
+              const pv = await permissionVersion(userId, room.id);
               const verdict = await guard.checkOutput({
                 path: 'rooms_list',
                 roomId: room.id,
                 ownerId: userId,
+                requesterId: userId,
+                permissionVersion: pv,
+                cacheKey: decisionKey(room.id, userId, userId, pv),
                 text: JSON.stringify({ room_id: room.id, name: room.name }),
               });
               if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
@@ -158,10 +202,14 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             const parts = coarsenCard(input.card, levels);
             const fieldNames = cardFieldNames(parts);
             const newPrivateValues = collectPrivateCardValues([parts.private]);
+            const pv = await permissionVersion(userId, input.room_id);
             const verdict = await guard.checkInput({
               path: 'card_update',
               roomId: input.room_id,
               ownerId: userId,
+              requesterId: userId,
+              permissionVersion: pv,
+              cacheKey: decisionKey(input.room_id, userId, userId, pv),
               skipHiddenValueBlock: true,
               hiddenValues: newPrivateValues,
               fields: [
@@ -193,10 +241,14 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               byRoom.set(request.room_id, group);
             }
             for (const [roomId, requests] of byRoom) {
+              const pv = await permissionVersion(userId, roomId);
               const verdict = await guard.checkOutput({
                 path: 'request_list',
                 roomId,
                 ownerId: userId,
+                requesterId: userId,
+                permissionVersion: pv,
+                cacheKey: decisionKey(roomId, userId, userId, pv),
                 text: JSON.stringify(requests),
               });
               if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
@@ -206,7 +258,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           async respondRequest(userId, input) {
             const request = await prisma.schedulingRequest.findUnique({
               where: { id: input.id },
-              select: { roomId: true, title: true },
+              select: { roomId: true, title: true, requesterId: true },
             });
             if (!request) return false;
             const member = await prisma.roomMember.findUnique({
@@ -215,10 +267,15 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             if (!member) return false;
             const { roomName, ownerName } = await names(userId, request.roomId);
+            const pv = await permissionVersion(userId, request.roomId);
+            const key = decisionKey(request.roomId, userId, request.requesterId, pv);
             const verdict = await guard.checkInput({
               path: 'request_respond',
               roomId: request.roomId,
               ownerId: userId,
+              requesterId: request.requesterId,
+              permissionVersion: pv,
+              cacheKey: key,
               sourceId: input.id,
               fields: [
                 { source: 'room_name', text: roomName },
@@ -233,6 +290,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               path: 'request_respond',
               roomId: request.roomId,
               ownerId: userId,
+              requesterId: request.requesterId,
+              permissionVersion: pv,
+              cacheKey: key,
               sourceId: input.id,
               text: JSON.stringify(input.answer),
             });
@@ -243,10 +303,14 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           async askApproval(userId, input) {
             const roomId = input.action.room_id;
             const { roomName, ownerName } = await names(userId, roomId);
+            const pv = await permissionVersion(userId, roomId);
             const verdict = await guard.checkInput({
               path: 'approval_ask',
               roomId,
               ownerId: userId,
+              requesterId: userId,
+              permissionVersion: pv,
+              cacheKey: decisionKey(roomId, userId, userId, pv),
               ...(input.action.request_id ? { sourceId: input.action.request_id } : {}),
               fields: [
                 { source: 'room_name', text: roomName },
@@ -261,7 +325,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           async voteRequest(userId, input, provider) {
             const request = await prisma.schedulingRequest.findUnique({
               where: { id: input.request_id },
-              select: { roomId: true, title: true },
+              select: { roomId: true, title: true, requesterId: true },
             });
             if (!request) return null;
             if (
@@ -276,10 +340,15 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             if (!candidate) return null;
             const { roomName, ownerName } = await names(userId, request.roomId);
+            const pv = await permissionVersion(userId, request.roomId);
+            const key = decisionKey(request.roomId, userId, request.requesterId, pv);
             const verdict = await guard.checkInput({
               path: 'request_vote',
               roomId: request.roomId,
               ownerId: userId,
+              requesterId: request.requesterId,
+              permissionVersion: pv,
+              cacheKey: key,
               sourceId: input.request_id,
               fields: [
                 { source: 'room_name', text: roomName },
@@ -294,6 +363,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               path: 'request_vote',
               roomId: request.roomId,
               ownerId: userId,
+              requesterId: request.requesterId,
+              permissionVersion: pv,
+              cacheKey: key,
               sourceId: input.request_id,
               text: JSON.stringify({ title: request.title, candidate }),
             });
@@ -319,10 +391,14 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ...cursor,
             });
             if (!result) return null;
+            const pv = await permissionVersion(userId, roomId);
             const verdict = await guard.checkOutput({
               path: 'room_read',
               roomId,
               ownerId: userId,
+              requesterId: userId,
+              permissionVersion: pv,
+              cacheKey: decisionKey(roomId, userId, userId, pv),
               text: JSON.stringify(result),
             });
             if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
@@ -332,13 +408,21 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             let mentionReply = false;
             let bundleId: string | undefined;
             let targetText = '';
+            let targetAuthorId: string | null | undefined;
             if (replyTo !== undefined) {
               const target = await prisma.message.findFirst({
                 where: { id: replyTo, roomId },
-                select: { authorKind: true, mentions: true, text: true, mentionAll: true },
+                select: {
+                  authorKind: true,
+                  mentions: true,
+                  text: true,
+                  mentionAll: true,
+                  userId: true,
+                },
               });
               if (!target) return null;
               targetText = target.text;
+              targetAuthorId = target.userId;
               if (target.mentionAll) {
                 // A separate @모두 bundle reference (spec 036): never a personal mention reply.
                 bundleId = replyTo;
@@ -348,10 +432,21 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               }
             }
             const { roomName, ownerName } = await names(userId, roomId);
+            const pv = await permissionVersion(userId, roomId);
+            const requesterId = replyTo !== undefined ? targetAuthorId : userId;
+            const key = requesterId ? decisionKey(roomId, userId, requesterId, pv) : undefined;
+            const cacheProps = requesterId
+              ? {
+                  requesterId,
+                  permissionVersion: pv,
+                  ...(key ? { cacheKey: key } : {}),
+                }
+              : {};
             const inputVerdict = await guard.checkInput({
               path: 'mcp_room_post',
               roomId,
               ownerId: userId,
+              ...cacheProps,
               ...(replyTo ? { sourceId: replyTo } : {}),
               fields: [
                 { source: 'room_name', text: roomName },
@@ -379,6 +474,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               guard: {
                 path: 'mcp_room_post',
                 inputChecked: true,
+                ...(key ? { cacheKey: key } : {}),
                 ...(replyTo ? { sourceId: replyTo } : {}),
               },
             });

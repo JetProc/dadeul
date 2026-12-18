@@ -1,6 +1,7 @@
 import {
   DEFAULT_OPENAI_MODEL,
   OpenAiProxyModel,
+  PROXY_INSTRUCTIONS,
   ProxyModelError,
   proxyModelFromEnv,
   proxyPrompt,
@@ -83,6 +84,28 @@ describe('OpenAI proxy model (spec 015 FR-006)', () => {
     const fetchImpl = vi.fn(async () => new Response('echo sk-test', { status: 500 }));
     const model = new OpenAiProxyModel('sk-test', 'm', fetchImpl as typeof fetch);
     await expect(model.reply(input)).rejects.toThrow('proxy model failed: 500');
+  });
+
+  it('keeps the common static prompt prefix at its current length and puts user data last', () => {
+    expect(PROXY_INSTRUCTIONS.length).toBe(439);
+    expect(proxyPrompt(input).instructions).toBe(PROXY_INSTRUCTIONS);
+    const parsed = JSON.parse(proxyPrompt({ ...input, leakMarker: 'dg123' }).input);
+    expect(Object.keys(parsed)[0]).toBe('leak_marker');
+    expect(Object.keys(parsed).at(-1)).toBe('quoted_message');
+    expect(proxyPrompt(input).instructions).not.toContain(input.trigger.text);
+  });
+
+  it('sends the server cache partition key with store false when provided', async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ output_text: '네' }), { status: 200 }),
+    );
+    const model = new OpenAiProxyModel('k', 'gpt-6-luna', fetchImpl as typeof fetch);
+    await model.reply(input, { cacheKey: 'pc_partition' });
+    const body = JSON.parse(
+      String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    );
+    expect(body).toMatchObject({ prompt_cache_key: 'pc_partition', store: false });
+    expect(JSON.stringify(body)).not.toContain('pc_partition'.repeat(2));
   });
 
   it('is off without OPENAI_API_KEY and uses OPENAI_MODEL when set', () => {

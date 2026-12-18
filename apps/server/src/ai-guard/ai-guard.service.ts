@@ -24,6 +24,8 @@ import {
   GuardProviderError,
   type GuardVerdict,
 } from './ai-guard.types.js';
+import { DEFAULT_DECISIONS_MODEL } from './ai-guard-provider.js';
+import { promptCacheEnvironment, promptCacheKey } from './prompt-cache.js';
 
 /** Max text length sent to a classifier in one chunk after local checks pass. */
 const MAX_PROVIDER_TEXT = 16_000;
@@ -562,6 +564,29 @@ export class AiGuardService {
     return { verdict: 'unavailable', phase, stage, code };
   }
 
+  private decisionCacheKey(request: {
+    roomId?: string;
+    ownerId?: string;
+    requesterId?: string;
+    permissionVersion?: string;
+    cacheKey?: string;
+  }): string | undefined {
+    if (request.cacheKey) return request.cacheKey;
+    if (!request.roomId || !request.ownerId || !request.requesterId || !request.permissionVersion) {
+      return undefined;
+    }
+    return promptCacheKey({
+      environment: promptCacheEnvironment(),
+      model: process.env.OPENAI_DECISIONS_MODEL || DEFAULT_DECISIONS_MODEL,
+      policyVersion: AI_GUARD_POLICY_VERSION,
+      purpose: 'decisions',
+      roomId: request.roomId,
+      ownerId: request.ownerId,
+      requesterId: request.requesterId,
+      permissionVersion: request.permissionVersion,
+    });
+  }
+
   private noticeLog(verdict: GuardVerdict, req: { path?: AiGuardPath }): void {
     this.logger.log(
       JSON.stringify({
@@ -719,6 +744,7 @@ export class AiGuardService {
       request.data !== undefined
         ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
         : undefined;
+    const cacheKey = this.decisionCacheKey(request);
     for (const [index, chunk] of chunks.entries()) {
       const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
       const moderated = await this.moderate('input', evidence, 'moderation');
@@ -729,7 +755,7 @@ export class AiGuardService {
       const verdict = await this.decide('input', {
         fields: [chunk],
         ...(index === 0 && safeData ? { data: safeData } : {}),
-        ...(request.cacheKey ? { cacheKey: request.cacheKey } : {}),
+        ...(cacheKey ? { cacheKey } : {}),
       });
       if (verdict.verdict !== 'allow') {
         this.noticeLog(verdict, request);
@@ -776,6 +802,7 @@ export class AiGuardService {
       this.noticeLog(verdict, request);
       return verdict;
     }
+    const cacheKey = this.decisionCacheKey(request);
     for (const chunk of chunks) {
       const moderated = await this.moderate(
         'output',
@@ -788,7 +815,7 @@ export class AiGuardService {
       }
       const verdict = await this.decide('output', {
         fields: [chunk],
-        ...(request.cacheKey ? { cacheKey: request.cacheKey } : {}),
+        ...(cacheKey ? { cacheKey } : {}),
       });
       if (verdict.verdict !== 'allow') {
         this.noticeLog(verdict, request);

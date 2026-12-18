@@ -46,6 +46,10 @@ class FakeProvider implements AiGuardProvider {
     this.decideCalls.push(input);
     return this.decision();
   }
+  reset(): void {
+    this.moderateCalls = [];
+    this.decideCalls = [];
+  }
 }
 
 const ENV_KEYS = [
@@ -320,6 +324,70 @@ describe('AiGuardService pipeline (spec 039)', () => {
       verdict: 'limit',
       code: 'cost_limit',
     });
+  });
+
+  it('derives Decisions cache keys only when room, owner, requester and permission version are known', async () => {
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(prisma, clock, provider);
+    await guard.checkInput({
+      path: 'proxy',
+      roomId: 'room-1',
+      ownerId: 'owner-1',
+      requesterId: 'requester-1',
+      permissionVersion: 'card-v1',
+      fields,
+    });
+    const key = provider.decideCalls[0]?.cacheKey ?? '';
+    expect(key).toMatch(/^pc_[A-Za-z0-9_-]{32}$/);
+    for (const raw of ['room-1', 'owner-1', 'requester-1', 'card-v1']) {
+      expect(key).not.toContain(raw);
+    }
+    provider.reset();
+    await guard.checkInput({
+      path: 'proxy',
+      roomId: 'room-1',
+      ownerId: 'owner-1',
+      requesterId: 'requester-1',
+      permissionVersion: 'card-v1',
+      fields,
+    });
+    expect(provider.decideCalls[0]?.cacheKey).toBe(key);
+    for (const change of [
+      { roomId: 'room-2' },
+      { ownerId: 'owner-2' },
+      { requesterId: 'requester-2' },
+      { permissionVersion: 'card-v2' },
+    ]) {
+      provider.reset();
+      await guard.checkInput({
+        path: 'proxy',
+        roomId: 'room-1',
+        ownerId: 'owner-1',
+        requesterId: 'requester-1',
+        permissionVersion: 'card-v1',
+        fields,
+        ...change,
+      });
+      expect(provider.decideCalls[0]?.cacheKey).not.toBe(key);
+    }
+    for (const missing of [
+      { roomId: undefined },
+      { ownerId: undefined },
+      { requesterId: undefined },
+      { permissionVersion: undefined },
+    ]) {
+      provider.reset();
+      await guard.checkInput({
+        path: 'proxy',
+        roomId: 'room-1',
+        ownerId: 'owner-1',
+        requesterId: 'requester-1',
+        permissionVersion: 'card-v1',
+        fields,
+        ...missing,
+      });
+      expect(provider.decideCalls[0]?.cacheKey).toBeUndefined();
+    }
   });
 
   it('generates distinct per-request canaries', () => {
