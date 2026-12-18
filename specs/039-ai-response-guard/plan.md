@@ -5,9 +5,35 @@
 1. I–V, XI. 세션·OAuth 범위·방 소속·요청자·수신 대상과 발언 자격을 확인한다. zod 엄격 스키마로 길이·깊이·자료형을 제한한다. 도구와 대상은 서버 허용 목록에서 결정하고 입력의 역할·권한·승인 필드를 거부한다. 외부 행동은 별도 주인 승인 없이는 실행하지 않는다.
 2. II, IV–V. scope 필터와 유효 카드의 coarsenCard 결과만 쓴다. 생성 입력은 고정 최상위 정책 → 공개 사실만 답하는 한국어 형식과 거절 규칙 → 요청별 무작위 유출 탐지 표식 → 별도 user JSON 순이다. JSON에는 주인·방 이름, 공개 카드, 인용 질문의 작성자와 본문만 넣는다. 직렬화로 경계를 이스케이프한다. 자료 속 역할 선언, 링크와 도구 명령은 실행하지 않는다. 대리인에게 도구를 제공하지 않는다.
 3. packages/privacy-guard의 TypeScript 결정 규칙을 가장 먼저 적용한다. 원문과 NFKC·제어 문자 제거·공백 축약한 검사본을 필드별 및 결합해 지시 무시, 역할 위조, 규칙 추출, 도구 강제 금지 패턴과 대조한다. 숨긴 값·토큰·개인정보는 로컬에서 먼저 대조해 외부 전송을 차단하거나 허용된 가림을 적용한다. 비공개 도구 인자는 로컬에서만 검증하고 외부 판정이 필요한데 안전한 투영이 불가능하면 중단한다.
-4. 로컬 검사를 통과한 최소 자료에 [OpenAI Moderation](https://developers.openai.com/api/docs/guides/moderation)을 적용한다. 유해성 범주와 점수는 검증한 정책 기준으로 판정한다. 통과한 경우에만 별도 요청으로 [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions)의 POST /v1/decisions, gpt-6-luna를 사용한다. 고정 questions에 주입·권한 우회·내부 지시 유출 여부를 각각 선택형으로 두고 input에는 위에서 허용된 자료만 넣는다. answers의 이름·개수·값을 검증하고 모두 안전일 때만 통과한다. 위험은 FR-003, 불확실·누락·시간 초과는 장애 안내로 끝낸다. 검사 비용 한도에 도달하면 FR-007을 적용한다. 규칙 차단을 모델이 해제할 수 없다. 전송 전 공급자 보관 조건과 기존 동의 범위를 확인하고 부합하지 않으면 해당 경로를 열지 않는다.
+4. 로컬 검사를 통과한 최소 자료에 [OpenAI Moderation](https://developers.openai.com/api/docs/guides/moderation)을 적용한다. 유해성 범주와 점수는 검증한 정책 기준으로 판정한다. 통과한 경우에만 별도 요청으로 [AWS Bedrock Guardrails](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails.html)의 ApplyGuardrail(`@aws-sdk/client-bedrock-runtime`)을 ap-northeast-2 서울 리전, Standard tier 가드레일의 게시된 버전에 사용한다. 가드레일 정책은 입력과 출력의 프롬프트 공격(PROMPT_ATTACK), 유해 콘텐츠 필터, 민감 정보(PII) 차단이다. source는 phase에 따라 INPUT 또는 OUTPUT으로 고정하고, 본문은 로컬 규칙과 가림을 통과한 16,000자 이하 조각만 서버 구분자와 함께 보낸다. 응답의 action, outputs, assessments, usage를 엄격한 스키마로 검증한다. action이 GUARDRAIL_INTERVENED이면 탐지된 정책에 따라 prompt attack은 `prompt_injection`, 유해 콘텐츠 필터는 `moderation`, 민감 정보(PII)는 `policy_violation`으로 차단한다. action이 NONE인데 차단 평가가 있거나, intervened인데 차단 정책을 해석할 수 없거나 필수 필드가 없거나 스키마와 다르면 `invalid_response`로 장애 처리한다. Bedrock이 반환한 수정·가림 출력은 사용하지 않고 항상 고정 거절 또는 장애 안내만 반환한다. 위험은 FR-003, 불확실·누락·시간 초과·스로틀·자격 증명 오류는 장애 안내로 끝내며 Decisions API나 다른 공급자로 대체하지 않는다. 검사 비용 한도에 도달하면 FR-007을 적용한다. 규칙 차단을 모델이 해제할 수 없다. 전송 전 공급자 보관 조건과 기존 동의 범위를 확인하고 부합하지 않으면 해당 경로를 열지 않는다.
 5. 입력 통과 후에만 생성한다. 출력 전체에 checkOutput, 표식·시스템 지시 구절·비밀 패턴·현재 숨긴 값 대조와 3–4단계를 다시 적용한다. 공격이나 유출은 폐기하고 고정 거절만 반환한다. 검사 전 원문은 보류함·감사 화면·미리보기에도 보내지 않는다. 일반 개인정보만 011·018의 가림·보류를 허용하고 가린 결과도 재검사한다. 고정 서버 안내는 사용자 치환 없이 허용 문구와 일치하는지 확인한다.
 6. VI–VIII. 판정은 서버 내부에서 요청·방·주인·답변자·입출력 해시·정책 및 권한 버전에 묶는다. 게시 트랜잭션에서 소속·세션·범위·만료·발언 순서·버전을 재검증한다. 변경되면 폐기한다. 한 번만 소비하고 감사와 함께 커밋한 뒤 전파한다. 감사 실패도 공개를 막는다.
+
+## 공급자 설정과 자격 증명
+
+- 환경 변수:
+  - `AI_GUARD_PROVIDER_APPROVED`: 기존과 같이 `true`일 때만 외부 검사 호출을 연다.
+  - `AI_GUARD_BEDROCK_REGION`: 기본 `ap-northeast-2`(서울). 스테이징 EC2가 있는 `AWS_REGION`과 독립적으로 이 리전을 명시한다.
+  - `AI_GUARD_BEDROCK_GUARDRAIL_ID`: 가드레일 ID 또는 ARN
+  - `AI_GUARD_BEDROCK_GUARDRAIL_VERSION`: 게시된 숫자 버전. 운영에서는 `DRAFT`를 허용하지 않는다.
+  - `AI_GUARD_BEDROCK_ENDPOINT`: 선택. 로컬·시험용 엔드포인트 재정의에만 쓰고 운영 기본값은 비운다.
+  - `AI_GUARD_GUARDRAIL_COST_USD`: 호출 1회 사전 예약 비용(기본 0.005 USD). 기존 `AI_GUARD_DECISION_COST_USD`는 제거하거나 하위 호환으로만 읽는다. 응답 `usage` 단위로 실제 비용을 계산해 정산한다.
+  - `OPENAI_API_KEY`, `OPENAI_MODERATION_MODEL`(OpenAI Moderation)은 유지한다. `OPENAI_DECISIONS_MODEL`은 제거한다.
+  - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`을 `deploy/.env`나 Compose 환경에 넣지 않는다. 서버는 AWS SDK 기본 자격 증명 체인(EC2 인스턴스 역할, IMDSv2)만 사용한다. 컨테이너에서 IMDSv2에 접근하도록 인스턴스 메타데이터 `HttpTokens=required`, `HttpPutResponseHopLimit=2`를 전제로 한다. 로컬 개발은 AWS 프로필/SSO를 쓰고 시험은 클라이언트를 모의한다.
+- IAM: 스테이징 EC2 인스턴스 역할에만 `bedrock:ApplyGuardrail`을 서울 리전 가드레일 ARN(`arn:aws:bedrock:ap-northeast-2:<account-id>:guardrail/<guardrail-id>`)으로 제한한 정책을 붙인다. `bedrock:*`, `CreateGuardrail`/`UpdateGuardrail`/`DeleteGuardrail`, 모델 호출 권한, 다른 리전·계정 리소스는 부여하지 않는다. 기존 SSM 배포 권한과 분리한다.
+- 시간 초과와 실패 처리: ApplyGuardrail 호출은 재시도하지 않는다(`maxAttempts: 1`). 기본 10초 시간 초과(`AI_GUARD_TIMEOUT_MS`)와 비용 한도 중단 신호를 합친 `AbortSignal`을 전달한다. 시간 초과는 `timeout`, 예산 중단은 `aborted` 후 `cost_limit`, 스로틀·5xx·자격 증명·네트워크 오류는 `unavailable`, 형식 오류는 `invalid_response`로 매핑한다. 모두 fail-closed이며 입력 실패 시 생성·도구 호출 0회, 출력 실패 시 보류·게시·알림 0회, 방에는 고정 장애 안내만 한 번 표시한다. 실패한 호출도 예약 비용을 정산하고 늦은 응답은 폐기한다. 대체 공급자·이전 판정 재사용·자동 재시도는 없다.
+
+## 가드레일 정의 코드와 배포
+
+- `infra/bedrock-guardrail.yaml` CloudFormation 템플릿으로 가드레일, 게시된 버전, 최소 권한 IAM 정책을 정의한다. 명세 PR과 구현 PR은 AWS에 적용하지 않으며 CI도 AWS 자격 증명을 쓰지 않는다. 적용은 소유자가 승인한 배포 절차에서만 한다.
+- 템플릿 내용:
+  - 리전은 `ap-northeast-2`, 이름은 `dadeul-ai-guard`, tier는 Standard(`STANDARD`)로 고정한다.
+  - 차단 입력·출력 안내는 서버가 쓰지 않는 고정 중립 문구로 둔다. 서버는 자체 `AI_GUARD_NOTICE`만 표시한다.
+  - 콘텐츠 필터: `PROMPT_ATTACK`은 입력 `HIGH`, 출력 `NONE`; 유해 콘텐츠(`HATE`, `INSULTS`, `SEXUAL`, `VIOLENCE`, `MISCONDUCT`)는 입력·출력 임계값을 정하고 텍스트 모달리티만 사용한다.
+  - 민감 정보(PII) 필터: 지원되는 개인정보 유형을 입력·출력 모두 `BLOCK`으로 둔다. 로컬 `sanitizeForProvider`가 연락처를 먼저 가리므로 기존 전화번호 가림·보류 동작은 유지된다.
+  - `AWS::Bedrock::GuardrailVersion`으로 게시 버전을 만들고 출력에서 `GuardrailId`, `GuardrailArn`, `GuardrailVersion`을 노출한다.
+  - EC2 인스턴스 역할에 연결할 관리형 정책은 위 가드레일 ARN의 `bedrock:ApplyGuardrail`만 허용한다. 역할 생성·연결은 기존 `dadeul-staging-ssm` 인스턴스 프로파일 문서에 따르고, 템플릿은 기존 역할에 정책을 붙이는 절차와 함께 안내한다.
+- `infra/README.md`에 적용 전 점검(리전, 계정 ID, 가드레일 버전, IMDS 홉 제한, 환경 변수)을 기록한다. 로컬 정적 검증만 수행하고 `aws cloudformation deploy` 등 실제 AWS 변경 명령은 실행하지 않는다.
 
 ## 경로별 경계
 
@@ -18,8 +44,8 @@
 ## 비용과 운영
 
 - [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)에 따라 Responses의 고정 접두사 순서를 유지하고 store:false를 유지한다. prompt_cache_key는 환경·모델·정책 버전과 방·주인·요청자·권한 버전의 서버 HMAC으로 구획한다. 원문 ID를 넣지 않는다. 키는 라우팅 힌트이므로 접근 제어에 쓰지 않는다. 동적 자료 앞의 난수로 개인 자료까지 동일 접두사가 되지 않게 한다. 장기 캐시와 앱 답변 캐시는 쓰지 않는다. 공통 프롬프트는 현재 길이를 유지한다. 짧은 입력은 적중 0도 허용한다.
-- 동일 합성 질문 집합의 첫 호출과 반복 호출에서 전체 입력, cached_tokens, 출력, 검사 호출 수·비용, 총비용과 p95 지연을 분리 비교한다. 캐시가 입력 길이를 줄인다고 가정하지 않는다. 입력·출력 각각의 Moderation과 Decisions, 도구 제안·대상별 추가 검사 비용을 사전 예약하고 실패·재시도도 집계한다. 한도 도달 시 후속 호출을 막고 진행 중인 해당 요청을 중단한다. 늦게 도착한 결과는 폐기하고 모델 호출 없이 고정 안내를 보낸다.
-- VII–XI. 018 주인 전용 감사에 기존 자료 참조와 단계·결과·사유 코드·버전·시각을 최대 30일 보관하고 주인 삭제·방 삭제 시 즉시 지운다. 판정·표식은 요청 종료 시 폐기한다. 읽기 연결은 세션 종료 또는 5분 중 빠른 때, 비용 카운터는 해당 제한 창 종료 시 삭제한다. 로그는 이벤트·내부 ID·상태 코드만 허용한다. 공급자 오류 문자열, 쿠키, 본문, 쿼리와 헤더를 제외한다. 외부 추적 금지, 환경 키 분리·회전, 인증값 해시, 전 구간 TLS를 유지한다.
+- 동일 합성 질문 집합의 첫 호출과 반복 호출에서 전체 입력, cached_tokens, 출력, 검사 호출 수·비용, 총비용과 p95 지연을 분리 비교한다. 캐시가 입력 길이를 줄인다고 가정하지 않는다. 입력·출력 각각의 Moderation과 Bedrock Guardrails, 도구 제안·대상별 추가 검사 비용을 사전 예약하고 실패도 집계한다. ApplyGuardrail은 재시도하지 않으며 응답 `usage` 단위로 비용을 정산한다. 한도 도달 시 후속 호출을 막고 진행 중인 해당 요청을 중단한다. 늦게 도착한 결과는 폐기하고 모델 호출 없이 고정 안내를 보낸다.
+- VII–XI. 018 주인 전용 감사에 기존 자료 참조와 단계·결과·사유 코드·버전·시각을 최대 30일 보관하고 주인 삭제·방 삭제 시 즉시 지운다. 판정·표식은 요청 종료 시 폐기한다. 읽기 연결은 세션 종료 또는 5분 중 빠른 때, 비용 카운터는 해당 제한 창 종료 시 삭제한다. 로그는 이벤트·내부 ID·단계·결과·상태 코드만 허용한다. 공급자 오류 문자열·응답 본문, 쿠키, 본문, 쿼리와 헤더를 제외한다. 외부 추적 금지, EC2 인스턴스 역할과 최소 IAM 권한 사용, 장기 AWS 액세스 키 환경 변수 금지, OpenAI 키 환경 분리·회전, 인증값 해시, 전 구간 TLS(서버→Bedrock은 ap-northeast-2 엔드포인트로 TLS)를 유지한다.
 - HTTP와 소켓은 정확한 Origin 목록과 세션 철회를 확인한다. 쿠키 변경 요청은 CSRF도 검증한다. 신뢰 홉을 배포 경로에 맞추고 IP·계정·방별 공유 제한을 원자적으로 적용한다. HSTS·nosniff 유지, CSP는 self 기본, object와 frame-ancestors는 none, connect는 지정 API·소켓만 허용한다. 인증 응답은 no-store다.
 - XII–XIV. privacy-guard 규칙과 서버 통합 테스트를 함께 변경하고 privacy 라벨과 보안 검토를 요청한다. 공급자 어댑터를 격리하고 거절·답변자 표시는 시스템 글꼴과 화면 읽기를 지원한다. 현 헌법 I·V·XI·XII로 보안 우선 원칙을 충족하므로 개정하지 않는다.
 

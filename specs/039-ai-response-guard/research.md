@@ -11,3 +11,7 @@
 | P1 웹           | main.ts는 허용 출처와 credentials를 쓰고 http-setup.ts는 프록시 홉을 설정한다. 루트 deploy/Caddyfile에는 HSTS와 nosniff가 있으나 CSP가 보이지 않는다. HTTP CORS만으로 소켓 접근은 보장되지 않는다.                                     | T05    |
 | P1 비밀과 로그  | proxy-model.ts는 환경 키와 store:false를 쓴다. proxy-runtime.ts는 본문 대신 ID와 상태를 남기지만 공급자 코드와 오류 이름은 외부 문자열이다. 새 스트림·예외·프록시 로그에서도 원문 배제가 필요하다.                                     | T05–07 |
 | P2 비용과 표시  | 현재 reply는 완성 문자열을 돌려준다. 명시적 캐시 구획, 적중 측정과 중단 가능한 본문 스트림이 없다.                                                                                                                                     | T06–07 |
+
+## 2026-12-18 공급자 변경 조사
+
+OpenAI Decisions API는 요청을 30일 보관하고 ZDR을 제공하지 않아 소유자가 AWS Bedrock Guardrails(ap-northeast-2 서울 리전, Standard tier)의 ApplyGuardrail로 교체를 결정했다. 결정론적 TypeScript 규칙과 OpenAI Moderation(무보관)은 유지하고, Bedrock Guardrails가 입력·출력에서 프롬프트 공격·유해 콘텐츠·개인정보(PII)를 판정한다. 스테이징 EC2가 `ap-southeast-2`에 있어도 Bedrock 클라이언트 리전은 `ap-northeast-2`로 명시하고, EC2 인스턴스 역할 정책은 서울 리전 가드레일 ARN의 `bedrock:ApplyGuardrail`만 허용한다. 컨테이너가 IMDSv2로 역할 자격 증명을 받도록 메타데이터 홉 제한 2를 전제로 하며 환경 변수에 장기 AWS 액세스 키를 두지 않는다. 가드레일 정의는 `infra/`의 코드로만 관리하고 이번 명세 PR과 구현 PR에서는 AWS에 적용하지 않는다. 위 조사 표의 Decisions 관련 표현은 T10–T16에서 대체한다.
