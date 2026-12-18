@@ -34,6 +34,10 @@ export type HoldRefusal =
   | 'still_held'
   /** The proxy's card has expired (D-16). */
   | 'card_expired'
+  /** Conversation order refuses the post right now (spec 012). */
+  | 'consecutive_bot'
+  | 'rate_limit'
+  | 'unmentioned_silent'
   /** Nothing left to post after the check. */
   | 'empty'
   /** Already approved, rejected or expired (US2.7, double approval). */
@@ -146,8 +150,12 @@ export class HeldMessagesService {
       authorKind: hold.authorKind as 'proxy' | 'agent',
       kind: hold.kind,
       mentions: await this.rooms.filterMembers(roomId, hold.mentions),
+      ...(hold.replyToId ? { replyToId: hold.replyToId } : {}),
       text: revised ?? hold.text,
     };
+    // Conversation order comes before the output filter (012 US5.1, FR-006).
+    const refusedFirst = await this.messages.refuseByOrder(bot);
+    if (refusedFirst) throw refused(orderRefusal(refusedFirst.reason));
     const result = await this.gate.check({ roomId, ownerId, authorKind: bot.authorKind }, bot.text);
     if (result.outcome === 'card_expired') throw refused('card_expired');
     const decision = result.decision;
@@ -158,7 +166,11 @@ export class HeldMessagesService {
       }
     }
     const now = this.clock.now();
-    const stored = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      // Judge again under the room lock, so concurrent posts and approvals are ordered together.
+      const refusedAgain = await this.messages.refuseByOrder(bot, tx);
+      if (refusedAgain)
+        return { status: 'refused' as const, reason: orderRefusal(refusedAgain.reason) };
       const { count } = await tx.heldMessage.updateMany({
         where: { ...this.pendingWhere(ownerId, roomId, holdId), expiresAt: { gt: now } },
         data: { status: 'approved', text: null, findings: Prisma.DbNull, resolvedAt: now },
@@ -166,10 +178,11 @@ export class HeldMessagesService {
       if (count === 0) throw refused('not_pending');
       const row = await this.messages.persistChecked(tx, bot, decision satisfies OutputDecision);
       if (!row) throw refused('empty');
-      return row;
+      return { status: 'stored' as const, row };
     });
+    if (outcome.status === 'refused') throw refused(outcome.reason);
     this.log(revised === null ? 'held.approved' : 'held.revised', roomId, holdId);
-    return this.messages.deliver(stored);
+    return this.messages.deliver(outcome.row);
   }
 
   private pendingWhere(ownerId: string, roomId: string, holdId: string) {
@@ -194,6 +207,21 @@ export class HeldMessagesService {
 
 function refused(reason: HoldRefusal): ConflictException {
   return new ConflictException({ statusCode: 409, error: 'Conflict', reason });
+}
+
+function orderRefusal(reason: string): HoldRefusal {
+  switch (reason) {
+    case 'rate_limit':
+      return 'rate_limit';
+    case 'unmentioned_silent':
+      return 'unmentioned_silent';
+    case 'empty':
+      return 'empty';
+    case 'card_expired':
+      return 'card_expired';
+    default:
+      return 'consecutive_bot';
+  }
 }
 
 function viewOf(row: HeldMessage, text: string): HeldMessageView {

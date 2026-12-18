@@ -65,6 +65,7 @@ export function consecutiveBotPosts(recent: readonly OrderMessage[]): number {
 /**
  * Decide whether an AI post may go to the room. The run rule applies to every AI post; the cap
  * applies only to posts that are not mention replies (012 D-28 a), counted per AI per room.
+ * The same owner's proxy and real agent share one cap bucket (012 D-27, 036 FR-004).
  */
 export function judgeConversationOrder(req: OrderRequest): OrderDecision {
   if (consecutiveBotPosts(req.recent) >= MAX_CONSECUTIVE_BOT_POSTS) {
@@ -75,7 +76,7 @@ export function judgeConversationOrder(req: OrderRequest): OrderDecision {
   const counted = req.recent
     .filter(
       (m) =>
-        m.authorKind === req.authorKind &&
+        (m.authorKind === 'proxy' || m.authorKind === 'agent') &&
         m.ownerId === req.ownerId &&
         !m.mentionReply &&
         m.createdAt.getTime() > since,
