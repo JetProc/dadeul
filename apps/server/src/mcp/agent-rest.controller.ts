@@ -13,7 +13,7 @@ import { Public } from '../auth/auth.decorators.js';
 import { sha256 } from '../auth/crypto.js';
 import { toChatMessage } from '../chat/chat-room.js';
 import { mcpResource } from '../oauth/oauth.config.js';
-import { TokensService } from '../oauth/tokens.service.js';
+import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
 import { bearerToken, hasTokenInQuery } from '../pairing/bearer.js';
 import { PairingService } from '../pairing/pairing.service.js';
@@ -122,6 +122,11 @@ export class AgentRestController {
       res.status(404).json({ error: 'not_found' });
       return;
     }
+    const token = bearerToken(req);
+    if (!token) {
+      this.denyRevoked(res);
+      return;
+    }
     const rawWait = req.query.wait;
     const parsedWait = typeof rawWait === 'string' && rawWait.trim() !== '' ? Number(rawWait) : 25;
     if (!Number.isFinite(parsedWait) || parsedWait < 0 || parsedWait > 25) {
@@ -144,12 +149,22 @@ export class AgentRestController {
     let events: Record<string, unknown>[] = [];
     let messageIds: string[] = [];
     while (true) {
+      // A long poll must not deliver anything after the owner disconnected or the link was
+      // revoked while it was waiting.
+      if (!(await this.stillAuthorized(token, principal))) {
+        this.denyRevoked(res);
+        return;
+      }
       const batch = await this.readEvents(principal.userId, principal.roomId, cursor);
       events = batch.events;
       messageIds = batch.messageIds;
       cursor = batch.cursor;
       if (events.length > 0 || waitMs === 0 || Date.now() - started >= waitMs) break;
       await new Promise((resolve) => setTimeout(resolve, Math.min(200, Math.max(10, waitMs))));
+    }
+    if (!(await this.stillAuthorized(token, principal))) {
+      this.denyRevoked(res);
+      return;
     }
     if (events.length > 0 && messageIds.length > 0) {
       try {
@@ -274,6 +289,22 @@ export class AgentRestController {
       .json(
         ROOM_CONTENT_TOOLS.includes(name) ? { data_untrusted: true, notice, ...output } : output,
       );
+  }
+
+  private async stillAuthorized(token: string, principal: AgentPrincipal): Promise<boolean> {
+    const current = await this.tokens.verifyAccess(token, mcpResource(), { channel: 'rest' });
+    return (
+      current !== null &&
+      current.grantId === principal.grantId &&
+      current.userId === principal.userId
+    );
+  }
+
+  private denyRevoked(res: Response): void {
+    res
+      .status(401)
+      .setHeader('WWW-Authenticate', 'Bearer error="invalid_token"')
+      .json({ error: 'invalid_token', message: connectFailureMessage('connection_stale') });
   }
 
   private async principalOf(req: Request, res: Response) {

@@ -72,7 +72,7 @@ export interface LinkCurrentView {
   request_id: string;
   room_id: string;
   room_name: string;
-  status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved';
+  status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved' | 'locked' | 'revoked';
   expires_at: string;
   user_code: string;
   tier?: string;
@@ -90,6 +90,7 @@ export interface LinkCurrentView {
   } | null;
   warning?: string;
   alert?: string;
+  alert_kind?: 'link_locked' | 'anomaly_disconnected';
 }
 
 export interface LinkIssued {
@@ -124,7 +125,36 @@ export class ConnectionLinkService {
     @Inject(AnomalyService) private readonly anomaly: AnomalyService,
   ) {}
 
-  async issue(userId: string, roomId: string): Promise<LinkIssued> {
+  async issue(userId: string, roomId: string, signals?: SourceSignals): Promise<LinkIssued> {
+    if (signals && (signals.country || signals.region || signals.asn)) {
+      const active = await this.prisma.connectionLink.findFirst({
+        where: {
+          userId,
+          status: {
+            in: ['issued', 'full_pending', 'full_approved', 'read_only_approved', 'full_claimed'],
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      if (active) {
+        const verdict = this.anomaly.observe({
+          linkId: active.id,
+          role: 'owner',
+          signals,
+          credential: true,
+        });
+        if (verdict.blocked) {
+          await this.anomaly.enforce({
+            linkId: active.id,
+            ownerId: userId,
+            reason: verdict.reason ?? 'anomaly',
+            signals,
+          });
+          throw new LinkFailure('anomaly', 403);
+        }
+      }
+    }
     const member = await this.prisma.roomMember.findUnique({
       where: { roomId_userId: { roomId, userId } },
       select: { roomId: true },
@@ -179,6 +209,7 @@ export class ConnectionLinkService {
       );
       return created;
     });
+    if (signals) this.anomaly.establish({ linkId: row.id, role: 'owner', signals });
     const link = joinLink(secret);
     return {
       request_id: row.id,
@@ -200,7 +231,31 @@ export class ConnectionLinkService {
       take: 1,
     });
     const row = rows[0];
-    if (!row) return null;
+    if (!row) {
+      // Lock/anomaly alert survives after the link is no longer active, bound to that link row
+      // only so a new link never inherits an old alert.
+      const latest = await this.prisma.connectionLink.findFirst({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!latest || (latest.status !== 'locked' && latest.status !== 'revoked')) return null;
+      const alertEvent = await this.prisma.agentConnectionEvent.findFirst({
+        where: {
+          ownerId: userId,
+          requestId: latest.id,
+          kind: { in: ['link_locked', 'anomaly_disconnected'] },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!alertEvent) return null;
+      const base = await this.view(latest);
+      return {
+        ...base,
+        alert:
+          alertEvent.kind === 'link_locked' ? JOIN_MESSAGES.link_locked : JOIN_MESSAGES.anomaly,
+        alert_kind: alertEvent.kind === 'link_locked' ? 'link_locked' : 'anomaly_disconnected',
+      };
+    }
     const now = this.clock.now();
     if (row.status === 'read_only_approved') {
       if (!row.readOnlyExpiresAt || row.readOnlyExpiresAt <= now) return null;
@@ -431,6 +486,21 @@ export class ConnectionLinkService {
     }
     if (row.status !== 'full_pending' && row.status !== 'full_approved')
       throw new LinkFailure('link_invalid');
+    const verdict = this.anomaly.observe({
+      linkId: row.id,
+      role: 'owner',
+      signals,
+      credential: true,
+    });
+    if (verdict.blocked) {
+      await this.anomaly.enforce({
+        linkId: row.id,
+        ownerId: userId,
+        reason: verdict.reason ?? 'anomaly',
+        signals,
+      });
+      throw new LinkFailure('anomaly', 403);
+    }
     const expected = row.requestCodeNonce
       ? deriveJoinCode('a', row.id, row.requestCodeNonce)
       : null;
@@ -439,7 +509,6 @@ export class ConnectionLinkService {
       await this.recordCodeMismatch(row, userId);
       throw new LinkFailure('code_mismatch');
     }
-    this.anomaly.observe({ linkId: row.id, role: 'owner', signals });
     if (row.status === 'full_approved') {
       const view = await this.view(row);
       const { user_code: _code, ...safe } = view;
@@ -968,20 +1037,6 @@ export class ConnectionLinkService {
       : row.requestCodeNonce
         ? deriveJoinCode('a', row.id, row.requestCodeNonce)
         : deriveJoinCode('b', row.id, row.linkCodeNonce);
-    const alertEvent = await this.prisma.agentConnectionEvent.findFirst({
-      where: {
-        ownerId: row.userId,
-        kind: { in: ['anomaly_disconnected', 'link_locked'] },
-        createdAt: { gt: new Date(this.clock.now().getTime() - 24 * 60 * 60 * 1000) },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    const alert =
-      alertEvent?.kind === 'anomaly_disconnected'
-        ? JOIN_MESSAGES.anomaly
-        : alertEvent?.kind === 'link_locked'
-          ? JOIN_MESSAGES.link_locked
-          : undefined;
     return {
       request_id: row.id,
       room_id: row.roomId,
@@ -1011,7 +1066,6 @@ export class ConnectionLinkService {
         : {}),
       existing_connection: existingConnection,
       ...(existingConnection ? { warning: JOIN_MESSAGES.existing_warning } : {}),
-      ...(alert ? { alert } : {}),
     };
   }
 }

@@ -166,7 +166,11 @@ export class LinkController {
 
   @Public()
   @Get('llms.txt')
-  llms(@Res() res: Response): void {
+  llms(@Req() req: Request, @Res() res: Response): void {
+    if (Object.keys(req.query).length > 0) {
+      res.status(400).json({ error: 'invalid_request' });
+      return;
+    }
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -356,9 +360,11 @@ export class LinkController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     try {
-      return await this.links.issue(auth.userId, body.room_id);
+      return await this.links.issue(auth.userId, body.room_id, extractSignals(req));
     } catch (error) {
       if (error instanceof LinkNotFound) throw new NotFoundException();
+      const mapped = failureResponse(error);
+      if (mapped) throw new HttpException(mapped.body, mapped.status);
       throw error;
     }
   }

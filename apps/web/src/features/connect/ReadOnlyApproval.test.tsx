@@ -31,6 +31,7 @@ describe('ReadOnlyApproval (spec 035 US4.2)', () => {
         onCancel={cancel}
       />,
     );
+    expect(screen.getByText('대상 방: 가족 모임')).toBeVisible();
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
     expect(screen.getByText(JOIN_MESSAGES.approve_prompt_b)).toBeVisible();
     expect(screen.getByText(JOIN_MESSAGES.number_guide)).toBeVisible();
@@ -58,4 +59,21 @@ describe('ReadOnlyApproval (spec 035 US4.2)', () => {
     );
     expect(screen.getByRole('button', { name: JOIN_MESSAGES.read_only_approve })).toBeDisabled();
   });
+});
+
+it('shows the server room name and hides cancel when asked (used in the real approval flow)', () => {
+  render(
+    <ReadOnlyApproval
+      link={link}
+      includePlan
+      includeMessages
+      showCancel={false}
+      onTogglePlan={() => {}}
+      onToggleMessages={() => {}}
+      onApprove={() => {}}
+      onCancel={() => {}}
+    />,
+  );
+  expect(screen.getByText('대상 방: 가족 모임')).toBeVisible();
+  expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link })).not.toBeInTheDocument();
 });

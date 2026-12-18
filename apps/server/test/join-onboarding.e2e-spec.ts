@@ -285,6 +285,16 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(events.body.some((e: { kind: string }) => e.kind === 'link_locked')).toBe(true);
     expect(JSON.stringify(events.body)).not.toContain(token);
     expect(JSON.stringify(events.body)).not.toContain(first.body.claim_key);
+    const alert = await s.get('/pair/links/current').expect(200);
+    expect(alert.body).toMatchObject({
+      request_id: first.body.request_id,
+      alert: JOIN_MESSAGES.link_locked,
+      alert_kind: 'link_locked',
+    });
+    const fresh = await issue(s);
+    const freshCurrent = await s.get('/pair/links/current').expect(200);
+    expect(freshCurrent.body.request_id).toBe(fresh.issued.request_id);
+    expect(freshCurrent.body.alert).toBeUndefined();
     // GET after lock is invalid too.
     await http().get(`/join?token=${token}`).expect(404);
   });

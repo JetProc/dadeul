@@ -194,6 +194,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     });
     renderAt('/settings/agents');
     expect(await screen.findByText(JOIN_MESSAGES.approve_prompt_b)).toBeVisible();
+    expect(screen.getAllByText('대상 방: 가족 모임').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
     expect(screen.getByLabelText(JOIN_MESSAGES.include_plan)).toBeChecked();
     expect(screen.getByLabelText(JOIN_MESSAGES.include_messages)).toBeChecked();
@@ -236,4 +237,20 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     for (const name of JOIN_SERVICE_NAMES)
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
+});
+
+it('US3.3/US3.9 shows the lock/anomaly owner alert even after the link is no longer active', async () => {
+  setup({
+    'GET /pair/links/current': () => ({
+      status: 200,
+      body: {
+        ...issuedCurrent,
+        status: 'locked',
+        alert: JOIN_MESSAGES.link_locked,
+        alert_kind: 'link_locked',
+      },
+    }),
+  });
+  renderAt('/settings/agents');
+  expect(await screen.findByText(JOIN_MESSAGES.link_locked)).toBeVisible();
 });

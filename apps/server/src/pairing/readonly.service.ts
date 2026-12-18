@@ -194,7 +194,21 @@ export class ReadonlyService {
       await this.recordCodeMismatch(row, userId);
       throw new ReadOnlyFailure('code_mismatch', 400);
     }
-    this.anomaly.observe({ linkId: row.id, role: 'owner', signals });
+    const verdict = this.anomaly.observe({
+      linkId: row.id,
+      role: 'owner',
+      signals,
+      credential: true,
+    });
+    if (verdict.blocked) {
+      await this.anomaly.enforce({
+        linkId: row.id,
+        ownerId: userId,
+        reason: verdict.reason ?? 'anomaly',
+        signals,
+      });
+      throw new ReadOnlyFailure('anomaly', 403, 'connection_revoked');
+    }
 
     const member = await this.prisma.roomMember.findUnique({
       where: { roomId_userId: { roomId: row.roomId, userId } },

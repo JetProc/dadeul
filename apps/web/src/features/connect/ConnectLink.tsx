@@ -1,11 +1,6 @@
-import {
-  JOIN_CAPABILITIES_FULL,
-  JOIN_CAPABILITIES_READ_ONLY,
-  JOIN_MESSAGES,
-  JOIN_SERVICE_NAMES,
-} from '@dadeul/room-protocol';
+import { JOIN_CAPABILITIES_FULL, JOIN_MESSAGES, JOIN_SERVICE_NAMES } from '@dadeul/room-protocol';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   cancelLink,
   currentLinkKey,
@@ -21,11 +16,17 @@ import {
 } from '../../api/agents';
 import { ApiError } from '../../api/http';
 import { Notice } from '../../components/Notice';
+import { ReadOnlyApproval } from './ReadOnlyApproval';
 
 const button =
   'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 const primary = `${button} bg-brand-ink text-on-brand`;
 const secondary = `${button} border border-line bg-surface text-brand-ink`;
+
+function approvedRoomName(current: unknown, fallback: string): string {
+  const name = (current as { room_name?: unknown } | null)?.room_name;
+  return typeof name === 'string' && name ? name : fallback;
+}
 
 function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -229,11 +230,11 @@ export function ConnectLink() {
     }
   }
 
-  function togglePlan(event: ChangeEvent<HTMLInputElement>) {
-    setIncludePlan(event.target.checked);
+  function togglePlan(checked: boolean) {
+    setIncludePlan(checked);
   }
-  function toggleMessages(event: ChangeEvent<HTMLInputElement>) {
-    setIncludeMessages(event.target.checked);
+  function toggleMessages(checked: boolean) {
+    setIncludeMessages(checked);
   }
 
   async function copyAddress() {
@@ -254,14 +255,29 @@ export function ConnectLink() {
     : 0;
   const selectedRoom = roomId ?? rooms.data?.[0]?.id ?? null;
   const showCopyCancel = !pendingActive && Boolean(issued || (issuedActive && sentence));
+  const fallbackRoomName = rooms.data?.find((room) => room.id === issued?.room_id)?.name ?? '';
+  const approvalLink = issuedActive
+    ? issuedActive
+    : issued
+      ? {
+          ...issued,
+          room_name: approvedRoomName(current, fallbackRoomName),
+          status: 'issued' as const,
+          user_code:
+            (issued as unknown as { user_code?: string }).user_code ??
+            (current as unknown as { user_code?: string } | null)?.user_code ??
+            '',
+          existing_connection: null,
+        }
+      : null;
 
   return (
     <section aria-labelledby="bring-ai" className="flex flex-col gap-4">
-      <ul aria-label="연결할 수 있는 AI 비서" className="flex flex-wrap items-center gap-2">
+      <ul aria-label="연결할 수 있는 AI 비서" className="flex flex-nowrap items-center gap-1">
         {JOIN_SERVICE_NAMES.map((name) => (
           <li
             key={name}
-            className="inline-flex min-h-9 min-w-16 items-center justify-center rounded-full border border-line bg-surface px-3 text-sm font-semibold text-brand-ink"
+            className="inline-flex min-h-9 min-w-0 flex-1 items-center justify-center rounded-full border border-line bg-surface px-1 text-xs font-semibold text-brand-ink sm:text-sm"
           >
             {name}
           </li>
@@ -275,6 +291,11 @@ export function ConnectLink() {
       {problem ? (
         <p role="alert" className="text-sm text-brand-ink">
           {problem}
+        </p>
+      ) : null}
+      {current && (current as { alert?: string }).alert ? (
+        <p role="alert" className="text-sm text-brand-ink">
+          {(current as { alert?: string }).alert}
         </p>
       ) : null}
 
@@ -311,6 +332,9 @@ export function ConnectLink() {
 
       {(issued || (issuedActive && sentence)) && sentence ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+          {currentActive?.room_name ? (
+            <p className="text-sm text-sub">대상 방: {currentActive.room_name}</p>
+          ) : null}
           <p className="text-sm text-sub">{JOIN_MESSAGES.pre_copy_warning}</p>
           <p className="min-h-11 rounded-lg bg-bg p-3 text-sm select-all [overflow-wrap:anywhere]">
             {sentence}
@@ -356,7 +380,7 @@ export function ConnectLink() {
         </div>
       ) : null}
 
-      {issuedActive && !issued ? (
+      {issuedActive && !issued && !sentence ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
           <p className="text-sm text-sub">{JOIN_MESSAGES.pre_copy_warning}</p>
           <p role="status">
@@ -385,6 +409,7 @@ export function ConnectLink() {
 
       {pendingActive ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+          <p className="text-sm text-sub">대상 방: {pendingActive.room_name}</p>
           <p className="text-sm font-semibold">{pendingActive.confirmation}</p>
           <p className="text-sm text-sub">{JOIN_MESSAGES.number_guide}</p>
           <fieldset
@@ -438,102 +463,63 @@ export function ConnectLink() {
         </div>
       ) : null}
 
-      {issuedActive || readOnlyResult || readOnlyActive ? (
+      {readOnlyResult ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-          {readOnlyResult ? (
-            <>
-              <p role="status">{JOIN_MESSAGES.read_only_complete}</p>
-              <p className="text-sm text-sub">{JOIN_MESSAGES.summary_link_warning}</p>
-              <p className="min-h-11 rounded-lg bg-bg p-3 text-sm select-all [overflow-wrap:anywhere]">
-                {readOnlyResult.summary_link}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} onClick={() => void copySummaryLink()}>
-                  {JOIN_MESSAGES.copy_summary_link}
-                </button>
-                <button
-                  type="button"
-                  className={secondary}
-                  disabled={busy}
-                  onClick={() => void stopReadOnly()}
-                >
-                  {JOIN_MESSAGES.read_only_stop}
-                </button>
-              </div>
-              {summaryCopied ? <p role="status">요약 링크를 복사했어요.</p> : null}
-            </>
-          ) : (
-            <>
-              <p className="text-sm text-sub">{JOIN_MESSAGES.number_guide}</p>
-              <fieldset
-                aria-label="4자리 숫자"
-                className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums"
-              >
-                {issuedActive?.user_code ??
-                  readOnlyActive?.user_code ??
-                  (issued as unknown as { user_code?: string } | null)?.user_code ??
-                  currentActive?.user_code}
-              </fieldset>
-              <fieldset className="flex flex-col gap-2">
-                <legend className="text-sm font-semibold">{JOIN_MESSAGES.read_only_approve}</legend>
-                <label className="flex min-h-11 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={includePlan}
-                    onChange={togglePlan}
-                    disabled={!issuedActive}
-                  />
-                  {JOIN_MESSAGES.include_plan}
-                </label>
-                <label className="flex min-h-11 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={includeMessages}
-                    onChange={toggleMessages}
-                    disabled={!issuedActive}
-                  />
-                  {JOIN_MESSAGES.include_messages}
-                </label>
-              </fieldset>
-              <p className="text-sm">{JOIN_CAPABILITIES_READ_ONLY}</p>
-              <p className="text-sm font-semibold">{JOIN_MESSAGES.approve_prompt_b}</p>
-              {issued || issuedActive ? (
-                <div className="flex flex-wrap gap-2">
-                  {!showCopyCancel ? (
-                    <button
-                      type="button"
-                      className={secondary}
-                      disabled={busy}
-                      onClick={() => void cancelActive()}
-                    >
-                      {JOIN_MESSAGES.cancel_link}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={primary}
-                    disabled={busy || (!includePlan && !includeMessages)}
-                    onClick={() => void approveReadOnly()}
-                  >
-                    {JOIN_MESSAGES.read_only_approve}
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <p role="status">읽기만 허용 중이에요.</p>
-                  <button
-                    type="button"
-                    className={secondary}
-                    disabled={busy}
-                    onClick={() => void stopReadOnly()}
-                  >
-                    {JOIN_MESSAGES.read_only_stop}
-                  </button>
-                </>
-              )}
-            </>
-          )}
+          {readOnlyResult.room_name ? (
+            <p className="text-sm text-sub">대상 방: {readOnlyResult.room_name}</p>
+          ) : null}
+          <p role="status">{JOIN_MESSAGES.read_only_complete}</p>
+          <p className="text-sm text-sub">{JOIN_MESSAGES.summary_link_warning}</p>
+          <p className="min-h-11 rounded-lg bg-bg p-3 text-sm select-all [overflow-wrap:anywhere]">
+            {readOnlyResult.summary_link}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} onClick={() => void copySummaryLink()}>
+              {JOIN_MESSAGES.copy_summary_link}
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              disabled={busy}
+              onClick={() => void stopReadOnly()}
+            >
+              {JOIN_MESSAGES.read_only_stop}
+            </button>
+          </div>
+          {summaryCopied ? <p role="status">요약 링크를 복사했어요.</p> : null}
         </div>
+      ) : readOnlyActive ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+          <p className="text-sm text-sub">대상 방: {readOnlyActive.room_name}</p>
+          <p className="text-sm text-sub">{JOIN_MESSAGES.number_guide}</p>
+          <fieldset
+            aria-label="4자리 숫자"
+            className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums"
+          >
+            {readOnlyActive.user_code}
+          </fieldset>
+          <p role="status">읽기만 허용 중이에요.</p>
+          <button
+            type="button"
+            className={secondary}
+            disabled={busy}
+            onClick={() => void stopReadOnly()}
+          >
+            {JOIN_MESSAGES.read_only_stop}
+          </button>
+        </div>
+      ) : approvalLink ? (
+        <ReadOnlyApproval
+          link={approvalLink}
+          includePlan={includePlan}
+          includeMessages={includeMessages}
+          busy={busy}
+          showCancel={!showCopyCancel}
+          onTogglePlan={togglePlan}
+          onToggleMessages={toggleMessages}
+          onApprove={() => void approveReadOnly()}
+          onCancel={() => void cancelActive()}
+        />
       ) : null}
 
       <details className="text-sm">

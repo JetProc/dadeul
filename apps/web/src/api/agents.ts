@@ -136,7 +136,7 @@ export interface CurrentLink {
   request_id: string;
   room_id: string;
   room_name: string;
-  status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved';
+  status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved' | 'locked' | 'revoked';
   expires_at: string;
   user_code: string;
   tier?: string;
@@ -154,6 +154,7 @@ export interface CurrentLink {
   } | null;
   warning?: string;
   alert?: string;
+  alert_kind?: 'link_locked' | 'anomaly_disconnected';
   // Present on some server/test responses so a reload can still show the sentence.
   link?: string;
   sentence?: string;

@@ -270,6 +270,207 @@ describe.skipIf(!hasDatabase)(
       ).toBe(200);
     });
 
+    it('FR-013 GET /llms.txt rejects any query string fixed 400', async () => {
+      await http().get('/llms.txt?token=guess').expect(400);
+      await http().get('/llms.txt?pass=guess').expect(400);
+      await http().get('/llms.txt?foo=bar').expect(400);
+      await http().get('/llms.txt').expect(200);
+    });
+
+    it('FR-040 owner issuance/approval/read-only paths apply role anomaly and revoke before approving', async () => {
+      const s = await owner();
+      // First issuance from the owner's phone establishes the owner baseline.
+      const first = await withNet(s.post('/pair/links', { room_id: s.room.id }), {
+        ip: '198.51.100.7',
+        asn: 'AS64501',
+        country: 'KR',
+        region: 'KR-SEOUL',
+      }).expect(201);
+      // A second issuance from another country is blocked and revokes the old link.
+      const blockedIssue = await withNet(s.post('/pair/links', { room_id: s.room.id }), {
+        ip: '198.51.100.200',
+        asn: 'AS64503',
+        country: 'JP',
+        region: 'JP-TOKYO',
+      }).expect(403);
+      expect(blockedIssue.body.message).toBe(JOIN_MESSAGES.anomaly);
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: first.body.request_id } }))
+          .status,
+      ).toBe('revoked');
+      const alert = await s.get('/pair/links/current').expect(200);
+      expect(alert.body).toMatchObject({
+        request_id: first.body.request_id,
+        alert: JOIN_MESSAGES.anomaly,
+        alert_kind: 'anomaly_disconnected',
+      });
+      await http().get(`/join/summary?pass=not-valid-pass-value`).expect(403);
+
+      // Approval from another country is blocked before the approval transaction.
+      const s2 = await owner('지훈');
+      const issued = await withNet(s2.post('/pair/links', { room_id: s2.room.id }), {
+        ip: '198.51.100.7',
+        asn: 'AS64501',
+        country: 'KR',
+        region: 'KR-SEOUL',
+      }).expect(201);
+      const token = tokenOf(issued.body.link);
+      const ex = await withNet(http().post('/join/exchange').send({ token, provider: 'dots' }), {
+        ip: '203.0.113.10',
+        asn: 'AS64500',
+        country: 'US',
+        region: 'US-WEST',
+      }).expect(200);
+      const blockedDecision = await withNet(
+        s2.post(`/pair/links/${ex.body.request_id}/decision`, {
+          approve: true,
+          user_code: ex.body.user_code,
+        }),
+        { ip: '198.51.100.200', asn: 'AS64503', country: 'JP', region: 'JP-TOKYO' },
+      ).expect(403);
+      expect(blockedDecision.body.message).toBe(JOIN_MESSAGES.anomaly);
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: ex.body.request_id } }))
+          .status,
+      ).toBe('revoked');
+      expect(await prisma().agentGrant.count({ where: { userId: s2.userId } })).toBe(0);
+
+      // Read-only approval from another country is blocked too.
+      const s3 = await owner('수아');
+      const issued3 = await withNet(s3.post('/pair/links', { room_id: s3.room.id }), {
+        ip: '198.51.100.7',
+        asn: 'AS64501',
+        country: 'KR',
+        region: 'KR-SEOUL',
+      }).expect(201);
+      const cur3 = await s3.get('/pair/links/current').expect(200);
+      const blockedRo = await withNet(
+        s3.post(`/pair/links/${issued3.body.request_id}/read-only`, {
+          approve: true,
+          user_code: cur3.body.user_code,
+          include: ['plan'],
+        }),
+        { ip: '198.51.100.200', asn: 'AS64503', country: 'JP', region: 'JP-TOKYO' },
+      ).expect(403);
+      expect(blockedRo.body.message).toBe(JOIN_MESSAGES.anomaly);
+      const row3 = await prisma().connectionLink.findUniqueOrThrow({
+        where: { id: issued3.body.request_id },
+      });
+      expect(row3.status).toBe('revoked');
+      expect(row3.viewPassHash).toBeNull();
+    });
+
+    it('FR-040 link refresh applies assistant anomaly, revokes the grant and alerts the owner', async () => {
+      const s = await owner();
+      const issued = await s.post('/pair/links', { room_id: s.room.id }).expect(201);
+      const token = tokenOf(issued.body.link);
+      const ex = await withNet(http().post('/join/exchange').send({ token }), {
+        ip: '203.0.113.10',
+        asn: 'AS64500',
+        country: 'US',
+        region: 'US-WEST',
+      }).expect(200);
+      await s
+        .post(`/pair/links/${ex.body.request_id}/decision`, {
+          approve: true,
+          user_code: ex.body.user_code,
+        })
+        .expect(200);
+      const claimed = await withNet(
+        http().post('/join/claim').send({ claim_key: ex.body.claim_key }),
+        {
+          ip: '203.0.113.10',
+          asn: 'AS64500',
+          country: 'US',
+          region: 'US-WEST',
+        },
+      ).expect(200);
+      const blocked = await withNet(
+        http().post('/pair/refresh').send({ refresh_token: claimed.body.refresh_token }),
+        { ip: '198.51.100.200', asn: 'AS64503', country: 'JP', region: 'JP-TOKYO' },
+      ).expect(403);
+      expect(blocked.body).toEqual({
+        error: 'connection_revoked',
+        message: JOIN_MESSAGES.anomaly,
+      });
+      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      await http()
+        .get('/agent/whoami')
+        .set('Authorization', `Bearer ${claimed.body.access_token}`)
+        .expect(401);
+      const audit = await s.get('/audit/connection-entries').expect(200);
+      expect(audit.body.some((e: { kind: string }) => e.kind === 'anomaly_disconnected')).toBe(
+        true,
+      );
+      const alert = await s.get('/pair/links/current').expect(200);
+      expect(alert.body).toMatchObject({
+        request_id: issued.body.request_id,
+        alert: JOIN_MESSAGES.anomaly,
+      });
+      // A new link does not inherit the previous link's alert.
+      const fresh = await s.post('/pair/links', { room_id: s.room.id }).expect(201);
+      const current = await s.get('/pair/links/current').expect(200);
+      expect(current.body.request_id).toBe(fresh.body.request_id);
+      expect(current.body.status).toBe('issued');
+      expect(current.body.alert).toBeUndefined();
+    });
+
+    it('US2.8 revocation during a pending events long poll returns no data and records no read audit', async () => {
+      const s = await owner();
+      await s
+        .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
+        .expect(200);
+      const issued = await s.post('/pair/links', { room_id: s.room.id }).expect(201);
+      const token = tokenOf(issued.body.link);
+      const ex = await http().post('/join/exchange').send({ token }).expect(200);
+      await s
+        .post(`/pair/links/${ex.body.request_id}/decision`, {
+          approve: true,
+          user_code: ex.body.user_code,
+        })
+        .expect(200);
+      const claimed = await http()
+        .post('/join/claim')
+        .send({ claim_key: ex.body.claim_key })
+        .expect(200);
+      const grant = await prisma().agentGrant.findUniqueOrThrow({ where: { userId: s.userId } });
+      const readsBefore = await prisma().agentAuditEntry.count({
+        where: { ownerId: s.userId, roomId: s.room.id, kind: 'read' },
+      });
+      let settled = false;
+      const pending = http()
+        .get('/agent/events?wait=2')
+        .set('Authorization', `Bearer ${claimed.body.access_token}`)
+        .then((res) => {
+          settled = true;
+          return res;
+        });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(settled).toBe(false);
+      await s.delete(`/agent-connections/${grant.id}`).expect(204);
+      await prisma().message.create({
+        data: {
+          roomId: s.room.id,
+          userId: s.userId,
+          authorKind: 'human',
+          kind: 'chat',
+          text: '대기 중 철회 뒤 새 메시지',
+        },
+      });
+      const res = await pending;
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({
+        error: 'invalid_token',
+        message: expect.any(String),
+      });
+      expect(JSON.stringify(res.body)).not.toContain('대기 중 철회');
+      expect(
+        await prisma().agentAuditEntry.count({
+          where: { ownerId: s.userId, roomId: s.room.id, kind: 'read' },
+        }),
+      ).toBe(readsBefore);
+    });
+
     it('US3.11 logs, audit and database never contain link secrets, keys, pass, reply ref or draft', async () => {
       const lines: string[] = [];
       const capture = (...args: unknown[]) => {
