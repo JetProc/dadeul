@@ -1,195 +1,128 @@
 # 작업 — 내 AI 기억장
 
-**Input**: `/specs/040-memory-book/`의 [spec.md](./spec.md), 헌법 점검을 통과한 [plan.md](./plan.md), [data-model.md](./data-model.md), [contracts/memory-api.md](./contracts/memory-api.md)
+**Input**: `/specs/040-memory-book/`의 [spec.md](./spec.md), [plan.md](./plan.md), [data-model.md](./data-model.md), [contracts/memory-api.md](./contracts/memory-api.md)
 
 ## Phase 1 — 준비
 
-- [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — `MEMORY_VISIBILITIES`·`DEFAULT_MEMORY_VISIBILITY`·`parseMemoryVisibility`·`isMemoryVisibleToRoom`·`visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues`의 허용·차단·손상 값 나만 닫힘·다른 방 제외·만료 제외를 검증한다. 기대 결과: 나만 항목은 모든 방 미리보기·AI 입력에서 0건, 공유 방 항목만 포함, 숨긴 개수는 내용 없이 정확하다.
-- [ ] T002 [P] `apps/server/src/memory/knowledge-level.spec.ts` — US9.1·US9.2 경계값 0·1·2·3·4·5·6·7·8·9·20과 이름, 후보·거절·만료·철회·삭제 제외, 나만 항목 포함, 카드 투영 중복 한 번 계산을 검증한다. 기대 결과: 0→0칸 아직 몰라요, 1–2→1칸 조금 알아요, 3–4→2칸, 5–6→3칸, 7–8→4칸, 9 이상→5칸 아주 잘 알아요.
-- [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_audit_entry`와 enum·인덱스·연결·cascade를 [data-model.md](./data-model.md)대로 추가한다. 기대 결과: `pnpm --filter @dadeul/server db:check` 통과, 기존 `DelegationCard`·`RoomPrivacySetting` 변경 없음.
-- [ ] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 형식 `{ stitches, label, confirmed_items, active_rules }`를 구현한다. T002를 통과시킨다.
-- [ ] T005 [P] `packages/privacy-guard/src/memory.ts`와 `index.ts` — T001의 함수를 구현해 내보낸다. 기대 결과: 패키지 테스트 통과, 기존 공개 함수 동작 불변.
+- [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues`·`checkMemoryInput` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
+- [ ] T002 [P] `apps/server/src/memory/knowledge-level.spec.ts` — US9.1·US9.2 경계값 0·1·2·3·4·5·6·7·8·9·20, 제외 항목, 나만 항목 포함, `owner_id+source_card_room_id+source_field` 안정된 키 중복 한 번 계산을 검증한다. 기대: 0→0칸, 1–2→1칸, 3–4→2칸, 5–6→3칸, 7–8→4칸, 9 이상→5칸과 이름 표.
+- [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `card_field_override`, `memory_audit_entry`, `messages.version`, `RoomPrivacySetting.levels` 새 기억 분야 기본 `none`을 [data-model.md](./data-model.md)대로 추가한다. 기대: `db:check` 통과, `DelegationCard` 구조 유지.
+- [ ] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 `{ stitches, label, confirmed_items, active_rules }` 구현.
+- [ ] T005 [P] `packages/privacy-guard/src/memory.ts`, `policy.ts`, `index.ts` — T001 함수와 새 방 공개 단계 파싱·기본값 구현. 기대: 패키지 테스트 통과, 기존 공개 함수 동작 불변.
 
 ## Phase 2 — 공통 서버 기반
 
-- [ ] T006 `apps/server/src/memory/memory.schemas.ts`와 `memory.module.ts` — 카테고리 enum, 요청 zod 스키마, 오류 코드, 소유자 스코프 쿼리·감사 기록 서비스를 만든다. 기대 결과: 잘못된 공개 범위·방·기한·행동 입력이 400/422로 거부되고 모든 쿼리에 `owner_id`가 강제된다.
-- [ ] T007 `apps/server/src/memory/audit.service.ts` — `memory_audit_entry` 기록·조회·삭제와 30일 정리 작업을 구현한다. 기대 결과: 내용·값·후보 문장 없이 ID·행동·필드 이름·결과만 남고 주인만 조회·삭제한다.
-- [ ] T008 `apps/server/src/memory/preview.service.ts` — 방 미리보기와 AI 입력이 같은 `visibleMemoryForRoom`·`filterMemoryForAi` 함수를 쓰도록 공통 투영을 만든다. 기대 결과: 같은 방의 미리보기와 AI 입력 공개 집합이 같고 숨긴 값·규칙·후보는 0건이다.
-- [ ] T009 `apps/server/src/memory/memory.service.ts`·`memory.controller.ts` — 홈, 카테고리, 항목 생성·수정·삭제, 일괄 숨김, 규칙 조회·변경, 후보 조회·결정, 미리보기, 감사 엔드포인트를 [contracts/memory-api.md](./contracts/memory-api.md)대로 구현한다. 기대 결과: 소유자 인증·소유자 스코프·버전 검사가 동작하고 화면 문구용 오류 코드만 반환한다.
-- [ ] T010 `apps/server/test/memory.e2e-spec.ts` 공통 준비 — 합성 사용자·방·카드·기존 카드 투영을 만들고 `pnpm --filter @dadeul/server test`가 실행되는지 확인한다. 기대 결과: 빈 상태에서 홈 8개 카테고리와 후보 0건이 내려온다.
+- [ ] T006 `apps/server/src/memory/memory.schemas.ts`·`memory.module.ts` — 카테고리·공개 필드·수준·visibility·037 행동 zod 스키마, 오류 코드, 소유자 스코프 쿼리. 기대: 비구성원·방 누락·손상 입력이 좁게 거부된다.
+- [ ] T007 `apps/server/src/memory/audit.service.ts` — 감사 기록·조회·삭제·30일 정리, 운영 로그 허용 목록을 ID·행동·결과로 통일한다. 기대: 필드 이름·카테고리·내용·값 0건.
+- [ ] T008 `apps/server/src/memory/preview.service.ts`·`card-override.service.ts` — 공통 공개 투영, 카드 원래 방·현재 공개 부분 제한, 안정된 원천 필드 키 조정(숨김·대체·삭제), 미리보기·AI 공통 함수. 기대: 같은 방 공개 집합 일치, 카드 교체·단계 축소·만료·B 전환·늦은 A 응답에도 조정 유지.
+- [ ] T009 `apps/server/src/memory/memory.service.ts`·`memory.controller.ts` — 홈·카테고리·항목·규칙·후보·자연어·확인·미리보기·감사 API를 [contracts/memory-api.md](./contracts/memory-api.md)대로 구현한다.
+- [ ] T010 `apps/server/test/memory.e2e-spec.ts`·`memory-privacy.e2e-spec.ts` 공통 준비 — 합성 사용자·방 A/B·카드·방 공개 단계·감시 문자열 픽스처. 기대: 빈 상태 8개 카테고리·후보 0건.
 
 ## Phase 3 — User Story 1: 기억장 홈 (Priority: P1)
 
-**목표와 독립 검증** — 홈에서 카테고리 정렬·카드 정보·머리말·확인 대기 띠를 서버 응답과 `MemoryHomePage.test.tsx`로 확인한다.
-
-### 자동 테스트
-
-- [ ] T011 [P] [US1] US1.1 — `apps/server/test/memory.e2e-spec.ts` — 채워진 카테고리 최근 활동 내림차순 정렬, 빈 카테고리 `더 알려 줄래요?` 접힘, 8개 카테고리만 존재하고 방 종류별 목록·`돈·정산`이 없음을 검증한다.
-- [ ] T012 [P] [US1] US1.2 — `apps/web/src/pages/MemoryHomePage.test.tsx` — 서버 응답의 땀 5칸·이름, 라벨보다 큰 숫자 `N가지 알아요 · M가지 대신 정해요`, 모든 항목 나만이면 닫힌 자물쇠·공유 시 반쯤 열린 자물쇠를 검증한다.
-- [ ] T013 [P] [US1] US1.3 — `apps/web/src/pages/MemoryHomePage.test.tsx` — 연결 비서 표시 이름 칩 `{이름}와 함께 써요` 표시·미연결 시 없음, `모인이 아는 나` Gaegu 제목, `다들에 알려 준 것만 보여요` 안내를 검증한다.
-- [ ] T014 [P] [US1] US1.4 — `apps/web/src/pages/MemoryHomePage.test.tsx` — `pending_count = 3`일 때만 `새로 알게 된 것 3개, 맞는지 봐 주세요` 띠가 엄지 영역 가까이 보이고 0이면 0건임을 검증한다.
-
-### 구현
-
-- [ ] T015 [US1] `GET /memory` 응답과 `apps/web/src/api/memory.ts` 훅, `MemoryHomePage.tsx`, `MemoryCategoryCard.tsx`, `StitchLevel.tsx`를 구현한다. T011–T014를 통과시킨다.
+- [ ] T011 [P] [US1] US1.1 — `apps/server/test/memory.e2e-spec.ts` — 채워진 카테고리 최근 활동 정렬, 빈 카테고리 `더 알려 줄래요?` 접힘, 8개 외 목록·`돈·정산` 없음.
+- [ ] T012 [P] [US1] US1.2 — `apps/web/src/pages/MemoryHomePage.test.tsx` — 단순한 5칸 표시·이름, 라벨보다 큰 숫자, 닫힌/반쯤 자물쇠, 몸통 바느질 장식 0건.
+- [ ] T013 [P] [US1] US1.3 — `MemoryHomePage.test.tsx`·`RoomNavigation` — 연결 칩이 `/settings/agents/connect`로 이동, 미연결에도 `비서 연결하기` 항상 표시, `다들에 알려 준 것만 보여요`, 기존 `MentionHandoff`·`AccountSettingsPage` 링크와 직접 진입·뒤로 가기·하위 화면 가운데 탭 선택을 검증한다.
+- [ ] T014 [P] [US1] US1.4 — `MemoryHomePage.test.tsx` — 후보 3개일 때만 확인 대기 띠, 0이면 0건.
+- [ ] T015 [US1] `GET /memory`, `api/memory.ts`, `MemoryHomePage.tsx`, `MemoryCategoryCard.tsx`, `KnowledgeCells.tsx` 구현. T011–T014 통과.
 
 ## Phase 4 — User Story 2: 카테고리 안 기억 관리 (Priority: P1)
 
-**목표와 독립 검증** — 주인이 기억 줄을 보고 고치기·숨기기·지우기·일괄 숨김을 수행하며 즉시 반영과 사본 없음을 확인한다.
-
-### 자동 테스트
-
-- [ ] T016 [P] [US2] US2.1 — `apps/web/src/pages/MemoryCategoryPage.test.tsx` — 머리 이름·아는 정도·요약, 기억 줄 내용, 세 출처 꼬리표, 세 공개 범위 칩, 키보드로 여는 넘김 메뉴 `고치기`·`숨기기`·`지우기`를 검증한다.
-- [ ] T017 [P] [US2] US2.2 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryCategoryPage.test.tsx` — 공유 항목에 `숨기기` 뒤 다음 미리보기·AI 입력에서 0건, 숨긴 개수 +1, 저장 내용 유지, 공개 범위 칩 `나만` 표시를 검증한다.
-- [ ] T018 [P] [US2] US2.3 — `apps/server/test/memory.e2e-spec.ts` — `DELETE /memory/items/:id` 뒤 DB 행 0건, 다음 조회 0건, 확인 카드 무효, 감사에 ID·행동·결과만 있고 내용 0건임을 검증한다.
-- [ ] T019 [P] [US2] US2.4 — `apps/server/test/memory.e2e-spec.ts` — 카드 투영 기억을 주인이 고친 뒤 출처 `내가 적음`, `owner_edited = true`, 이후 다른 값의 `card.update`가 덮어쓰지 않고 후보만 생김을 검증한다.
-- [ ] T020 [P] [US2] US2.5 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryCategoryPage.test.tsx` — 일괄 숨김 스위치가 카테고리 모든 `shared_room_ids`를 비우고 스위치 켜짐을 보이며, 끄기 동작으로 자동 공유되지 않음을 검증한다.
-- [ ] T021 [P] [US2] US2.6 — `packages/privacy-guard/src/memory.test.ts`와 `apps/server/test/memory.e2e-spec.ts` — 비구성원 방 공개 요청 403/422, 없는 방 거부, 손상된 저장 공개 범위가 나만으로 해석됨을 검증한다.
-
-### 구현
-
-- [ ] T022 [US2] `MemoryCategoryPage.tsx`, `MemoryRow.tsx`, `MemoryConfirmationCard.tsx`(삭제 확인), `PATCH`·`DELETE`·일괄 숨김 서버 경로를 구현한다. T016–T021을 통과시킨다.
+- [ ] T016 [P] [US2] US2.1 — `MemoryCategoryPage.test.tsx` — 머리·요약, 내용·세 출처 꼬리표·세 공개 범위 칩·키보드 넘김 메뉴. 방 필드 단계로 막힌 항목의 쉬운 이유와 방 공개 설정 안내 포함.
+- [ ] T017 [P] [US2] US2.2 — `apps/server/test/memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — `숨기기` 뒤 `owner_only`, 다음 미리보기·AI 0건, 숨긴 수 +1, 내용 유지.
+- [ ] T018 [P] [US2] US2.3 — `memory.e2e-spec.ts` — `DELETE` 뒤 DB 행 0건, 후보·확인 카드·캐시 무효, 감사 ID·행동·결과만.
+- [ ] T019 [P] [US2] US2.4 — `memory.e2e-spec.ts` — 카드 투영 주인 수정 우선, `owner_edited`·출처 변경, 다른 값 `card.update`는 후보만, 원본 카드 필드 억제.
+- [ ] T020 [P] [US2] US2.5 — `memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — 일괄 숨김이 모든 항목 `owner_only`, 끄기 자동 공유 0건.
+- [ ] T021 [P] [US2] US2.6 — `packages/privacy-guard/src/memory.test.ts`·`memory.e2e-spec.ts` — 비구성원·없는 방 거부, 손상 visibility·방 누락·방 필드 단계 막힘은 좁게 해석하고 화면 이유 표시.
+- [ ] T022 [US2] `MemoryCategoryPage.tsx`, `MemoryRow.tsx`, 삭제 확인, `PATCH`·`DELETE`·일괄 숨김 구현. T016–T021 통과.
 
 ## Phase 5 — User Story 3: 대신 정하는 것 3단계 스위치 (Priority: P1)
 
-**목표와 독립 검증** — 통합 규칙 줄, 037 확인 카드, 외부 행동 금지, 만료·철회 집행을 서버와 웹 테스트로 확인한다.
-
-### 자동 테스트
-
-- [ ] T023 [P] [US3] US3.1 — `apps/web/src/pages/MemoryCategoryPage.test.tsx`와 `apps/server/test/memory.e2e-spec.ts` — 직접·위임 카드·037·사정 카드 출처가 같은 논리 규칙 한 줄로 합쳐지고 세 단계 스위치·기한·방 범위가 보이며 기본값이 `먼저 물어봐요`임을 검증한다.
-- [ ] T024 [P] [US3] US3.2 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryCategoryPage.test.tsx` — `알아서 해요` 선택 시 즉시 적용 0건, 037 확인 카드의 방·구성원·주제·행동·공개 필드·직접 고른 기한·변경 표시, 한 번 확인으로만 적용, 거절·만료·재사용·재전송 시 권한 유지를 검증한다.
-- [ ] T025 [P] [US3] US3.3 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryCategoryPage.test.tsx` — 외부 행동 줄에서 `알아서 해요` 비활성과 매번 승인 안내, 허용 목록 밖 자동 권한 `forbidden_auto_action` 거부를 검증한다.
-- [ ] T026 [P] [US3] US3.4 — `apps/server/test/memory.e2e-spec.ts` — 지난 기한 규칙이 실행·집계·활성 목록에서 빠지고 `하지 마요`가 권한 철회와 대기 작업 취소를 하며 실행 0건임을 검증한다.
-- [ ] T027 [P] [US3] US3.5 — `apps/server/test/memory.e2e-spec.ts` — `내 모든 방` 자동 확인이 방별 037 권한·구성원 스냅숏·기한을 만들고 구성원 변경 뒤 실행 중지·재확인, 좁히기·철회는 다음 판정부터 즉시 반영됨을 검증한다.
-
-### 구현
-
-- [ ] T028 [US3] `DecisionSwitch.tsx`, 통합 규칙 투영·변경 API, 037 확인 카드 연결, 만료·철회 집행 검사를 구현한다. T023–T027을 통과시킨다.
+- [ ] T023 [P] [US3] US3.1 — `MemoryCategoryPage.test.tsx`·`memory.e2e-spec.ts` — 직접·카드·037·사정 카드 규칙 한 줄 통합, 3단계 기본 `먼저 물어봐요`, 기한·방 범위, 안정된 원천 키 중복 0건.
+- [ ] T024 [P] [US3] US3.2 — `memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — `알아서 해요` 즉시 적용 0건, 037 확인 카드의 방·구성원·주제·행동·공개 필드·최종 미리보기 제안 기한=확인 기한·변경 표시, 범위·행동·기한 변경 시 미리보기 재발급, 누락·변조·재전송·만료·구성원 변경 0건.
+- [ ] T025 [P] [US3] US3.3 — `memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — 외부 행동 `알아서 해요` 비활성·매번 승인 안내, 허용 목록 밖 `forbidden_auto_action`.
+- [ ] T026 [P] [US3] US3.4 — `memory.e2e-spec.ts` — 지난 기한 규칙 실행·집계 제외, `하지 마요` 철회·대기 취소·실행 0건.
+- [ ] T027 [P] [US3] US3.5 — `memory.e2e-spec.ts` — `내 모든 방` 자동 확인의 방별 037 권한·구성원 스냅숏·기한, 구성원 변경 시 실행 중지·재확인, 좁히기 즉시 반영, 공개 의도와 037 권한 분리.
+- [ ] T028 [P] [US3] US3.6 — `memory.e2e-spec.ts` — 첫 위임 한 건 완료 즉시 소진, 반복 별도 카드 빈 종료일, `actions` 기본 false, 복합 행동 전부 허용 필요, `먼저 물어봐요` 원 질문당 1회·하루 2회 합산·무응답 재촉 금지·개인 사정은 주인에게만·공통 빈칸은 대표 한 명만, 동시 요청·세 번째 질문 차단.
+- [ ] T029 [US3] `DecisionSwitch.tsx`, 통합 규칙 투영·변경 API, 037 확인 카드·첫 위임·질문 제한 연결 구현. T023–T028 통과.
 
 ## Phase 6 — User Story 4: 말로 알려 주기와 확인 카드 (Priority: P1)
 
-**목표와 독립 검증** — 자연어 입력이 저장 없이 확인 초안을 만들고 한 번의 확인으로만 적용되며 재사용·모호한 중지를 안전하게 처리한다.
-
-### 자동 테스트
-
-- [ ] T029 [P] [US4] US4.1 — `apps/server/test/memory.e2e-spec.ts`와 `apps/web/src/pages/MemoryNaturalLanguage.test.tsx` — 입력 직후 저장·권한 변경 0건, 확인 카드의 문장·기본 나만·먼저 물어봐요·범위·빈 기한 칸·변경 요약을 검증한다.
-- [ ] T030 [P] [US4] US4.2 — `apps/server/test/memory.e2e-spec.ts` — 기한 직접 선택과 한 번 확인으로 적용, 두 번 확인·재전송 1회만 반영, 거절·만료·화면 재사용·주인/버전 불일치 0건임을 검증한다.
-- [ ] T031 [P] [US4] US4.3 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryNaturalLanguage.test.tsx` — 모호·허용 목록 밖 입력은 주인에게만 안내하고 저장 0건이며 방 인용문·AI 출력·`card.update`·타인 발화를 근거로 받지 않음을 검증한다.
-- [ ] T032 [P] [US4] US4.4 — `apps/server/test/memory.e2e-spec.ts` — 명확한 중지 대상 철회, 모호한 중지에서 관련 규칙 전부 즉시 정지·주인 전용 범위 질문·새 확인 없이는 재개 0건을 검증한다.
-
-### 구현
-
-- [ ] T033 [US4] `natural-language.service.ts`, 확인 저장소·잠금·단일 소비, 확인 카드 UI와 입력창을 구현한다. T029–T032를 통과시킨다.
+- [ ] T030 [P] [US4] US4.1 — `memory.e2e-spec.ts`·`MemoryNaturalLanguage.test.tsx` — 입력 직후 저장·권한 0건, 확인 카드 문장·기본 나만·먼저 물어봐요·범위·빈 기한·초안 만료·변경 요약.
+- [ ] T031 [P] [US4] US4.2 — `memory.e2e-spec.ts` — 확인 기한=최종 미리보기 제안 기한, 변경 시 `preview_changed`·재발급, 한 번만 적용, 거절·만료·재사용·주인/버전 불일치·재전송 0건.
+- [ ] T032 [P] [US4] US4.3 — `memory.e2e-spec.ts`·`MemoryNaturalLanguage.test.tsx` — 모호·허용 밖 입력 주인 전용 안내·저장 0건, 방 인용문·AI 출력·`card.update`·타인 발화 근거 불가, 숨긴 값 겹침 자유문은 모델 호출 전 제외, 미확인 입력은 서버 규칙 우선.
+- [ ] T033 [P] [US4] US4.4 — `memory.e2e-spec.ts` — `그만해` 확인 카드 없이 즉시 철회, 모호한 중지는 관련 규칙 전부 즉시 정지·주인 전용 범위 질문·재개 0건.
+- [ ] T034 [US4] `natural-language.service.ts`, 확인 저장소·잠금·단일 소비, 확인 카드 UI 구현. T030–T033 통과.
 
 ## Phase 7 — User Story 5: 대화에서 배운 것 확인 대기 (Priority: P1)
 
-**목표와 독립 검증** — 후보가 확인 전 저장되지 않고 `기억해`·`이번만`·`틀렸어`와 만료·애니메이션·기본 범위가 동작한다.
-
-### 자동 테스트
-
-- [ ] T034 [P] [US5] US5.1 — `apps/server/test/memory.e2e-spec.ts`와 `apps/web/src/pages/MemoryQueuePage.test.tsx` — 후보 카드에 방 이름·문장·기억할까요?가 한 장씩 보이고 `confirmed` 저장 0건이며 주인 외 조회가 0건임을 검증한다.
-- [ ] T035 [P] [US5] US5.2 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryQueuePage.test.tsx` — `기억해`가 기본 나만·`대화에서 알게 됨, 확인함`으로 저장하고 개수·땀 갱신, 기본 모션 바느질 반응, reduced-motion 페이드 대체를 검증한다.
-- [ ] T036 [P] [US5] US5.3 — `apps/server/test/memory.e2e-spec.ts` — `이번만` 뒤 영구 기억·후보 0건이고 이후 조회·집계에 쓰이지 않음을 검증한다.
-- [ ] T037 [P] [US5] US5.4 — `apps/server/test/memory.e2e-spec.ts` — `틀렸어` 뒤 후보 삭제, 같은 출처·문장 재제안 0건(30일·출처 변경까지), 감사에 원문 0건임을 검증한다.
-- [ ] T038 [P] [US5] US5.5 — `apps/server/test/memory.e2e-spec.ts` — 가짜 시계로 7일 뒤 후보 삭제·자동 저장 0건·감사 원문 0건을 검증한다.
-
-### 구현
-
-- [ ] T039 [US5] `candidate.service.ts`, 후보 추출 입력 필터, 결정 API, `MemoryQueuePage.tsx`, 바느질 반응과 reduced-motion 처리를 구현한다. T034–T038을 통과시킨다.
+- [ ] T035 [P] [US5] US5.1 — `apps/server/test/memory.e2e-spec.ts`·`apps/web/src/pages/MemoryQueuePage.test.tsx` — 후보 카드에 조회 시점 원본 메시지의 방 이름·문장 표시, `memory_candidate` 행에 문장 사본 0건, `memory_item` 저장 0건, 주인 외 조회 0건.
+- [ ] T036 [P] [US5] US5.2 — `memory.e2e-spec.ts`·`MemoryQueuePage.test.tsx` — `기억해` 잠금 아래 원본·작성자=주인·사람 발화·인용 아님·구성원·읽기 권한·버전·만료 재검사, 기본 나만·`대화에서 알게 됨, 확인함` 한 번 생성, 개수·칸 갱신, 성공 짧은 페이드·reduced-motion 즉시.
+- [ ] T037 [P] [US5] US5.3 — `memory.e2e-spec.ts` — `이번만` 뒤 영구 기억 0건·후보 삭제, DB·대기열·로그·캐시 문장 사본 0건.
+- [ ] T038 [P] [US5] US5.4 — `memory.e2e-spec.ts` — `틀렸어` 뒤 후보 삭제, 원문 없는 30일 억제 표시, 같은 메시지·버전 재제안 0건, 버전 변경·30일 뒤 재후보 가능, 감사 원문 0건.
+- [ ] T039 [P] [US5] US5.5 — `memory.e2e-spec.ts` — 원본 삭제·수정·퇴장·읽기 권한 상실·7일 만료·병렬 확인 경합 시 후보 삭제·`기억해` 0건, 확인 전 모든 경로 문장 사본 0건.
+- [ ] T040 [US5] `candidate.service.ts`(참조·버전·재검사·억제), 입력 필터, `MemoryQueuePage.tsx`, 차분한 성공 반응 구현. T035–T039 통과.
 
 ## Phase 8 — User Story 6: 이 방에서 보이는 나 미리보기 (Priority: P1)
 
-**목표와 독립 검증** — 방별 미리보기와 실제 AI 입력이 같은 공개 집합을 쓰고 숨긴 값이 어디에도 없음을 확인한다.
-
-### 자동 테스트
-
-- [ ] T040 [P] [US6] US6.1 — `apps/server/test/memory-privacy.e2e-spec.ts`와 `apps/web/src/pages/MemoryPreviewPage.test.tsx` — 방 선택 시 공개 항목만 카드로, 나만 항목 감시 문자열이 응답 본문·헤더·로그에 0건, `숨겨 둔 것 N개`만 표시됨을 검증한다.
-- [ ] T041 [P] [US6] US6.2 — `apps/web/src/pages/MemoryPreviewPage.test.tsx` — 서버 문구 `숨긴 것은 어떤 AI에게도 넘어가지 않아요.`, `다들에 알려 준 것만 보여요` 표시, 외부 비서 자체 기억 0건, 과장 표현 0건을 검증한다.
-- [ ] T042 [P] [US6] US6.3 — `apps/server/test/memory-privacy.e2e-spec.ts` — 퇴장·방 삭제 뒤 미리보기·AI 입력 0건, 방 전용 항목 나만 전환, `내 모든 방`에서 그 방 제외를 검증한다.
-- [ ] T043 [P] [US6] US6.4 — `apps/server/test/memory-privacy.e2e-spec.ts` — 같은 방 미리보기 집합과 AI 입력 집합 일치, 숨긴 값·다른 방·카드 비공개·규칙·후보 0건, 출력 검사 차단을 검증한다.
-
-### 구현
-
-- [ ] T044 [US6] `preview.service.ts`, 미리보기 API, `MemoryPreviewPage.tsx`와 안내 문구·방 선택 UI를 구현한다. T040–T043을 통과시킨다.
+- [ ] T041 [P] [US6] US6.1 — `apps/server/test/memory-privacy.e2e-spec.ts`·`apps/web/src/pages/MemoryPreviewPage.test.tsx` — 공개 의도∩방 필드 단계 항목만 카드, 나만·필드 막힘 감시 문자열 응답·헤더·로그 0건, 숨긴 개수만.
+- [ ] T042 [P] [US6] US6.2 — `MemoryPreviewPage.test.tsx` — 서버 문구, `다들에 알려 준 것만 보여요`, 외부 비서 자체 기억 0건, 과장 표현 0건.
+- [ ] T043 [P] [US6] US6.3 — `memory-privacy.e2e-spec.ts` — A 방 전용·`내 모든 방` 두 항목의 B 방 합류, A 방 탈퇴·재가입, 방 0개, 다른 주인 같은 방 자료 제외를 각각의 기대 집합으로 검증한다.
+- [ ] T044 [P] [US6] US6.4 — `packages/privacy-guard/src/memory.test.ts`·`memory-privacy.e2e-spec.ts` — `food=none` 기본 숨김·`preferences` 허용, `time=availability` 세부 문장 제외·`details` 포함, `location=station` 주소·자유 문장 제외, 분리 불가·새 분야 기본 `none` 제외·`shared` 포함.
+- [ ] T045 [P] [US6] US6.5 — `memory-privacy.e2e-spec.ts` — 퇴장·방 삭제 뒤 0건, 미리보기 기대 집합과 AI 기대 집합을 각각 별도 검증(같은 `visibleMemoryForRoom` 사용), AI 입력에 출처·숨긴 수·공개 라벨·아는 정도 0건, 숨긴 값·다른 방·카드 비공개·규칙·후보 0건.
+- [ ] T046 [US6] `preview.service.ts`, 미리보기 API, `MemoryPreviewPage.tsx` 구현. T041–T045 통과.
 
 ## Phase 9 — User Story 7: 상태와 첫 채우기 (Priority: P1)
 
-**목표와 독립 검증** — 빈·로딩·오류·성공 상태와 빠른 선택 칩이 접근성 있게 동작한다.
-
-### 자동 테스트
-
-- [ ] T045 [P] [US7] US7.1 — `apps/web/src/pages/MemoryStates.test.tsx` — 빈 상태 문구, 빠른 선택 칩 세 개, 직접 입력 보조, 칩 저장 시 기본 나만과 저장 결과를 검증한다.
-- [ ] T046 [P] [US7] US7.2 — `apps/web/src/pages/MemoryStates.test.tsx` — 로딩 펠트 뼈대, `role="status"`, 중복 저장·삭제 버튼 비활성, 레이아웃 이동 최소를 검증한다.
-- [ ] T047 [P] [US7] US7.3 — `apps/web/src/pages/MemoryStates.test.tsx` — 오류 문구 `지금은 못 불러왔어요. 다시 해 볼까요?`, `role="alert"`, 다시 시도 성공 복구를 검증한다.
-- [ ] T048 [P] [US7] US7.4 — `apps/web/src/pages/MemoryStates.test.tsx` — 성공 반응, reduced-motion 페이드 대체, `aria-live="polite"` 저장 알림을 검증한다.
-
-### 구현
-
-- [ ] T049 [US7] `MemoryEmptyState.tsx`, `MemoryFeltSkeleton.tsx`, 오류·성공 상태와 접근성 알림을 구현한다. T045–T048을 통과시킨다.
+- [ ] T047 [P] [US7] US7.1 — `apps/web/src/pages/MemoryStates.test.tsx` — 빈 문구, 빠른 선택 칩 3개, 직접 입력 보조, 칩 저장 기본 `owner_only`.
+- [ ] T048 [P] [US7] US7.2 — `MemoryStates.test.tsx` — 로딩 펠트 뼈대, `role="status"`, 중복 저장·삭제 비활성, 레이아웃 안정.
+- [ ] T049 [P] [US7] US7.3 — `MemoryStates.test.tsx` — 오류 문구, `role="alert"`, 다시 시도 성공 복구.
+- [ ] T050 [P] [US7] US7.4 — `MemoryStates.test.tsx` — 성공 짧은 페이드·반동 0건, reduced-motion 즉시, `aria-live="polite"` 알림.
+- [ ] T051 [US7] `MemoryEmptyState.tsx`, `MemoryFeltSkeleton.tsx`, 오류·성공 상태·접근성 이름 구현. T047–T050 통과.
 
 ## Phase 10 — User Story 8: 비공개·즉시 지우기·감사 (Priority: P1)
 
-**목표와 독립 검증** — 기본값·허용·차단·로그·감사·삭제 잔존물을 개인정보 테스트로 전수 확인한다.
-
-### 자동 테스트
-
-- [ ] T050 [P] [US8] US8.1 — `packages/privacy-guard/src/memory.test.ts`와 `apps/server/test/memory-privacy.e2e-spec.ts` — 새 항목·규칙·후보 기본 나만, 손상 공개 값 나만 닫힘, 더 넓게 해석 0건을 검증한다.
-- [ ] T051 [P] [US8] US8.2 — `apps/server/test/memory-privacy.e2e-spec.ts` — 나만 기억·카드 비공개·규칙·후보 감시 문자열이 방 응답·소켓·미리보기·대리인/연결 비서/다른 방 AI 입력·039 프롬프트·운영 로그에 0건이고 주인 인증 응답에만 있음을 검증한다.
-- [ ] T052 [P] [US8] US8.3 — `packages/privacy-guard/src/memory.test.ts`와 `apps/server/test/memory-privacy.e2e-spec.ts` — 공유 방 항목 허용, 다른 방 전용·나만·만료 카드 제외, 숨긴 값 출력 차단·보류·승인 불가를 검증한다.
-- [ ] T053 [P] [US8] US8.4 — `apps/server/test/memory.e2e-spec.ts` — 모든 변경·결정·확인·공개 범위 변경 감사 기록, 주인만 조회, 원문·값 0건, 30일 정리, 주인 삭제·계정 삭제 시 삭제를 검증한다.
-- [ ] T054 [P] [US8] US8.5 — `apps/server/test/memory.e2e-spec.ts` — 지우기 뒤 DB·캐시·확인 카드·다음 AI 입력 0건, 이미 지운 항목 재생성 확인 실패, 복구 사본 0건을 검증한다.
-
-### 구현
-
-- [ ] T055 [US8] 누락된 감사·정리 작업·출력 금지 값 연결·지우기 트랜잭션·캐시 무효화를 구현한다. T050–T054를 통과시킨다.
+- [ ] T052 [P] [US8] US8.1 — `packages/privacy-guard/src/memory.test.ts`·`memory-privacy.e2e-spec.ts` — 새 항목·규칙·후보 기본 `owner_only`, 손상 공개 의도·방·필드 단계·후보 상태가 더 좁게 닫힘.
+- [ ] T053 [P] [US8] US8.2 — `memory-privacy.e2e-spec.ts` — 나만 기억·카드 비공개·규칙·다른 구성원 숨긴 값·후보 감시 문자열이 방 응답·소켓·미리보기·즉시 답/연결 비서/다른 방 AI 입력·039 프롬프트·운영 로그 0건, 주인 인증 응답에만 자기 값.
+- [ ] T054 [P] [US8] US8.3 — `memory-privacy.e2e-spec.ts` — 연결 AI 읽기·즉시 답·후보 추출·요약·묶음·수정 후 승인 각각에서 호출 전·저장/소켓 직전 재검사, 직접 입력·비공개 규칙·공개 대화 반복 숨긴 값 모델 호출 전 제외, 다른 구성원 숨긴 값 표식, 생성 중 숨김·철회 시 저장·전송 0건, 출력 차단·보류·승인 불가.
+- [ ] T055 [P] [US8] US8.4 — `memory.e2e-spec.ts` — 모든 변경·결정·확인·공개 의도 변경 감사 및 운영 로그에 ID·행동·결과·시각만, 필드 이름·카테고리·원문·값 0건, 30일 정리, 주인 삭제·계정 삭제.
+- [ ] T056 [P] [US8] US8.5 — `memory.e2e-spec.ts` — 지우기 뒤 DB·캐시·확인 카드·다음 AI 입력 0건, 지운 항목 재생성 확인 실패, 복구 사본 0건.
+- [ ] T057 [P] [US8] US8.6 — `memory-privacy.e2e-spec.ts` — A 방 카드 투영을 숨김·수정·삭제한 뒤 카드 교체·공개 단계 축소·만료·B 방 전환·늦은 A 응답에서 원래 방 원천 필드가 선택대로 숨김·대체·삭제, B 방 A 카드 필드 0건, 미리보기·AI 기대 집합 각각 검증, 늦은 응답 게시 직전 차단.
+- [ ] T058 [US8] 누락된 감사·정리·출력 금지 값·입력 검사·재검사·지우기 트랜잭션·카드 조정·캐시 무효화 구현. T052–T057 통과.
 
 ## Phase 11 — User Story 9: 서버 계산 아는 정도 (Priority: P1)
 
-**목표와 독립 검증** — 서버 계산·제외 항목·경계·요약과 클라이언트 비계산을 확인한다.
+- [ ] T059 [P] [US9] US9.1 — `knowledge-level.spec.ts`·`memory.e2e-spec.ts` — 확인 항목+활성 규칙, 후보·거절·만료·철회·삭제 제외, 나만 항목 포함·값 미전송, 안정된 키 카드 중복 1회.
+- [ ] T060 [P] [US9] US9.2 — `knowledge-level.spec.ts` — 경계값 0·1·2·3·4·5·6·7·8·9·20과 이름 표.
+- [ ] T061 [P] [US9] US9.3 — `MemoryHomePage.test.tsx`·`memory.e2e-spec.ts` — 서버 칸·이름·개수 그대로, 단순 5칸만·퍼센트/그래프/바느질 0건, 데이터 변경 뒤 재계산.
+- [ ] T062 [P] [US9] US9.4 — `memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — 활성 규칙 요약, 없을 때 문구, 요약이 다른 구성원·AI에 0건.
+- [ ] T063 [US9] `knowledge-level.ts`·카테고리 요약·홈/카테고리 연결 구현. T059–T062 통과.
 
-### 자동 테스트
+## Phase 12 — User Story 10: 깔끔한 화면·접근성·문구·차분한 모션 (Priority: P1)
 
-- [ ] T056 [P] [US9] US9.1 — `apps/server/src/memory/knowledge-level.spec.ts`와 `apps/server/test/memory.e2e-spec.ts` — 확인 항목+활성 규칙, 후보·거절·만료·철회·삭제 제외, 나만 항목 포함·값 미전송, 카드 중복 1회 계산을 검증한다.
-- [ ] T057 [P] [US9] US9.2 — `apps/server/src/memory/knowledge-level.spec.ts` — 경계값 0·1·2·3·4·5·6·7·8·9·20과 이름 매핑 표를 검증한다.
-- [ ] T058 [P] [US9] US9.3 — `apps/web/src/pages/MemoryHomePage.test.tsx`와 `apps/server/test/memory.e2e-spec.ts` — 서버 땀·이름·개수 그대로 표시, 클라이언트 재계산·퍼센트·그래프 0건, 데이터 변경 뒤 재계산 응답을 검증한다.
-- [ ] T059 [P] [US9] US9.4 — `apps/server/test/memory.e2e-spec.ts`와 `MemoryCategoryPage.test.tsx` — 활성 규칙 쉬운 요약, 없을 때 `아직 대신 정하는 일이 없어요`, 요약이 다른 구성원·AI에 0건임을 검증한다.
-
-### 구현
-
-- [ ] T060 [US9] `knowledge-level.ts`와 카테고리 요약 생성, 홈·카테고리 응답 연결을 구현한다. T056–T059를 통과시킨다.
-
-## Phase 12 — User Story 10: 펠트 디자인·접근성·문구 (Priority: P1)
-
-**목표와 독립 검증** — 펠트 토큰·라즈베리 10%·타이포·44px·16px·4.5:1·reduced-motion·금지 문구와 레이아웃을 자동 테스트와 캡처로 확인한다.
-
-### 자동 테스트
-
-- [ ] T061 [P] [US10] US10.1 — `apps/web/src/pages/MemoryDesign.test.tsx` — 크림 펠트 `#F2E7D3`·패치 `#FBF3E2`·라즈베리 `#B52462` 사용처와 10% 예산, Gaegu 700 제목·Noto Sans KR 본문·글자 4단계 이내·8pt 간격, 뉴모피즘·글래스·blur 0건을 검증한다.
-- [ ] T062 [P] [US10] US10.2 — `apps/web/src/pages/MemoryAccessibility.test.tsx` — 44px 터치·16px 입력·4.5:1 대비·키보드 포커스·WAI-ARIA 이름·그림자만 상태 구분 0건·320/390/1280 가로 넘침 0을 검증한다.
-- [ ] T063 [P] [US10] US10.3 — `apps/web/src/pages/MemoryAccessibility.test.tsx` — 문구에서 이모지·개발 용어·`대리인`·불안 표현·과장 보호 약속 0건, 쉬운 한국어와 `모인`·`연결한 비서` 사용, 하단 탭 컴포넌트 변경 0건을 검증한다.
-- [ ] T064 [P] [US10] US10.4 — `apps/web/src/pages/MemoryDesign.test.tsx` — 기본 모션 스쿼시·스프링·바느질 반응과 `prefers-reduced-motion: reduce` 변형 0·페이드·동일 결과를 검증한다.
-
-### 구현
-
-- [ ] T065 [US10] 038/PR #167 펠트 토큰·공용 컴포넌트 클래스를 기억장 화면에 적용하고 문구·접근성·reduced-motion을 다듬는다. T061–T064를 통과시킨다.
+- [ ] T064 [P] [US10] US10.1 — `apps/web/src/pages/MemoryDesign.test.tsx` — 크림·패치·라즈베리 10% 이내 사용처(대신 정하는 것 강조·확인 버튼·채워진 5칸), Gaegu 700·Noto Sans KR·4단계 이내·8pt, 몸통·카드·목록·입력·확인 카드 바느질/뉴모피즘/글래스/blur 0건, 바느질은 하단 탭 바에만.
+- [ ] T065 [P] [US10] US10.2 — `apps/web/src/pages/MemoryAccessibility.test.tsx` — 44px·16px·4.5:1·키보드 포커스·WAI-ARIA 이름·그림자만 상태 구분 0건, 글자 없는 채팅·모인·사람 아이콘 탭 접근성 이름, 320/390/1280 가로 넘침 0.
+- [ ] T066 [P] [US10] US10.3 — `MemoryAccessibility.test.tsx`·`MemoryStates.test.tsx` — 오류·빈 화면 포함 이모지·개발 용어·`대리인`·불안 표현·과장 약속 0건, 쉬운 한국어·`모인`·`연결한 비서`, 버튼·메뉴·탭·오류·빈 상태 접근성 이름 검사.
+- [ ] T067 [P] [US10] US10.4 — `MemoryDesign.test.tsx` — 기본 모션에 스쿼시·스프링·반동·튀기기·바늘 애니메이션 0건과 짧은 페이드만, reduced-motion 즉시 반영·동일 결과.
+- [ ] T068 [US10] 펠트 토큰·공용 클래스를 기억장 화면에 적용하되 본문 장식 제거, 깔끔한 표면·차분한 모션·문구·접근성 다듬기. T064–T067 통과.
 
 ## Phase 13 — 마무리
 
-- [ ] T066 `apps/web/src/router.tsx`, `AppTabs.tsx` 대상 경로 연결, 기존 023·028 연결 링크 이전 — 가운데 탭 대상 `/settings/agents`가 기억장 홈을 열고 기존 연결 관리는 `/settings/agents/connect`로 남으며 PR #167의 탭 모양·아이콘은 건드리지 않는다. 기존 연결·멘션 테스트 회귀를 확인한다.
-- [ ] T067 `apps/server/test/memory.e2e-spec.ts`와 `memory-privacy.e2e-spec.ts` 전체 통합 — `pnpm --filter @dadeul/privacy-guard test`, `pnpm --filter @dadeul/server test`, `pnpm --filter @dadeul/web test`에서 SC-001–SC-007을 확인한다.
-- [ ] T068 루트 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`를 실행하고 320·390·1280 기억장 화면 캡처와 reduced-motion 확인 결과를 구현 PR에 첨부한다.
-- [ ] T069 명세·구현 대조 — US1.1–US10.4와 tasks의 테스트 경로·근거를 대조해 누락된 작업을 추가하고 증거가 없는 항목은 완료로 표시하지 않는다. #192·#177·#167 병합 상태에 따라 이름·경로를 맞춘다.
+- [ ] T069 `apps/web/src/router.tsx`, 기존 `MentionHandoff.tsx`·`AccountSettingsPage.tsx`·023·028 링크, 라우트 중첩 — `/settings/agents` 기억장 홈, `/settings/agents/connect` 연결 관리, 카테고리·대기열·미리보기 하위 경로, 직접 진입·뒤로 가기·하위 화면 가운데 탭 활성(#167 접두사 판정 재사용) 회귀 테스트. 탭 컴포넌트·아이콘은 수정하지 않는다.
+- [ ] T070 전체 통합 — `pnpm --filter @dadeul/privacy-guard test`, `pnpm --filter @dadeul/server test`, `pnpm --filter @dadeul/web test`에서 SC-001–SC-007을 확인한다.
+- [ ] T071 루트 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`와 320·390·1280 기억장 화면 캡처·reduced-motion 확인을 구현 PR에 첨부한다.
+- [ ] T072 명세·구현 대조 — US1.1–US10.4와 tasks의 테스트 경로·근거를 대조하고 증거 없는 항목은 완료로 표시하지 않는다. #192·#177·#167 상태에 따라 이름·경로를 맞춘다.
 
 ## 의존성과 실행 순서
 
-- T001–T005 준비와 T002·T004 아는 정도 함수가 Phase 2의 기반이다. T003 스키마가 T006·T007·T008의 선행 조건이다.
-- T009 서버 API와 T015 홈 구현 뒤 각 사용자 이야기를 독립 검증한다. T022·T028·T033·T039·T044·T049는 서로 다른 화면·서비스 파일이라 병렬 실행할 수 있다.
-- T050–T055 개인정보 검증은 T017·T021·T040–T043과 함께 통과해야 한다. T065 디자인·접근성과 T066 라우트 연결은 화면 구현 뒤 진행한다.
-- T068 전체 검증과 T069 대조는 모든 이야기 뒤에 한다.
+- T001–T005 준비·아는 정도 함수가 Phase 2 기반이다. T003 스키마가 T006–T009의 선행 조건이다.
+- T009 서버 API와 T015 홈 뒤 각 사용자 이야기를 독립 검증한다. T022·T029·T034·T040·T046·T051은 서로 다른 화면·서비스 파일이라 병렬 실행할 수 있다.
+- T052–T058 개인정보 검증은 T017·T021·T041–T045와 함께 통과해야 한다. T068 디자인·접근성과 T069 라우트 연결은 화면 구현 뒤 진행한다.
+- T071 전체 검증과 T072 대조는 모든 이야기 뒤에 한다.
 
 ## 구현 전략
 
-1. P1 기반(개인정보 필터·스키마·아는 정도)을 먼저 테스트로 고정한다. 이 단계에서 숨긴 값이 AI·미리보기·로그에 0건임을 증명하지 못하면 다음으로 넘어가지 않는다.
-2. 홈·카테고리·결정 규칙·말로 확인을 구현해 기억장의 한 바퀴를 완성하고, 이어서 후보·미리보기·상태·디자인을 더한다.
+1. P1 기반(개인정보 필터·방 필드 단계·공개 의도·스키마·아는 정도)을 먼저 테스트로 고정한다. 숨긴 값이 AI 입력·미리보기·로그에 0건이고 호출 전·게시 직전 재검사가 통과하지 못하면 다음으로 넘어가지 않는다.
+2. 홈·카테고리·결정 규칙·말로 확인을 구현해 기억장 한 바퀴를 완성하고, 이어서 후보(원문 참조만)·미리보기·상태·디자인을 더한다.
 3. 각 단계는 해당 사용자 이야기 자동 테스트와 개인정보 허용·차단 테스트가 통과할 때만 완료로 표시한다.
-4. 구현 전에 #192 내 사정 카드 명세 PR과 #177·#167 펠트 시스템 병합 상태를 확인해 저장 이름과 경로를 맞춘다.
+4. 구현 전에 #192 내 사정 카드 명세 PR과 #177·#167 펠트 시스템·디자인 갱신 병합 상태를 확인해 저장 이름과 경로를 맞춘다.
