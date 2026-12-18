@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +7,8 @@ const ROOT = join(import.meta.dirname, '../../../..');
 const caddy = readFileSync(join(ROOT, 'deploy/Caddyfile'), 'utf8');
 const dockerfile = readFileSync(join(ROOT, 'deploy/Dockerfile'), 'utf8');
 const agents = readFileSync(join(ROOT, 'apps/web/src/api/agents.ts'), 'utf8');
+const staging = readFileSync(join(ROOT, 'deploy/staging-ssm.sh'), 'utf8');
+const check = readFileSync(join(ROOT, 'deploy/check.sh'), 'utf8');
 const anomaly = readFileSync(join(ROOT, 'apps/server/src/pairing/anomaly.ts'), 'utf8');
 
 function lineStarting(text: string, prefix: string): string {
@@ -78,6 +81,38 @@ describe('deploy path for link onboarding, reply screen and log redaction (spec 
     // API prefix is stripped only for /api/*, including /api/r and /api/join.
     expect(caddy).toMatch(
       /@api \{[\s\S]*path \/api\/\*[\s\S]*uri strip_prefix \/api[\s\S]*reverse_proxy server:3000/,
+    );
+  });
+});
+
+describe('staging deploy script resilience', () => {
+  it('validates shell syntax and keeps check.sh portable to bash 3', () => {
+    for (const script of ['deploy/staging-ssm.sh', 'deploy/check.sh', 'deploy/setup-logs.sh']) {
+      execFileSync('bash', ['-n', join(ROOT, script)], { stdio: 'pipe' });
+    }
+    expect(check).not.toContain('${ref,,}');
+  });
+
+  it('starts or verifies the journald socket before recreating containers', () => {
+    expect(staging).toContain('/run/systemd/journal.dadeul/dev-log');
+    expect(staging).toContain('systemctl start systemd-journald@dadeul.socket');
+    expect(staging).toContain('deploy/setup-logs.sh');
+    expect(staging.indexOf('systemd-journald@dadeul.socket')).toBeLessThan(
+      staging.indexOf('docker compose up -d --build'),
+    );
+  });
+
+  it('prunes Docker build cache, dangling images and stopped containers without pruning volumes', () => {
+    expect(staging).toContain('docker builder prune -af');
+    expect(staging).toContain('docker image prune -f');
+    expect(staging).toContain('docker container prune -f');
+    expect(staging).not.toContain('volume prune');
+    expect(staging).toContain('trap cleanup_build_cache EXIT');
+    expect(staging.indexOf('cleanup_build_cache')).toBeLessThan(
+      staging.indexOf('docker compose up -d --build'),
+    );
+    expect(dockerfile).toContain(
+      'pnpm turbo run build --filter=@dadeul/server --filter=@dadeul/web --concurrency=1',
     );
   });
 });
