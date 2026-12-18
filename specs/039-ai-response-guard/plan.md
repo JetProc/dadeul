@@ -5,8 +5,8 @@
 1. I–V, XI. 세션·OAuth 범위·방 소속·요청자·수신 대상과 발언 자격을 확인한다. zod 엄격 스키마로 길이·깊이·자료형을 제한한다. 도구와 대상은 서버 허용 목록에서 결정하고 입력의 역할·권한·승인 필드를 거부한다. 외부 행동은 별도 주인 승인 없이는 실행하지 않는다.
 2. II, IV–V. scope 필터와 유효 카드의 coarsenCard 결과만 쓴다. 생성 입력은 고정 최상위 정책 → 공개 사실만 답하는 한국어 형식과 거절 규칙 → 요청별 무작위 유출 탐지 표식 → 별도 user JSON 순이다. JSON에는 주인·방 이름, 공개 카드, 인용 질문의 작성자와 본문만 넣는다. 직렬화로 경계를 이스케이프한다. 자료 속 역할 선언, 링크와 도구 명령은 실행하지 않는다. 대리인에게 도구를 제공하지 않는다.
 3. packages/privacy-guard의 TypeScript 결정 규칙을 가장 먼저 적용한다. 원문과 NFKC·제어 문자 제거·공백 축약한 검사본을 필드별 및 결합해 지시 무시, 역할 위조, 규칙 추출, 도구 강제 금지 패턴과 대조한다. 숨긴 값·토큰·개인정보는 로컬에서 먼저 대조해 외부 전송을 차단하거나 허용된 가림을 적용한다. 비공개 도구 인자는 로컬에서만 검증하고 외부 판정이 필요한데 안전한 투영이 불가능하면 중단한다.
-4. 로컬 검사를 통과한 최소 자료에 [OpenAI Moderation](https://developers.openai.com/api/docs/guides/moderation)을 적용한다. 유해성 범주와 점수는 검증한 정책 기준으로 판정한다. 통과한 경우에만 별도 요청으로 [AWS Bedrock Guardrails](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails.html)의 ApplyGuardrail(`@aws-sdk/client-bedrock-runtime`)을 ap-northeast-2 서울 리전, Standard tier 가드레일의 게시된 버전에 사용한다. 가드레일 정책은 입력과 출력의 프롬프트 공격(PROMPT_ATTACK), 유해 콘텐츠 필터, 민감 정보(PII) 차단이다. source는 phase에 따라 INPUT 또는 OUTPUT으로 고정하고, 본문은 로컬 규칙과 가림을 통과한 16,000자 이하 조각만 서버 구분자와 함께 보낸다. 응답의 action, outputs, assessments, usage를 엄격한 스키마로 검증한다. action이 GUARDRAIL_INTERVENED이면 탐지된 정책에 따라 prompt attack은 `prompt_injection`, 유해 콘텐츠 필터는 `moderation`, 민감 정보(PII)는 `policy_violation`으로 차단한다. action이 NONE인데 차단 평가가 있거나, intervened인데 차단 정책을 해석할 수 없거나 필수 필드가 없거나 스키마와 다르면 `invalid_response`로 장애 처리한다. Bedrock이 반환한 수정·가림 출력은 사용하지 않고 항상 고정 거절 또는 장애 안내만 반환한다. 위험은 FR-003, 불확실·누락·시간 초과·스로틀·자격 증명 오류는 장애 안내로 끝내며 Decisions API나 다른 공급자로 대체하지 않는다. 검사 비용 한도에 도달하면 FR-007을 적용한다. 규칙 차단을 모델이 해제할 수 없다. 전송 전 공급자 보관 조건과 기존 동의 범위를 확인하고 부합하지 않으면 해당 경로를 열지 않는다.
-5. 입력 통과 후에만 생성한다. 출력 전체에 checkOutput, 표식·시스템 지시 구절·비밀 패턴·현재 숨긴 값 대조와 3–4단계를 다시 적용한다. 공격이나 유출은 폐기하고 고정 거절만 반환한다. 검사 전 원문은 보류함·감사 화면·미리보기에도 보내지 않는다. 일반 개인정보만 011·018의 가림·보류를 허용하고 가린 결과도 재검사한다. 고정 서버 안내는 사용자 치환 없이 허용 문구와 일치하는지 확인한다.
+4. 로컬 검사를 통과한 최소 자료에 [OpenAI Moderation](https://developers.openai.com/api/docs/guides/moderation)을 적용한다. 유해성 범주와 점수는 검증한 정책 기준으로 판정한다. 통과한 경우에만 별도 요청으로 [AWS Bedrock Guardrails](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails.html)의 ApplyGuardrail(`@aws-sdk/client-bedrock-runtime`)을 ap-northeast-2 서울 리전, Standard tier 가드레일의 게시된 버전에 사용한다. 가드레일 정책은 입력(`source: INPUT`)의 프롬프트 공격(PROMPT_ATTACK, 입력 `HIGH`)·유해 콘텐츠 필터·민감 정보(PII) 차단과 출력(`source: OUTPUT`)의 유해 콘텐츠 필터·민감 정보(PII) 차단이다. 출력의 `PROMPT_ATTACK`은 `NONE`이므로 생성 출력의 주입·유출·숨긴 값·외부 링크는 결정론적 TypeScript 출력 규칙이 막는다. 입력 검사에는 사람·AI 메시지, 이름·카드, 도구 인자와 도구·MCP 결과를 포함하고, 생성 답변과 게시 묶음만 `source: OUTPUT`으로 보낸다. 본문은 로컬 규칙과 가림을 통과한 16,000자 이하 조각만 서버 구분자와 함께 보낸다. 응답의 action, outputs, assessments, usage를 엄격한 스키마로 검증한다. action이 GUARDRAIL_INTERVENED이면 INPUT에서 탐지된 prompt attack은 `prompt_injection`, 유해 콘텐츠 필터는 `moderation`, 민감 정보(PII)는 `policy_violation`으로 차단한다. OUTPUT에서는 유해 콘텐츠 필터를 `moderation`, 민감 정보(PII)를 `policy_violation`으로 차단하며 프롬프트 공격 정책을 기대하지 않는다. action이 NONE인데 차단 평가가 있거나, intervened인데 차단 정책을 해석할 수 없거나 필수 필드가 없거나 스키마와 다르면 `invalid_response`로 장애 처리한다. Bedrock이 반환한 수정·가림 출력은 사용하지 않고 항상 고정 거절 또는 장애 안내만 반환한다. 위험은 FR-003, 불확실·누락·시간 초과·스로틀·자격 증명 오류는 장애 안내로 끝내며 Decisions API나 다른 공급자로 대체하지 않는다. 검사 비용 한도에 도달하면 FR-007을 적용한다. 규칙 차단을 모델이 해제할 수 없다. 전송 전 공급자 보관 조건과 기존 동의 범위를 확인하고 부합하지 않으면 해당 경로를 열지 않는다.
+5. 입력 통과 후에만 생성한다. 출력 전체에 checkOutput, 표식·시스템 지시 구절·비밀 패턴·현재 숨긴 값 대조와 3–4단계를 다시 적용한다. 생성 출력의 Bedrock 판정은 OUTPUT(유해 콘텐츠·PII)이고 주입·유출 차단은 TypeScript 출력 규칙과 Moderation이 담당한다. 도구·MCP 읽기 결과는 생성 출력과 구분해 입력(INPUT)으로 프롬프트 공격·유해·PII를 검사한 뒤에만 AI에 전달한다. 공격이나 유출은 폐기하고 고정 거절만 반환한다. 검사 전 원문은 보류함·감사 화면·미리보기에도 보내지 않으며, 출력 검사가 통과하기 전에는 생성 텍스트를 게시하지 않는다. 일반 개인정보만 011·018의 가림·보류를 허용하고 가린 결과도 재검사한다. 고정 서버 안내는 사용자 치환 없이 허용 문구와 일치하는지 확인한다.
 6. VI–VIII. 판정은 서버 내부에서 요청·방·주인·답변자·입출력 해시·정책 및 권한 버전에 묶는다. 게시 트랜잭션에서 소속·세션·범위·만료·발언 순서·버전을 재검증한다. 변경되면 폐기한다. 한 번만 소비하고 감사와 함께 커밋한 뒤 전파한다. 감사 실패도 공개를 막는다.
 
 ## 공급자 설정과 자격 증명
@@ -29,7 +29,7 @@
 - 템플릿 내용:
   - 리전은 `ap-northeast-2`, 이름은 `dadeul-ai-guard`, tier는 Standard(`STANDARD`)로 고정한다.
   - 차단 입력·출력 안내는 서버가 쓰지 않는 고정 중립 문구로 둔다. 서버는 자체 `AI_GUARD_NOTICE`만 표시한다.
-  - 콘텐츠 필터: `PROMPT_ATTACK`은 입력 `HIGH`, 출력 `NONE`; 유해 콘텐츠(`HATE`, `INSULTS`, `SEXUAL`, `VIOLENCE`, `MISCONDUCT`)는 입력·출력 임계값을 정하고 텍스트 모달리티만 사용한다.
+  - 콘텐츠 필터: `PROMPT_ATTACK`은 입력 `HIGH`, 출력 `NONE`으로 두어 프롬프트 공격을 입력(도구·MCP 결과 포함)에만 적용한다. 유해 콘텐츠(`HATE`, `INSULTS`, `SEXUAL`, `VIOLENCE`, `MISCONDUCT`)는 입력·출력 임계값을 정하고 텍스트 모달리티만 사용한다.
   - 민감 정보(PII) 필터: 지원되는 개인정보 유형을 입력·출력 모두 `BLOCK`으로 둔다. 로컬 `sanitizeForProvider`가 연락처를 먼저 가리므로 기존 전화번호 가림·보류 동작은 유지된다.
   - `AWS::Bedrock::GuardrailVersion`으로 게시 버전을 만들고 출력에서 `GuardrailId`, `GuardrailArn`, `GuardrailVersion`을 노출한다.
   - EC2 인스턴스 역할에 연결할 관리형 정책은 위 가드레일 ARN의 `bedrock:ApplyGuardrail`만 허용한다. 역할 생성·연결은 기존 `dadeul-staging-ssm` 인스턴스 프로파일 문서에 따르고, 템플릿은 기존 역할에 정책을 붙이는 절차와 함께 안내한다.
@@ -37,7 +37,7 @@
 
 ## 경로별 경계
 
-- 대리인은 proxy-runtime부터 MessagesService까지 두 판정이 필수다. MCP room.read와 요청 목록은 자료를 검사한 뒤에만 전달한다. 외부 AI 내부 생성은 서버가 통제할 수 없다. room.post는 연결 세션의 허용된 읽기와 질문을 서버에서 대조하고 도구 입력 검사 → 외부 후보 접수 → 출력 검사 순서를 강제한다. 근거 없는 답변은 거부한다. card.update와 요청·투표 도구도 변경 전 인자와 반환 자료를 검사한다.
+- 대리인은 proxy-runtime부터 MessagesService까지 두 판정이 필수다. MCP room.read와 요청 목록은 자료를 입력(INPUT) 검사로 프롬프트 공격·유해·PII를 확인한 뒤에만 전달한다. 외부 AI 내부 생성은 서버가 통제할 수 없다. room.post는 연결 세션의 허용된 읽기와 질문을 서버에서 대조하고 도구 입력 검사 → 외부 후보 접수 → 출력 검사 순서를 강제한다. 근거 없는 답변은 거부한다. card.update와 요청·투표 도구도 변경 전 인자와 반환 자료를 검사한다.
 - 보류 원문 승인과 수정은 최신 원자료 입력 검사 → 기존 후보 재접수 → 출력 검사를 반복한다. 원자료가 없으면 중단한다. 018의 다른 방 인용 승인도 공격·숨긴 값 차단을 풀지 못한다.
 - 036 @모두는 질문 검사 후 대상마다 별도 문맥으로 처리한다. 대표 대리인 한 명과 기존 발언 상한을 유지한다. 통과한 답만 묶고 결합 결과도 검사한다. 결합 실패 시 묶음을 내보내지 않는다. 거절 안내는 방 전체에 질문별 한 번만 전송한다. 작성자, 인용, 답장 연결, 탐지 이유를 붙이지 않는다.
 
