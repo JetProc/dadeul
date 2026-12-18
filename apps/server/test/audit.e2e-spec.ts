@@ -39,8 +39,11 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
   const http = () => request(t.app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+  let previousBudgetKey: string | undefined;
   beforeAll(async () => {
     const outbox = new DevOutboxMailer();
+    previousBudgetKey = process.env.AI_GUARD_BUDGET_KEY;
+    process.env.AI_GUARD_BUDGET_KEY = `audit-${Math.random().toString(36).slice(2)}`;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AI_GUARD_PROVIDER)
       .useValue(new FakeGuardProvider())
@@ -58,6 +61,8 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
 
   afterAll(async () => {
     await t.app.close();
+    if (previousBudgetKey === undefined) delete process.env.AI_GUARD_BUDGET_KEY;
+    else process.env.AI_GUARD_BUDGET_KEY = previousBudgetKey;
   });
 
   beforeEach(() => {

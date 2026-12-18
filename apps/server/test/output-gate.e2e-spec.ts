@@ -58,8 +58,11 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
   const http = () => request(t.app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+  let previousBudgetKey: string | undefined;
   beforeAll(async () => {
     const outbox = new DevOutboxMailer();
+    previousBudgetKey = process.env.AI_GUARD_BUDGET_KEY;
+    process.env.AI_GUARD_BUDGET_KEY = `output-gate-${Math.random().toString(36).slice(2)}`;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MAILER)
       .useValue(outbox)
@@ -83,6 +86,8 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
   afterAll(async () => {
     await t.app.close();
+    if (previousBudgetKey === undefined) delete process.env.AI_GUARD_BUDGET_KEY;
+    else process.env.AI_GUARD_BUDGET_KEY = previousBudgetKey;
   });
 
   beforeEach(() => {
