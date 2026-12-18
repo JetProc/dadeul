@@ -16,33 +16,32 @@ const TEMPLATE_SECTIONS = [
 
 const NON_ENGLISH_LETTERS = /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f\u4e00-\u9fff\u3040-\u30ff]/u;
 const ISSUE_LINK = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of|related to)\s+#\d+\b/i;
-const BOT_AUTHORS = new Set(['dependabot[bot]', 'renovate[bot]', 'github-actions[bot]']);
 
-function englishSummary(body) {
-  const normalized = body.replace(/\r\n/g, '\n');
-  const match = /^##\s+English\s+summary\s*$/m.exec(normalized);
-  if (!match) return '';
-  const rest = normalized.slice(match.index + match[0].length);
-  const next = /^##\s+/m.exec(rest);
-  return (next ? rest.slice(0, next.index) : rest).replace(/<!--[\s\S]*?-->/g, '').trim();
+export function stripHtmlComments(body) {
+  return String(body ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/<!--[\s\S]*?-->/g, '');
 }
 
+function englishSummary(body) {
+  const match = /^##\s+English\s+summary\s*$/m.exec(body);
+  if (!match) return '';
+  const rest = body.slice(match.index + match[0].length);
+  const next = /^##\s+/m.exec(rest);
+  return (next ? rest.slice(0, next.index) : rest).trim();
+}
+
+/** Metadata exemption is decided by the pull_request author type, never by login or branch. */
 function isBot(input) {
-  const author = String(input.author ?? '').toLowerCase();
-  const branch = String(input.branch ?? '');
-  return (
-    BOT_AUTHORS.has(author) ||
-    author.endsWith('[bot]') ||
-    branch.startsWith('dependabot/') ||
-    branch.startsWith('renovate/')
-  );
+  return String(input.authorType ?? '').toLowerCase() === 'bot';
 }
 
 /** Return the list of rule violations for one PR; empty means the PR passes. */
 export function checkPullRequest(input) {
   if (isBot(input)) return [];
   const title = String(input.title ?? '').trim();
-  const body = String(input.body ?? '').replace(/\r\n/g, '\n');
+  // Remove HTML comments before every body check so template examples cannot satisfy rules.
+  const body = stripHtmlComments(input.body);
   const branch = String(input.branch ?? '').trim();
   const errors = [];
 
@@ -89,6 +88,7 @@ function main() {
     body: env['PR_BODY'],
     branch: env['PR_HEAD_REF'],
     author: env['PR_AUTHOR'],
+    authorType: env['PR_AUTHOR_TYPE'],
   });
   if (errors.length === 0) {
     console.log('PR rules passed.');

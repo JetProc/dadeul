@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      # Script tests always run; bot author type exempts metadata checks only.
       - name: Test PR rule script
         run: node --test scripts/check-pr-rules.test.mjs
       - name: Check PR rules
@@ -26,5 +27,6 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/check-pr-rules.mjs

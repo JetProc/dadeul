@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkPullRequest } from './check-pr-rules.mjs';
 
@@ -23,6 +24,7 @@ const valid = {
   branch: 'fix/output-context-privacy-scope',
   body,
   author: 'JetProc',
+  authorType: 'User',
 };
 
 test('accepts a PR that follows the contribution rules', () => {
@@ -70,22 +72,70 @@ test('rejects a PR with no linked issue', () => {
   assert.match(checkPullRequest({ ...valid, body: unlinked }).join('\n'), /link an issue/);
 });
 
-test('allows bot and dependabot PRs without checking human rules', () => {
+test('ignores HTML comments in the real template so comment examples do not pass', () => {
+  const template = readFileSync(
+    new URL('../.github/PULL_REQUEST_TEMPLATE.md', import.meta.url),
+    'utf8',
+  );
+  const filledOnlySummary = template.replace(
+    '## English summary\n',
+    '## English summary\nFix the privacy copy and add a regression test.\n',
+  );
+  const errors = checkPullRequest({ ...valid, body: filledOnlySummary });
+  assert.match(errors.join('\n'), /link an issue/);
+});
+
+test('allows bot authors by event author type, but not humans using bot branches or logins', () => {
   assert.deepEqual(
     checkPullRequest({
       title: 'Bump react',
       branch: 'dependabot/npm/react',
       body: '',
       author: 'dependabot[bot]',
+      authorType: 'Bot',
     }),
     [],
   );
   assert.deepEqual(
     checkPullRequest({
-      title: 'Bump react',
-      branch: 'renovate/react',
+      title: 'fix(privacy): update rule',
+      branch: 'fix/privacy-rule',
       body: '',
       author: 'renovate[bot]',
+      authorType: 'Bot',
+    }),
+    [],
+  );
+  for (const branch of ['dependabot/npm/react', 'renovate/react', 'release/v1.2.3']) {
+    assert.match(
+      checkPullRequest({ ...valid, branch, author: 'dependabot[bot]', authorType: 'User' }).join(
+        '\n',
+      ),
+      /Branch must be/,
+      branch,
+    );
+  }
+});
+
+test('does not exempt human release branches, but accepts a human chore/release with a real issue', () => {
+  assert.match(
+    checkPullRequest({ ...valid, branch: 'release/v1.2.3' }).join('\n'),
+    /Branch must be/,
+  );
+  assert.deepEqual(checkPullRequest({ ...valid, branch: 'chore/release' }), []);
+  const templateOnly = body.replace('Closes #12. ', '<!-- Closes #123 -->');
+  assert.match(
+    checkPullRequest({ ...valid, branch: 'chore/release', body: templateOnly }).join('\n'),
+    /link an issue/,
+  );
+  // Automated release bots are exempted only by the event author type.
+  assert.deepEqual(
+    checkPullRequest({
+      title: 'chore(release): v1.2.3',
+      branch: 'release/v1.2.3',
+      body: '',
+      author: 'github-actions[bot]',
+      authorType: 'Bot',
     }),
     [],
   );
