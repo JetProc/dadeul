@@ -9,6 +9,7 @@ const dockerfile = readFileSync(join(ROOT, 'deploy/Dockerfile'), 'utf8');
 const agents = readFileSync(join(ROOT, 'apps/web/src/api/agents.ts'), 'utf8');
 const staging = readFileSync(join(ROOT, 'deploy/staging-ssm.sh'), 'utf8');
 const check = readFileSync(join(ROOT, 'deploy/check.sh'), 'utf8');
+const hello = readFileSync(join(ROOT, 'apps/hello/public/index.html'), 'utf8');
 const anomaly = readFileSync(join(ROOT, 'apps/server/src/pairing/anomaly.ts'), 'utf8');
 
 function lineStarting(text: string, prefix: string): string {
@@ -91,6 +92,13 @@ describe('staging deploy script resilience', () => {
       execFileSync('bash', ['-n', join(ROOT, script)], { stdio: 'pipe' });
     }
     expect(check).not.toContain('${ref,,}');
+  });
+
+  it('matches the /hello intro marker to the current landing headline', () => {
+    const marker = '각자의 AI 비서를 데려오세요';
+    expect(hello).toContain(marker);
+    expect(check).toContain(`[[ "$hello" == *"${marker}"* ]]`);
+    expect(check).not.toContain('각자 쓰던 AI와');
   });
 
   it('starts or verifies the journald socket before recreating containers', () => {
