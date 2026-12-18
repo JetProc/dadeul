@@ -101,9 +101,16 @@ export async function createTestApp(
     proxyModel?: ProxyModel | null;
     guardProvider?: AiGuardProvider | null;
     guard?: AiGuardProvider | null;
+    guardBudgetKey?: string;
   } = {},
 ): Promise<TestApp> {
   const outbox = new DevOutboxMailer();
+  const previousBudgetKey = process.env.AI_GUARD_BUDGET_KEY;
+  const isolatedBudgetKey =
+    options.guardBudgetKey ??
+    (previousBudgetKey ? undefined : `test-app-${randomBytes(8).toString('hex')}`);
+  if (options.guardBudgetKey) process.env.AI_GUARD_BUDGET_KEY = options.guardBudgetKey;
+  else if (isolatedBudgetKey) process.env.AI_GUARD_BUDGET_KEY = isolatedBudgetKey;
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(MAILER)
     .useValue(mailer ?? outbox);
@@ -119,6 +126,16 @@ export async function createTestApp(
   builder = builder.overrideProvider(AI_GUARD_PROVIDER).useValue(guardOverride);
   if (options.cimd) builder = builder.overrideProvider(CIMD_FETCHER_OPTIONS).useValue(options.cimd);
   const moduleRef = await builder.compile();
+  if (options.guardBudgetKey !== undefined)
+    process.env.AI_GUARD_BUDGET_KEY = previousBudgetKey ?? '';
+  if (options.guardBudgetKey !== undefined && previousBudgetKey === undefined)
+    delete process.env.AI_GUARD_BUDGET_KEY;
+  else if (options.guardBudgetKey !== undefined)
+    process.env.AI_GUARD_BUDGET_KEY = previousBudgetKey;
+  else if (isolatedBudgetKey) {
+    if (previousBudgetKey === undefined) delete process.env.AI_GUARD_BUDGET_KEY;
+    else process.env.AI_GUARD_BUDGET_KEY = previousBudgetKey;
+  }
   const app = moduleRef.createNestApplication();
   configureHttp(app);
   await app.listen(0);
