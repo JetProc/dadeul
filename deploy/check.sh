@@ -41,7 +41,8 @@ health=$(curl -sS --max-time 15 "$base/api/health" 2>/dev/null || true)
 [[ $(status "$base/llms.txt?token=x") == 400 ]] && ok "llms.txt rejects query strings" || bad "GET /llms.txt?token=x should be 400"
 for sensitive in "/r/some-ref" "/api/r/some-ref" "/join?token=invalid" "/llms.txt"; do
   ref=$(curl -sS -D - -o /dev/null --max-time 15 "$base$sensitive" 2>/dev/null | tr -d '\r' | grep -i '^referrer-policy:' | head -1 || true)
-  [[ "${ref,,}" == *no-referrer* ]] && ok "no-referrer on $sensitive" || bad "no-referrer missing on $sensitive (got: $ref)"
+  lower_ref=$(printf '%s' "$ref" | tr '[:upper:]' '[:lower:]')
+  [[ "$lower_ref" == *no-referrer* ]] && ok "no-referrer on $sensitive" || bad "no-referrer missing on $sensitive (got: $ref)"
 done
 
 # socket.io handshake over the proxy, then a real WebSocket upgrade (101).

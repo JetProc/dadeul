@@ -122,7 +122,7 @@ Let's Encrypt는 같은 이름에 주 5회 발급 제한이 있으니 `caddy-dat
 팀 스테이징은 `gh workflow run deploy-staging.yml --ref main --repo JetProc/dadeul`로 배포한다.
 Actions 탭의 **Deploy staging** 실행이 성공하면 EC2의 Compose 빌드와
 `REQUIRE_OAUTH=1 ./check.sh https://dadeul.app`가 모두 통과한 것이다.
-실패하면 실행 로그의 SSM 명령 ID로 Run Command 상태를 확인한다.
+실패하면 실행 로그의 SSM 명령 ID로 Run Command 상태를 확인한다. 배포 스크립트는 컨테이너를 만들기 전에 `systemd-journald@dadeul.socket`을 확인하고, 20GiB 디스크가 차지 않도록 Docker 빌드 캐시와 댕글링 이미지만 정리한다(컨테이너·볼륨·PostgreSQL 데이터는 건드리지 않는다).
 
 ### 팀 스테이징 초기 설정
 
