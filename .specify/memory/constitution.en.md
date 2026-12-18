@@ -3,8 +3,8 @@
 [한국어 원문](constitution.md) · English translation. The Korean original governs discrepancies.
 
 dadeul (다들) is an open-source everyday messenger for ordinary people who do not write code,
-used mainly in three room types: a friends group chat, a family chat and a couple's chat, to
-lighten errands, things to remember and small household chores. This constitution holds the rules
+used mainly in four room presets: a friends group chat, a family chat, a couple's chat and a
+club or group chat, to lighten errands, things to remember and small household chores. This constitution holds the rules
 every spec, plan and pull request must follow. It is derived from
 [docs/product-spec.md](../../docs/product-spec.md). Where the two disagree, the Korean
 constitution wins until it is amended.
@@ -167,23 +167,27 @@ copy, and keep fonts, emoji and chip meanings as above?
 
 ### XV. An everyday messenger everyone can use immediately, with a situation card
 
-dadeul's target users are ordinary people who do not write code, and it is used mainly in three
-room types: a friends group chat, a family chat and a couple's chat. The product presents itself
-as an everyday helper for errands, things to remember and small household chores, never as a tool
-for scheduling appointments.
+dadeul's target users are ordinary people who do not write code, and it is used mainly in four
+room presets: a friends group chat, a family chat, a couple's chat and a club or group chat.
+The product presents itself as an everyday helper for errands, things to remember and small
+household chores, never as a tool for scheduling appointments.
 
 - Anyone can fill in a situation card (schedule, tastes, foods they cannot eat, routines, things
   to remember) and receive an immediate answer from dadeul's default assistant without linking
   their own AI. Connecting an AI they already use is an upgrade through one copied sentence and
-  moves that member's AI answer cost to their connected AI.
+  moves that member's AI answer cost to their connected AI. Without a situation card the default
+  assistant does not answer; the room sees only the fixed notice, and card-creation guidance is
+  shown only to that person.
 - Answers are built from the card by rules and templates first (zero model tokens); an LLM is
-  called only when phrasing or judgment is truly needed. Each person has a daily free cap on LLM
-  answers; above the cap, the product suggests connecting their own AI.
+  called only when phrasing or judgment is truly needed. Each person gets 10 free LLM answers per
+  day, while rule and template answers are unlimited; above the cap, the product suggests
+  connecting their own AI.
 - Every rule, template and LLM answer passes the 039 AI response guard pipeline. The server hides
   hidden values so they never reach any AI; unlike competitors that instruct their agents, the
   server enforces this itself.
-- New situation card fields are private by default under Principle II. Only the public part goes
-  to an LLM or another member's AI; the hidden part is used only for deterministic server rules.
+- New situation card fields are private by default under Principle II and the owner turns each
+  field on. Only the public part goes to an LLM or another member's AI; the hidden part is used
+  only for deterministic server rules.
 
 **Check** — Can a person who does not write code get an immediate answer without their own AI?
 Do new card fields default to private, and do hidden values never reach any AI? Does a question
