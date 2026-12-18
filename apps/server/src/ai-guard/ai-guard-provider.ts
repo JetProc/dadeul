@@ -254,6 +254,8 @@ export class OpenAiGuardProvider implements AiGuardProvider {
   async moderate(input: string, options: GuardProviderCallOptions = {}): Promise<ModerationResult> {
     const body = await this.request(
       '/moderations',
+      // The Moderation API accepts only input and model; it has no store parameter.
+      // https://developers.openai.com/api/reference/resources/moderations/methods/create
       { model: this.moderationModel, input },
       options,
     );
@@ -271,6 +273,10 @@ export class OpenAiGuardProvider implements AiGuardProvider {
     const body = await this.request(
       '/decisions',
       {
+        // The Decisions API has no store parameter; ZDR is an organization-level setting
+        // for eligible customers (spec 039 T00, spec 015 FR-006).
+        // https://developers.openai.com/api/reference/resources/decisions/methods/create
+        // https://developers.openai.com/api/docs/guides/decisions#pricing-and-availability
         model: this.decisionsModel,
         input: [{ role: 'user', content }],
         questions: GUARD_DECISION_QUESTIONS,

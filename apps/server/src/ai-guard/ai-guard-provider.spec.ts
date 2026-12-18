@@ -44,10 +44,12 @@ describe('OpenAI guard provider (spec 039)', () => {
       RequestInit,
     ];
     expect(url).toBe('https://api.openai.com/v1/moderations');
-    expect(JSON.parse(String(init.body))).toEqual({
+    const body = JSON.parse(String(init.body));
+    expect(body).toEqual({
       model: 'omni-moderation-latest',
       input: 'hello',
     });
+    expect(body).not.toHaveProperty('store');
   });
 
   it('calls POST /v1/decisions with gpt-6-luna, user-only evidence and fixed choices', async () => {
@@ -65,6 +67,7 @@ describe('OpenAI guard provider (spec 039)', () => {
     ];
     expect(url).toBe('https://api.openai.com/v1/decisions');
     const body = JSON.parse(String(init.body));
+    expect(body).not.toHaveProperty('store');
     expect(body.model).toBe('gpt-6-luna');
     expect(body.prompt_cache_key).toBe('pc_test');
     expect(body.questions).toEqual(GUARD_DECISION_QUESTIONS);
