@@ -2,7 +2,7 @@
 
 English · [한국어](README.ko.md)
 
-**An everyday messenger for ordinary people, used mainly in three rooms: a friends group chat, a family chat and a couple's chat. It lightens errands, things to remember and small household chores.**
+**An everyday messenger for ordinary people, used mainly in four room presets: a friends group chat, a family chat, a couple's chat and a club or group chat. It lightens errands, things to remember and small household chores.**
 
 > Status: **pre-alpha**. Nothing here is usable yet. We are building milestone
 > [M1 핵심](https://github.com/JetProc/dadeul/milestone/1): people in one room keep everyday
@@ -12,7 +12,7 @@ English · [한국어](README.ko.md)
 
 “Can you pick up milk on your way home?” “Who’s bringing the charger?” A quick request can disappear in a busy chat. Finding it again often means scrolling back, taking separate notes, or asking everyone twice.
 
-dadeul is a messenger that makes this everyday load lighter. In a friends group chat, a family chat or a couple's chat, an assistant helps keep errands, things to remember and small household chores on track.
+dadeul is a messenger that makes this everyday load lighter. In a friends group chat, a family chat, a couple's chat or a club or group chat, an assistant helps keep errands, things to remember and small household chores on track.
 
 ### What is different
 
