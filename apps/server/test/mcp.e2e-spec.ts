@@ -313,6 +313,36 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       },
     });
     expect(missing).toEqual({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
+
+    const voting = await t.app.get(PrismaService).schedulingRequest.create({
+      data: {
+        roomId,
+        requesterId: world.a.userId,
+        title: '투표 중 약속',
+        dateFrom: '2026-12-20',
+        dateTo: '2026-12-21',
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+        status: 'voting',
+      },
+    });
+    const early = await client.callTool({
+      name: 'approval.ask',
+      arguments: {
+        action: {
+          kind: 'calendar.add',
+          room_id: roomId,
+          summary: '미리 승인',
+          request_id: voting.id,
+        },
+      },
+    });
+    expect(early).toEqual({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
+    expect(
+      await t.app
+        .get(PrismaService)
+        .approval.count({ where: { ownerId: world.a.userId, requestId: voting.id } }),
+    ).toBe(0);
   });
 
   describe('spec 022 whoami and write-tool guidance', () => {

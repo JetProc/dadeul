@@ -1,9 +1,14 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import request from 'supertest';
+import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
-import { SCHEDULING_TEXT } from '../src/scheduling/scheduling.service.js';
+import {
+  calendarApprovalSummary,
+  SCHEDULING_TEXT,
+  SchedulingService,
+} from '../src/scheduling/scheduling.service.js';
 import {
   connectAgent,
   createTestApp,
@@ -304,6 +309,101 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     );
     expect(cStatus.status).toBe('private');
     expect(view.candidates[0].voters).toContain(c.userId);
+  });
+
+  it('binds calendar approvals to the confirmed slot and never reuses a pre-approval (012, 017 US2.5)', async () => {
+    const roomId = await room();
+    await card(b, roomId, day(4));
+    const created = await http()
+      .post(`/rooms/${roomId}/requests`)
+      .set(auth(a))
+      .send(form())
+      .expect(201);
+    const id: string = created.body.id;
+    const pick = created.body.candidates[0];
+    expect(pick).toBeDefined();
+    const scheduling = t.app.get(SchedulingService);
+    const prisma = t.app.get(PrismaService);
+    expect(
+      await scheduling.askApprovalForAgent(b.userId, {
+        action: { kind: 'calendar.add', room_id: roomId, summary: '임의 요약', request_id: id },
+      }),
+    ).toBeNull();
+
+    const before = clock.now();
+    const expiresAt = new Date(before.getTime() + 60 * 60 * 1000);
+    const roguePending = await prisma.approval.create({
+      data: {
+        ownerId: b.userId,
+        roomId,
+        kind: 'calendar.add',
+        summary: '사전 대기',
+        requestId: id,
+        status: 'pending',
+        expiresAt,
+      },
+    });
+    const rogueApproved = await prisma.approval.create({
+      data: {
+        ownerId: b.userId,
+        roomId,
+        kind: 'calendar.add',
+        summary: '사전 승인',
+        requestId: id,
+        status: 'approved',
+        decidedAt: before,
+        expiresAt,
+      },
+    });
+    await http()
+      .post(`/requests/${id}/confirm`)
+      .set(auth(a))
+      .send({ candidate_id: pick.id })
+      .expect(200);
+    const approvals = await prisma.approval.findMany({
+      where: { ownerId: b.userId, requestId: id, kind: 'calendar.add' },
+    });
+    expect(approvals.find((x) => x.id === roguePending.id)?.status).toBe('expired');
+    expect(approvals.find((x) => x.id === rogueApproved.id)?.status).toBe('approved');
+    const official = approvals.find((x) => x.status === 'pending');
+    expect(official).toBeDefined();
+    expect(official?.summary).toBe(calendarApprovalSummary('송년회', pick.start, pick.end));
+    // A past approval, even one approved before confirmation, never issues an ICS file.
+    await http().get(`/requests/${id}/ics`).set(auth(b)).expect(403);
+    const asked = await scheduling.askApprovalForAgent(b.userId, {
+      action: { kind: 'calendar.add', room_id: roomId, summary: '다른 요약', request_id: id },
+    });
+    expect(asked).toMatchObject({
+      id: official?.id,
+      summary: official?.summary,
+      status: 'pending',
+    });
+    await http().post(`/approvals/${official?.id}/approve`).set(auth(b)).expect(200);
+    await http().get(`/requests/${id}/ics`).set(auth(b)).expect(200);
+  });
+
+  it('rolls back request.respond when the audit entry cannot be stored (018 FR-001)', async () => {
+    const roomId = await room();
+    await card(b, roomId, day(4));
+    const created = await http()
+      .post(`/rooms/${roomId}/requests`)
+      .set(auth(a))
+      .send(form())
+      .expect(201);
+    const audit = t.app.get(AuditService);
+    const spy = vi.spyOn(audit, 'record').mockRejectedValueOnce(new AuditWriteFailedError());
+    try {
+      await expect(
+        t.app.get(SchedulingService).respond(b.userId, created.body.id, { place_opinion: '강남' }),
+      ).rejects.toBeInstanceOf(AuditWriteFailedError);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      await t.app.get(PrismaService).requestResponse.count({
+        where: { requestId: created.body.id },
+      }),
+    ).toBe(0);
   });
 
   it('US3.1, US3.2 request.list and request.respond stay in the owner’s rooms', async () => {

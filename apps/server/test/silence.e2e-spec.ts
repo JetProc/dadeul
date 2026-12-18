@@ -72,13 +72,46 @@ describe.skipIf(!hasDatabase)('unmentioned AI silence (e2e, database, spec 012/0
         unknown: [],
       },
     });
-    const allowed = await messages().post({
+    // A voting card in the room alone is not enough: the post must reference that card.
+    const unrelated = await messages().post({
       roomId,
       userId: world.b.userId,
       authorKind: 'proxy',
       text: '투표 카드 확인이 필요해요',
     });
+    expect(unrelated).toEqual({ status: 'denied', reason: 'unmentioned_silent' });
+    const other = await prisma().schedulingRequest.create({
+      data: {
+        roomId,
+        requesterId: world.a.userId,
+        title: '확정된 다른 약속',
+        dateFrom: '2026-12-21',
+        dateTo: '2026-12-22',
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+        status: 'confirmed',
+      },
+    });
+    const wrongCard = await messages().post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'proxy',
+      text: '다른 카드 이야기',
+      requestId: other.id,
+    });
+    expect(wrongCard).toEqual({ status: 'denied', reason: 'unmentioned_silent' });
+    // The card can still be referenced: clean it up so only `request` awaits the owner.
+    await prisma().schedulingRequest.delete({ where: { id: other.id } });
+    const allowed = await messages().post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'proxy',
+      text: '투표 카드 확인이 필요해요',
+      requestId: request.id,
+    });
     expect(allowed.status).toBe('posted');
+    if (allowed.status !== 'posted') throw new Error('allowed post failed');
+    expect(allowed.message.request_id).toBe(request.id);
     await prisma().requestVote.create({
       data: {
         requestId: request.id,
@@ -92,7 +125,41 @@ describe.skipIf(!hasDatabase)('unmentioned AI silence (e2e, database, spec 012/0
       userId: world.b.userId,
       authorKind: 'proxy',
       text: '이미 투표했어요',
+      requestId: request.id,
     });
     expect(blocked).toEqual({ status: 'denied', reason: 'unmentioned_silent' });
+  });
+
+  it('returns card_expired before silence when the proxy card is expired (011 D-16)', async () => {
+    const roomId = await freshRoom();
+    const request = await prisma().schedulingRequest.create({
+      data: {
+        roomId,
+        requesterId: world.a.userId,
+        title: '만료 카드 약속',
+        dateFrom: '2026-12-20',
+        dateTo: '2026-12-21',
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+        status: 'voting',
+      },
+    });
+    await prisma().delegationCard.create({
+      data: {
+        roomId,
+        userId: world.b.userId,
+        publicPart: {},
+        privatePart: {},
+        validUntil: new Date(Date.now() - 1000),
+      },
+    });
+    const result = await messages().post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'proxy',
+      text: '만료된 카드로 말해요',
+      requestId: request.id,
+    });
+    expect(result).toEqual({ status: 'denied', reason: 'card_expired' });
   });
 });

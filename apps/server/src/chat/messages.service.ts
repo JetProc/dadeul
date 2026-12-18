@@ -220,8 +220,9 @@ export class MessagesService {
         bot.replyToId = undefined;
       }
     }
-    // Default silence for an unmentioned proxy post: only exception ② (an active voting card
-    // where this AI's owner has no vote yet) allows it (012 FR-005, 017 US3.3, 024 US4.3).
+    // Default silence for an unmentioned proxy post: only exception ② allows it, and only for
+    // the specific voting card it references while this AI's owner has no vote yet
+    // (012 FR-005, 017 US3.3, 024 US4.3).
     if (bot.replyToId === undefined && bot.authorKind === 'proxy') {
       const card = await tx.delegationCard.findUnique({
         where: { roomId_userId: { roomId: bot.roomId, userId: bot.userId } },
@@ -231,14 +232,17 @@ export class MessagesService {
         this.logDecision(bot, 'denied_card_expired', 0);
         return { status: 'denied', reason: 'card_expired' };
       }
-      const pending = await tx.schedulingRequest.findFirst({
-        where: {
-          roomId: bot.roomId,
-          status: 'voting',
-          votes: { none: { userId: bot.userId } },
-        },
-        select: { id: true },
-      });
+      const pending = bot.requestId
+        ? await tx.schedulingRequest.findFirst({
+            where: {
+              id: bot.requestId,
+              roomId: bot.roomId,
+              status: 'voting',
+              votes: { none: { userId: bot.userId } },
+            },
+            select: { id: true },
+          })
+        : null;
       const unmentioned = evaluateUnmentioned(pending ? 'pending_card_answer' : undefined);
       if (unmentioned.action !== 'allow') {
         await this.audit.record(

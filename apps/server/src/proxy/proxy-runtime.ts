@@ -33,6 +33,13 @@ export const PROXY_NOTICE = {
 /** Words that make an answer about confirming or booking (spec 015 P-01, deterministic). */
 const CONFIRM_WORDS = /확정|예약|등록|결제|confirm|book/i;
 
+/** Map a confirmation phrase to the external action kind it actually asks to approve. */
+function approvalKindFor(text: string): 'calendar.add' | 'reservation' | 'payment' {
+  if (/결제|payment/i.test(text)) return 'payment';
+  if (/예약|book/i.test(text)) return 'reservation';
+  return 'calendar.add';
+}
+
 /**
  * Proxies answer in the room for mentioned members from their public card part only (spec 015).
  * Order: pick one proxy (012 D-29) → conversation order (012) → card → standing rules →
@@ -153,7 +160,7 @@ export class ProxyRuntime {
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
       await this.scheduling.askApprovalForAgent(ownerId, {
         action: {
-          kind: 'calendar.add',
+          kind: approvalKindFor(trigger.text),
           room_id: roomId,
           summary: `${ownerName} 확인 필요: ${trigger.text}`.slice(0, 300),
           ...(trigger.request_id ? { request_id: trigger.request_id } : {}),

@@ -174,6 +174,25 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     expect(approval?.summary).toContain('금요일로 확정할까');
   });
 
+  it.each([
+    ['@B 금요일로 예약할까?', 'reservation'],
+    ['@B 금요일 결제할까?', 'payment'],
+  ])(
+    'P-01 maps standing-rule confirmation talk to the actual action kind (%s)',
+    async (text, kind) => {
+      const roomId = await freshRoom();
+      await cardFor(roomId, { standing_rules: ['확정 전에 물어볼 것'] });
+      const q = await ask(roomId, text);
+      expect((await after(roomId, q.id)).map((r) => r.text)).toEqual([
+        PROXY_NOTICE.askOwner('다라'),
+      ]);
+      const approval = await db().approval.findFirst({
+        where: { roomId, ownerId: world.b.userId },
+      });
+      expect(approval?.kind).toBe(kind);
+    },
+  );
+
   it('US4.1 prefers a mentioned proxy with a valid card over a cardless mentioned member', async () => {
     const c = await signIn(t, undefined, '세라');
     const roomId = await freshRoom([c.userId]);

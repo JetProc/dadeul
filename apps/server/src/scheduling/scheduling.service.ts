@@ -51,6 +51,11 @@ export const SCHEDULING_TEXT = {
   confirmed: (title: string) => `약속 확정: ${title}`,
 } as const;
 
+/** Server-owned calendar approval text, bound to the confirmed slot (012 D-24, 017 US2.5). */
+export function calendarApprovalSummary(title: string, start: string, end: string): string {
+  return `${title} 캘린더에 추가 (${start} ~ ${end})`.slice(0, 300);
+}
+
 type Db = Prisma.TransactionClient;
 
 /**
@@ -398,15 +403,9 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         where: { roomId: request.roomId },
         select: { userId: true },
       });
+      const summary = calendarApprovalSummary(current.title, candidate.start, candidate.end);
       for (const m of members)
-        await this.createCalendarApproval(
-          tx,
-          m.userId,
-          request.roomId,
-          requestId,
-          current.title,
-          now,
-        );
+        await this.createCalendarApproval(tx, m.userId, request.roomId, requestId, summary, now);
     });
     await this.say(
       request.roomId,
@@ -455,12 +454,19 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       if (current.status !== 'confirmed') throw new ConflictException('not_confirmed');
       const check = await this.rerequestCheck(tx, userId, requestId, now);
       if (check !== 'ok') throw new ConflictException(check);
+      const candidate = current.confirmedId
+        ? await tx.requestCandidate.findFirst({
+            where: { id: current.confirmedId, requestId },
+            select: { start: true, end: true },
+          })
+        : null;
+      if (!candidate) throw new ConflictException('not_confirmed');
       return tx.approval.create({
         data: {
           ownerId: userId,
           roomId: request.roomId,
           kind: 'calendar.add',
-          summary: `${current.title} 캘린더에 추가`,
+          summary: calendarApprovalSummary(current.title, candidate.start, candidate.end),
           requestId,
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
         },
@@ -526,13 +532,21 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   async ics(userId: string, requestId: string): Promise<string> {
     const request = await this.memberRequest(userId, requestId);
     if (request.status !== 'confirmed' || !request.confirmedId) throw new NotFoundException();
+    const [candidate, room] = await Promise.all([
+      this.prisma.requestCandidate.findUniqueOrThrow({ where: { id: request.confirmedId } }),
+      this.prisma.room.findUniqueOrThrow({ where: { id: request.roomId } }),
+    ]);
     const approval = await this.prisma.approval.findFirst({
       where: {
         ownerId: userId,
         requestId,
         kind: 'calendar.add',
+        // Bind to the server-owned summary for this confirmed slot, so a pre-approval with
+        // another target or agent-written summary can never issue an ICS file (012, 017 US2.5).
+        summary: calendarApprovalSummary(request.title, candidate.start, candidate.end),
         status: { in: ['approved', 'consumed'] },
       },
+      orderBy: { createdAt: 'desc' },
     });
     if (!approval) throw new ForbiddenException();
     if (approval.status === 'approved')
@@ -540,10 +554,6 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         where: { id: approval.id },
         data: { status: 'consumed' },
       });
-    const [candidate, room] = await Promise.all([
-      this.prisma.requestCandidate.findUniqueOrThrow({ where: { id: request.confirmedId } }),
-      this.prisma.room.findUniqueOrThrow({ where: { id: request.roomId } }),
-    ]);
     return toIcs({
       uid: `${request.id}@dadeul`,
       title: request.title,
@@ -570,12 +580,24 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         select: { roomId: true },
       });
       if (!member) return null;
+      let effectiveSummary = summary;
       if (requestId !== undefined) {
         const request = await tx.schedulingRequest.findFirst({
           where: { id: requestId, roomId },
-          select: { id: true },
+          select: { id: true, title: true, status: true, confirmedId: true },
         });
         if (!request) return null;
+        if (kind === 'calendar.add') {
+          // Only the confirmed slot can be approved for calendar.add; voting or cancelled
+          // requests must not create an approval that could be reused for ICS later.
+          if (request.status !== 'confirmed' || !request.confirmedId) return null;
+          const candidate = await tx.requestCandidate.findFirst({
+            where: { id: request.confirmedId, requestId },
+            select: { start: true, end: true },
+          });
+          if (!candidate) return null;
+          effectiveSummary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
+        }
       }
       const existing = await tx.approval.findFirst({
         where: {
@@ -584,6 +606,9 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           kind,
           requestId: requestId ?? null,
           status: 'pending',
+          ...(kind === 'calendar.add' && requestId !== undefined
+            ? { summary: effectiveSummary }
+            : {}),
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -593,7 +618,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           ownerId: userId,
           roomId,
           kind,
-          summary,
+          summary: effectiveSummary,
           requestId: requestId ?? null,
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
         },
@@ -693,20 +718,21 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     ownerId: string,
     roomId: string,
     requestId: string,
-    title: string,
+    summary: string,
     now: Date,
   ) {
-    // Idempotent per (owner, room, kind, request) (012 D-23).
-    const existing = await tx.approval.findFirst({
+    // Confirmation is serialized by the room lock and runs once. Expire any pending row created
+    // before confirmation (rogue or legacy) and always create the official server-summary row.
+    await tx.approval.updateMany({
       where: { ownerId, roomId, kind: 'calendar.add', requestId, status: 'pending' },
+      data: { status: 'expired' },
     });
-    if (existing) return;
     await tx.approval.create({
       data: {
         ownerId,
         roomId,
         kind: 'calendar.add',
-        summary: `${title} 캘린더에 추가`,
+        summary,
         requestId,
         expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
       },
