@@ -656,6 +656,47 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     });
   });
 
+  it('T002 FR-002 holds an answer copied from an @모두 question read in another room (011 US2.2)', async () => {
+    const owner = await signIn(t, uniqueEmail('owner'), '민지');
+    const sender = await signIn(t, uniqueEmail('sender'), '지우');
+    const conn = await connect(owner.token);
+    const makeRoom = async (name: string) => {
+      const created = await as(sender.token).post('/rooms', { name }).expect(201);
+      await as(owner.token)
+        .post('/rooms/join', { invite_code: created.body.invite_code })
+        .expect(200);
+      return created.body.id as string;
+    };
+    const roomA = await makeRoom('전체 질문 방');
+    const roomB = await makeRoom('복사 확인 방');
+    const senderSocket = await chat(sender.token);
+    const copied = '토요일 저녁 일곱 시에 가상호프에서 만나기로 확정했어요';
+    const asked = await sendAll(senderSocket, roomA, copied);
+    if (!asked.ok) throw new Error('expected posted');
+    // The owner's real assistant reads the @모두 question from room A through room.read.
+    const read = await http()
+      .get(`/agent/rooms/${roomA}/messages`)
+      .set('Authorization', `Bearer ${conn.access}`)
+      .expect(200);
+    expect(read.body.messages.some((m: ChatMessage) => m.id === asked.data.id)).toBe(true);
+
+    const questionB = await sendAll(senderSocket, roomB, '일요일 점심은 어떤가요?');
+    if (!questionB.ok) throw new Error('expected posted');
+    const copiedReply = await postReply(conn.access, roomB, copied, questionB.data.id).expect(201);
+    expect(copiedReply.body).toMatchObject({ status: 'held' });
+    expect(await bundleMessages(roomB, questionB.data.id)).toHaveLength(0);
+    expect(
+      await prisma().message.count({ where: { roomId: roomB, authorKind: { not: 'human' } } }),
+    ).toBe(0);
+    const held = await prisma().heldMessage.findFirstOrThrow({
+      where: { roomId: roomB, ownerId: owner.userId, status: 'pending' },
+    });
+    expect(held.bundleId).toBe(questionB.data.id);
+    expect(JSON.stringify(held.findings)).toContain('other_room');
+    const publicHistory = await as(sender.token).get(`/rooms/${roomB}/messages`).expect(200);
+    expect(publicHistory.body.messages).toHaveLength(1);
+  });
+
   it('T002 FR-002 reducing the read scope revokes an existing handoff and blocks the answer', async () => {
     const { users, room } = await roomWith(['나', '가']);
     const [sender, a] = users;

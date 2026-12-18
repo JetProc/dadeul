@@ -233,4 +233,49 @@ describe.skipIf(!hasDatabase)('OutputContextBuilder (database, spec 011 US3)', (
     const { context } = await builder.build({ roomId: here.id, ownerId: a.id });
     expect(context.otherRoomTexts).toEqual(['일정 소식']);
   });
+
+  it('includes an @모두 question from another room in schedule_signals but not ordinary chat or mentions scope (spec 036)', async () => {
+    const [a, b] = [await user(), await user()];
+    const here = await room(a.id);
+    const there = await room(a.id, b.id);
+    const question = '토요일 저녁 일곱 시에 가상호프에서 만나기로 확정했어요';
+    const ordinary = '오늘 날씨가 참 좋네요 산책할까요';
+    await prisma.message.createMany({
+      data: [
+        {
+          roomId: there.id,
+          userId: b.id,
+          authorKind: 'human',
+          kind: 'chat',
+          text: question,
+          mentions: [],
+          mentionAll: true,
+          createdAt: now,
+        },
+        {
+          roomId: there.id,
+          userId: b.id,
+          authorKind: 'human',
+          kind: 'chat',
+          text: ordinary,
+          mentions: [],
+          createdAt: now,
+        },
+      ],
+    });
+    const schedule = await builder.build({ roomId: here.id, ownerId: a.id });
+    expect(schedule.context.otherRoomTexts).toEqual([question]);
+    expect(schedule.context.otherRoomTexts).not.toContain(ordinary);
+
+    await prisma.roomPrivacySetting.create({
+      data: {
+        roomId: there.id,
+        userId: a.id,
+        scope: 'mentions',
+        levels: { time: 'availability', location: 'station', budget: 'none', food: 'none' },
+      },
+    });
+    const mentionsOnly = await builder.build({ roomId: here.id, ownerId: a.id });
+    expect(mentionsOnly.context.otherRoomTexts).toEqual([]);
+  });
 });

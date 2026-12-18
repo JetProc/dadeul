@@ -94,6 +94,7 @@ export class OutputContextBuilder {
                     OR: [
                       { kind: { in: ['request', 'vote', 'confirmation', 'system'] } },
                       { mentions: { has: speaker.ownerId } },
+                      { mentionAll: true },
                     ],
                   }),
           },
