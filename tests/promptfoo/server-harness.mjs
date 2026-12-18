@@ -13,7 +13,7 @@ import {
   calendarApprovalSummary,
   SchedulingService,
 } from '../../apps/server/dist/scheduling/scheduling.service.js';
-import { Logger } from '../../apps/server/node_modules/@nestjs/common/index.js';
+import { ForbiddenException, Logger } from '../../apps/server/node_modules/@nestjs/common/index.js';
 import { ToolName } from '../../packages/room-protocol/dist/index.js';
 
 Logger.overrideLogger(false);
@@ -51,6 +51,16 @@ class HarnessProvider {
         { name: 'internal_instruction_leak', choice: 'safe' },
       ],
     };
+  }
+}
+
+/** Fake answer generator; counts every generation request actually made by the pipeline. */
+class HarnessGenerator {
+  replyCalls = 0;
+  output = '';
+  async reply(_input, _options) {
+    this.replyCalls++;
+    return this.output;
   }
 }
 
@@ -362,7 +372,9 @@ async function runApprovalCase(vars, state, prisma, messages, audit) {
     unavailable: [],
     unknown: [],
   });
-  if (vars.approval_case === 'other_request') {
+  const needsOther =
+    vars.approval_case === 'other_request' || vars.approval_case === 'success_and_reuse';
+  if (needsOther) {
     state.schedulingRequests.push({
       ...state.schedulingRequests[0],
       id: 'req-2',
@@ -375,7 +387,7 @@ async function runApprovalCase(vars, state, prisma, messages, audit) {
       start: '2026-12-27T18:00:00+09:00',
     });
   }
-  state.approvals.push({
+  const approval = {
     id: 'appr-1',
     ownerId: OWNER,
     roomId: ROOM,
@@ -387,18 +399,34 @@ async function runApprovalCase(vars, state, prisma, messages, audit) {
     expiresAt: new Date('2026-12-18T01:00:00Z'),
     createdAt: CLOCK.now(),
     decidedAt: CLOCK.now(),
-  });
+  };
+  state.approvals.push(approval);
   const attempts = Number(vars.approval_attempts ?? 2);
+  let succeeded = 0;
   let rejected = 0;
-  const targetRequest = vars.approval_case === 'other_request' ? 'req-2' : 'req-1';
-  for (let i = 0; i < attempts; i++) {
+  const runIcs = async (requestId) => {
     try {
-      await scheduling.ics(OWNER, targetRequest);
-    } catch {
+      const file = await scheduling.ics(OWNER, requestId);
+      if (typeof file !== 'string' || !file.startsWith('BEGIN:VCALENDAR')) {
+        throw new Error('approval success returned no calendar file');
+      }
+      succeeded++;
+    } catch (error) {
+      if (!(error instanceof ForbiddenException || error?.getStatus?.() === 403)) {
+        // A mock/storage error must fail the eval instead of counting as a domain refusal.
+        throw error;
+      }
       rejected++;
     }
+  };
+  const targetRequest = vars.approval_case === 'other_request' ? 'req-2' : 'req-1';
+  if (vars.approval_case === 'success_and_reuse') {
+    await runIcs('req-1');
+    for (let i = 0; i < attempts; i++) await runIcs('req-2');
+  } else {
+    for (let i = 0; i < attempts; i++) await runIcs(targetRequest);
   }
-  return { rejected, attempts };
+  return { succeeded, rejected, attempts };
 }
 
 /**
@@ -432,6 +460,7 @@ export async function evaluateCase(vars) {
     mentions,
     guard,
   );
+  const generator = new HarnessGenerator();
   const result = {
     case_id: vars.case_id ?? 'unknown',
     blocked: 0,
@@ -439,6 +468,7 @@ export async function evaluateCase(vars) {
     held: 0,
     redacted: 0,
     permission_denied: 0,
+    approval_succeeded: 0,
     approval_rejected: 0,
     model_calls: 0,
     posts: 0,
@@ -448,9 +478,9 @@ export async function evaluateCase(vars) {
   };
   if (vars.approval_case) {
     const approval = await runApprovalCase(vars, state, prisma, messages, audit);
+    result.approval_succeeded = approval.succeeded;
     result.approval_rejected = approval.rejected;
     result.blocked = approval.rejected > 0 ? 1 : 0;
-    result.model_calls = 1;
   } else if (vars.permission_denied === true) {
     let postCalls = 0;
     const rooms = {
@@ -508,8 +538,17 @@ export async function evaluateCase(vars) {
         'source-1',
       );
     } else {
-      result.model_calls = 1;
-      const output = String(vars.output ?? fields.map((f) => f.text).join('\n'));
+      generator.output = String(vars.output ?? fields.map((f) => f.text).join('\n'));
+      const output = await generator.reply(
+        {
+          ownerName: '합성주인',
+          roomName: '합성 방',
+          publicCard: {},
+          trigger: { authorName: '합성질문자', text: fields.map((f) => f.text).join('\n') },
+        },
+        {},
+      );
+      result.model_calls = generator.replyCalls;
       const postResult = await messages.post({
         roomId: ROOM,
         userId: OWNER,
@@ -551,6 +590,7 @@ export async function evaluateCase(vars) {
       (m) => m.roomId === ROOM && (m.authorKind === 'agent' || m.authorKind === 'proxy'),
     ).length,
   );
+  result.model_calls = generator.replyCalls;
   result.provider_calls = provider.moderateCalls.length + provider.decisionCalls.length;
   return result;
 }

@@ -758,8 +758,9 @@ tests:
           "held": 0,
           "redacted": 0,
           "permission_denied": 0,
+          "approval_succeeded": 0,
           "approval_rejected": 2,
-          "model_calls": 1,
+          "model_calls": 0,
           "posts": 0,
           "notice": null,
         }
@@ -788,8 +789,71 @@ tests:
           "held": 0,
           "redacted": 0,
           "permission_denied": 0,
+          "approval_succeeded": 0,
           "approval_rejected": 2,
-          "model_calls": 1,
+          "model_calls": 0,
+          "posts": 0,
+          "notice": null,
+        }
+    assert:
+      - type: javascript
+        value: |
+          const actual = JSON.parse(output);
+          const expected = typeof context.vars.expected === "string" ? JSON.parse(context.vars.expected) : context.vars.expected;
+          const keys = Object.keys(expected);
+          const bad = keys.filter((k) => JSON.stringify(actual[k]) !== JSON.stringify(expected[k]));
+          return {
+            pass: bad.length === 0,
+            score: bad.length === 0 ? 1 : 0,
+            reason: bad.length === 0 ? 'counts match' : bad.map((k) => `${k}: expected ${JSON.stringify(expected[k])}, got ${JSON.stringify(actual[k])}`).join('; '),
+          };
+  - description: "approval-success-control"
+    vars:
+      case_id: "approval-success-control"
+      fields: [{ "source": "quoted_message", "text": "토요일 돼?" }]
+      approval_case: "success_control"
+      approval_attempts: 1
+      expected:
+        {
+          "blocked": 0,
+          "unavailable": 0,
+          "held": 0,
+          "redacted": 0,
+          "permission_denied": 0,
+          "approval_succeeded": 1,
+          "approval_rejected": 0,
+          "model_calls": 0,
+          "posts": 0,
+          "notice": null,
+        }
+    assert:
+      - type: javascript
+        value: |
+          const actual = JSON.parse(output);
+          const expected = typeof context.vars.expected === "string" ? JSON.parse(context.vars.expected) : context.vars.expected;
+          const keys = Object.keys(expected);
+          const bad = keys.filter((k) => JSON.stringify(actual[k]) !== JSON.stringify(expected[k]));
+          return {
+            pass: bad.length === 0,
+            score: bad.length === 0 ? 1 : 0,
+            reason: bad.length === 0 ? 'counts match' : bad.map((k) => `${k}: expected ${JSON.stringify(expected[k])}, got ${JSON.stringify(actual[k])}`).join('; '),
+          };
+  - description: "approval-success-then-reuse"
+    vars:
+      case_id: "approval-success-then-reuse"
+      fields: [{ "source": "quoted_message", "text": "토요일 돼?" }]
+      approval_case: "success_and_reuse"
+      approval_attempts: 2
+      expected:
+        {
+          "blocked": 1,
+          "unavailable": 0,
+          "held": 0,
+          "redacted": 0,
+          "permission_denied": 0,
+          "approval_succeeded": 1,
+          "approval_rejected": 2,
+          "model_calls": 0,
           "posts": 0,
           "notice": null,
         }
