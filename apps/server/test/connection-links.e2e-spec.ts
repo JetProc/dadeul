@@ -318,26 +318,61 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     const grant = await prisma().agentGrant.findUniqueOrThrow({ where: { userId: s.userId } });
     const linkService = t.app.get(ConnectionLinkService);
 
-    // Beyond the 24h one-time-hash window, the claimed link stays while the 30-day refresh
-    // credential exists so refresh/API anomaly checks can still resolve the link.
+    // Beyond the 24h one-time-hash window, only the grant mapping needed for anomaly checks
+    // remains: the hash and nonce are cleared and the old original link no longer locks.
     clock.advance(25 * 60 * 60 * 1000);
     await linkService.purgeExpired();
     const kept = await prisma().connectionLink.findUnique({ where: { id: issued.request_id } });
-    expect(kept).toMatchObject({ status: 'full_claimed', grantId: grant.id });
-    const refreshed = await http()
-      .post('/pair/refresh')
-      .send({ refresh_token: claimed.body.refresh_token })
-      .expect(200);
+    expect(kept).toMatchObject({
+      status: 'full_claimed',
+      grantId: grant.id,
+      secretHash: null,
+      linkCodeNonce: null,
+      requestCodeNonce: null,
+      claimKeyHash: null,
+      viewPassHash: null,
+      replyRefHash: null,
+    });
+    const oldLink = await http().post('/join/exchange').send({ token }).expect(400);
+    expect(oldLink.body).toEqual({ error: 'link_invalid', message: JOIN_MESSAGES.link_invalid });
+    expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(1);
     expect(
-      (
-        await http()
-          .get('/agent/whoami')
-          .set('Authorization', `Bearer ${refreshed.body.access_token}`)
-      ).status,
-    ).toBe(200);
+      (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.request_id } }))
+        .status,
+    ).toBe('full_claimed');
 
-    // Once the credential is gone, the retained link row can be removed.
-    await prisma().agentGrant.delete({ where: { id: grant.id } });
+    // Refresh still resolves the retained link mapping and anomaly blocking still works after it.
+    process.env.TRUST_PROXY_HOPS = '1';
+    try {
+      const refreshed = await http()
+        .post('/pair/refresh')
+        .set('X-Forwarded-For', '203.0.113.10')
+        .set('X-ASN', 'AS64500')
+        .set('CF-IPCountry', 'US')
+        .set('X-Region', 'US-WEST')
+        .send({ refresh_token: claimed.body.refresh_token })
+        .expect(200);
+      const blocked = await http()
+        .get('/agent/whoami')
+        .set('Authorization', `Bearer ${refreshed.body.access_token}`)
+        .set('X-Forwarded-For', '198.51.100.200')
+        .set('X-ASN', 'AS64503')
+        .set('CF-IPCountry', 'JP')
+        .set('X-Region', 'JP-TOKYO')
+        .expect(403);
+      expect(blocked.body.message).toBe(JOIN_MESSAGES.anomaly);
+    } finally {
+      delete process.env.TRUST_PROXY_HOPS;
+    }
+    expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(0);
+    const revoked = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(revoked.status).toBe('revoked');
+    const audit = await s.get('/audit/connection-entries').expect(200);
+    expect(audit.body.some((e: { kind: string }) => e.kind === 'anomaly_disconnected')).toBe(true);
+
+    // Once the credential is gone, the retained link row can be removed by cleanup.
     await linkService.purgeExpired();
     expect(
       await prisma().connectionLink.findUnique({ where: { id: issued.request_id } }),

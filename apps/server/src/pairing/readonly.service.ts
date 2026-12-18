@@ -188,6 +188,7 @@ export class ReadonlyService {
     }
     if (row.status !== 'issued') throw new ReadOnlyFailure('link_invalid', 400);
 
+    if (!row.linkCodeNonce) throw new ReadOnlyFailure('link_invalid', 400);
     const expected = deriveJoinCode('b', row.id, row.linkCodeNonce);
     const code = typeof rawUserCode === 'string' ? rawUserCode.trim() : '';
     if (!/^\d{4}$/.test(code) || !safeEqual(code, expected)) {

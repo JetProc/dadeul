@@ -279,7 +279,7 @@ export class ConnectionLinkService {
     if (row.status !== 'issued' || row.expiresAt <= this.clock.now()) return null;
     return {
       id: row.id,
-      user_code: deriveJoinCode('b', row.id, row.linkCodeNonce),
+      user_code: row.linkCodeNonce ? deriveJoinCode('b', row.id, row.linkCodeNonce) : '',
       status: row.status,
       expiresAt: row.expiresAt,
     };
@@ -856,8 +856,34 @@ export class ConnectionLinkService {
             select: { pairingRefreshExpiresAt: true },
           })
         : null;
-      if (!grant || (grant.pairingRefreshExpiresAt && grant.pairingRefreshExpiresAt <= now))
+      if (!grant || (grant.pairingRefreshExpiresAt && grant.pairingRefreshExpiresAt <= now)) {
         await this.prisma.connectionLink.deleteMany({ where: { id: row.id } });
+        continue;
+      }
+      if (
+        row.secretHash !== null ||
+        row.linkCodeNonce !== null ||
+        row.requestCodeNonce !== null ||
+        row.claimKeyHash !== null ||
+        row.viewPassHash !== null ||
+        row.replyRefHash !== null ||
+        row.replyExpiresAt !== null ||
+        row.replyConsumedAt !== null
+      ) {
+        await this.prisma.connectionLink.updateMany({
+          where: { id: row.id, status: 'full_claimed' },
+          data: {
+            secretHash: null,
+            linkCodeNonce: null,
+            requestCodeNonce: null,
+            claimKeyHash: null,
+            viewPassHash: null,
+            replyRefHash: null,
+            replyExpiresAt: null,
+            replyConsumedAt: null,
+          },
+        });
+      }
     }
   }
 
@@ -1052,10 +1078,14 @@ export class ConnectionLinkService {
     const provider = row.provider ?? 'other';
     const providerName = providerNameOf(row.provider ?? provider);
     const userCode = isReadOnly
-      ? deriveJoinCode('b', row.id, row.linkCodeNonce)
+      ? row.linkCodeNonce
+        ? deriveJoinCode('b', row.id, row.linkCodeNonce)
+        : ''
       : row.requestCodeNonce
         ? deriveJoinCode('a', row.id, row.requestCodeNonce)
-        : deriveJoinCode('b', row.id, row.linkCodeNonce);
+        : row.linkCodeNonce
+          ? deriveJoinCode('b', row.id, row.linkCodeNonce)
+          : '';
     return {
       request_id: row.id,
       room_id: row.roomId,

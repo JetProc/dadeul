@@ -745,7 +745,8 @@ model ConnectionLink {
   id                   String    @id @default(cuid())
   userId               String    @map("user_id")
   roomId               String    @map("room_id")
-  secretHash           String    @unique @map("secret_hash")
+  /// Cleared after 24h on full_claimed rows while grantId stays for anomaly lookups.
+  secretHash           String?   @unique @map("secret_hash")
   expiresAt            DateTime  @map("expires_at")
   /// issued | full_pending | full_approved | full_claimed | read_only_approved | revoked | locked
   status               String    @default("issued")
@@ -753,7 +754,8 @@ model ConnectionLink {
   /// full | read_only
   tier                 String?
   /// Random nonce for the link (branch B) 4-digit code.
-  linkCodeNonce        String    @map("link_code_nonce")
+  /// Cleared after 24h on full_claimed rows.
+  linkCodeNonce        String?   @map("link_code_nonce")
   /// Random nonce for the full request (branch A) 4-digit code. Replaced per exchange.
   requestCodeNonce     String?   @map("request_code_nonce")
   codeAttempts         Int       @default(0) @map("code_attempts")
