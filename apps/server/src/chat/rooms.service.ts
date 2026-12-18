@@ -126,6 +126,35 @@ export class RoomsService {
       await tx.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
       await this.audit.deleteRoomIn(tx, userId, roomId);
     });
+    // Spec 035: leaving a room immediately ends links and credentials bound to that room.
+    const now = new Date();
+    const boundLinks = await this.prisma.connectionLink.findMany({
+      where: {
+        userId,
+        roomId,
+        status: {
+          in: ['issued', 'full_pending', 'full_approved', 'read_only_approved', 'full_claimed'],
+        },
+      },
+      select: { id: true, grantId: true },
+    });
+    if (boundLinks.length > 0) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.connectionLink.updateMany({
+          where: { id: { in: boundLinks.map((l) => l.id) } },
+          data: {
+            status: 'revoked',
+            revokedAt: now,
+            claimKeyHash: null,
+            requestCodeNonce: null,
+            replyRefHash: null,
+            replyExpiresAt: null,
+          },
+        });
+        for (const link of boundLinks)
+          if (link.grantId) await tx.agentGrant.deleteMany({ where: { id: link.grantId, userId } });
+      });
+    }
     this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
   }

@@ -1,0 +1,239 @@
+import { JOIN_MESSAGES, JOIN_SERVICE_NAMES, joinSentence } from '@dadeul/room-protocol';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { mockApi } from '../../test/fetch-mock';
+import { renderAt } from '../../test/render';
+
+const me = { id: 'u1', displayName: '민지', email: null };
+const room = { id: 'r1', name: '가족 모임' };
+const linkA = {
+  request_id: 'req-a',
+  room_id: 'r1',
+  link: 'https://dadeul.app/join?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  sentence: joinSentence('https://dadeul.app/join?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+  expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+};
+const linkB = {
+  ...linkA,
+  request_id: 'req-b',
+  link: 'https://dadeul.app/join?token=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+  sentence: joinSentence('https://dadeul.app/join?token=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'),
+};
+const issuedCurrent = {
+  request_id: 'req-a',
+  room_id: 'r1',
+  room_name: '가족 모임',
+  status: 'issued',
+  expires_at: linkA.expires_at,
+  user_code: '0042',
+  existing_connection: null,
+};
+const pending = {
+  request_id: 'req-a',
+  room_id: 'r1',
+  room_name: '가족 모임',
+  status: 'full_pending',
+  expires_at: linkA.expires_at,
+  user_code: '0042',
+  provider: 'dots',
+  provider_name: '닷츠',
+  provider_verified: false,
+  confirmation: '닷츠 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+  capabilities:
+    '허용한 대화를 읽고, 내 정보를 정리하고, 내 이름으로 답을 보낼 수 있어요. 새 소식을 기다렸다가 확인할 수 있어요.',
+  existing_connection: { id: 'g1', provider: 'claude', provider_name: 'Claude' },
+  warning: JOIN_MESSAGES.existing_warning,
+};
+const options = {
+  assistants: [],
+  mcp_url: 'https://dadeul.app/mcp',
+  connect_url: 'https://dadeul.app/connect.md',
+};
+
+let clipboard: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  clipboard = vi.fn(async () => {});
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: clipboard },
+    configurable: true,
+  });
+});
+
+function setup(extra: Record<string, (body: unknown) => { status: number; body?: unknown }> = {}) {
+  return mockApi({
+    'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'GET /pair/links/current': () => ({ status: 200, body: null }),
+    'GET /rooms': () => ({ status: 200, body: [room] }),
+    ...extra,
+  });
+}
+
+describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
+  it('US1.1/US1.2 shows six service chips, header, pre-copy warning, copy box and exact sentence', async () => {
+    setup({
+      'POST /pair/links': () => ({ status: 201, body: linkA }),
+      'DELETE /pair/links/current': () => ({ status: 204 }),
+    });
+    renderAt('/settings/agents');
+    expect(
+      await screen.findByRole('heading', {
+        name: JOIN_MESSAGES.header,
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.header_note)).toBeVisible();
+    const chips = screen.getByRole('list', { name: '연결할 수 있는 AI 비서' });
+    for (const name of JOIN_SERVICE_NAMES) expect(chips).toHaveTextContent(name);
+    for (const name of JOIN_SERVICE_NAMES)
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
+    expect(await screen.findByText(linkA.sentence)).toBeVisible();
+    expect(linkA.sentence).toMatch(
+      /^아래 dadeul\.app 링크만 열고 안내를 따라 다들에 내 AI 비서를 연결해 줘\. https:\/\/dadeul\.app\/join\?token=[A-Za-z0-9_-]{32,}$/,
+    );
+    const warning = screen.getByText(JOIN_MESSAGES.pre_copy_warning);
+    const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_sentence });
+    expect(warning.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link })).toBeVisible();
+    expect(screen.getByRole('button', { name: JOIN_MESSAGES.remake })).toBeVisible();
+    expect(screen.getByText(/남은 시간 \d+분 \d+초/)).toBeVisible();
+    // No extra code/token block, no text boxes.
+    expect(screen.getAllByText(/https:\/\/dadeul\.app\/join\?token=/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('US1.3 copies the whole sentence and shows the long-press message on refusal', async () => {
+    setup({ 'POST /pair/links': () => ({ status: 201, body: linkA }) });
+    renderAt('/settings/agents');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.copy_sentence }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith(linkA.sentence));
+    expect(await screen.findByText('문장을 복사했어요.')).toBeVisible();
+    clipboard.mockRejectedValueOnce(new Error('denied'));
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.copy_sentence }));
+    expect(await screen.findByText(JOIN_MESSAGES.copy_failed)).toBeVisible();
+  });
+
+  it('US1.4 remaking creates a new token and cancelling ends the active link', async () => {
+    let issued = linkA;
+    const fetch = setup({
+      'POST /pair/links': () => ({ status: 201, body: issued }),
+      'DELETE /pair/links/current': () => ({ status: 204 }),
+    });
+    renderAt('/settings/agents');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
+    await screen.findByText(linkA.sentence);
+    issued = linkB;
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.remake }));
+    expect(await screen.findByText(linkB.sentence)).toBeVisible();
+    expect(screen.queryByText(linkA.sentence)).not.toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/pair/links'))).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link }));
+    expect(await screen.findByText(JOIN_MESSAGES.link_invalid)).toBeVisible();
+  });
+
+  it('US1.5 shows the same 4-digit number and exact prompt, approving with the number and rejecting without it', async () => {
+    let current: unknown = pending;
+    const decisions: unknown[] = [];
+    setup({
+      'GET /pair/links/current': () => ({ status: 200, body: current }),
+      'POST /pair/links/req-a/decision': (body) => {
+        decisions.push(body);
+        current = { ...pending, status: 'full_approved' };
+        return { status: 200, body: { status: 'approved' } };
+      },
+    });
+    renderAt('/settings/agents');
+    expect(await screen.findByText(pending.confirmation)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.number_guide)).toBeVisible();
+    expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
+    expect(screen.getByText(JOIN_MESSAGES.approve_prompt_a)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.existing_warning)).toBeVisible();
+    expect(screen.getByText(pending.capabilities)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.approve }));
+    await waitFor(() => expect(decisions).toEqual([{ approve: true, user_code: '0042' }]));
+    expect(await screen.findByText(/승인했어요/)).toBeVisible();
+  });
+
+  it('US1.5 rejecting sends no number and ends the request', async () => {
+    let current: unknown = pending;
+    const decisions: unknown[] = [];
+    setup({
+      'GET /pair/links/current': () => ({ status: 200, body: current }),
+      'POST /pair/links/req-a/decision': (body) => {
+        decisions.push(body);
+        current = null;
+        return { status: 200, body: { status: 'rejected' } };
+      },
+    });
+    renderAt('/settings/agents');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.reject }));
+    await waitFor(() => expect(decisions).toEqual([{ approve: false }]));
+    expect(await screen.findByText(JOIN_MESSAGES.link_invalid)).toBeVisible();
+  });
+
+  it('US4.2 read-only approval selects include items and shows summary link once with warning before copy', async () => {
+    const bodies: unknown[] = [];
+    const summaryLink = 'https://dadeul.app/join/summary?pass=secret-pass';
+    setup({
+      'GET /pair/links/current': () => ({ status: 200, body: issuedCurrent }),
+      'POST /pair/links/req-a/read-only': (body) => {
+        bodies.push(body);
+        return {
+          status: 200,
+          body: {
+            status: 'approved',
+            room_name: '가족 모임',
+            user_code: '0042',
+            summary_link: summaryLink,
+            expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          },
+        };
+      },
+      'DELETE /pair/links/req-a/read-only': () => ({ status: 204 }),
+    });
+    renderAt('/settings/agents');
+    expect(await screen.findByText(JOIN_MESSAGES.approve_prompt_b)).toBeVisible();
+    expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
+    expect(screen.getByLabelText(JOIN_MESSAGES.include_plan)).toBeChecked();
+    expect(screen.getByLabelText(JOIN_MESSAGES.include_messages)).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ approve: true, include: ['plan', 'messages'], user_code: '0042' }]),
+    );
+    expect(await screen.findByText(JOIN_MESSAGES.read_only_complete)).toBeVisible();
+    const warning = screen.getByText(JOIN_MESSAGES.summary_link_warning);
+    const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_summary_link });
+    expect(warning.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(copy);
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith(summaryLink));
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.read_only_stop }));
+    expect(await screen.findByText(JOIN_MESSAGES.read_only_ended)).toBeVisible();
+  });
+
+  it('US1.6 advanced connection is collapsed by default, has no assistant picker, and expands on request', async () => {
+    setup({
+      'POST /pair/links': () => ({ status: 201, body: linkA }),
+    });
+    renderAt('/settings/agents');
+    const title = await screen.findByText(JOIN_MESSAGES.advanced_title);
+    const details = title.closest('details');
+    expect(details?.open).toBe(false);
+    fireEvent.click(screen.getByText(JOIN_MESSAGES.link_not_open));
+    expect(details?.open).toBe(true);
+    expect(screen.getByText(JOIN_MESSAGES.advanced_direct)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.advanced_steps)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.link_cannot_open_app)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.link_cannot_open)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.unsupported)).toBeVisible();
+    expect(screen.getByRole('link', { name: JOIN_MESSAGES.advanced_sign_in })).toHaveAttribute(
+      'href',
+      '/sign-in',
+    );
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.advanced_copy_address }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith('https://dadeul.app/mcp'));
+    // No assistant selection buttons or tabs.
+    for (const name of JOIN_SERVICE_NAMES)
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+  });
+});

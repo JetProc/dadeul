@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { closeChatSocket } from './chat-socket';
-import { ApiError, apiFetch, setSessionToken } from './http';
+import { ApiError, apiFetch, setCsrfToken, setSessionToken } from './http';
 
 /** The signed-in user (`GET /auth/me`). */
 export interface Me {
@@ -8,6 +8,7 @@ export interface Me {
   /** Null until the user picks a name after their first sign-in. */
   displayName: string | null;
   email: string | null;
+  csrf_token?: string;
 }
 
 export type SocialProvider = 'kakao' | 'google';
@@ -46,7 +47,9 @@ export const meQueryKey = ['auth', 'me'] as const;
 /** Current user, or null when signed out. */
 export async function fetchMe(): Promise<Me | null> {
   try {
-    return await apiFetch<Me>('/auth/me');
+    const me = await apiFetch<Me>('/auth/me');
+    if (me.csrf_token) setCsrfToken(me.csrf_token);
+    return me;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;

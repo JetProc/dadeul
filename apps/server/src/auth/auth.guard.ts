@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { webOrigins } from '../env.js';
+import { csrfTokenFor } from '../pairing/join-secret.js';
 import { type AuthedRequest, IS_PUBLIC } from './auth.decorators.js';
 import { extractCredential } from './credentials.js';
 import { SessionService } from './session.service.js';
@@ -38,6 +39,7 @@ export class AuthGuard implements CanActivate {
     const user = credential ? await this.sessions.resolve(credential.token) : null;
     if (!credential || !user) throw new UnauthorizedException();
     request.authUser = user;
+    (request as AuthedRequest & { csrfToken?: string }).csrfToken = csrfTokenFor(credential.token);
 
     if (credential.source === 'cookie' && !SAFE_METHODS.has(request.method)) {
       const origin = request.headers.origin;

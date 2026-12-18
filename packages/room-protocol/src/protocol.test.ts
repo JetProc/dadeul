@@ -79,7 +79,18 @@ describe('MCP tools', () => {
       'display_name',
       'provider',
       'provider_verified',
+      'room_id',
+      'tier',
     ]);
+    expect(
+      WhoamiOutput.safeParse({
+        display_name: '민지',
+        provider: 'dots',
+        provider_verified: false,
+        room_id: 'r1',
+        tier: 'full',
+      }).success,
+    ).toBe(true);
   });
 
   it('defines an input schema for every tool name in the spec', () => {

@@ -2,6 +2,9 @@
 export interface AuthUser {
   userId: string;
   sessionId: string;
+  /** HMAC-derived CSRF token for this session (spec 035 FR-017). */
+  csrfToken?: string;
+  source?: CredentialSource;
 }
 
 export interface ResolvedSession extends AuthUser {

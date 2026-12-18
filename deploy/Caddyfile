@@ -8,6 +8,11 @@
 	@social_callbacks path /api/auth/kakao/callback /api/auth/google/callback
 	log_skip @social_callbacks
 
+	# Spec 035: never log link paths, queries, reply refs or Referer for these routes.
+	@sensitive_links path /join /join/* /llms.txt /r /r/*
+	log_skip @sensitive_links
+	header @sensitive_links Referrer-Policy "no-referrer"
+
 	# MCP tokens are scoped to the root resource URL. Do not expose it again under /api.
 	@prefixed_mcp path /api/mcp /api/mcp/*
 	handle @prefixed_mcp {
@@ -26,7 +31,7 @@
 
 	# MCP endpoint, OAuth server and discovery documents stay at the origin root (spec 013), and so
 	# do one-time code connection, the agent REST tools and the install document (spec 023).
-	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md
+	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md /join /join/* /llms.txt /r /r/*
 	handle @root_server {
 		reverse_proxy server:3000
 	}

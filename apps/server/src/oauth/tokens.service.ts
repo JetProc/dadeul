@@ -4,6 +4,7 @@ import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { OAuthClient, PendingOAuthCode, Prisma } from '../generated/prisma/client.js';
 import { RateLimiter } from '../mcp/rate-limiter.js';
+import { ConnectionLinkService } from '../pairing/link.service.js';
 import { confirmPairingRotation, lockAgentGrant } from '../pairing/rotation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CimdFetcher } from './cimd-fetcher.js';
@@ -95,6 +96,9 @@ export interface AgentPrincipal {
   providerVerified: boolean;
   scopes: Scope[];
   resource: string;
+  /** Room the connection is bound to (spec 035); null/absent for legacy non-link connections. */
+  roomId?: string | null;
+  tier?: 'full' | 'read_only';
 }
 
 /** A valid MCP token whose OAuth client does not match the verified Session. */
@@ -122,6 +126,7 @@ export class TokensService {
     @Inject(CimdFetcher) private readonly cimd: CimdFetcher,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(ConnectionLinkService) private readonly links?: ConnectionLinkService,
   ) {
     const now = () => this.clock.now().getTime();
     this.revokePerHost = new RateLimiter(CIMD_FETCHES_PER_HOST_PER_MINUTE, now);
@@ -201,6 +206,7 @@ export class TokensService {
             },
           });
         });
+        await this.links?.cancelForUser(input.userId, 'connected');
         this.logger.log(
           JSON.stringify({ event: 'agent_connection.approved', provider: input.provider }),
         );
@@ -471,7 +477,7 @@ export class TokensService {
       throw error;
     }
     if (clientId !== undefined && clientId !== row.grant.client?.clientId) return;
-    if (row.grant.transport === 'pairing_code') {
+    if (row.grant.transport === 'pairing_code' || row.grant.transport === 'connection_link') {
       await this.prisma.$transaction(
         async (tx) => {
           if (!(await lockAgentGrant(tx, row.grantId))) return;
@@ -513,7 +519,8 @@ export class TokensService {
         row.grant.client?.clientId !== options.sessionClientId)
     )
       throw new AccessSessionMismatch();
-    if (row.grant.transport !== 'pairing_code') return this.acceptAccess(this.prisma, row);
+    if (row.grant.transport !== 'pairing_code' && row.grant.transport !== 'connection_link')
+      return this.acceptAccess(this.prisma, row);
 
     return this.prisma.$transaction(
       async (tx) => {
@@ -550,6 +557,8 @@ export class TokensService {
       providerVerified: row.grant.providerVerified,
       scopes: (row.grant.poppy ? row.scopes : row.grant.scopes) as Scope[],
       resource: row.resource,
+      roomId: row.grant.roomId ?? null,
+      tier: 'full',
     };
   }
 

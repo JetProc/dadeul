@@ -213,7 +213,11 @@ export class PairingService {
     if (typeof rawToken !== 'string' || rawToken.length === 0 || rawToken.length > 256)
       throw new RefreshInvalid('malformed');
     const candidate = await this.prisma.oAuthToken.findUnique({
-      where: { tokenHash: sha256(rawToken), kind: 'refresh', grant: { transport: 'pairing_code' } },
+      where: {
+        tokenHash: sha256(rawToken),
+        kind: 'refresh',
+        grant: { transport: { in: ['pairing_code', 'connection_link'] } },
+      },
       select: { id: true, grantId: true },
     });
     if (!candidate) throw new RefreshInvalid('unknown');
@@ -230,7 +234,7 @@ export class PairingService {
         const event = {
           ownerId: row.grant.userId,
           provider: row.grant.provider,
-          transport: 'pairing_code',
+          transport: row.grant.transport,
         };
         if (row.revokedAt) {
           await tx.agentGrant.delete({ where: { id: grantId } });
@@ -289,11 +293,14 @@ export class PairingService {
       where: { OR: [{ consumedAt: { lt: cutoff } }, { expiresAt: { lt: cutoff } }] },
     });
     await this.prisma.agentGrant.deleteMany({
-      where: { transport: 'pairing_code', pairingRefreshExpiresAt: { lte: now } },
+      where: {
+        transport: { in: ['pairing_code', 'connection_link'] },
+        pairingRefreshExpiresAt: { lte: now },
+      },
     });
     await this.prisma.oAuthToken.deleteMany({
       where: {
-        grant: { transport: 'pairing_code' },
+        grant: { transport: { in: ['pairing_code', 'connection_link'] } },
         expiresAt: { lte: now },
         OR: [{ pairingState: 'superseded' }, { kind: 'access', revokedAt: { not: null } }],
       },

@@ -32,6 +32,7 @@ model User {
   voteOptOuts      RequestVoteOptOut[]
   voteNotices      AgentVoteNotice[]
   mentionAllTargets MentionAllTarget[]
+  connectionLinks  ConnectionLink[]
 
   @@map("users")
 }
@@ -323,6 +324,8 @@ enum AgentTransport {
   mcp_oauth
   /// One-time connection code exchanged by the assistant (spec 023 FR-012).
   pairing_code
+  /// Link connection claimed after owner approval (spec 035).
+  connection_link
 }
 
 /// A user's single AI assistant connection (spec 013, 022): one per account, whatever the provider.
@@ -349,6 +352,10 @@ model AgentGrant {
   lastUsedAt              DateTime?      @map("last_used_at")
   /// Inactivity deadline of a code connection, advanced by successful refreshes only (023 US5.4).
   pairingRefreshExpiresAt DateTime?      @map("pairing_refresh_expires_at")
+  /// Connected link room binding (spec 035). Null for legacy non-link connections.
+  roomId                String?          @map("room_id")
+  /// Connection snapshot version used by link replacement checks (spec 035).
+  version               Int              @default(1)
   user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   client                  OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   codes                   OAuthCode[]
@@ -687,8 +694,13 @@ model AgentConnectionEvent {
   transport  String?
   /// Failure reason code, e.g. `expired`, `consumed`, `provider_connected`.
   reason     String?
-  /// What the assistant called itself on exchange (023 FR-012). Never shown to the owner.
+  /// Legacy 023 field. Spec 035 never accepts or stores client_name.
   clientName String?  @map("client_name")
+  /// The link request id (spec 035).
+  requestId  String?  @map("request_id")
+  /// Room and message references for summary/reply audit (spec 035). Never content.
+  roomId     String?  @map("room_id")
+  messageId  String?  @map("message_id")
   createdAt  DateTime @default(now()) @map("created_at")
   owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -723,4 +735,83 @@ model AiGuardBudget {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@map("ai_guard_budgets")
+/// A link-based connection request bound to one owner and one room (spec 035).
+/// Only hashes and re-derivation nonces are stored; tokens, claim keys and the 4-digit code
+/// itself are never stored. Rows are kept briefly as terminal tombstones so a second exchange
+/// can be detected and the owner alerted.
+model ConnectionLink {
+  id                   String    @id @default(cuid())
+  userId               String    @map("user_id")
+  roomId               String    @map("room_id")
+  secretHash           String    @unique @map("secret_hash")
+  expiresAt            DateTime  @map("expires_at")
+  /// issued | full_pending | full_approved | full_claimed | read_only_approved | revoked | locked
+  status               String    @default("issued")
+  approvalVersion      Int       @default(1) @map("approval_version")
+  /// full | read_only
+  tier                 String?
+  /// Random nonce for the link (branch B) 4-digit code.
+  linkCodeNonce        String    @map("link_code_nonce")
+  /// Random nonce for the full request (branch A) 4-digit code. Replaced per exchange.
+  requestCodeNonce     String?   @map("request_code_nonce")
+  codeAttempts         Int       @default(0) @map("code_attempts")
+  claimKeyHash         String?   @unique @map("claim_key_hash")
+  provider             String?
+  providerVerified     Boolean   @default(false) @map("provider_verified")
+  existingGrantId      String?   @map("existing_grant_id")
+  existingGrantVersion Int?      @map("existing_grant_version")
+  /// The connection grant derived from this link (for revocation).
+  grantId              String?   @map("grant_id")
+  approvedAt           DateTime? @map("approved_at")
+  claimedAt            DateTime? @map("claimed_at")
+  /// Selected summary items: plan and/or messages.
+  include              String[]  @default([])
+  readOnlyApprovedAt   DateTime? @map("read_only_approved_at")
+  readOnlyExpiresAt    DateTime? @map("read_only_expires_at")
+  viewPassHash         String?   @unique @map("view_pass_hash")
+  replyRefHash         String?   @unique @map("reply_ref_hash")
+  replyExpiresAt       DateTime? @map("reply_expires_at")
+  replyConsumedAt      DateTime? @map("reply_consumed_at")
+  lockedAt             DateTime? @map("locked_at")
+  revokedAt            DateTime? @map("revoked_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([roomId])
+  @@index([expiresAt])
+  @@map("connection_links")
+}
+
+/// One reply preparation (spec 035): nonce hash, display hash and binding, never draft text.
+model ReplyPrepare {
+  id              String    @id @default(cuid())
+  linkId          String    @map("link_id")
+  replyRefHash    String    @map("reply_ref_hash")
+  sessionId       String    @map("session_id")
+  ownerId         String    @map("owner_id")
+  roomId          String    @map("room_id")
+  approvalVersion Int       @map("approval_version")
+  displayHash     String    @map("display_hash")
+  nonceHash       String    @unique @map("nonce_hash")
+  expiresAt       DateTime  @map("expires_at")
+  consumedAt      DateTime? @map("consumed_at")
+  invalidatedAt   DateTime? @map("invalidated_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@index([linkId])
+  @@index([replyRefHash])
+  @@index([expiresAt])
+  @@map("reply_prepares")
+}
+
+/// Atomic one-time consumption of one reply reference (spec 035). No draft text.
+model ReplyConsumption {
+  replyRefHash String   @id @map("reply_ref_hash")
+  draftHash    String   @map("draft_hash")
+  result       String
+  consumedAt   DateTime @default(now()) @map("consumed_at")
+
+  @@index([consumedAt])
+  @@map("reply_consumptions")
 }

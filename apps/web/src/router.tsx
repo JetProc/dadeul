@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router';
 import { withAuth } from './auth-routes';
+import { ReplyConfirm } from './features/connect/ReplyConfirm';
 import { AccountSettingsPage } from './pages/AccountSettingsPage';
 import { AgentConnectionsPage } from './pages/AgentConnectionsPage';
 import { ChatListPage } from './pages/ChatListPage';
@@ -20,6 +21,7 @@ export const routes = [
   { path: '/connect-agent', element: <ConnectAgentPage /> },
   { path: '/settings/account', element: <AccountSettingsPage /> },
   { path: '/settings/agents', element: <AgentConnectionsPage /> },
+  { path: '/r/:replyRef', element: <ReplyConfirm /> },
 ];
 
 export const appRoutes = [

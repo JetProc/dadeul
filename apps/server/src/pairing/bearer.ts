@@ -4,7 +4,8 @@ import type { Request } from 'express';
  * Query parameters that look like they carry a token or a code (spec 023 FR-014, 013 FR-006).
  * Such requests are refused with 400 and the value is never used.
  */
-const TOKEN_LIKE = /token|^code$|secret|^key$|api_key|bearer|authorization/i;
+const TOKEN_LIKE =
+  /token|^code$|secret|^key$|pass|claim|reply|access|refresh|api_key|bearer|authorization/i;
 
 export function hasTokenInQuery(query: Request['query']): boolean {
   return Object.keys(query).some((key) => TOKEN_LIKE.test(key));

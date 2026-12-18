@@ -18,10 +18,11 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { webOrigins } from '../env.js';
+import { csrfTokenFor } from '../pairing/join-secret.js';
 import { CurrentUser, Public } from './auth.decorators.js';
 import { MigrationStartInput, MigrationVerifyInput } from './auth.schemas.js';
 import type { AuthUser } from './auth.types.js';
-import { authCookie, readCookie, SESSION_COOKIE, sessionCookie } from './cookies.js';
+import { authCookie, csrfCookie, readCookie, SESSION_COOKIE, sessionCookie } from './cookies.js';
 import { randomSecret } from './crypto.js';
 import {
   CODE_TTL_MINUTES,
@@ -251,6 +252,7 @@ export class SocialAuthController {
         }
         const session = await this.sessions.create(userId);
         res.append('Set-Cookie', sessionCookie(session.token, SESSION_TTL_SECONDS));
+        res.append('Set-Cookie', csrfCookie(csrfTokenFor(session.token), SESSION_TTL_SECONDS));
       }
       if (flow.purpose === 'migrate')
         res.append('Set-Cookie', authCookie(MIGRATION_PROOF_COOKIE, '', 0));
