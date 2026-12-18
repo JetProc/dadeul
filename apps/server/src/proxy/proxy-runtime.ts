@@ -6,6 +6,8 @@ import {
 } from '@dadeul/privacy-guard';
 import type { ChatMessage } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { AiGuardService } from '../ai-guard/ai-guard.service.js';
+import { AI_GUARD_NOTICE, type AiGuardPath } from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -24,7 +26,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Fixed server notices. Not model output, so not checked by the output filter. */
 export const PROXY_NOTICE = {
   noCard: (name: string) => `${name}의 AI가 아직 확인하지 않았어요`,
-  noModel: '지금은 AI가 답할 수 없어요',
+  noModel: AI_GUARD_NOTICE.unavailable,
   later: '잠시 후 다시 확인할게요',
   checking: (name: string) => `${name}의 AI가 확인 중이에요`,
   askOwner: (name: string) => `${name}에게 직접 확인이 필요해요`,
@@ -55,6 +57,7 @@ export class ProxyRuntime {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SchedulingService) private readonly scheduling: SchedulingService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AiGuardService) private readonly guard: AiGuardService,
     @Optional()
     @Inject(PROXY_MODEL)
     private readonly model: ProxyModel | null = null,
@@ -85,7 +88,11 @@ export class ProxyRuntime {
   }
 
   /** Called after a person's message is stored and sent. Never throws. */
-  async onHumanMessage(message: ChatMessage, progress?: Progress): Promise<void> {
+  async onHumanMessage(
+    message: ChatMessage,
+    progress?: Progress,
+    path: AiGuardPath = 'proxy',
+  ): Promise<void> {
     let owner: string | null = null;
     let completed = false;
     const update: Progress = (id, stage) => {
@@ -94,7 +101,7 @@ export class ProxyRuntime {
     };
     try {
       owner = await this.chooseRepresentative(message.room_id, message.mentions, message.user_id);
-      await this.answer(message, owner, update);
+      await this.answer(message, owner, update, path);
     } catch {
       this.logger.error(
         JSON.stringify({
@@ -112,6 +119,7 @@ export class ProxyRuntime {
     trigger: ChatMessage,
     ownerId: string | null,
     progress: Progress,
+    path: AiGuardPath,
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null || !ownerId) return;
     const roomId = trigger.room_id;
@@ -157,6 +165,26 @@ export class ProxyRuntime {
     // Standing rules are never read by the model; with any rule, confirmation talk becomes an
     // owner-only pending approval request (spec 015 US3.1, P-01 a, spec 012 FR-001).
     const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
+    const publicCard = card.publicPart as unknown as PublicCard;
+    const canary = this.guard.generateCanary();
+    const inputVerdict = await this.guard.checkInput({
+      path,
+      roomId,
+      ownerId,
+      sourceId: trigger.id,
+      canary,
+      fields: [
+        { source: 'room_name', text: room.name },
+        { source: 'owner_name', text: ownerName },
+        { source: 'author_name', text: author?.displayName ?? '구성원' },
+        { source: 'public_card', text: JSON.stringify(publicCard) },
+        { source: 'quoted_message', text: trigger.text },
+      ],
+    });
+    if (inputVerdict.verdict !== 'allow') {
+      await this.messages.refuseGuard(bot, inputVerdict, trigger.id);
+      return;
+    }
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
       await this.scheduling.askApprovalForAgent(ownerId, {
         action: {
@@ -173,7 +201,6 @@ export class ProxyRuntime {
       return this.notice(roomId, PROXY_NOTICE.later);
     }
 
-    const publicCard = card.publicPart as unknown as PublicCard;
     // What the model sees, by reference (018): the trigger and the card version.
     await this.audit.record({
       kind: 'proxy_input',
@@ -194,6 +221,7 @@ export class ProxyRuntime {
           authorName: author?.displayName ?? '구성원',
           text: trigger.text,
         },
+        leakMarker: canary,
       });
     } catch (err) {
       // Status and provider error code only, so 400/404 setup errors can be diagnosed.
@@ -210,8 +238,25 @@ export class ProxyRuntime {
       );
       return this.notice(roomId, PROXY_NOTICE.later);
     }
-    const result = await this.messages.post({ ...bot, text });
+    const result = await this.messages.post({
+      ...bot,
+      text,
+      guard: {
+        path,
+        inputChecked: true,
+        canary,
+        sourceId: trigger.id,
+      },
+    });
     if (result.status === 'posted' || result.status === 'held') progress(ownerId, 'done');
+    // Guard refusals already posted the fixed room notice once.
+    if (
+      result.status === 'denied' &&
+      (result.reason === 'guard_blocked' ||
+        result.reason === 'guard_unavailable' ||
+        result.reason === 'guard_limit')
+    )
+      return;
     if (result.status === 'discarded') return this.notice(roomId, PROXY_NOTICE.checking(ownerName));
   }
 

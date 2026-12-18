@@ -1,5 +1,7 @@
 import { checkOutput, type OutputDecision } from '@dadeul/privacy-guard';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AiGuardService } from '../ai-guard/ai-guard.service.js';
+import type { GuardVerdict } from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuditFinding } from '../audit/audit-redaction.js';
 import { type BotOutgoing, MessagesService } from '../chat/messages.service.js';
@@ -9,7 +11,7 @@ import { type HeldMessage, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from './hold-expiry.js';
 import { OutputContextBuilder } from './output-context.js';
-import { OutputGate, OutputGateFailedError } from './output-gate.js';
+import { OutputGateFailedError } from './output-gate.js';
 
 /** Shown to the owner in place of text copied from another room. */
 export const OTHER_ROOM_PLACEHOLDER = '[다른 방 내용]';
@@ -41,7 +43,13 @@ export type HoldRefusal =
   /** Nothing left to post after the check. */
   | 'empty'
   /** Already approved, rejected or expired (US2.7, double approval). */
-  | 'not_pending';
+  | 'not_pending'
+  /** The original question/message the hold answered is gone (spec 039). */
+  | 'source_missing'
+  /** Spec 039 AI guard refused the input or output; nothing was posted. */
+  | 'blocked'
+  | 'unavailable'
+  | 'limit';
 
 /**
  * The owner's review of held proxy and agent messages (spec 011 US2). Every query is scoped to
@@ -58,10 +66,10 @@ export class HeldMessagesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RoomsService) private readonly rooms: RoomsService,
-    @Inject(OutputGate) private readonly gate: OutputGate,
     @Inject(OutputContextBuilder) private readonly contexts: OutputContextBuilder,
     @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AiGuardService) private readonly guard: AiGuardService,
   ) {}
 
   /** The owner's pending holds in one room, oldest first (the in-app badge, D-18 b). */
@@ -154,12 +162,65 @@ export class HeldMessagesService {
       ...(hold.requestId ? { requestId: hold.requestId } : {}),
       text: revised ?? hold.text,
     };
+    // Latest raw material input check before re-accepting the held candidate (spec 039).
+    let sourceText = '';
+    let sourceAuthor = '';
+    if (hold.replyToId) {
+      const source = await this.prisma.message.findFirst({
+        where: { id: hold.replyToId, roomId },
+        select: { text: true, userId: true },
+      });
+      if (!source) throw refused('source_missing');
+      sourceText = source.text;
+      if (source.userId) {
+        const author = await this.prisma.user.findUnique({
+          where: { id: source.userId },
+          select: { displayName: true },
+        });
+        sourceAuthor = author?.displayName ?? '';
+      }
+    }
+    const [room, owner, request] = await Promise.all([
+      this.prisma.room.findUnique({ where: { id: roomId }, select: { name: true } }),
+      this.prisma.user.findUnique({ where: { id: ownerId }, select: { displayName: true } }),
+      hold.requestId
+        ? this.prisma.schedulingRequest.findUnique({
+            where: { id: hold.requestId },
+            select: { title: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const inputVerdict = await this.guard.checkInput({
+      path: 'held_release',
+      roomId,
+      ownerId,
+      sourceId: hold.replyToId ?? holdId,
+      fields: [
+        { source: 'room_name', text: room?.name ?? '' },
+        { source: 'owner_name', text: owner?.displayName ?? '' },
+        { source: 'author_name', text: sourceAuthor },
+        { source: 'request_title', text: request?.title ?? '' },
+        { source: 'source_message', text: sourceText },
+        { source: 'candidate_message', text: bot.text },
+      ],
+    });
+    if (inputVerdict.verdict !== 'allow') {
+      await this.messages.refuseGuard(bot, inputVerdict, hold.replyToId ?? holdId);
+      throw refused(refusalForVerdict(inputVerdict));
+    }
     // Conversation order comes before the output filter (012 US5.1, FR-006).
     const refusedFirst = await this.messages.refuseByOrder(bot);
     if (refusedFirst) throw refused(orderRefusal(refusedFirst.reason));
-    const result = await this.gate.check({ roomId, ownerId, authorKind: bot.authorKind }, bot.text);
-    if (result.outcome === 'card_expired') throw refused('card_expired');
-    const decision = result.decision;
+    const assessment = await this.messages.assessBotOutput(bot, {
+      path: 'held_release',
+      sourceId: hold.replyToId ?? holdId,
+    });
+    if (assessment.status === 'guard_refused') {
+      await this.messages.refuseGuard(bot, assessment.verdict, hold.replyToId ?? holdId);
+      throw refused(refusalForVerdict(assessment.verdict));
+    }
+    if (assessment.status === 'card_expired') throw refused('card_expired');
+    const decision = assessment.decision;
     if (decision.action === 'needs_approval') {
       if (revised !== null) throw refused('still_held');
       if (decision.findings.some((f) => f.kind === 'disclosure')) {
@@ -208,6 +269,14 @@ export class HeldMessagesService {
 
 function refused(reason: HoldRefusal): ConflictException {
   return new ConflictException({ statusCode: 409, error: 'Conflict', reason });
+}
+
+function refusalForVerdict(verdict: GuardVerdict): HoldRefusal {
+  return verdict.verdict === 'block'
+    ? 'blocked'
+    : verdict.verdict === 'limit'
+      ? 'limit'
+      : 'unavailable';
 }
 
 function orderRefusal(reason: string): HoldRefusal {

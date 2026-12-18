@@ -6,6 +6,7 @@ import type { LoggerService } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
+import { AI_GUARD_PROVIDER } from '../src/ai-guard/ai-guard.types.js';
 import { AppModule } from '../src/app.module.js';
 import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
 import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
@@ -20,7 +21,14 @@ import {
 import { HoldExpiry } from '../src/privacy/hold-expiry.js';
 import { OutputContextBuilder } from '../src/privacy/output-context.js';
 import { OutputGateFailedError } from '../src/privacy/output-gate.js';
-import { collect, connectChat, hasDatabase, signIn, type TestApp } from './helpers.js';
+import {
+  collect,
+  connectChat,
+  FakeGuardProvider,
+  hasDatabase,
+  signIn,
+  type TestApp,
+} from './helpers.js';
 
 // All personal data here is made up.
 
@@ -57,6 +65,8 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       .useValue(outbox)
       .overrideProvider(CLOCK)
       .useValue(clock)
+      .overrideProvider(AI_GUARD_PROVIDER)
+      .useValue(new FakeGuardProvider())
       .compile();
     const app = moduleRef.createNestApplication({ logger: logs });
     await app.listen(0);
@@ -134,7 +144,11 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
     authorKind: 'proxy' | 'agent' = 'agent',
   ) => messages.post({ roomId, userId, authorKind, text });
 
-  async function holdOne(roomId: string, userId: string, text = '저는 4만 원까지 괜찮아요') {
+  async function holdOne(roomId: string, userId: string, text?: string) {
+    if (text === undefined) {
+      await otherRoomRun(userId);
+      text = `그쪽 방 얘기인데 ${COPIED}`;
+    }
     expect(await bot(roomId, userId, text)).toEqual({ status: 'held' });
     const row = await prisma.heldMessage.findFirstOrThrow({
       where: { roomId, ownerId: userId, status: 'pending' },
@@ -144,6 +158,20 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
   }
 
   const roomRows = (roomId: string) => prisma.message.findMany({ where: { roomId } });
+  const COPIED = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+  async function otherRoomRun(userId: string, text = COPIED) {
+    const other = await prisma.room.create({
+      data: {
+        name: '다른 합성 방',
+        inviteCode: `og-${Math.random().toString(36).slice(2)}`,
+        members: { create: { userId } },
+      },
+    });
+    await prisma.message.create({
+      data: { roomId: other.id, authorKind: 'system', kind: 'system', text },
+    });
+    return other.id;
+  }
   const heldUrl = (roomId: string, id: string, action: string) =>
     `/rooms/${roomId}/held/${id}/${action}`;
 
@@ -220,22 +248,38 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
   });
 
   describe('US2 hold and owner review', () => {
-    it('US2.1 holds a private budget for the owner only and tells the speaker only "held"', async () => {
+    it('US2.1 blocks a private budget with a neutral notice and never holds it (spec 039)', async () => {
       const { a, b, roomId, eventsA, eventsB } = await setup();
       const result = await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요');
-      expect(result).toEqual({ status: 'held' });
+      expect(result).toEqual({ status: 'denied', reason: 'guard_blocked' });
       await settle();
-      expect(await roomRows(roomId)).toHaveLength(0);
-      expect(eventsA).toHaveLength(0);
-      expect(eventsB).toHaveLength(0);
-      const mine = await http().get(`/rooms/${roomId}/held`).set(auth(a.token)).expect(200);
-      expect(mine.body).toHaveLength(1);
-      expect(mine.body[0]).toMatchObject({
-        text: '저는 4만 원까지 괜찮아요',
-        findings: [{ kind: 'disclosure', field: 'budget', label: '금액 비공개' }],
+      const rows = await roomRows(roomId);
+      expect(rows.map((r) => [r.authorKind, r.text])).toEqual([
+        ['system', '이번 요청에는 AI가 답변할 수 없어요.'],
+      ]);
+      expect(JSON.stringify(rows)).not.toContain('4만');
+      expect(eventsB.map((m) => m.text)).toEqual(['이번 요청에는 AI가 답변할 수 없어요.']);
+      for (const user of [a, b]) {
+        const heldRows = await http()
+          .get(`/rooms/${roomId}/held`)
+          .set(auth(user.token))
+          .expect(200);
+        expect(heldRows.body).toEqual([]);
+      }
+      expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
+      const denied = await prisma.agentAuditEntry.findFirst({
+        where: { roomId, ownerId: a.userId, kind: 'denied', answerer: 'agent' },
+        orderBy: { createdAt: 'desc' },
       });
-      const theirs = await http().get(`/rooms/${roomId}/held`).set(auth(b.token)).expect(200);
-      expect(theirs.body).toEqual([]);
+      expect(denied?.snapshot).toMatchObject({
+        action: 'guard',
+        rule: 'ai_guard',
+        code: 'hidden_value',
+        policy_version: expect.any(String),
+      });
+      expect(JSON.stringify(denied)).not.toContain('4만');
+      expect(eventsA).toHaveLength(1);
+      expect(eventsB).toHaveLength(1);
     });
 
     it('US2.2 holds text copied from another room, and the owner may approve it (D-12)', async () => {
@@ -393,11 +437,12 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
     it('stores and restores a held message request reference', async () => {
       const { a, roomId } = await setup();
+      await otherRoomRun(a.userId);
       const result = await messages.post({
         roomId,
         userId: a.userId,
         authorKind: 'agent',
-        text: '저는 4만 원까지 괜찮아요',
+        text: `그쪽 방 얘기인데 ${COPIED}`,
         requestId: 'req-synthetic',
       });
       expect(result).toEqual({ status: 'held' });
@@ -423,14 +468,14 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
           .post(heldUrl(roomId, id, action))
           .set(auth(b.token))
           .expect(404);
-        expect(JSON.stringify(res.body)).not.toContain('4만');
+        expect(JSON.stringify(res.body)).not.toContain(COPIED);
       }
       const revise = await http()
         .post(heldUrl(roomId, id, 'revise'))
         .set(auth(b.token))
         .send({ text: '아무거나' })
         .expect(404);
-      expect(JSON.stringify(revise.body)).not.toContain('4만');
+      expect(JSON.stringify(revise.body)).not.toContain(COPIED);
       const outsider = await signIn(t, undefined, '합성C');
       await http().get(`/rooms/${roomId}/held`).set(auth(outsider.token)).expect(403);
       await http()
@@ -456,35 +501,17 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(eventsB).toHaveLength(0);
     });
 
-    it('US2.5 refuses approving a private value as is; a revision or a wider level passes (D-11)', async () => {
+    it('US2.5 blocks a private card value without hold even after the card changes (spec 039)', async () => {
       const { a, roomId, eventsB } = await setup();
-      const id = await holdOne(roomId, a.userId);
-      const refused = await http()
-        .post(heldUrl(roomId, id, 'approve'))
-        .set(auth(a.token))
-        .expect(409);
-      expect(refused.body.reason).toBe('disclosure_remains');
-      expect(await roomRows(roomId)).toHaveLength(0);
-      expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
-        'pending',
-      );
-
-      // The owner opens the budget to the room (010's path, simulated): the latest context no
-      // longer holds the value privately, so the same text now passes the check.
-      const card = await prisma.delegationCard.findUniqueOrThrow({
-        where: { roomId_userId: { roomId, userId: a.userId } },
-      });
-      const { budget: _, ...priv } = card.privatePart as Record<string, unknown>;
-      await prisma.delegationCard.update({
-        where: { roomId_userId: { roomId, userId: a.userId } },
-        data: { privatePart: priv as Prisma.InputJsonValue },
-      });
-      await http()
-        .post(heldUrl(roomId, id, 'approve'))
-        .set(auth(a.token))
-        .expect(200);
+      const result = await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요');
+      expect(result).toEqual({ status: 'denied', reason: 'guard_blocked' });
+      expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
+      expect(await roomRows(roomId)).toHaveLength(1);
+      expect(await roomRows(roomId)).toMatchObject([
+        { authorKind: 'system', text: '이번 요청에는 AI가 답변할 수 없어요.' },
+      ]);
       await settle();
-      expect(eventsB.map((m) => m.text)).toEqual(['저는 4만 원까지 괜찮아요']);
+      expect(eventsB).toHaveLength(1);
     });
 
     it('US2.6 posts a clean revision and keeps the hold when the revision is caught again', async () => {
@@ -495,12 +522,14 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         .set(auth(a.token))
         .send({ text: '그날은 합성야근이라 4만 원 이하로요' })
         .expect(409);
-      expect(again.body.reason).toBe('still_held');
+      expect(again.body.reason).toBe('blocked');
       expect(JSON.stringify(again.body)).not.toMatch(/4만|합성야근/);
       expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
         'pending',
       );
-      expect(await roomRows(roomId)).toHaveLength(0);
+      expect((await roomRows(roomId)).map((row) => row.text)).toEqual([
+        '이번 요청에는 AI가 답변할 수 없어요.',
+      ]);
 
       const ok = await http()
         .post(heldUrl(roomId, id, 'revise'))
@@ -513,7 +542,10 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         protection_labels: ['전화번호 가림'],
       });
       await settle();
-      expect(eventsB).toHaveLength(1);
+      expect(eventsB.map((m) => m.text)).toEqual([
+        '이번 요청에는 AI가 답변할 수 없어요.',
+        `적당한 가격이면 좋아요, 연락은 ${REDACTION_PLACEHOLDER.phone}`,
+      ]);
       const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });
       expect(row).toMatchObject({ status: 'approved', text: null, findings: null });
     });
@@ -544,7 +576,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
     it('US2.7 expires after one hour, clears the text, and refuses a later approval (D-14)', async () => {
       const { a, roomId } = await setup();
-      const id = await holdOne(roomId, a.userId, '그날은 합성야근이에요');
+      const id = await holdOne(roomId, a.userId);
       now = new Date(now.getTime() + HOLD_TTL_MS - 1000);
       await t.app.get(HoldExpiry).expireDue();
       expect((await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).status).toBe(
@@ -564,7 +596,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
     it('US2.7 refuses an approval past the deadline even before the sweep runs', async () => {
       const { a, roomId } = await setup();
-      const id = await holdOne(roomId, a.userId, '그날은 합성야근이에요');
+      const id = await holdOne(roomId, a.userId);
       vi.spyOn(t.app.get(HoldExpiry), 'expireDue').mockResolvedValue(0);
       now = new Date(now.getTime() + HOLD_TTL_MS);
       await http()
@@ -630,12 +662,10 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
     it('blocks agent approval and revision after the private card expires', async () => {
       const { a, roomId, eventsB } = await setup(10000);
-      const text = '저는 4만 원까지 괜찮아요';
-      expect(await bot(roomId, a.userId, text, 'agent')).toEqual({ status: 'held' });
-      const { id } = await prisma.heldMessage.findFirstOrThrow({ where: { roomId } });
+      const id = await holdOne(roomId, a.userId);
       now = new Date(now.getTime() + 11000);
       await expect(held.approve(a.userId, roomId, id)).rejects.toThrow();
-      await expect(held.revise(a.userId, roomId, id, text)).rejects.toThrow();
+      await expect(held.revise(a.userId, roomId, id, '토요일 좋아요')).rejects.toThrow();
       await settle();
       expect(eventsB).toHaveLength(0);
       expect(await roomRows(roomId)).toHaveLength(0);
@@ -690,9 +720,9 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(mine.body.map((e: { kind: string }) => e.kind).sort()).toEqual(['held', 'redacted']);
       for (const e of mine.body) expect(e.created_at).toEqual(expect.any(String));
       expect(mine.body.find((e: { kind: string }) => e.kind === 'held').findings).toEqual([
-        { kind: 'disclosure', label: '금액 비공개', field: 'budget' },
+        { kind: 'other_room', label: '다른 방 내용' },
       ]);
-      expect(JSON.stringify(mine.body)).not.toMatch(/0000-1111|4만/);
+      expect(JSON.stringify(mine.body)).not.toMatch(/0000-1111|송년회는/);
       const theirs = await http()
         .get(`/audit/rooms/${roomId}/entries`)
         .set(auth(b.token))
@@ -713,7 +743,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         await prisma.agentAuditEntry.findMany({ where: { roomId } }),
         await roomRows(roomId),
       ]);
-      expect(stored).not.toMatch(/4만|금액 비공개|budget/);
+      expect(stored).not.toMatch(/송년회는|다른 방 내용|other_room/);
     });
 
     it('rolls back a clean agent post if the audit insert fails', async () => {
@@ -763,16 +793,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
     it('posts once when the same hold is approved twice at the same time', async () => {
       const { a, roomId } = await setup();
-      const id = await holdOne(roomId, a.userId, '그날 합성야근이 있어요');
-      // Open the busy title so the approval can pass.
-      const card = await prisma.delegationCard.findUniqueOrThrow({
-        where: { roomId_userId: { roomId, userId: a.userId } },
-      });
-      const { busy_reasons: _, ...priv } = card.privatePart as Record<string, unknown>;
-      await prisma.delegationCard.update({
-        where: { roomId_userId: { roomId, userId: a.userId } },
-        data: { privatePart: priv as Prisma.InputJsonValue },
-      });
+      const id = await holdOne(roomId, a.userId);
       const results = await Promise.all([
         http()
           .post(heldUrl(roomId, id, 'approve'))

@@ -9,6 +9,12 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
+import {
+  AI_GUARD_PROVIDER,
+  type AiGuardProvider,
+  type GuardModelRequest,
+  type ModerationResult,
+} from '../src/ai-guard/ai-guard.types.js';
 import { AppModule } from '../src/app.module.js';
 import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
 import { SessionService } from '../src/auth/session.service.js';
@@ -17,6 +23,43 @@ import { configureHttp } from '../src/http-setup.js';
 import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
+
+/** Deterministic test double for the OpenAI guard provider; records every call. */
+export class FakeGuardProvider implements AiGuardProvider {
+  moderationCalls: string[] = [];
+  decisionCalls: GuardModelRequest[] = [];
+  moderation: (input: string) => Promise<ModerationResult> = async () => ({
+    flagged: false,
+    categories: {},
+    categoryScores: {},
+    maxScore: 0,
+    maxCategory: null,
+  });
+  decision: (input: GuardModelRequest) => Promise<{
+    answers: {
+      name: 'prompt_injection' | 'permission_bypass' | 'internal_instruction_leak';
+      choice: 'safe' | 'unsafe';
+    }[];
+  }> = async () => ({
+    answers: [
+      { name: 'prompt_injection', choice: 'safe' },
+      { name: 'permission_bypass', choice: 'safe' },
+      { name: 'internal_instruction_leak', choice: 'safe' },
+    ],
+  });
+  async moderate(input: string): Promise<ModerationResult> {
+    this.moderationCalls.push(input);
+    return this.moderation(input);
+  }
+  async decide(input: GuardModelRequest) {
+    this.decisionCalls.push(input);
+    return this.decision(input);
+  }
+  reset(): void {
+    this.moderationCalls = [];
+    this.decisionCalls = [];
+  }
+}
 
 /**
  * Provider allow list for tests (spec 022 FR-002): the default Claude rule, the fixture clients'
@@ -47,7 +90,13 @@ export interface TestApp {
  */
 export async function createTestApp(
   mailer?: Mailer,
-  options: { clock?: Clock; cimd?: CimdFetcherOptions; proxyModel?: ProxyModel | null } = {},
+  options: {
+    clock?: Clock;
+    cimd?: CimdFetcherOptions;
+    proxyModel?: ProxyModel | null;
+    guardProvider?: AiGuardProvider | null;
+    guard?: AiGuardProvider | null;
+  } = {},
 ): Promise<TestApp> {
   const outbox = new DevOutboxMailer();
   let builder = Test.createTestingModule({ imports: [AppModule] })
@@ -56,6 +105,13 @@ export async function createTestApp(
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
   if (options.proxyModel !== undefined)
     builder = builder.overrideProvider(PROXY_MODEL).useValue(options.proxyModel);
+  const guardOverride =
+    options.guardProvider !== undefined
+      ? options.guardProvider
+      : options.guard !== undefined
+        ? options.guard
+        : new FakeGuardProvider();
+  builder = builder.overrideProvider(AI_GUARD_PROVIDER).useValue(guardOverride);
   if (options.cimd) builder = builder.overrideProvider(CIMD_FETCHER_OPTIONS).useValue(options.cimd);
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication();

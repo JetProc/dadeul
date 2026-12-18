@@ -14,6 +14,12 @@ import type {
   MessageKind,
 } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { AiGuardService, noticeForVerdict } from '../ai-guard/ai-guard.service.js';
+import {
+  AI_GUARD_POLICY_VERSION,
+  type AiGuardPath,
+  type GuardVerdict,
+} from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { toAuditFindings } from '../audit/audit-redaction.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -50,7 +56,31 @@ export interface OutgoingMessage {
   requestId?: string;
   /** For an agent's post through its connection: the provider (spec 022 US4.5). */
   agentProvider?: string;
+  /** Spec 039 guard metadata; proxy sets inputChecked after checking the question before model. */
+  guard?: BotGuardMetadata;
 }
+
+export interface BotGuardMetadata {
+  path: AiGuardPath;
+  inputChecked?: boolean;
+  canary?: string;
+  sourceId?: string;
+  hiddenValues?: readonly string[];
+  cacheKey?: string;
+}
+
+export interface AssessBotOptions {
+  path: AiGuardPath;
+  sourceId?: string;
+  canary?: string;
+  hiddenValues?: readonly string[];
+  cacheKey?: string;
+}
+
+export type BotAssessment =
+  | { status: 'assessed'; decision: OutputDecision }
+  | { status: 'card_expired' }
+  | { status: 'guard_refused'; verdict: GuardVerdict };
 
 /**
  * What the speaker learns. A held message tells a proxy or agent only that it was held: no
@@ -65,7 +95,9 @@ export type PostResult =
   | { status: 'denied'; reason: 'consecutive_bot' }
   | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date }
   /** Not posted: an unmentioned proxy post without exception ①/②/③ (spec 012 US3.1). */
-  | { status: 'denied'; reason: 'unmentioned_silent' };
+  | { status: 'denied'; reason: 'unmentioned_silent' }
+  /** Not posted: spec 039 AI response guard refused the input or output. */
+  | { status: 'denied'; reason: 'guard_blocked' | 'guard_unavailable' | 'guard_limit' };
 /** A proxy answer the output filter would hold: dropped, never stored (spec 015 P-06). */
 export type DiscardedResult = { status: 'discarded' };
 
@@ -86,7 +118,10 @@ export class MessagesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AiGuardService) private readonly aiGuard: AiGuardService,
   ) {}
+
+  private readonly guardNotices = new Set<string>();
 
   /**
    * The single path every message takes into a room: check, persist, then deliver to members.
@@ -105,18 +140,45 @@ export class MessagesService {
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
     const bot = outgoing as BotOutgoing;
-    // Conversation order before the output filter (012 US5.1, spec 021 FR-003, spec 015 FR-002).
+    const guard = bot.guard ?? { path: bot.authorKind === 'agent' ? 'mcp_room_post' : 'proxy' };
+    // Conversation order before generation/output checks (012 US5.1, 021 FR-003, 015 FR-002).
     const refused = await this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
     if (refused) return refused;
-    const result = await this.gate.check(
-      { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
-      bot.text,
-    );
-    if (result.outcome === 'card_expired') {
+    // Every bot path needs an input check; proxy checked its question before the model call.
+    if (!guard.inputChecked) {
+      const inputVerdict = await this.aiGuard.checkInput({
+        path: guard.path,
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        ...((guard.sourceId ?? bot.replyToId)
+          ? { sourceId: (guard.sourceId ?? bot.replyToId) as string }
+          : {}),
+        ...(guard.canary ? { canary: guard.canary } : {}),
+        ...(guard.hiddenValues ? { hiddenValues: guard.hiddenValues } : {}),
+        ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
+        fields: [{ source: 'candidate_message', text: bot.text }],
+      });
+      if (inputVerdict.verdict !== 'allow') {
+        return this.refuseGuard(bot, inputVerdict, guard.sourceId ?? bot.replyToId);
+      }
+    }
+    const assessment = await this.assessBotOutput(bot, {
+      path: guard.path,
+      ...((guard.sourceId ?? bot.replyToId)
+        ? { sourceId: (guard.sourceId ?? bot.replyToId) as string }
+        : {}),
+      ...(guard.canary ? { canary: guard.canary } : {}),
+      ...(guard.hiddenValues ? { hiddenValues: guard.hiddenValues } : {}),
+      ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
+    });
+    if (assessment.status === 'guard_refused') {
+      return this.refuseGuard(bot, assessment.verdict, guard.sourceId ?? bot.replyToId);
+    }
+    if (assessment.status === 'card_expired') {
       this.logDecision(bot, 'denied_card_expired', 0);
       return { status: 'denied', reason: 'card_expired' };
     }
-    const { decision } = result;
+    const { decision } = assessment;
     if (decision.action === 'needs_approval') {
       if (bot.authorKind === 'proxy') {
         // A proxy answers now or not at all: no hold for the owner (spec 015 P-06).
@@ -143,6 +205,101 @@ export class MessagesService {
     if (stored && 'status' in stored) return stored;
     if (!stored) return { status: 'denied', reason: 'empty' };
     return { status: 'posted', message: this.deliver(stored, bot.clientId) };
+  }
+
+  /**
+   * Output side of the mandatory pipeline (spec 039): existing output filter (ordinary PII
+   * redaction/hold), then deterministic guard rules + hidden values/canary, then Moderation and
+   * Decisions. A private-card disclosure is a hidden-value leak and is blocked, never approved.
+   * Callers must run input check before generation or receive.
+   */
+  async assessBotOutput(bot: BotOutgoing, options: AssessBotOptions): Promise<BotAssessment> {
+    const result = await this.gate.check(
+      { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
+      bot.text,
+    );
+    if (result.outcome === 'card_expired') return { status: 'card_expired' };
+    const { decision } = result;
+    // Private card values are hidden values: block without holding or offering approval.
+    if (decision.findings.some((f) => f.kind === 'disclosure')) {
+      return {
+        status: 'guard_refused',
+        verdict: {
+          verdict: 'block',
+          phase: 'output',
+          stage: 'rules',
+          code: 'private_data',
+        },
+      };
+    }
+    const verdict = await this.aiGuard.checkOutput({
+      text: decision.text,
+      path: options.path,
+      roomId: bot.roomId,
+      ownerId: bot.userId,
+      ...(options.sourceId ? { sourceId: options.sourceId } : {}),
+      ...(options.canary ? { canary: options.canary } : {}),
+      ...(options.hiddenValues ? { hiddenValues: options.hiddenValues } : {}),
+      ...(options.cacheKey ? { cacheKey: options.cacheKey } : {}),
+    });
+    if (verdict.verdict !== 'allow') return { status: 'guard_refused', verdict };
+    return { status: 'assessed', decision };
+  }
+
+  /**
+   * Record a guard refusal for the owner (stable codes only, no text) and post the fixed neutral
+   * notice to the whole room at most once per question/source. Returns a denied post result.
+   */
+  async refuseGuard(
+    bot: Pick<BotOutgoing, 'roomId' | 'userId' | 'authorKind'>,
+    verdict: GuardVerdict,
+    sourceId?: string,
+  ): Promise<{ status: 'denied'; reason: 'guard_blocked' | 'guard_unavailable' | 'guard_limit' }> {
+    if (bot.userId !== null) {
+      await this.audit.record({
+        kind: 'denied',
+        action: 'guard',
+        rule: 'ai_guard',
+        stage: verdict.stage,
+        code: verdict.code,
+        verdict: verdict.verdict,
+        policyVersion: AI_GUARD_POLICY_VERSION,
+        ...(sourceId ? { sourceId } : {}),
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        answerer: bot.authorKind === 'agent' ? 'agent' : 'proxy',
+      });
+    }
+    const notice = noticeForVerdict(verdict);
+    if (notice) await this.noticeOnce(bot.roomId, sourceId, notice);
+    const reason =
+      verdict.verdict === 'block'
+        ? 'guard_blocked'
+        : verdict.verdict === 'limit'
+          ? 'guard_limit'
+          : 'guard_unavailable';
+    this.logDecision(bot as BotOutgoing, reason, 0);
+    return { status: 'denied', reason };
+  }
+
+  /** Post a fixed server notice to the whole room once per source (e.g. question id). */
+  async noticeOnce(roomId: string, sourceId: string | undefined, text: string): Promise<void> {
+    if (sourceId) {
+      const key = `${roomId}:${sourceId}:${text}`;
+      if (this.guardNotices.has(key)) return;
+      if (this.guardNotices.size >= 10_000) {
+        const first = this.guardNotices.values().next().value;
+        if (typeof first === 'string') this.guardNotices.delete(first);
+      }
+      this.guardNotices.add(key);
+    }
+    await this.post({
+      roomId,
+      userId: null,
+      authorKind: 'system',
+      kind: 'system',
+      text,
+    });
   }
 
   /**

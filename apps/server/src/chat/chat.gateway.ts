@@ -112,13 +112,18 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       if (result.status !== 'posted') throw new Error('Human message was not posted');
       // Proxies answer mentions after the person's message is out (spec 015); not awaited.
       if (targets.length) {
-        void this.startReply(socket, result.message, targets);
+        void this.startReply(socket, result.message, targets, input.ai_targets === 'all');
       } else void this.proxies.onHumanMessage(result.message);
       return { ok: true, data: result.message };
     });
   }
 
-  private async startReply(socket: Socket, message: ChatMessage, targets: string[]) {
+  private async startReply(
+    socket: Socket,
+    message: ChatMessage,
+    targets: string[],
+    mentionAll = false,
+  ) {
     const failures = this.failures.get(socket) ?? new Set<string>();
     this.failures.set(socket, failures);
     const progress = (
@@ -144,7 +149,12 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       owner = targets.filter((id) => id !== message.user_id).sort()[0] ?? null;
     }
     for (const id of targets) progress(id, id === owner ? 'thinking' : 'handoff');
-    if (owner) void this.proxies.onHumanMessage({ ...message, mentions: [owner] }, progress);
+    if (owner)
+      void this.proxies.onHumanMessage(
+        { ...message, mentions: [owner] },
+        progress,
+        mentionAll ? 'mention_all' : 'proxy',
+      );
   }
 
   @SubscribeMessage('mention.retry')

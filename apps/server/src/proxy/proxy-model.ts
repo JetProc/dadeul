@@ -14,6 +14,8 @@ export interface ProxyModelInput {
   roomName: string;
   publicCard: PublicCard;
   trigger: { authorName: string; text: string };
+  /** Per-request random leak marker (spec 039); never shown to clients. */
+  leakMarker?: string;
 }
 
 export interface ProxyModel {
@@ -37,6 +39,7 @@ export function proxyPrompt(input: ProxyModelInput) {
   return {
     instructions: INSTRUCTIONS,
     input: JSON.stringify({
+      ...(input.leakMarker ? { leak_marker: input.leakMarker } : {}),
       member: input.ownerName,
       room_name: input.roomName,
       public_card: input.publicCard,

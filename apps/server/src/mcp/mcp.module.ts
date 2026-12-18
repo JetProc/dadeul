@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { AiGuardService } from '../ai-guard/ai-guard.service.js';
+import { GuardRefusedError, type GuardVerdict } from '../ai-guard/ai-guard.types.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CardsService } from '../cards/cards.service.js';
@@ -34,6 +36,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         MessagesService,
         CardsService,
         SchedulingService,
+        AiGuardService,
       ],
       useFactory: (
         prisma: PrismaService,
@@ -42,94 +45,288 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         messages: MessagesService,
         cards: CardsService,
         scheduling: SchedulingService,
-      ): RoomAccess => ({
-        async displayName(userId) {
-          const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { displayName: true },
-          });
-          return user?.displayName ?? null;
-        },
-        listRoomsAudited: (userId) =>
-          prisma.$transaction(async (tx) => {
-            const rows = await tx.roomMember.findMany({
-              where: { userId },
-              select: { room: { select: { id: true, name: true } } },
-              orderBy: { joinedAt: 'asc' },
+        guard: AiGuardService,
+      ): RoomAccess => {
+        const names = async (userId: string, roomId: string) => {
+          const [room, user] = await Promise.all([
+            prisma.room.findUnique({ where: { id: roomId }, select: { name: true } }),
+            prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } }),
+          ]);
+          return { roomName: room?.name ?? '', ownerName: user?.displayName ?? '' };
+        };
+        const refuseTool = async (
+          userId: string,
+          roomId: string,
+          verdict: GuardVerdict,
+          sourceId?: string,
+        ): Promise<never> => {
+          const result = await messages.refuseGuard(
+            { roomId, userId, authorKind: 'agent' },
+            verdict,
+            sourceId,
+          );
+          throw new GuardRefusedError(
+            result.reason === 'guard_blocked'
+              ? 'blocked'
+              : result.reason === 'guard_limit'
+                ? 'limit'
+                : 'unavailable',
+          );
+        };
+        const guardRule = (reason: string) =>
+          reason === 'guard_blocked'
+            ? 'blocked'
+            : reason === 'guard_limit'
+              ? 'limit'
+              : 'unavailable';
+        return {
+          async displayName(userId) {
+            const user = await prisma.user.findUnique({
+              where: { id: userId },
+              select: { displayName: true },
             });
-            // One read entry per room handed to the agent; `record` re-checks membership.
-            for (const { room } of rows)
-              await audit.record(
-                {
-                  kind: 'read',
-                  roomId: room.id,
-                  ownerId: userId,
-                  answerer: 'agent',
-                  messageIds: [],
-                },
-                tx,
+            return user?.displayName ?? null;
+          },
+          listRoomsAudited: (userId) =>
+            prisma.$transaction(async (tx) => {
+              const rows = await tx.roomMember.findMany({
+                where: { userId },
+                select: { room: { select: { id: true, name: true } } },
+                orderBy: { joinedAt: 'asc' },
+              });
+              // One read entry per room handed to the agent; `record` re-checks membership.
+              for (const { room } of rows)
+                await audit.record(
+                  {
+                    kind: 'read',
+                    roomId: room.id,
+                    ownerId: userId,
+                    answerer: 'agent',
+                    messageIds: [],
+                  },
+                  tx,
+                );
+              return rows.map((r) => r.room);
+            }),
+          async isMember(userId, roomId) {
+            const row = await prisma.roomMember.findUnique({
+              where: { roomId_userId: { roomId, userId } },
+              select: { roomId: true },
+            });
+            return row !== null;
+          },
+          // The agent is mentioned by its owner's id in M1 (spec 019 FR-002).
+          async updateCard(userId, input) {
+            const { roomName, ownerName } = await names(userId, input.room_id);
+            const verdict = await guard.checkInput({
+              path: 'card_update',
+              roomId: input.room_id,
+              ownerId: userId,
+              skipHiddenValueBlock: true,
+              fields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'card', text: JSON.stringify(input.card) },
+              ],
+            });
+            if (verdict.verdict !== 'allow') await refuseTool(userId, input.room_id, verdict);
+            return cards.update(userId, input);
+          },
+          async listRequests(userId, input) {
+            const list = await scheduling.listForAgent(userId, {
+              ...(input.room_id ? { roomId: input.room_id } : {}),
+              ...(input.status ? { status: input.status } : {}),
+            });
+            const verdict = await guard.checkOutput({
+              path: 'request_list',
+              ...(input.room_id ? { roomId: input.room_id } : {}),
+              ownerId: userId,
+              text: JSON.stringify(list),
+            });
+            if (verdict.verdict !== 'allow')
+              await refuseTool(userId, input.room_id ?? list[0]?.room_id ?? '', verdict);
+            return list;
+          },
+          async respondRequest(userId, input) {
+            const request = await prisma.schedulingRequest.findUnique({
+              where: { id: input.id },
+              select: { roomId: true, title: true },
+            });
+            if (!request) return false;
+            const { roomName, ownerName } = await names(userId, request.roomId);
+            const verdict = await guard.checkInput({
+              path: 'request_respond',
+              roomId: request.roomId,
+              ownerId: userId,
+              sourceId: input.id,
+              fields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'request_title', text: request.title },
+                { source: 'answer', text: JSON.stringify(input.answer) },
+              ],
+            });
+            if (verdict.verdict !== 'allow')
+              await refuseTool(userId, request.roomId, verdict, input.id);
+            const outputVerdict = await guard.checkOutput({
+              path: 'request_respond',
+              roomId: request.roomId,
+              ownerId: userId,
+              sourceId: input.id,
+              text: JSON.stringify(input.answer),
+            });
+            if (outputVerdict.verdict !== 'allow')
+              await refuseTool(userId, request.roomId, outputVerdict, input.id);
+            return scheduling.respond(userId, input.id, input.answer);
+          },
+          async askApproval(userId, input) {
+            const roomId = input.action.room_id;
+            const { roomName, ownerName } = await names(userId, roomId);
+            const verdict = await guard.checkInput({
+              path: 'approval_ask',
+              roomId,
+              ownerId: userId,
+              ...(input.action.request_id ? { sourceId: input.action.request_id } : {}),
+              fields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'approval_summary', text: input.action.summary },
+              ],
+            });
+            if (verdict.verdict !== 'allow')
+              await refuseTool(userId, roomId, verdict, input.action.request_id);
+            return scheduling.askApprovalForAgent(userId, input);
+          },
+          async voteRequest(userId, input, provider) {
+            const request = await prisma.schedulingRequest.findUnique({
+              where: { id: input.request_id },
+              select: { roomId: true, title: true },
+            });
+            if (!request) return null;
+            if (
+              !(await prisma.roomMember.findUnique({
+                where: { roomId_userId: { roomId: request.roomId, userId } },
+              }))
+            )
+              return null;
+            const candidate = await prisma.requestCandidate.findFirst({
+              where: { id: input.candidate_id, requestId: input.request_id },
+              select: { start: true, end: true },
+            });
+            if (!candidate) return null;
+            const { roomName, ownerName } = await names(userId, request.roomId);
+            const verdict = await guard.checkInput({
+              path: 'request_vote',
+              roomId: request.roomId,
+              ownerId: userId,
+              sourceId: input.request_id,
+              fields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'request_title', text: request.title },
+                { source: 'candidate', text: JSON.stringify(candidate) },
+              ],
+            });
+            if (verdict.verdict !== 'allow')
+              await refuseTool(userId, request.roomId, verdict, input.request_id);
+            const outputVerdict = await guard.checkOutput({
+              path: 'request_vote',
+              roomId: request.roomId,
+              ownerId: userId,
+              sourceId: input.request_id,
+              text: JSON.stringify({ title: request.title, candidate }),
+            });
+            if (outputVerdict.verdict !== 'allow')
+              await refuseTool(userId, request.roomId, outputVerdict, input.request_id);
+            return scheduling.agentVote(userId, input.request_id, input.candidate_id, provider);
+          },
+          async readRoom(userId, roomId, cursor) {
+            const result = await reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
+              limit: ROOM_READ_WINDOW,
+              ...cursor,
+            });
+            if (!result) return null;
+            const verdict = await guard.checkOutput({
+              path: 'room_read',
+              roomId,
+              ownerId: userId,
+              text: result.messages.map((m) => m.text).join('\n'),
+            });
+            if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
+            return result;
+          },
+          async post(userId, roomId, text, replyTo, provider) {
+            let mentionReply = false;
+            let targetText = '';
+            if (replyTo !== undefined) {
+              const target = await prisma.message.findFirst({
+                where: { id: replyTo, roomId },
+                select: { authorKind: true, mentions: true, text: true },
+              });
+              if (!target) return null;
+              targetText = target.text;
+              // A person's message that mentioned the owner or their agent (owner id in M1).
+              mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
+            }
+            const { roomName, ownerName } = await names(userId, roomId);
+            const inputVerdict = await guard.checkInput({
+              path: 'mcp_room_post',
+              roomId,
+              ownerId: userId,
+              ...(replyTo ? { sourceId: replyTo } : {}),
+              fields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'quoted_message', text: targetText },
+                { source: 'candidate_message', text },
+              ],
+            });
+            if (inputVerdict.verdict !== 'allow') {
+              const refused = await messages.refuseGuard(
+                { roomId, userId, authorKind: 'agent' },
+                inputVerdict,
+                replyTo,
               );
-            return rows.map((r) => r.room);
-          }),
-        async isMember(userId, roomId) {
-          const row = await prisma.roomMember.findUnique({
-            where: { roomId_userId: { roomId, userId } },
-            select: { roomId: true },
-          });
-          return row !== null;
-        },
-        // The agent is mentioned by its owner's id in M1 (spec 019 FR-002).
-        updateCard: (userId, input) => cards.update(userId, input),
-        listRequests: (userId, input) =>
-          scheduling.listForAgent(userId, {
-            ...(input.room_id ? { roomId: input.room_id } : {}),
-            ...(input.status ? { status: input.status } : {}),
-          }),
-        respondRequest: (userId, input) => scheduling.respond(userId, input.id, input.answer),
-        askApproval: (userId, input) => scheduling.askApprovalForAgent(userId, input),
-        voteRequest: (userId, input, provider) =>
-          scheduling.agentVote(userId, input.request_id, input.candidate_id, provider),
-        readRoom: (userId, roomId, cursor) =>
-          reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
-            limit: ROOM_READ_WINDOW,
-            ...cursor,
-          }),
-        async post(userId, roomId, text, replyTo, provider) {
-          let mentionReply = false;
-          if (replyTo !== undefined) {
-            const target = await prisma.message.findFirst({
-              where: { id: replyTo, roomId },
-              select: { authorKind: true, mentions: true },
+              return { status: 'denied', rule: guardRule(refused.reason) };
+            }
+            const result = await messages.post({
+              roomId,
+              userId,
+              authorKind: 'agent',
+              agentProvider: provider,
+              text,
+              ...(mentionReply ? { replyToId: replyTo } : {}),
+              guard: {
+                path: 'mcp_room_post',
+                inputChecked: true,
+                ...(replyTo ? { sourceId: replyTo } : {}),
+              },
             });
-            if (!target) return null;
-            // A person's message that mentioned the owner or their agent (owner id in M1).
-            mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
-          }
-          const result = await messages.post({
-            roomId,
-            userId,
-            authorKind: 'agent',
-            agentProvider: provider,
-            text,
-            ...(mentionReply ? { replyToId: replyTo } : {}),
-          });
-          if (result.status === 'posted')
-            return { status: 'posted', message_id: result.message.id };
-          // Agents are never discarded; only proxies are (spec 015 P-06).
-          if (result.status === 'held' || result.status === 'discarded') return { status: 'held' };
-          if (result.reason === 'rate_limit')
+            if (result.status === 'posted')
+              return { status: 'posted', message_id: result.message.id };
+            // Agents are never discarded; only proxies are (spec 015 P-06).
+            if (result.status === 'held' || result.status === 'discarded')
+              return { status: 'held' };
+            if (result.reason === 'rate_limit')
+              return {
+                status: 'denied',
+                rule: 'rate_limit',
+                retry_after: result.retryAfter.toISOString(),
+              };
+            if (
+              result.reason === 'guard_blocked' ||
+              result.reason === 'guard_unavailable' ||
+              result.reason === 'guard_limit'
+            )
+              return { status: 'denied', rule: guardRule(result.reason) };
+            // card_expired is for proxies only; an agent post never gets it.
             return {
               status: 'denied',
-              rule: 'rate_limit',
-              retry_after: result.retryAfter.toISOString(),
+              rule: result.reason === 'consecutive_bot' ? 'consecutive_bot' : 'empty',
             };
-          // card_expired is for proxies only; an agent post never gets it.
-          return {
-            status: 'denied',
-            rule: result.reason === 'consecutive_bot' ? 'consecutive_bot' : 'empty',
-          };
-        },
-      }),
+          },
+        };
+      },
     },
     {
       provide: MCP_RATE_LIMITER,
