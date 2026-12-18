@@ -380,38 +380,45 @@ describe('AiGuardService pipeline (spec 039)', () => {
     expect(provider.guardrailCalls).toHaveLength(0);
   });
 
-  it('makes zero Moderation and Bedrock calls when provider configuration is invalid', async () => {
-    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as typeof fetch;
-    const bedrockClient = { send: vi.fn(async () => ({})) };
-    const provider = guardProviderFromEnv(
-      {
-        OPENAI_API_KEY: 'k',
-        AI_GUARD_PROVIDER_APPROVED: 'true',
-        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
-        AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
-        AI_GUARD_BEDROCK_REGION: 'us-east-1',
-        AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example',
-      },
-      { bedrockClient, fetchImpl },
-    );
-    expect(provider).toBeNull();
-    const guard = new AiGuardService(
-      prisma,
-      clock,
-      guardProviderFromEnv(
+  it('makes zero Moderation and Bedrock calls for every invalid provider configuration case', async () => {
+    const valid = {
+      OPENAI_API_KEY: 'k',
+      AI_GUARD_PROVIDER_APPROVED: 'true',
+      AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard1',
+      AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
+    };
+    const invalidCases: readonly [string, NodeJS.ProcessEnv][] = [
+      ['approval yes', { ...valid, AI_GUARD_PROVIDER_APPROVED: 'yes' }],
+      ['approval one', { ...valid, AI_GUARD_PROVIDER_APPROVED: '1' }],
+      ['approval uppercase', { ...valid, AI_GUARD_PROVIDER_APPROVED: 'TRUE' }],
+      ['approval whitespace', { ...valid, AI_GUARD_PROVIDER_APPROVED: ' true ' }],
+      ['non-Seoul region', { ...valid, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
+      ['custom endpoint', { ...valid, AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example' }],
+      ['hyphen guardrail id', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1' }],
+      ['invalid guardrail id', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'bad id!' }],
+      [
+        'hyphen ARN id',
         {
-          OPENAI_API_KEY: 'k',
-          AI_GUARD_PROVIDER_APPROVED: 'true',
-          AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
-          AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0',
+          ...valid,
+          AI_GUARD_BEDROCK_GUARDRAIL_ID:
+            'arn:aws:bedrock:ap-northeast-2:123456789012:guardrail/guard-1',
         },
-        { bedrockClient, fetchImpl },
-      ),
-    );
-    const verdict = await guard.checkInput({ path: 'proxy', fields });
-    expect(verdict).toMatchObject({ verdict: 'unavailable', code: 'not_configured' });
-    expect(fetchImpl).not.toHaveBeenCalled();
-    expect(bedrockClient.send).not.toHaveBeenCalled();
+      ],
+      ['zero version', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0' }],
+      ['draft version', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: 'DRAFT' }],
+      ['nine digit version', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '123456789' }],
+    ];
+    for (const [label, env] of invalidCases) {
+      const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as typeof fetch;
+      const bedrockClient = { send: vi.fn(async () => ({})) };
+      const provider = guardProviderFromEnv(env, { bedrockClient, fetchImpl });
+      expect(provider, label).toBeNull();
+      const guard = new AiGuardService(prisma, clock, provider);
+      const verdict = await guard.checkInput({ path: 'proxy', fields });
+      expect(verdict, label).toMatchObject({ verdict: 'unavailable', code: 'not_configured' });
+      expect(fetchImpl, label).not.toHaveBeenCalled();
+      expect(bedrockClient.send, label).not.toHaveBeenCalled();
+    }
   });
 
   it('does not call Moderation or Bedrock when credential preflight fails', async () => {
@@ -429,7 +436,7 @@ describe('AiGuardService pipeline (spec 039)', () => {
       {
         OPENAI_API_KEY: 'k',
         AI_GUARD_PROVIDER_APPROVED: 'true',
-        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard1',
         AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
       },
       { bedrockClient: client, fetchImpl },
@@ -481,7 +488,7 @@ describe('AiGuardService pipeline (spec 039)', () => {
             };
           },
         },
-        { guardrailIdentifier: 'guard-1', guardrailVersion: '1' },
+        { guardrailIdentifier: 'guard1', guardrailVersion: '1' },
       ),
     );
     expect(moderationResponse.results).toHaveLength(1);

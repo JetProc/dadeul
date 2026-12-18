@@ -16,10 +16,9 @@ export const EXPECTED_BEDROCK_REGION = 'ap-northeast-2';
 export const ALLOWED_BEDROCK_ENDPOINT = 'https://bedrock-runtime.ap-northeast-2.amazonaws.com';
 export const MAX_GUARDRAIL_TEXT_LENGTH = 16_000;
 export const DEFAULT_BEDROCK_TEXT_UNIT_COST_USD = 0.0001;
-const GUARDRAIL_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const GUARDRAIL_ARN_PATTERN =
-  /^arn:aws:bedrock:ap-northeast-2:\d{12}:guardrail\/[a-z0-9][a-z0-9-]{0,63}$/;
-const PUBLISHED_VERSION_PATTERN = /^[1-9]\d*$/;
+const GUARDRAIL_ID_PATTERN = /^[a-z0-9]{1,64}$/;
+const GUARDRAIL_ARN_PATTERN = /^arn:aws:bedrock:ap-northeast-2:\d{12}:guardrail\/[a-z0-9]{1,64}$/;
+const PUBLISHED_VERSION_PATTERN = /^[1-9][0-9]{0,7}$/;
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -426,8 +425,8 @@ export class BedrockGuardrailProvider {
       (second ? (first as BedrockRuntimeClientLike) : options.client) ??
       new BedrockRuntimeClient({
         region,
+        endpoint: endpoint ?? ALLOWED_BEDROCK_ENDPOINT,
         maxAttempts: options.maxAttempts ?? 1,
-        ...(endpoint ? { endpoint } : {}),
       });
   }
 
@@ -550,8 +549,7 @@ export function guardProviderFromEnv(
 ): AiGuardProvider | null {
   const key = env.OPENAI_API_KEY?.trim();
   if (!key) return null;
-  const approved = (env.AI_GUARD_PROVIDER_APPROVED ?? '').trim().toLowerCase();
-  if (!['1', 'true', 'yes'].includes(approved)) return null;
+  if (env.AI_GUARD_PROVIDER_APPROVED !== 'true') return null;
   const guardrailIdentifier = env.AI_GUARD_BEDROCK_GUARDRAIL_ID?.trim() ?? '';
   const guardrailVersion = env.AI_GUARD_BEDROCK_GUARDRAIL_VERSION?.trim() ?? '';
   const region = env.AI_GUARD_BEDROCK_REGION?.trim() || EXPECTED_BEDROCK_REGION;
@@ -582,8 +580,8 @@ export function guardProviderFromEnv(
     options.bedrockClient ??
     new BedrockRuntimeClient({
       region,
+      endpoint: endpoint ?? ALLOWED_BEDROCK_ENDPOINT,
       maxAttempts: 1,
-      ...(endpoint ? { endpoint } : {}),
     });
   const guardrails = new BedrockGuardrailProvider(client, {
     guardrailIdentifier,

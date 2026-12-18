@@ -730,7 +730,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       guardProvider: new CompositeGuardProvider(
         new OpenAiGuardProvider('sk-test', { fetchImpl }),
         new BedrockGuardrailProvider(bedrockClient, {
-          guardrailIdentifier: 'guard-1',
+          guardrailIdentifier: 'guard1',
           guardrailVersion: '1',
         }),
       ),
@@ -1559,7 +1559,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       guardProvider: new CompositeGuardProvider(
         new OpenAiGuardProvider('sk-test', { fetchImpl: moderationFetch }),
         new BedrockGuardrailProvider(bedrockClient, {
-          guardrailIdentifier: 'guard-1',
+          guardrailIdentifier: 'guard1',
           guardrailVersion: '1',
         }),
       ),
@@ -1600,7 +1600,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       expect(
         bedrockInputs.every(
           (input) =>
-            input.guardrailIdentifier === 'guard-1' &&
+            input.guardrailIdentifier === 'guard1' &&
             input.guardrailVersion === '1' &&
             (input.source === 'INPUT' || input.source === 'OUTPUT'),
         ),

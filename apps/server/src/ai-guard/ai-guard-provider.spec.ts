@@ -199,7 +199,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
       }),
     );
     const provider = new BedrockGuardrailProvider(client, {
-      guardrailIdentifier: 'guard-123',
+      guardrailIdentifier: 'guard123',
       guardrailVersion: '4',
       timeoutMs: 5000,
       unitCostUsd: 0.001,
@@ -217,7 +217,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     });
     expect(client.calls).toHaveLength(1);
     const call = client.calls[0]!;
-    expect(call.command.input.guardrailIdentifier).toBe('guard-123');
+    expect(call.command.input.guardrailIdentifier).toBe('guard123');
     expect(call.command.input.guardrailVersion).toBe('4');
     expect(call.command.input.source).toBe('INPUT');
     const content = call.command.input.content as { text: { text: string } }[];
@@ -444,15 +444,30 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     const base = {
       OPENAI_API_KEY: 'k',
       AI_GUARD_PROVIDER_APPROVED: 'true',
-      AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+      AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard1',
       AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
     };
     for (const [label, env] of [
+      ['approval yes', { ...base, AI_GUARD_PROVIDER_APPROVED: 'yes' }],
+      ['approval one', { ...base, AI_GUARD_PROVIDER_APPROVED: '1' }],
+      ['approval uppercase', { ...base, AI_GUARD_PROVIDER_APPROVED: 'TRUE' }],
+      ['approval whitespace', { ...base, AI_GUARD_PROVIDER_APPROVED: ' true ' }],
       ['empty id', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_ID: '' }],
       ['invalid id', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'bad id!' }],
+      ['hyphen id', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1' }],
+      [
+        'hyphen ARN id',
+        {
+          ...base,
+          AI_GUARD_BEDROCK_GUARDRAIL_ID:
+            'arn:aws:bedrock:ap-northeast-2:123456789012:guardrail/guard-1',
+        },
+      ],
       ['empty version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '' }],
       ['draft version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: 'DRAFT' }],
       ['zero version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0' }],
+      ['leading zero version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '01' }],
+      ['nine digit version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '123456789' }],
       ['non-Seoul region', { ...base, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
       ['custom endpoint', { ...base, AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example' }],
     ] as const) {
@@ -466,6 +481,16 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     expect(provider).toBeInstanceOf(CompositeGuardProvider);
     expect(provider).not.toBeNull();
     expect(provider?.preflight).toBeTypeOf('function');
+    expect(
+      guardProviderFromEnv(
+        {
+          ...base,
+          AI_GUARD_BEDROCK_GUARDRAIL_ID:
+            'arn:aws:bedrock:ap-northeast-2:123456789012:guardrail/guard1',
+        },
+        { bedrockClient: client, fetchImpl: ok(moderationBody) },
+      ),
+    ).not.toBeNull();
   });
 
   it('uses the real default usage unit cost when the compose unit price is empty', async () => {
@@ -474,7 +499,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
       {
         OPENAI_API_KEY: 'k',
         AI_GUARD_PROVIDER_APPROVED: 'true',
-        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard1',
         AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '2',
         AI_GUARD_BEDROCK_TEXT_UNIT_COST_USD: '',
       },
@@ -495,7 +520,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
       {
         OPENAI_API_KEY: 'k',
         AI_GUARD_PROVIDER_APPROVED: 'true',
-        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard1',
         AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '2',
       },
       { bedrockClient: client, fetchImpl },
