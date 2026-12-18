@@ -1,23 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConnectionEventsService } from '../audit/connection-events.service.js';
-import { randomSecret, sha256 } from '../auth/crypto.js';
+import { sha256 } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
-import { mcpResource } from '../oauth/oauth.config.js';
 import { SUPPORTED_SCOPES } from '../oauth/scopes.js';
 import { conflictMessages } from '../oauth/tokens.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ConnectionLinkService } from './link.service.js';
 import {
-  agentApiBaseUrl,
   connectDocUrl,
   newPairingCode,
   normalizePairingCode,
-  PAIRING_ACCESS_TTL_SECONDS,
   PAIRING_CODE_MAX_FAILURES,
   PAIRING_CODE_RETENTION_SECONDS,
   PAIRING_CODE_TTL_SECONDS,
-  PAIRING_REFRESH_TTL_SECONDS,
   type PairingProvider,
 } from './pairing.config.js';
+import { buildPairingTokens } from './pairing-tokens.js';
 import { confirmPairingRotation, lockAgentGrant } from './rotation.js';
 
 /** Issue refused (FR-010): another provider is connected (022 FR-001). */
@@ -69,6 +67,7 @@ export class PairingService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ConnectionEventsService) private readonly events: ConnectionEventsService,
+    @Inject(ConnectionLinkService) private readonly links: ConnectionLinkService,
   ) {}
 
   /**
@@ -185,6 +184,7 @@ export class PairingService {
             tokens: { createMany: { data: tokens.rows } },
           },
         });
+        await this.links.cancelForUser(row.userId, 'connected', tx);
       });
     } catch (error) {
       if (error instanceof CodeInvalid || isUniqueViolation(error))
@@ -251,7 +251,7 @@ export class PairingService {
         await tx.oAuthToken.update({ where: { id }, data: { expiresAt: tokens.refreshExpires } });
         await tx.agentGrant.update({
           where: { id: grantId },
-          data: { pairingRefreshExpiresAt: tokens.refreshExpires },
+          data: { pairingRefreshExpiresAt: tokens.refreshExpires, version: { increment: 1 } },
         });
         await tx.oAuthToken.createMany({
           data: tokens.rows.map((token) => ({ ...token, grantId, pairingState: 'pending' })),
@@ -301,40 +301,7 @@ export class PairingService {
   }
 
   private newTokens(now = this.clock.now()) {
-    const access = randomSecret();
-    const refresh = randomSecret();
-    const familyId = randomSecret(12);
-    const accessExpires = new Date(now.getTime() + PAIRING_ACCESS_TTL_SECONDS * 1000);
-    const refreshExpires = new Date(now.getTime() + PAIRING_REFRESH_TTL_SECONDS * 1000);
-    const resource = mcpResource();
-    return {
-      refreshExpires,
-      rows: [
-        {
-          tokenHash: sha256(access),
-          kind: 'access' as const,
-          familyId,
-          resource,
-          expiresAt: accessExpires,
-        },
-        {
-          tokenHash: sha256(refresh),
-          kind: 'refresh' as const,
-          familyId,
-          resource,
-          expiresAt: refreshExpires,
-        },
-      ],
-      body: {
-        access_token: access,
-        token_type: 'Bearer' as const,
-        expires_in: PAIRING_ACCESS_TTL_SECONDS,
-        expires_at: accessExpires.toISOString(),
-        refresh_token: refresh,
-        mcp_url: mcpResource(),
-        api_base_url: agentApiBaseUrl(),
-      },
-    };
+    return buildPairingTokens(now);
   }
 
   private after(seconds: number): Date {

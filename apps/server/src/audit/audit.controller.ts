@@ -34,6 +34,23 @@ export class AuditController {
     return this.events.listForOwner(auth.userId);
   }
 
+  /** Delete all of the owner's connection-level entries (spec 035 audit deletion). */
+  @Delete('connection-entries')
+  @HttpCode(204)
+  async deleteConnectionEntries(@CurrentUser() auth: AuthUser): Promise<void> {
+    await this.events.deleteAll(auth.userId);
+  }
+
+  /** Delete one of the owner's connection-level entries. */
+  @Delete('connection-entries/:entryId')
+  @HttpCode(204)
+  async deleteConnectionEntry(
+    @CurrentUser() auth: AuthUser,
+    @Param('entryId') entryId: string,
+  ): Promise<void> {
+    if (!(await this.events.deleteOne(auth.userId, entryId))) throw new NotFoundException();
+  }
+
   @Get('rooms/:roomId/entries')
   list(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string) {
     return this.audit.listForOwner(auth.userId, roomId);

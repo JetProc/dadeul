@@ -48,6 +48,35 @@ export interface IssuedCode {
   provider_name: string;
 }
 
+/** A fresh one-time /j/ link (spec 035 FR-001). */
+export interface IssuedLink {
+  request_id: string;
+  link: string;
+  sentence: string;
+  expires_at: string;
+}
+
+/** The owner's active link or pending request (spec 035 FR-002/003). */
+export interface CurrentLink {
+  request_id: string;
+  status: 'issued' | 'pending' | 'approved';
+  expires_at: string;
+  link?: string;
+  sentence?: string;
+  phrase?: string;
+  provider?: string;
+  provider_name?: string;
+  provider_verified?: boolean;
+  confirmation?: string;
+  capabilities?: string;
+  existing_connection: {
+    id: string;
+    provider: string;
+    provider_name: string;
+  } | null;
+  warning?: string;
+}
+
 export function fetchConsentDetails(search: string): Promise<ConsentDetails> {
   return apiFetch<ConsentDetails>(`/oauth/authorize/request?${search}`);
 }
@@ -99,8 +128,51 @@ export function useDisconnectAgent() {
       apiFetch<void>(`/agent-connections/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: agentConnectionsKey }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentConnectionsKey });
+      void queryClient.invalidateQueries({ queryKey: ['pair', 'links', 'current'] });
+    },
   });
+}
+
+export const currentLinkKey = ['pair', 'links', 'current'] as const;
+
+export function issueLink(): Promise<IssuedLink> {
+  return apiFetch<IssuedLink>('/pair/links', { method: 'POST' });
+}
+
+export function fetchCurrentLink(): Promise<CurrentLink | null> {
+  return apiFetch<CurrentLink | null>('/pair/links/current');
+}
+
+export function useCurrentLink({
+  refetchInterval = false,
+}: {
+  refetchInterval?:
+    | number
+    | false
+    | ((q: { state: { data?: CurrentLink | null } }) => number | false);
+} = {}) {
+  return useQuery({
+    queryKey: currentLinkKey,
+    queryFn: fetchCurrentLink,
+    refetchInterval: refetchInterval as never,
+    retry: false,
+  });
+}
+
+export function decideLink(
+  requestId: string,
+  approve: boolean,
+): Promise<CurrentLink | { status: 'rejected' }> {
+  return apiFetch(`/pair/links/${encodeURIComponent(requestId)}/decision`, {
+    method: 'POST',
+    body: { approve },
+  });
+}
+
+export function cancelLink(): Promise<void> {
+  return apiFetch<void>('/pair/links/current', { method: 'DELETE' });
 }
 
 export function useConnectOptions() {

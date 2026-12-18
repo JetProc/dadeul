@@ -1,20 +1,23 @@
 import {
-  AssistantChoice,
   CLAUDE_PLUGINS_URL,
   CONNECT_MEMORY_WARNING,
-  CONNECT_SECRET_WARNING,
   type ConnectFailure,
   connectFailureMessage,
-  connectSentence,
-  replacementQuestion,
+  LINK_MESSAGES,
 } from '@dadeul/room-protocol';
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import {
   type AgentConnection,
-  type IssuedCode,
-  issueCode,
+  cancelLink,
+  currentLinkKey,
+  decideLink,
+  type IssuedLink,
+  issueLink,
   useAgentConnections,
   useConnectOptions,
+  useCurrentLink,
   useDisconnectAgent,
 } from '../api/agents';
 import { ApiError } from '../api/http';
@@ -29,14 +32,6 @@ const timeFormat = new Intl.DateTimeFormat('ko-KR', {
   hour: 'numeric',
   minute: '2-digit',
 });
-
-/** Shown until the server's list arrives; the server owns the names (FR-001). */
-const FALLBACK_ASSISTANTS = [
-  { id: AssistantChoice.Claude, name: 'Claude' },
-  { id: AssistantChoice.ChatGPT, name: 'ChatGPT' },
-  { id: AssistantChoice.Pickle, name: '피클' },
-  { id: AssistantChoice.Other, name: '다른 AI 비서' },
-];
 
 const button =
   'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
@@ -62,77 +57,150 @@ function failureOf(error: unknown): { failure: ConnectFailure; assistant?: strin
 }
 
 /**
- * "내 AI 연결" (spec 023 US1, 022 US4.3): the current connection first, then the choice of
- * assistant. Claude opens its own add screen; every other assistant connects by pasting one copied
- * sentence. Nothing has to be typed, and no developer words are shown (FR-006).
+ * "내 AI 연결" (spec 035): one copied link sentence brings the owner's AI in. The owner approves
+ * the assistant's matching phrase in their own signed-in session; connecting never creates room
+ * messages or notifications. Existing 022/023 connection management stays here.
  */
 export function AgentConnectionsPage() {
-  const [code, setCode] = useState<IssuedCode | null>(null);
+  const queryClient = useQueryClient();
+  const [issued, setIssued] = useState<IssuedLink | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const live = code !== null && new Date(code.expires_at).getTime() > now;
-  // US2.6: while a code is out, watch for the assistant to finish connecting.
+  const [problem, setProblem] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [addressCopied, setAddressCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [ended, setEnded] = useState<{
+    id: string;
+    reason: 'rejected' | 'cancelled' | 'expired';
+  } | null>(null);
+
+  const linkQuery = useCurrentLink({ refetchInterval: 1500 });
+  const current = linkQuery.data ?? null;
+  const currentPending =
+    current && (current.status === 'pending' || current.status === 'approved') ? current : null;
+  const expiresAt = currentPending?.expires_at ?? issued?.expires_at ?? null;
+  const expired = expiresAt !== null && new Date(expiresAt).getTime() <= now;
+  const pendingActive =
+    currentPending && !expired && ended?.id !== currentPending.request_id ? currentPending : null;
+  const active = issued !== null || pendingActive !== null;
   const { data, isPending, isError, refetch } = useAgentConnections({
-    refetchInterval: live ? 3000 : false,
+    refetchInterval: active ? 2500 : false,
   });
   const options = useConnectOptions();
   const disconnect = useDisconnectAgent();
-  const [choice, setChoice] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState<{ id: string; provider: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!code) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [code]);
+  }, []);
 
-  const current = data?.[0] ?? null;
-  // The assistant connected with the code: back to the connection view.
   useEffect(() => {
-    if (code && current && current.provider === code.provider && live) {
-      const made = new Date(current.created_at).getTime();
-      if (made >= new Date(code.expires_at).getTime() - 5 * 60 * 1000 - 60_000) {
-        setCode(null);
-        setChoice(null);
-      }
+    if (pendingActive) setIssued(null);
+  }, [pendingActive]);
+
+  useEffect(() => {
+    if (!expired) return;
+    if (currentPending) {
+      setEnded({ id: currentPending.request_id, reason: 'expired' });
+      setProblem(LINK_MESSAGES.link_invalid);
+      queryClient.setQueryData(currentLinkKey, null);
+      void linkQuery.refetch();
+    } else if (issued) {
+      setIssued(null);
+      setProblem(LINK_MESSAGES.link_invalid);
     }
-  }, [code, current, live]);
+  }, [expired, currentPending, issued, queryClient, linkQuery]);
 
-  const assistants = options.data?.assistants ?? FALLBACK_ASSISTANTS;
-  const nameOf = (id: string) => assistants.find((a) => a.id === id)?.name ?? id;
-
-  async function copySentence(provider: string) {
+  async function startLink() {
     setBusy(true);
     setProblem(null);
     setCopied(false);
+    setEnded(null);
     try {
-      const issued = await issueCode(
-        provider,
-        confirmed?.provider === provider ? confirmed.id : undefined,
-      );
-      await navigator.clipboard.writeText(connectSentence(issued.connect_url, issued.code));
+      const next = await issueLink();
+      setIssued(next);
       setNow(Date.now());
-      setCode(issued);
-      setCopied(true);
+      await queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } catch (error) {
       const { failure, assistant } = failureOf(error);
-      setProblem(connectFailureMessage(failure, assistant));
+      setProblem(
+        failure === 'rate_limited'
+          ? LINK_MESSAGES.rate_limited
+          : connectFailureMessage(failure, assistant),
+      );
     } finally {
       setBusy(false);
     }
   }
 
-  async function copyAddress() {
-    if (!options.data) return;
+  async function copySentence() {
+    if (!issued) return;
     try {
-      await navigator.clipboard.writeText(options.data.mcp_url);
+      await navigator.clipboard.writeText(issued.sentence);
       setCopied(true);
+      setProblem(null);
     } catch {
-      setProblem(connectFailureMessage('unknown'));
+      setProblem(LINK_MESSAGES.copy_failed);
     }
   }
+
+  async function copyAddress() {
+    const url = options.data?.mcp_url ?? (await options.refetch()).data?.mcp_url;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setAddressCopied(true);
+    } catch {
+      setProblem(LINK_MESSAGES.copy_failed);
+    }
+  }
+
+  async function cancelActive() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (currentPending) setEnded({ id: currentPending.request_id, reason: 'cancelled' });
+      await cancelLink();
+      setIssued(null);
+      queryClient.setQueryData(currentLinkKey, null);
+      setProblem(LINK_MESSAGES.link_invalid);
+      await queryClient.invalidateQueries({ queryKey: currentLinkKey });
+    } catch {
+      setProblem(connectFailureMessage('unknown'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function answer(approve: boolean) {
+    if (!currentPending) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (!approve) {
+        setEnded({ id: currentPending.request_id, reason: 'rejected' });
+        queryClient.setQueryData(currentLinkKey, null);
+        setProblem(LINK_MESSAGES.link_invalid);
+      }
+      await decideLink(currentPending.request_id, approve);
+      await queryClient.invalidateQueries({ queryKey: currentLinkKey });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) setProblem(LINK_MESSAGES.mismatch);
+      else if (error instanceof ApiError && error.status === 429)
+        setProblem(LINK_MESSAGES.rate_limited);
+      else setProblem(LINK_MESSAGES.link_invalid);
+      setEnded({ id: currentPending.request_id, reason: 'rejected' });
+      queryClient.setQueryData(currentLinkKey, null);
+      await queryClient.invalidateQueries({ queryKey: currentLinkKey });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const latest = data?.[0] ?? null;
+  const secondsLeft = issued
+    ? Math.max(0, Math.ceil((new Date(issued.expires_at).getTime() - now) / 1000))
+    : 0;
 
   let currentView: ReactNode = null;
   if (isPending)
@@ -147,7 +215,7 @@ export function AgentConnectionsPage() {
         action={{ label: '다시 시도', onClick: () => void refetch() }}
       />
     );
-  else if (current)
+  else if (latest)
     currentView = (
       <section aria-label="지금 연결된 AI 비서" className="flex flex-col gap-4">
         <ul className="flex flex-col gap-4">
@@ -184,7 +252,10 @@ export function AgentConnectionsPage() {
                 type="button"
                 className={`${secondary} mt-3`}
                 disabled={disconnect.isPending}
-                onClick={() => disconnect.mutate(c.id)}
+                onClick={() => {
+                  queryClient.setQueryData(currentLinkKey, null);
+                  disconnect.mutate(c.id);
+                }}
                 aria-label={`${c.provider_name} 연결 해제`}
               >
                 연결 해제
@@ -195,128 +266,128 @@ export function AgentConnectionsPage() {
       </section>
     );
 
-  const sameAsCurrent = current !== null && choice !== null && current.provider === choice;
-  const blocked = current !== null && choice !== null && !sameAsCurrent;
-  const secondsLeft = code
-    ? Math.max(0, Math.ceil((new Date(code.expires_at).getTime() - now) / 1000))
-    : 0;
-
-  let action: ReactNode = null;
-  if (
-    choice !== null &&
-    current &&
-    blocked &&
-    (confirmed?.id !== current.id || confirmed.provider !== choice)
-  )
-    action = (
-      <div className="flex flex-col gap-3">
-        <p>{replacementQuestion(current.provider_name, nameOf(choice))}</p>
-        <p>새 AI가 연결되면 지금 연결은 끊겨요.</p>
-        <div className="flex gap-2">
-          <button type="button" className={secondary} onClick={() => setChoice(null)}>
+  let flow: ReactNode = null;
+  if (pendingActive) {
+    const existing = pendingActive.existing_connection;
+    flow = (
+      <section
+        aria-labelledby="confirm-link"
+        className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4"
+      >
+        <h2 id="confirm-link" className="text-base font-semibold">
+          {pendingActive.status === 'approved'
+            ? '승인했어요. 비서가 연결을 마무리하는 중이에요.'
+            : '연결 요청을 확인해 주세요'}
+        </h2>
+        {pendingActive.confirmation ? <p>{pendingActive.confirmation}</p> : null}
+        {pendingActive.phrase ? (
+          <p className="text-sm text-sub">
+            두 곳에 같은 문구가 보여야 해요: <strong>{pendingActive.phrase}</strong>
+          </p>
+        ) : null}
+        {existing ? (
+          <div className="rounded-lg border border-line bg-bg p-3 text-sm">
+            <p>지금 연결된 비서: {existing.provider_name}</p>
+            <p>{pendingActive.warning ?? LINK_MESSAGES.existing_warning}</p>
+          </div>
+        ) : null}
+        <p className="text-sm text-sub">
+          모르는 요청이거나 두 곳의 문구가 다르면 {LINK_MESSAGES.mismatch}
+        </p>
+        {pendingActive.status === 'pending' ? (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className={secondary}
+              disabled={busy}
+              onClick={() => void answer(false)}
+            >
+              거절
+            </button>
+            <button
+              type="button"
+              className={primary}
+              disabled={busy}
+              onClick={() => void answer(true)}
+            >
+              내 AI 맞아요
+            </button>
+          </div>
+        ) : (
+          <p role="status">연결이 끝나면 연결 목록에 보여요.</p>
+        )}
+        <button
+          type="button"
+          className={secondary}
+          disabled={busy}
+          onClick={() => void cancelActive()}
+        >
+          취소
+        </button>
+      </section>
+    );
+  } else if (issued) {
+    flow = (
+      <section
+        aria-labelledby="bring-ai"
+        className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4"
+      >
+        <h2 id="bring-ai" className="text-base font-semibold">
+          내 AI 데려오기
+        </h2>
+        <p className="min-h-11 rounded-lg bg-bg p-3 text-sm select-all [overflow-wrap:anywhere]">
+          {issued.sentence}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={primary}
+            disabled={busy || expired}
+            onClick={() => void copySentence()}
+          >
+            문장 복사
+          </button>
+          <button
+            type="button"
+            className={secondary}
+            disabled={busy}
+            onClick={() => void cancelActive()}
+          >
             취소
           </button>
           <button
             type="button"
-            className={primary}
-            onClick={() => setConfirmed({ id: current.id, provider: choice })}
+            className={secondary}
+            disabled={busy}
+            onClick={() => void startLink()}
           >
-            바꾸기
+            다시 만들기
           </button>
         </div>
-      </div>
-    );
-  else if (choice === AssistantChoice.Claude)
-    action = (
-      <div className="flex flex-col gap-2">
-        {options.data ? (
-          <a className={primary} href={CLAUDE_PLUGINS_URL} target="_blank" rel="noreferrer">
-            Claude 설정 열기
-          </a>
-        ) : null}
-        <button
-          type="button"
-          className={secondary}
-          disabled={!options.data}
-          onClick={() => void copyAddress()}
-        >
-          다들 주소 복사
-        </button>
-        {copied ? <p role="status">다들 주소를 복사했어요.</p> : null}
-        <ol className="list-decimal pl-5 text-sm text-sub">
-          <li>다들 주소를 복사하고 Claude 설정을 여세요.</li>
-          <li>‘추가’ → ‘커스텀 커넥터 추가’를 눌러 이름에 다들, 주소에 복사한 값을 입력하세요.</li>
-          <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
-        </ol>
-      </div>
-    );
-  else if (choice !== null)
-    action = (
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          className={primary}
-          disabled={busy}
-          onClick={() => void copySentence(choice)}
-        >
-          연결 문장 복사
-        </button>
-        <ol className="list-decimal pl-5 text-sm text-sub">
-          <li>{nameOf(choice)} 대화창에 붙여 넣고 보내세요.</li>
-        </ol>
-        {code && code.provider === choice ? (
-          <div className="rounded-lg border border-line bg-surface p-3 text-sm">
-            {secondsLeft > 0 ? (
-              <p role="status">
-                {copied ? '연결 문장을 복사했어요. ' : ''}
-                {Math.floor(secondsLeft / 60)}분 {secondsLeft % 60}초 안에 붙여 넣어 주세요.
-              </p>
-            ) : (
-              <p role="alert">{connectFailureMessage('code_invalid')}</p>
-            )}
-            <p className="mt-1 text-sub">{CONNECT_SECRET_WARNING}</p>
-            <p className="mt-1 text-sub">{CONNECT_MEMORY_WARNING}</p>
-            <button
-              type="button"
-              className={`${secondary} mt-2`}
-              disabled={busy}
-              onClick={() => void copySentence(choice)}
-            >
-              코드 다시 만들기
-            </button>
-          </div>
+        {copied ? <p role="status">문장을 복사했어요.</p> : null}
+        {expired ? (
+          <p role="alert">{LINK_MESSAGES.link_invalid}</p>
         ) : (
-          <p className="text-sm text-sub">{CONNECT_SECRET_WARNING}</p>
+          <p role="status">
+            남은 시간 {Math.floor(secondsLeft / 60)}분 {secondsLeft % 60}초
+          </p>
         )}
-        {choice === AssistantChoice.ChatGPT ? (
-          <details className="text-sm">
-            <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
-              직접 추가하는 방법 보기
-            </summary>
-            <ol className="mt-1 list-decimal pl-5 text-sub">
-              <li>아래 ‘다들 주소 복사’를 누르세요.</li>
-              <li>ChatGPT 설정에서 ‘앱’ 메뉴를 여세요.</li>
-              <li>새로 추가를 누르고 복사한 주소를 붙여 넣으세요.</li>
-              <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
-            </ol>
-            <button
-              type="button"
-              className={`${secondary} mt-2`}
-              onClick={() => void copyAddress()}
-            >
-              다들 주소 복사
-            </button>
-          </details>
-        ) : null}
-        <details className="text-sm">
-          <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">잘 안 되면</summary>
-          <ul className="mt-1 list-disc pl-5 text-sub">
-            <li>{connectFailureMessage('unsupported_assistant')}</li>
-            <li>{connectFailureMessage('connection_stale')}</li>
-          </ul>
-        </details>
-      </div>
+        <p className="text-sm text-sub">{LINK_MESSAGES.only_my_ai_chat}</p>
+      </section>
     );
+  } else {
+    flow = (
+      <section aria-labelledby="bring-ai" className="flex flex-col gap-3">
+        <h2 id="bring-ai" className="text-base font-semibold">
+          내 AI 데려오기
+        </h2>
+        <p className="text-sm text-sub">{LINK_MESSAGES.only_my_ai_chat}</p>
+        <button type="button" className={primary} disabled={busy} onClick={() => void startLink()}>
+          내 AI 데려오기
+        </button>
+      </section>
+    );
+  }
 
   return (
     <div className="settings-shell">
@@ -328,44 +399,53 @@ export function AgentConnectionsPage() {
           </p>
         ) : null}
         {currentView}
-        {!isPending && !isError && !current ? (
+        {!isPending && !isError && !latest ? (
           <p className="px-4 pt-4 text-sm text-sub">연결된 AI 비서가 없어요</p>
         ) : null}
-        <section aria-labelledby="pick-assistant" className="flex flex-col gap-3">
-          <h2 id="pick-assistant" className="text-base font-semibold">
-            어떤 AI 비서를 쓰세요?
-          </h2>
-          <fieldset
-            aria-labelledby="pick-assistant"
-            className="m-0 grid grid-cols-2 gap-2 border-0 p-0"
-          >
-            {assistants.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                aria-pressed={choice === a.id}
-                className={choice === a.id ? primary : secondary}
-                onClick={() => {
-                  setConfirmed(null);
-                  setChoice(a.id);
-                  setProblem(null);
-                  setCopied(false);
-                }}
+        {problem ? (
+          <p role="alert" className="text-sm text-brand-ink">
+            {problem}
+          </p>
+        ) : null}
+        {flow}
+        {addressCopied ? <p role="status">다들 주소를 복사했어요.</p> : null}
+        <details className="text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
+            {LINK_MESSAGES.link_not_open}
+          </summary>
+          <ol className="list-decimal pl-5 text-sub">
+            <li>
+              <a
+                className="min-h-11 font-semibold text-brand-ink underline"
+                href={CLAUDE_PLUGINS_URL}
+                target="_blank"
+                rel="noreferrer"
               >
-                {a.name}
+                비서 설정 열기
+              </a>
+            </li>
+            <li>
+              <button
+                type="button"
+                className={`${secondary} mt-2`}
+                onClick={() => void copyAddress()}
+              >
+                다들 주소 복사
               </button>
-            ))}
-          </fieldset>
-          {sameAsCurrent ? (
-            <p className="text-sm">기존 연결은 해제되고 새 연결로 바뀝니다</p>
-          ) : null}
-          {action}
-          {problem ? (
-            <p role="alert" className="text-sm text-brand-ink">
-              {problem}
-            </p>
-          ) : null}
-        </section>
+            </li>
+            <li>비서에서 연결 추가를 누르고 주소를 붙여 넣으세요</li>
+            <li>
+              <Link
+                className="min-h-11 inline-flex items-center font-semibold text-brand-ink underline"
+                to="/sign-in"
+              >
+                다들로 로그인
+              </Link>
+            </li>
+            <li>다들 화면이 나오면 ‘허용’을 누르세요.</li>
+          </ol>
+          <p className="mt-2 text-sub">{LINK_MESSAGES.unsupported}</p>
+        </details>
       </main>
       <AppTabs />
     </div>

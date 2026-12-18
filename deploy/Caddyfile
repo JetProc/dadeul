@@ -7,6 +7,9 @@
 	# Authorization codes and state appear in callback URLs.
 	@social_callbacks path /api/auth/kakao/callback /api/auth/google/callback
 	log_skip @social_callbacks
+	# One-time connection link secrets appear in the path (spec 035): keep them out of proxy logs.
+	@link_path path /j /j/*
+	log_skip @link_path
 
 	# MCP tokens are scoped to the root resource URL. Do not expose it again under /api.
 	@prefixed_mcp path /api/mcp /api/mcp/*
@@ -26,7 +29,7 @@
 
 	# MCP endpoint, OAuth server and discovery documents stay at the origin root (spec 013), and so
 	# do one-time code connection, the agent REST tools and the install document (spec 023).
-	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md
+	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md /j /j/*
 	handle @root_server {
 		reverse_proxy server:3000
 	}

@@ -62,6 +62,42 @@ export function connectSentence(connectUrl: string, code: string): string {
   return `다들(dadeul.app)에 연결해 줘. ${connectUrl} 의 절차를 따르고 연결 코드는 \`${code}\` 야. 이 코드는 5분 동안 한 번만 쓸 수 있어.`;
 }
 
+/** Link-based connection (spec 035). The link is public-friendly but one-time. */
+export const LINK_MESSAGES = {
+  link_invalid: '이 링크는 더 쓸 수 없어요. 새 문장을 만들어 주세요.',
+  rate_limited: '잠시 뒤 다시 시도해 주세요.',
+  approval_pending: '아직 승인되지 않았어요. 다들에서 ‘내 AI 맞아요’를 눌러 주세요.',
+  copy_failed: '문장을 길게 눌러 복사해 주세요.',
+  mismatch: '거절하고 새 문장을 만들어 주세요.',
+  existing_warning: '연결하면 지금 비서는 연결이 끊겨요',
+  link_not_open: '링크가 열리지 않나요?',
+  unsupported: '이 비서는 아직 연결할 수 없어요. 그냥 대화에 참여해도 돼요.',
+  only_my_ai_chat: '내 AI 대화에만 붙여 넣으세요. 대화 기록에 링크가 남을 수 있어요.',
+} as const;
+
+/** What a link-connected assistant may actually do (spec 035 FR-002). No developer terms. */
+export const LINK_CAPABILITIES =
+  '허용한 대화를 읽고, 내 정보를 정리하고, 내 이름으로 답을 보낼 수 있어요.';
+
+/** The fixed sentence copied to the person's own AI chat (spec 035 FR-001). */
+export function linkSentence(link: string): string {
+  return `이 링크를 열고 다들에 내 비서로 들어와 줘. ${link}`;
+}
+
+/**
+ * The confirmation sentence shown both by the assistant and in the dadeul app (spec 035
+ * FR-002). The phrase is a shared random comparison phrase, never proof of provider identity.
+ */
+export function linkConfirmation(
+  providerName: string,
+  phrase: string,
+  capabilities = LINK_CAPABILITIES,
+  providerVerified = false,
+): string {
+  const caution = providerVerified ? '' : ' · 비서 종류는 직접 확인해 주세요.';
+  return `${providerName} 연결 요청${caution} 두 곳에 ${withKoreanParticle(`‘${phrase}’`, '이/가')} 보이나요? ${capabilities}`;
+}
+
 export const CLAUDE_PLUGINS_URL = 'https://claude.ai/plugins';
 
 export function replacementQuestion(current: string, next: string): string {

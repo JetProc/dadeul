@@ -4,6 +4,7 @@ import { randomSecret, sha256, verifyPkce } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { OAuthClient, PendingOAuthCode, Prisma } from '../generated/prisma/client.js';
 import { RateLimiter } from '../mcp/rate-limiter.js';
+import { ConnectionLinkService } from '../pairing/link.service.js';
 import { confirmPairingRotation, lockAgentGrant } from '../pairing/rotation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CimdFetcher } from './cimd-fetcher.js';
@@ -122,6 +123,7 @@ export class TokensService {
     @Inject(CimdFetcher) private readonly cimd: CimdFetcher,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(ConnectionLinkService) private readonly links: ConnectionLinkService,
   ) {
     const now = () => this.clock.now().getTime();
     this.revokePerHost = new RateLimiter(CIMD_FETCHES_PER_HOST_PER_MINUTE, now);
@@ -176,6 +178,7 @@ export class TokensService {
               );
           }
           if (existing) await tx.agentGrant.delete({ where: { id: existing.id } });
+          await this.links.cancelForUser(input.userId, 'connected', tx);
           // 013 FR-003a: a connected client is kept long after its connections end.
           await tx.oAuthClient.update({
             where: { id: input.clientRowId },
@@ -344,6 +347,7 @@ export class TokensService {
           const removed = await tx.agentGrant.deleteMany({ where: { id: existing.id } });
           if (!removed.count) throw new TokenError('invalid_grant');
         }
+        await this.links.cancelForUser(row.userId, 'connected', tx);
         const grant = await tx.agentGrant.create({
           data: {
             userId: row.userId,
@@ -661,6 +665,10 @@ export class TokensService {
     await db.oAuthClient.updateMany({
       where: { grants: { some: { id: grantId } } },
       data: { lastUsedAt: this.clock.now() },
+    });
+    await db.agentGrant.update({
+      where: { id: grantId },
+      data: { version: { increment: 1 } },
     });
     await db.oAuthToken.createMany({
       data: [

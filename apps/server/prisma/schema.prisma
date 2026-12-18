@@ -27,6 +27,7 @@ model User {
   agentGrants      AgentGrant[]
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
+  connectionLinks   ConnectionLink[]
   heldMessages     HeldMessage[]
   pendingOAuthCodes PendingOAuthCode[]
   voteOptOuts      RequestVoteOptOut[]
@@ -329,6 +330,8 @@ model AgentGrant {
   lastUsedAt              DateTime?      @map("last_used_at")
   /// Inactivity deadline of a code connection, advanced by successful refreshes only (023 US5.4).
   pairingRefreshExpiresAt DateTime?      @map("pairing_refresh_expires_at")
+  /// Bumped whenever the connection's credentials or owner-visible state changes (spec 035).
+  version                 Int            @default(1)
   user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   client                  OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   codes                   OAuthCode[]
@@ -619,12 +622,47 @@ model AgentConnectionEvent {
   reason     String?
   /// What the assistant called itself on exchange (023 FR-012). Never shown to the owner.
   clientName String?  @map("client_name")
+  /// The link request this event belongs to (spec 035). No content, path or secret.
+  requestId  String?  @map("request_id")
   createdAt  DateTime @default(now()) @map("created_at")
   owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, createdAt])
   @@index([createdAt])
   @@map("agent_connection_events")
+}
+
+/// One-time connection link (spec 035). The /j/ secret and claim key are stored as hashes only.
+/// Deleted as soon as it is claimed, rejected, cancelled, replaced, disconnected or expired.
+model ConnectionLink {
+  id                   String    @id @default(cuid())
+  userId               String    @map("user_id")
+  secretHash           String    @unique @map("secret_hash")
+  /// The original expiry of the /j/ link; never extended.
+  expiresAt            DateTime  @map("expires_at")
+  /// When the assistant submitted the link secret (preview and GET never set this).
+  consumedAt           DateTime? @map("consumed_at")
+  /// SHA-256 of the one-time claim key returned only to the requesting assistant.
+  claimKeyHash         String?   @unique @map("claim_key_hash")
+  /// Random comparison phrase shown to both the owner and the assistant, e.g. "노란 우산".
+  phrase               String?
+  /// Provider id the assistant claimed (or "other"). Never proof of identity.
+  provider             String?
+  providerVerified     Boolean   @default(false) @map("provider_verified")
+  /// What the assistant called itself. Server- and audit-only, never shown (023 FR-012).
+  clientName           String?   @map("client_name")
+  /// Existing connection snapshot at link issue (spec 035 plan step 2).
+  existingGrantId      String?   @map("existing_grant_id")
+  existingGrantVersion Int?      @map("existing_grant_version")
+  /// issued → pending → approved. Terminal outcomes delete the row.
+  status               String    @default("issued")
+  approvedAt           DateTime? @map("approved_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([expiresAt])
+  @@map("connection_links")
 }
 
 model OAuthAssertion {

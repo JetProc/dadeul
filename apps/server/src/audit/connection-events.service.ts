@@ -12,7 +12,14 @@ export type ConnectionEventKind =
   | 'replaced'
   | 'disconnected'
   | 'token_refreshed'
-  | 'refresh_reuse_detected';
+  | 'refresh_reuse_detected'
+  | 'link_issued'
+  | 'link_requested'
+  | 'link_approved'
+  | 'link_rejected'
+  | 'link_cancelled'
+  | 'link_expired'
+  | 'link_claimed';
 
 export interface ConnectionEvent {
   ownerId: string;
@@ -23,6 +30,8 @@ export interface ConnectionEvent {
   reason?: string;
   /** What the assistant called itself on exchange. Server-side only (023 FR-012). */
   clientName?: string;
+  /** The link request id (spec 035). No secret, key, phrase or path. */
+  requestId?: string;
 }
 
 /**
@@ -48,6 +57,7 @@ export class ConnectionEventsService {
         transport: event.transport ?? null,
         reason: event.reason ?? null,
         clientName: event.clientName?.slice(0, 80) ?? null,
+        requestId: event.requestId ?? null,
       },
     });
     this.logger.log(
@@ -60,8 +70,8 @@ export class ConnectionEventsService {
   }
 
   /** The owner's entries, newest first. Client names stay on the server (022 FR-011). */
-  listForOwner(ownerId: string) {
-    return this.prisma.agentConnectionEvent.findMany({
+  async listForOwner(ownerId: string) {
+    const rows = await this.prisma.agentConnectionEvent.findMany({
       where: { ownerId },
       orderBy: { createdAt: 'desc' },
       select: {
@@ -70,10 +80,25 @@ export class ConnectionEventsService {
         provider: true,
         transport: true,
         reason: true,
+        requestId: true,
         createdAt: true,
       },
       take: 200,
     });
+    return rows.map((row) => ({ ...row, request_id: row.requestId }));
+  }
+
+  /** Delete one of the owner's connection-level entries. False when it is not theirs. */
+  async deleteOne(ownerId: string, entryId: string): Promise<boolean> {
+    const deleted = await this.prisma.agentConnectionEvent.deleteMany({
+      where: { id: entryId, ownerId },
+    });
+    return deleted.count === 1;
+  }
+
+  /** Delete every connection-level entry owned by one person (spec 035 audit deletion). */
+  async deleteAll(ownerId: string): Promise<void> {
+    await this.prisma.agentConnectionEvent.deleteMany({ where: { ownerId } });
   }
 
   async purgeExpired(): Promise<void> {
