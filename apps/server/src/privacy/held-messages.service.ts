@@ -51,7 +51,9 @@ export type HoldRefusal =
   /** Spec 039 AI guard refused the input or output; nothing was posted. */
   | 'blocked'
   | 'unavailable'
-  | 'limit';
+  | 'limit'
+  /** An @모두 bundle changed while the answer waited for approval (spec 039). */
+  | 'bundle_changed';
 
 /**
  * The owner's review of held proxy and agent messages (spec 011 US2). Every query is scoped to
@@ -233,12 +235,35 @@ export class HeldMessagesService {
         throw refused('disclosure_remains');
       }
     }
+    let bundleVersion: string | undefined;
+    if (bot.bundleId !== undefined) {
+      const prepared = await this.messages.prepareBundleCheck(bot, decision.text);
+      if (prepared.verdict.verdict !== 'allow') {
+        await this.messages.refuseGuard(bot, prepared.verdict, bot.bundleId);
+        throw refused(refusalForVerdict(prepared.verdict));
+      }
+      bundleVersion = prepared.version;
+    }
+    const preBudget = await this.guard.assertBudgetAvailable();
+    if (preBudget) {
+      await this.messages.refuseGuard(bot, preBudget, sourceRef ?? holdId);
+      throw refused(refusalForVerdict(preBudget));
+    }
     const now = this.clock.now();
     const outcome = await this.prisma.$transaction(async (tx) => {
       // Judge again under the room lock, so concurrent posts and approvals are ordered together.
       const refusedAgain = await this.messages.refuseByOrder(bot, tx);
       if (refusedAgain)
         return { status: 'refused' as const, reason: orderRefusal(refusedAgain.reason) };
+      const budget = await this.guard.assertBudgetAvailable();
+      if (budget) return { status: 'budget_refused' as const, verdict: budget };
+      if (
+        bot.bundleId !== undefined &&
+        bundleVersion !== undefined &&
+        !(await this.messages.bundleVersionMatches(tx, roomId, bot.bundleId, bundleVersion))
+      ) {
+        return { status: 'refused' as const, reason: 'bundle_changed' as HoldRefusal };
+      }
       const { count } = await tx.heldMessage.updateMany({
         where: { ...this.pendingWhere(ownerId, roomId, holdId), expiresAt: { gt: now } },
         data: { status: 'approved', text: null, findings: Prisma.DbNull, resolvedAt: now },
@@ -248,6 +273,10 @@ export class HeldMessagesService {
       if (!row) throw refused('empty');
       return { status: 'stored' as const, row };
     });
+    if (outcome.status === 'budget_refused') {
+      await this.messages.refuseGuard(bot, outcome.verdict, sourceRef ?? holdId);
+      throw refused(refusalForVerdict(outcome.verdict));
+    }
     if (outcome.status === 'refused') throw refused(outcome.reason);
     this.log(revised === null ? 'held.approved' : 'held.revised', roomId, holdId);
     return this.messages.deliver(outcome.row);

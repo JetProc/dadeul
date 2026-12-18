@@ -107,7 +107,8 @@ export type DeniedReason =
   | 'scope'
   | 'guard_blocked'
   | 'guard_unavailable'
-  | 'guard_limit';
+  | 'guard_limit'
+  | 'bundle_changed';
 export type PostResult =
   | { status: 'posted'; message: ChatMessage }
   | { status: 'held' }
@@ -202,26 +203,8 @@ export class MessagesService {
       return { status: 'denied', reason: 'card_expired' };
     }
     const { decision } = assessment;
-    // Combined @모두 bundle output check: every answer is also checked with the bundle text.
-    if (bot.bundleId !== undefined) {
-      const prior = await this.prisma.message.findMany({
-        where: { roomId: bot.roomId, bundleId: bot.bundleId },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { text: true },
-      });
-      const combinedVerdict = await this.aiGuard.checkOutput({
-        path: 'mention_all_combined',
-        roomId: bot.roomId,
-        ownerId: bot.userId,
-        sourceId: bot.bundleId,
-        ...(guard.canary ? { canary: guard.canary } : {}),
-        ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
-        text: [...prior.map((m) => m.text), decision.text].join('\n'),
-      });
-      if (combinedVerdict.verdict !== 'allow') {
-        return this.refuseGuard(bot, combinedVerdict, bot.bundleId);
-      }
-    }
+    // Combined @모두 bundle check: bind the checked snapshot to the final locked save.
+    let bundleVersion: string | undefined;
     const budgetVerdict = await this.aiGuard.assertBudgetAvailable();
     if (budgetVerdict) {
       return this.refuseGuard(bot, budgetVerdict, guard.sourceId ?? bot.replyToId ?? bot.bundleId);
@@ -243,19 +226,51 @@ export class MessagesService {
       await this.hold(bot, decision);
       return { status: 'held' };
     }
-    const stored = await this.prisma.$transaction(async (tx) => {
-      // Judge again under the room lock, so posts arriving together are judged in order.
-      const refused = await this.checkOrder(tx, bot);
-      if (refused) return refused;
-      return this.persistChecked(tx, bot, decision);
-    });
-    if (stored && 'status' in stored) {
+    for (let attempt = 0; ; attempt++) {
+      if (bot.bundleId !== undefined) {
+        const prepared = await this.prepareBundleCheck(bot, decision.text);
+        if (prepared.verdict.verdict !== 'allow') {
+          return this.refuseGuard(bot, prepared.verdict, bot.bundleId);
+        }
+        bundleVersion = prepared.version;
+      }
+      const stored = await this.prisma.$transaction(async (tx) => {
+        // Judge again under the room lock, so posts arriving together are judged in order.
+        const refused = await this.checkOrder(tx, bot);
+        if (refused) return { denied: refused } as const;
+        const budget = await this.aiGuard.assertBudgetAvailable();
+        if (budget) return { budget } as const;
+        if (
+          bot.bundleId !== undefined &&
+          bundleVersion !== undefined &&
+          !(await this.bundleVersionMatches(tx, bot.roomId, bot.bundleId, bundleVersion))
+        ) {
+          return { bundleChanged: true } as const;
+        }
+        return { row: await this.persistChecked(tx, bot, decision) } as const;
+      });
+      if ('budget' in stored && stored.budget) {
+        return this.refuseGuard(
+          bot,
+          stored.budget,
+          guard.sourceId ?? bot.replyToId ?? bot.bundleId,
+        );
+      }
+      if ('bundleChanged' in stored) {
+        if (attempt >= 4) {
+          if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
+          return { status: 'denied', reason: 'bundle_changed' };
+        }
+        continue;
+      }
+      if ('denied' in stored && stored.denied) {
+        if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
+        return stored.denied;
+      }
+      if (!stored.row) return { status: 'denied', reason: 'empty' };
       if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
-      return stored;
+      return { status: 'posted', message: this.deliver(stored.row, bot.clientId) };
     }
-    if (!stored) return { status: 'denied', reason: 'empty' };
-    if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
-    return { status: 'posted', message: this.deliver(stored, bot.clientId) };
   }
 
   /**
@@ -288,6 +303,60 @@ export class MessagesService {
     });
     if (verdict.verdict !== 'allow') return { status: 'guard_refused', verdict };
     return { status: 'assessed', decision };
+  }
+
+  private async bundleSnapshot(
+    db: Prisma.TransactionClient | PrismaService,
+    roomId: string,
+    bundleId: string,
+  ): Promise<{ version: string; texts: string[] }> {
+    const rows = await db.message.findMany({
+      where: { roomId, bundleId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, text: true },
+    });
+    return {
+      version: rows
+        .map((row) => row.id)
+        .sort()
+        .join(','),
+      texts: rows.map((row) => row.text),
+    };
+  }
+
+  /** Check the combined bundle text and return the exact snapshot that was checked. */
+  async prepareBundleCheck(
+    bot: BotOutgoing,
+    candidateText: string,
+  ): Promise<{ version: string; verdict: GuardVerdict }> {
+    if (bot.bundleId === undefined) {
+      return {
+        version: '',
+        verdict: { verdict: 'allow', phase: 'output', stage: 'rules', code: 'clean' },
+      };
+    }
+    const snapshot = await this.bundleSnapshot(this.prisma, bot.roomId, bot.bundleId);
+    const verdict = await this.aiGuard.checkOutput({
+      path: 'mention_all_combined',
+      roomId: bot.roomId,
+      ownerId: bot.userId,
+      sourceId: bot.bundleId,
+      ...(bot.guard?.canary ? { canary: bot.guard.canary } : {}),
+      ...(bot.guard?.cacheKey ? { cacheKey: bot.guard.cacheKey } : {}),
+      text: [...snapshot.texts, candidateText].join('\n'),
+    });
+    return { version: snapshot.version, verdict };
+  }
+
+  /** True when the bundle answers under the room lock equal the checked snapshot. */
+  async bundleVersionMatches(
+    tx: Prisma.TransactionClient,
+    roomId: string,
+    bundleId: string,
+    expectedVersion: string,
+  ): Promise<boolean> {
+    const snapshot = await this.bundleSnapshot(tx, roomId, bundleId);
+    return snapshot.version === expectedVersion;
   }
 
   /** Record a guard refusal for the owner (stable codes only) and post one neutral room notice. */

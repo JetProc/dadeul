@@ -26,8 +26,26 @@ export const AI_GUARD_PATHS = [
   'room_read',
   'rooms_list',
   'request_list',
+  'whoami',
 ] as const;
 export type AiGuardPath = (typeof AI_GUARD_PATHS)[number];
+
+/** Required guard phases for every path; tests assert each branch against this map. */
+export const AI_GUARD_PATH_STAGES: Readonly<Record<AiGuardPath, readonly GuardPhase[]>> = {
+  proxy: ['input', 'output'],
+  mcp_room_post: ['input', 'output'],
+  held_release: ['input', 'output'],
+  mention_all: ['input', 'output'],
+  mention_all_combined: ['output'],
+  request_respond: ['input', 'output'],
+  request_vote: ['input', 'output'],
+  card_update: ['input'],
+  approval_ask: ['input'],
+  room_read: ['input', 'output'],
+  rooms_list: ['output'],
+  request_list: ['output'],
+  whoami: ['output'],
+};
 
 export type GuardPhase = 'input' | 'output';
 export type GuardStage = 'rules' | 'moderation' | 'decisions';

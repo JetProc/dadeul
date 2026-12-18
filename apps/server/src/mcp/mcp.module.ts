@@ -91,7 +91,21 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               where: { id: userId },
               select: { displayName: true },
             });
-            return user?.displayName ?? null;
+            if (!user) return null;
+            const verdict = await guard.checkOutput({
+              path: 'whoami',
+              ownerId: userId,
+              text: JSON.stringify({ display_name: user.displayName ?? '' }),
+            });
+            if (verdict.verdict !== 'allow')
+              throw new GuardRefusedError(
+                verdict.verdict === 'block'
+                  ? 'blocked'
+                  : verdict.verdict === 'limit'
+                    ? 'limit'
+                    : 'unavailable',
+              );
+            return user.displayName;
           },
           async listRoomsAudited(userId) {
             const rows = await prisma.roomMember.findMany({
@@ -288,6 +302,18 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             return scheduling.agentVote(userId, input.request_id, input.candidate_id, provider);
           },
           async readRoom(userId, roomId, cursor) {
+            const { roomName, ownerName } = await names(userId, roomId);
+            const inputVerdict = await guard.checkInput({
+              path: 'room_read',
+              roomId,
+              ownerId: userId,
+              fields: [
+                { source: 'room_name', text: roomName },
+                { source: 'owner_name', text: ownerName },
+                { source: 'cursor', text: JSON.stringify(cursor) },
+              ],
+            });
+            if (inputVerdict.verdict !== 'allow') await refuseTool(userId, roomId, inputVerdict);
             const result = await reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
               limit: ROOM_READ_WINDOW,
               ...cursor,
@@ -373,6 +399,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               result.reason === 'guard_limit'
             )
               return { status: 'denied', rule: guardRule(result.reason) };
+            if (result.reason === 'bundle_changed')
+              return { status: 'denied', rule: 'bundle_changed' };
             // card_expired is for proxies only; an agent post never gets it.
             return {
               status: 'denied',

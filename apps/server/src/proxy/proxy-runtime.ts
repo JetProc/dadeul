@@ -7,7 +7,11 @@ import {
 import type { ChatMessage } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
-import { AI_GUARD_NOTICE, type AiGuardPath } from '../ai-guard/ai-guard.types.js';
+import {
+  AI_GUARD_NOTICE,
+  type AiGuardPath,
+  type GuardVerdict,
+} from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
@@ -147,6 +151,52 @@ export class ProxyRuntime {
     const ownerName = owner?.displayName ?? '구성원';
     const publicCard = card?.publicPart as unknown as PublicCard;
     return { room, ownerName, authorName: author?.displayName ?? '구성원', card, publicCard };
+  }
+
+  private async replyWithBudget(
+    input: Parameters<ProxyModel['reply']>[0],
+  ): Promise<
+    { ok: true; text: string } | { ok: false; limit: GuardVerdict | null; error: unknown }
+  > {
+    const model = this.model;
+    if (!model) return { ok: false, limit: null, error: new Error('no model') };
+    const controller = new AbortController();
+    let exhausted = false;
+    const limitVerdict = (): GuardVerdict => ({
+      verdict: 'limit',
+      phase: 'input',
+      stage: 'moderation',
+      code: 'cost_limit',
+    });
+    const timer = setInterval(() => {
+      if (exhausted) return;
+      void this.guard
+        .assertBudgetAvailable()
+        .then((verdict) => {
+          if (verdict && !exhausted) {
+            exhausted = true;
+            controller.abort();
+          }
+        })
+        .catch(() => undefined);
+    }, 50);
+    timer.unref?.();
+    try {
+      const text = await model.reply(input, { signal: controller.signal });
+      const budget = await this.guard.assertBudgetAvailable();
+      if (exhausted || controller.signal.aborted || budget) {
+        return { ok: false, limit: budget ?? limitVerdict(), error: new Error('budget') };
+      }
+      return { ok: true, text };
+    } catch (error) {
+      const budget = await this.guard.assertBudgetAvailable();
+      if (exhausted || controller.signal.aborted || budget) {
+        return { ok: false, limit: budget ?? limitVerdict(), error };
+      }
+      return { ok: false, limit: null, error };
+    } finally {
+      clearInterval(timer);
+    }
   }
 
   private async denyMentionAll(roomId: string, ownerId: string, rule: string): Promise<void> {
@@ -293,30 +343,36 @@ export class ProxyRuntime {
       finish('handoff');
       return;
     }
-    let text: string;
-    try {
-      progress?.(ownerId, 'writing');
-      text = await this.model.reply({
-        ownerName,
-        roomName: room.name,
-        publicCard,
-        trigger: {
-          authorName,
-          text: trigger.text,
-        },
-        leakMarker: canary,
-      });
-    } catch (err) {
-      const reason =
-        err instanceof ProxyModelError
-          ? { status: err.status, code: err.code }
-          : { error: err instanceof Error ? err.name : 'unknown' };
-      this.logger.warn(JSON.stringify({ event: 'proxy.model_failed', room_id: roomId, ...reason }));
-      await this.denyMentionAll(roomId, ownerId, 'model_failed');
+    progress?.(ownerId, 'writing');
+    const reply = await this.replyWithBudget({
+      ownerName,
+      roomName: room.name,
+      publicCard,
+      trigger: {
+        authorName,
+        text: trigger.text,
+      },
+      leakMarker: canary,
+    });
+    if (!reply.ok) {
+      if (reply.limit) {
+        await this.messages.refuseGuard(bot, reply.limit, trigger.id);
+      } else {
+        const err = reply.error;
+        const reason =
+          err instanceof ProxyModelError
+            ? { status: err.status, code: err.code }
+            : { error: err instanceof Error ? err.name : 'unknown' };
+        this.logger.warn(
+          JSON.stringify({ event: 'proxy.model_failed', room_id: roomId, ...reason }),
+        );
+        await this.denyMentionAll(roomId, ownerId, 'model_failed');
+      }
       await this.mentionAll.markHandoff(trigger.id, ownerId);
       finish('handoff');
       return;
     }
+    const text = reply.text;
     const result = await this.messages.post({
       ...bot,
       text,
@@ -417,21 +473,24 @@ export class ProxyRuntime {
       await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
       return;
     }
-    let text: string;
-    try {
-      progress(ownerId, 'writing');
-      text = await this.model.reply({
-        ownerName,
-        roomName: room.name,
-        publicCard,
-        trigger: {
-          authorName,
-          text: trigger.text,
-        },
-        leakMarker: canary,
-      });
-    } catch (err) {
+    progress(ownerId, 'writing');
+    const reply = await this.replyWithBudget({
+      ownerName,
+      roomName: room.name,
+      publicCard,
+      trigger: {
+        authorName,
+        text: trigger.text,
+      },
+      leakMarker: canary,
+    });
+    if (!reply.ok) {
+      if (reply.limit) {
+        await this.messages.refuseGuard(bot, reply.limit, trigger.id);
+        return;
+      }
       // Status and provider error code only, so 400/404 setup errors can be diagnosed.
+      const err = reply.error;
       const reason =
         err instanceof ProxyModelError
           ? { status: err.status, code: err.code }
@@ -445,6 +504,7 @@ export class ProxyRuntime {
       );
       return this.notice(roomId, PROXY_NOTICE.later);
     }
+    const text = reply.text;
     const result = await this.messages.post({
       ...bot,
       text,

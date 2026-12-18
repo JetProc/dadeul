@@ -431,23 +431,32 @@ function redactData(value: unknown, hiddenValues: readonly string[]): unknown {
   return value;
 }
 
-/** Split provider fields into bounded chunks so nothing after 16k is skipped. */
+/** Pack or split provider fields into bounded chunks so nothing after 16k is skipped. */
 export function chunkProviderFields(
   fields: readonly GuardTextField[],
   maxChars = MAX_PROVIDER_TEXT,
 ): GuardTextField[] {
-  const chunks: GuardTextField[] = [];
-  for (const field of fields) {
+  if (fields.length === 0) return [{ source: 'empty', text: '' }];
+  if (fields.length === 1) {
+    const field = fields[0]!;
     const chars = Array.from(field.text);
-    if (chars.length === 0) {
-      chunks.push({ source: field.source, text: '' });
-      continue;
-    }
+    if (chars.length <= maxChars) return [field];
+    const chunks: GuardTextField[] = [];
     for (let i = 0; i < chars.length; i += maxChars) {
       chunks.push({ source: field.source, text: chars.slice(i, i + maxChars).join('') });
     }
+    return chunks;
   }
-  return chunks.length > 0 ? chunks : [{ source: 'empty', text: '' }];
+  const serialized = fields
+    .map((field) => `<<field source="${field.source}">>\n${field.text}\n<</field>>`)
+    .join('\n');
+  const chars = Array.from(serialized);
+  if (chars.length <= maxChars) return [{ source: 'fields', text: serialized }];
+  const chunks: GuardTextField[] = [];
+  for (let i = 0; i < chars.length; i += maxChars) {
+    chunks.push({ source: 'fields', text: chars.slice(i, i + maxChars).join('') });
+  }
+  return chunks;
 }
 
 /**
