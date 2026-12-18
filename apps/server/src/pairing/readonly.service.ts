@@ -244,6 +244,7 @@ export class ReadonlyService {
           tier: 'read_only',
           include: cleaned,
           approvalVersion: version,
+          codeAttempts: 0,
           readOnlyApprovedAt: now,
           readOnlyExpiresAt: expiresAt,
           viewPassHash: passHash,

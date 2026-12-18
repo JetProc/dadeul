@@ -301,6 +301,74 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     expect(audit.body.filter((e: { kind: string }) => e.kind === 'link_locked')).toHaveLength(1);
   });
 
+  it('clears codeAttempts after a wrong entry followed by approval and claim', async () => {
+    const s = await owner();
+    const { issued, token } = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token }).expect(200);
+    const wrong = ex.body.user_code === '0000' ? '0001' : '0000';
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, { approve: true, user_code: wrong })
+      .expect(400);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, { approve: true, user_code: wrong })
+      .expect(400);
+    expect(
+      (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.request_id } }))
+        .codeAttempts,
+    ).toBe(2);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    const approved = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(approved.codeAttempts).toBe(0);
+    await http().post('/join/claim').send({ claim_key: ex.body.claim_key }).expect(200);
+    const claimed = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(claimed.codeAttempts).toBe(0);
+    expect(claimed.linkCodeNonce).toBeNull();
+  });
+
+  it('clears claimed-link one-time hashes at the 23h threshold so hourly cleanup stays within 24h', async () => {
+    const s = await owner();
+    const { issued, token } = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token }).expect(200);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    await http().post('/join/claim').send({ claim_key: ex.body.claim_key }).expect(200);
+    const linkService = t.app.get(ConnectionLinkService);
+
+    // Just before the 23h threshold the token hash is still retained for the lock window.
+    clock.advance(23 * 60 * 60 * 1000 - 60 * 1000);
+    await linkService.purgeExpired();
+    const before = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(before.secretHash).not.toBeNull();
+    expect(before.codeAttempts).toBe(0);
+    expect(before.linkCodeNonce).toBeNull();
+
+    // At/after the 23h threshold the hash is gone, leaving only the grant mapping.
+    clock.advance(2 * 60 * 1000);
+    await linkService.purgeExpired();
+    const after = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(after.secretHash).toBeNull();
+    expect(after.linkCodeNonce).toBeNull();
+    expect(after.codeAttempts).toBe(0);
+    expect(after.grantId).not.toBeNull();
+  });
+
   it('keeps full_claimed link rows for the credential lifetime for anomaly lookups, then cleans up', async () => {
     const s = await owner();
     const { issued, token } = await issue(s);

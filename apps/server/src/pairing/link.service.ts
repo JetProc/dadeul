@@ -539,7 +539,7 @@ export class ConnectionLinkService {
     const updated = await this.prisma.$transaction(async (tx) => {
       const count = await tx.connectionLink.updateMany({
         where: { id: row.id, userId, status: 'full_pending', expiresAt: { gt: now } },
-        data: { status: 'full_approved', approvedAt: now },
+        data: { status: 'full_approved', approvedAt: now, codeAttempts: 0 },
       });
       if (count.count !== 1) return false;
       await this.events.record(
@@ -691,6 +691,8 @@ export class ConnectionLinkService {
             grantId: grant.id,
             claimKeyHash: null,
             requestCodeNonce: null,
+            codeAttempts: 0,
+            linkCodeNonce: null,
           },
         });
         await this.events.record(
@@ -803,7 +805,8 @@ export class ConnectionLinkService {
 
   async purgeExpired(): Promise<void> {
     const now = this.clock.now();
-    const retention = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    // Clear one-time data at 23h so an hourly cleanup always removes it within the 24h promise.
+    const retention = new Date(now.getTime() - 23 * 60 * 60 * 1000);
     await this.prisma.replyPrepare.deleteMany({
       where: { OR: [{ expiresAt: { lte: retention } }, { invalidatedAt: { lte: retention } }] },
     });
@@ -868,7 +871,8 @@ export class ConnectionLinkService {
         row.viewPassHash !== null ||
         row.replyRefHash !== null ||
         row.replyExpiresAt !== null ||
-        row.replyConsumedAt !== null
+        row.replyConsumedAt !== null ||
+        row.codeAttempts !== 0
       ) {
         await this.prisma.connectionLink.updateMany({
           where: { id: row.id, status: 'full_claimed' },
@@ -881,6 +885,7 @@ export class ConnectionLinkService {
             replyRefHash: null,
             replyExpiresAt: null,
             replyConsumedAt: null,
+            codeAttempts: 0,
           },
         });
       }

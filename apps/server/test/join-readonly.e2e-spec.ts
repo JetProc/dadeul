@@ -624,6 +624,35 @@ describe.skipIf(!hasDatabase)(
       });
     });
 
+    it('clears codeAttempts after a wrong entry followed by read-only approval', async () => {
+      const s = await owner();
+      const { issued } = await issue(s);
+      const current = await s.get('/pair/links/current').expect(200);
+      const wrong = current.body.user_code === '0000' ? '0001' : '0000';
+      await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: wrong,
+          include: ['plan'],
+        })
+        .expect(400);
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.request_id } }))
+          .codeAttempts,
+      ).toBe(1);
+      await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['plan'],
+        })
+        .expect(200);
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.request_id } }))
+          .codeAttempts,
+      ).toBe(0);
+    });
+
     it('US4.2 fifth wrong number discards read-only approval with 429 and no anomaly alert', async () => {
       const s = await owner();
       const { issued } = await issue(s);
