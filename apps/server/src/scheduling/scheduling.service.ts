@@ -56,6 +56,11 @@ export function calendarApprovalSummary(title: string, start: string, end: strin
   return `${title} 캘린더에 추가 (${start} ~ ${end})`.slice(0, 300);
 }
 
+/** Summary used before approvals were bound to a confirmed candidate (migrated on deploy). */
+export function legacyCalendarApprovalSummary(title: string): string {
+  return `${title} 캘린더에 추가`;
+}
+
 type Db = Prisma.TransactionClient;
 
 /**
@@ -405,7 +410,15 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       });
       const summary = calendarApprovalSummary(current.title, candidate.start, candidate.end);
       for (const m of members)
-        await this.createCalendarApproval(tx, m.userId, request.roomId, requestId, summary, now);
+        await this.createCalendarApproval(
+          tx,
+          m.userId,
+          request.roomId,
+          requestId,
+          candidateId,
+          summary,
+          now,
+        );
     });
     await this.say(
       request.roomId,
@@ -468,11 +481,12 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           kind: 'calendar.add',
           summary: calendarApprovalSummary(current.title, candidate.start, candidate.end),
           requestId,
+          candidateId: current.confirmedId,
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
         },
       });
     });
-    await this.expireApprovals();
+    await this.expireApprovals(userId);
     this.event(request.roomId, requestId, 'confirmed');
     return toApprovalView(created);
   }
@@ -497,7 +511,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
 
   /** The caller's own approvals, newest first. Expired ones are marked as such on read. */
   async approvals(userId: string): Promise<ApprovalView[]> {
-    await this.expireApprovals();
+    await this.expireApprovals(userId);
     const rows = await this.prisma.approval.findMany({
       where: { ownerId: userId },
       orderBy: { createdAt: 'desc' },
@@ -514,7 +528,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     const row = await this.prisma.approval.findUnique({ where: { id: approvalId } });
     if (!row || row.ownerId !== userId) throw new NotFoundException();
     if (row.status !== 'pending' || row.expiresAt <= now) {
-      await this.expireApprovals();
+      await this.expireApprovals(userId);
       throw new ConflictException('not_pending');
     }
     const updated = await this.prisma.approval.update({
@@ -536,18 +550,38 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       this.prisma.requestCandidate.findUniqueOrThrow({ where: { id: request.confirmedId } }),
       this.prisma.room.findUniqueOrThrow({ where: { id: request.roomId } }),
     ]);
-    const approval = await this.prisma.approval.findFirst({
+    const summary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
+    const confirmed = { ownerId: userId, requestId, kind: 'calendar.add' };
+    let approval = await this.prisma.approval.findFirst({
       where: {
-        ownerId: userId,
-        requestId,
-        kind: 'calendar.add',
-        // Bind to the server-owned summary for this confirmed slot, so a pre-approval with
+        ...confirmed,
+        // Bind to the server-owned summary and confirmed candidate, so a pre-approval with
         // another target or agent-written summary can never issue an ICS file (012, 017 US2.5).
-        summary: calendarApprovalSummary(request.title, candidate.start, candidate.end),
+        summary,
+        candidateId: request.confirmedId,
         status: { in: ['approved', 'consumed'] },
       },
       orderBy: { createdAt: 'desc' },
     });
+    if (!approval) {
+      // Safely migrate an approval issued by the previous version (no slot summary/candidate).
+      // New-style pre-approvals with the same summary but no server candidate still fail here.
+      const legacy = await this.prisma.approval.findFirst({
+        where: {
+          ...confirmed,
+          summary: legacyCalendarApprovalSummary(request.title),
+          candidateId: null,
+          status: { in: ['approved', 'consumed'] },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (legacy) {
+        approval = await this.prisma.approval.update({
+          where: { id: legacy.id },
+          data: { summary, candidateId: request.confirmedId },
+        });
+      }
+    }
     if (!approval) throw new ForbiddenException();
     if (approval.status === 'approved')
       await this.prisma.approval.update({
@@ -571,7 +605,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    */
   async askApprovalForAgent(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null> {
     const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
-    await this.expireApprovals();
+    await this.expireApprovals(userId);
     const now = this.clock.now();
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
@@ -581,6 +615,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       });
       if (!member) return null;
       let effectiveSummary = summary;
+      let confirmedCandidateId: string | null = null;
       if (requestId !== undefined) {
         const request = await tx.schedulingRequest.findFirst({
           where: { id: requestId, roomId },
@@ -597,6 +632,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           });
           if (!candidate) return null;
           effectiveSummary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
+          confirmedCandidateId = request.confirmedId;
         }
       }
       const existing = await tx.approval.findFirst({
@@ -606,13 +642,16 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           kind,
           requestId: requestId ?? null,
           status: 'pending',
-          ...(kind === 'calendar.add' && requestId !== undefined
-            ? { summary: effectiveSummary }
+          ...(confirmedCandidateId
+            ? { summary: effectiveSummary, candidateId: confirmedCandidateId }
             : {}),
         },
         orderBy: { createdAt: 'desc' },
       });
       if (existing) return toApprovalView(existing);
+      // Confirmed calendar approvals are created by confirmation or the owner's rerequest path
+      // only (017 S-08); agents may not recreate them after terminal states or bypass its limit.
+      if (confirmedCandidateId) return null;
       const created = await tx.approval.create({
         data: {
           ownerId: userId,
@@ -718,6 +757,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     ownerId: string,
     roomId: string,
     requestId: string,
+    candidateId: string,
     summary: string,
     now: Date,
   ) {
@@ -734,14 +774,19 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         kind: 'calendar.add',
         summary,
         requestId,
+        candidateId,
         expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
       },
     });
   }
 
-  private async expireApprovals() {
+  private async expireApprovals(ownerId?: string) {
     await this.prisma.approval.updateMany({
-      where: { status: 'pending', expiresAt: { lte: this.clock.now() } },
+      where: {
+        status: 'pending',
+        expiresAt: { lte: this.clock.now() },
+        ...(ownerId ? { ownerId } : {}),
+      },
       data: { status: 'expired' },
     });
   }

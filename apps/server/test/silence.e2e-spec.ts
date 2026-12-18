@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp, hasDatabase, type TestApp, twoUsersThreeRooms } from './helpers.js';
@@ -128,6 +129,79 @@ describe.skipIf(!hasDatabase)('unmentioned AI silence (e2e, database, spec 012/0
       requestId: request.id,
     });
     expect(blocked).toEqual({ status: 'denied', reason: 'unmentioned_silent' });
+  });
+
+  it('preserves a held proxy exception ② request and rejects it once voted or closed (017 US3.3)', async () => {
+    const roomId = await freshRoom();
+    const card = await prisma().schedulingRequest.create({
+      data: {
+        roomId,
+        requesterId: world.a.userId,
+        title: '보류 투표 약속',
+        dateFrom: '2026-12-20',
+        dateTo: '2026-12-21',
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+        status: 'voting',
+      },
+    });
+    const candidate = await prisma().requestCandidate.create({
+      data: {
+        requestId: card.id,
+        rank: 0,
+        start: '2026-12-20T18:00:00+09:00',
+        end: '2026-12-20T20:00:00+09:00',
+        free: [],
+        tentative: [],
+        unavailable: [],
+        unknown: [],
+      },
+    });
+    const now = new Date();
+    const makeHold = (text: string) =>
+      prisma().heldMessage.create({
+        data: {
+          roomId,
+          ownerId: world.b.userId,
+          authorKind: 'proxy',
+          kind: 'chat',
+          text,
+          requestId: card.id,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        },
+      });
+    const approve = (id: string) =>
+      request(t.app.getHttpServer())
+        .post(`/rooms/${roomId}/held/${id}/approve`)
+        .set('Authorization', `Bearer ${world.b.token}`);
+
+    const allowed = await approve((await makeHold('투표 카드 확인이 필요해요')).id).expect(200);
+    expect(allowed.body.request_id).toBe(card.id);
+    expect(
+      (await prisma().message.findUniqueOrThrow({ where: { id: allowed.body.id } })).requestId,
+    ).toBe(card.id);
+
+    await prisma().requestVote.create({
+      data: {
+        requestId: card.id,
+        userId: world.b.userId,
+        candidateId: candidate.id,
+        votedBy: 'member',
+      },
+    });
+    const voted = await approve((await makeHold('이미 투표했어요')).id).expect(409);
+    expect(voted.body.reason).toBe('unmentioned_silent');
+
+    await prisma().requestVote.delete({
+      where: { requestId_userId: { requestId: card.id, userId: world.b.userId } },
+    });
+    await prisma().schedulingRequest.update({
+      where: { id: card.id },
+      data: { status: 'cancelled', closedAt: now },
+    });
+    const closed = await approve((await makeHold('끝난 카드 이야기')).id).expect(409);
+    expect(closed.body.reason).toBe('unmentioned_silent');
   });
 
   it('returns card_expired before silence when the proxy card is expired (011 D-16)', async () => {

@@ -151,6 +151,7 @@ export class HeldMessagesService {
       kind: hold.kind,
       mentions: await this.rooms.filterMembers(roomId, hold.mentions),
       ...(hold.replyToId ? { replyToId: hold.replyToId } : {}),
+      ...(hold.requestId ? { requestId: hold.requestId } : {}),
       text: revised ?? hold.text,
     };
     // Conversation order comes before the output filter (012 US5.1, FR-006).

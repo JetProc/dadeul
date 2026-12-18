@@ -346,6 +346,7 @@ export class MessagesService {
           kind: bot.kind ?? 'chat',
           mentions: bot.mentions ?? [],
           replyToId: bot.replyToId ?? null,
+          requestId: bot.requestId ?? null,
           // The candidate with phone numbers, addresses and account numbers already replaced
           // (005 US2.2); findings without spans or values, for the owner's review.
           text: decision.text,

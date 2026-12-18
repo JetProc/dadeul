@@ -435,6 +435,8 @@ model HeldMessage {
   /// Original same-room question this AI answer replied to (spec 021 FR-001), preserved so the
   /// owner approval re-judges the first-answer mention exemption under the room lock.
   replyToId  String?           @map("reply_to_id")
+  /// Voting request an unmentioned proxy answer references for exception ② (spec 017 US3.3).
+  requestId  String?           @map("request_id")
   /// Held text. Null once resolved or expired.
   text       String?
   /// Output filter findings (kind, field, label, span). Null once resolved or expired.
@@ -584,6 +586,8 @@ model Approval {
   kind      String
   summary   String
   requestId String?        @map("request_id")
+  /// Confirmed candidate the calendar.add approval is bound to (spec 017 US2.5).
+  candidateId String?      @map("candidate_id")
   status    ApprovalStatus @default(pending)
   createdAt DateTime       @default(now()) @map("created_at")
   expiresAt DateTime       @map("expires_at")

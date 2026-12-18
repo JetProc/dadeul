@@ -6,6 +6,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import {
   calendarApprovalSummary,
+  legacyCalendarApprovalSummary,
   SCHEDULING_TEXT,
   SchedulingService,
 } from '../src/scheduling/scheduling.service.js';
@@ -355,6 +356,18 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
         expiresAt,
       },
     });
+    const rogueSameSummary = await prisma.approval.create({
+      data: {
+        ownerId: b.userId,
+        roomId,
+        kind: 'calendar.add',
+        summary: calendarApprovalSummary('송년회', pick.start, pick.end),
+        requestId: id,
+        status: 'approved',
+        decidedAt: before,
+        expiresAt,
+      },
+    });
     await http()
       .post(`/requests/${id}/confirm`)
       .set(auth(a))
@@ -365,9 +378,11 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     });
     expect(approvals.find((x) => x.id === roguePending.id)?.status).toBe('expired');
     expect(approvals.find((x) => x.id === rogueApproved.id)?.status).toBe('approved');
+    expect(approvals.find((x) => x.id === rogueSameSummary.id)?.status).toBe('approved');
     const official = approvals.find((x) => x.status === 'pending');
     expect(official).toBeDefined();
     expect(official?.summary).toBe(calendarApprovalSummary('송년회', pick.start, pick.end));
+    expect(official?.candidateId).toBe(pick.id);
     // A past approval, even one approved before confirmation, never issues an ICS file.
     await http().get(`/requests/${id}/ics`).set(auth(b)).expect(403);
     const asked = await scheduling.askApprovalForAgent(b.userId, {
@@ -468,5 +483,144 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     } finally {
       await client.close();
     }
+  });
+
+  it('migrates legacy calendar approvals safely and lets a legacy pending be approved (017 US2.5)', async () => {
+    const prisma = t.app.get(PrismaService);
+    const prepare = async () => {
+      const roomId = await room();
+      await card(b, roomId, day(4));
+      const created = await http()
+        .post(`/rooms/${roomId}/requests`)
+        .set(auth(a))
+        .send(form())
+        .expect(201);
+      const id: string = created.body.id;
+      const pick = created.body.candidates[0];
+      await http()
+        .post(`/requests/${id}/confirm`)
+        .set(auth(a))
+        .send({ candidate_id: pick.id })
+        .expect(200);
+      await prisma.approval.deleteMany({
+        where: { ownerId: b.userId, requestId: id, status: 'pending' },
+      });
+      return { roomId, id, pick };
+    };
+    const expiresAt = new Date(clock.now().getTime() + 60 * 60 * 1000);
+
+    const pendingCase = await prepare();
+    const legacyPending = await prisma.approval.create({
+      data: {
+        ownerId: b.userId,
+        roomId: pendingCase.roomId,
+        kind: 'calendar.add',
+        summary: legacyCalendarApprovalSummary('송년회'),
+        requestId: pendingCase.id,
+        status: 'pending',
+        expiresAt,
+      },
+    });
+    await http().post(`/approvals/${legacyPending.id}/approve`).set(auth(b)).expect(200);
+    await http().get(`/requests/${pendingCase.id}/ics`).set(auth(b)).expect(200);
+    expect(
+      await prisma.approval.findUniqueOrThrow({ where: { id: legacyPending.id } }),
+    ).toMatchObject({
+      summary: calendarApprovalSummary('송년회', pendingCase.pick.start, pendingCase.pick.end),
+      candidateId: pendingCase.pick.id,
+      status: 'consumed',
+    });
+
+    for (const status of ['approved', 'consumed'] as const) {
+      const legacyCase = await prepare();
+      const legacy = await prisma.approval.create({
+        data: {
+          ownerId: b.userId,
+          roomId: legacyCase.roomId,
+          kind: 'calendar.add',
+          summary: legacyCalendarApprovalSummary('송년회'),
+          requestId: legacyCase.id,
+          status,
+          decidedAt: status === 'approved' ? clock.now() : null,
+          expiresAt,
+        },
+      });
+      await http().get(`/requests/${legacyCase.id}/ics`).set(auth(b)).expect(200);
+      expect(await prisma.approval.findUniqueOrThrow({ where: { id: legacy.id } })).toMatchObject({
+        summary: calendarApprovalSummary('송년회', legacyCase.pick.start, legacyCase.pick.end),
+        candidateId: legacyCase.pick.id,
+      });
+    }
+  });
+
+  it('does not let approval.ask recreate terminal approvals or bypass the owner re-request limit (017 S-08)', async () => {
+    const scheduling = t.app.get(SchedulingService);
+    const prisma = t.app.get(PrismaService);
+    const confirmOne = async () => {
+      const roomId = await room();
+      await card(b, roomId, day(4));
+      const created = await http()
+        .post(`/rooms/${roomId}/requests`)
+        .set(auth(a))
+        .send(form())
+        .expect(201);
+      const id: string = created.body.id;
+      const pick = created.body.candidates[0];
+      await http()
+        .post(`/requests/${id}/confirm`)
+        .set(auth(a))
+        .send({ candidate_id: pick.id })
+        .expect(200);
+      return { roomId, id };
+    };
+    const ask = (roomId: string, id: string) =>
+      scheduling.askApprovalForAgent(b.userId, {
+        action: { kind: 'calendar.add', room_id: roomId, summary: '에이전트 요청', request_id: id },
+      });
+    const count = (id: string) =>
+      prisma.approval.count({ where: { ownerId: b.userId, requestId: id, kind: 'calendar.add' } });
+
+    const approvedCase = await confirmOne();
+    const official = await prisma.approval.findFirstOrThrow({
+      where: { ownerId: b.userId, requestId: approvedCase.id, status: 'pending' },
+    });
+    expect((await ask(approvedCase.roomId, approvedCase.id))?.id).toBe(official.id);
+    await http().post(`/approvals/${official.id}/approve`).set(auth(b)).expect(200);
+    const approvedCount = await count(approvedCase.id);
+    expect(await ask(approvedCase.roomId, approvedCase.id)).toBeNull();
+    expect(await count(approvedCase.id)).toBe(approvedCount);
+    await http().get(`/requests/${approvedCase.id}/ics`).set(auth(b)).expect(200);
+    expect(await ask(approvedCase.roomId, approvedCase.id)).toBeNull();
+    expect(await count(approvedCase.id)).toBe(approvedCount);
+
+    const rejectedCase = await confirmOne();
+    const rejected = await prisma.approval.findFirstOrThrow({
+      where: { ownerId: b.userId, requestId: rejectedCase.id, status: 'pending' },
+    });
+    await http().post(`/approvals/${rejected.id}/reject`).set(auth(b)).expect(200);
+    const rejectedCount = await count(rejectedCase.id);
+    expect(await ask(rejectedCase.roomId, rejectedCase.id)).toBeNull();
+    expect(await count(rejectedCase.id)).toBe(rejectedCount);
+
+    const limitCase = await confirmOne();
+    clock.advance(61 * 60 * 1000);
+    const limitCount = await count(limitCase.id);
+    expect(await ask(limitCase.roomId, limitCase.id)).toBeNull();
+    expect(await count(limitCase.id)).toBe(limitCount);
+    for (let i = 0; i < 3; i++) {
+      const rerequest = await http()
+        .post(`/requests/${limitCase.id}/approval`)
+        .set(auth(b))
+        .expect(201);
+      const asked = await ask(limitCase.roomId, limitCase.id);
+      expect(asked?.id).toBe(rerequest.body.id);
+      expect(await count(limitCase.id)).toBe(limitCount + i + 1);
+      await http().post(`/requests/${limitCase.id}/approval`).set(auth(b)).expect(409);
+      clock.advance(61 * 60 * 1000);
+    }
+    const atLimit = await count(limitCase.id);
+    expect(await ask(limitCase.roomId, limitCase.id)).toBeNull();
+    await http().post(`/requests/${limitCase.id}/approval`).set(auth(b)).expect(409);
+    expect(await count(limitCase.id)).toBe(atLimit);
   });
 });
