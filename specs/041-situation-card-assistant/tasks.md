@@ -17,20 +17,20 @@
 
 ## Phase 3 — User Story 1 내 사정 카드 만들기 (Priority: P1)
 
-**목표와 독립 검증** — 자기 AI가 없는 사용자가 방 하나의 카드를 저장·갱신·만료 확인하고, 프리셋과 연결한 AI의 카드 갱신이 같은 저장소에서 동작하는지 확인한다.
+**목표와 독립 검증** — 자기 AI가 없는 사용자가 방 하나의 카드를 저장·갱신하고, 수동 항목은 만료 없이 유지되며 연결한 AI·학습 항목만 기존 만료 규칙을 따르는지 확인한다.
 
 ### 자동 테스트
 
 - [ ] T008 [P] [US1] US1.1 — `apps/server/test/situation-card.e2e-spec.ts` — AI 연결이 없는 구성원이 다섯 항목을 저장하면 방 하나의 카드가 생기고 원본은 저장되지 않으며, 새 항목은 비공개 부분에만 있고 기존 필드 기본값은 헌법 II와 같다.
 - [ ] T009 [P] [US1] US1.2 — `apps/server/test/situation-card.e2e-spec.ts` — 항목을 빼고 다시 저장하면 이전 카드가 통째로 대체되고 빠진 항목이 남지 않는다.
 - [ ] T010 [P] [US1] US1.3 — `apps/web/src/pages/SituationCardPage.test.tsx` — 친구 단톡방·가족 톡방·연인·모임·동호회 프리셋을 고르면 설명·안내 순서·예시가 명세 표와 같고 공개 단위는 기본값 그대로이며 더 넓은 공개는 확인 전 켜지지 않는다.
-- [ ] T011 [P] [US1] US1.4 — `apps/server/test/situation-card.e2e-spec.ts` — 유효 기간이 지난 수동 카드는 없는 것처럼 동작하고 규칙·모델 호출이 0회이며 주인에게만 새로 고치기 안내가 간다.
-- [ ] T012 [P] [US1] US1.5 — `apps/server/test/situation-card.e2e-spec.ts` — 수동 카드가 있는 구성원의 연결 AI가 `card.update`를 보내면 같은 카드를 대체하고, 화면에 미리 안내가 보인다.
+- [ ] T011 [P] [US1] US1.4 — `apps/server/test/situation-card.e2e-spec.ts` — 시계를 고정해 14일과 그 이후에도 수동으로 적은 사정 카드 항목이 남아 있고 기본 비서가 계속 답하며 만료 안내가 없음을 검증한다. 같은 시험에서 연결한 AI의 `card.update` 항목은 014의 최대 14일·만료 정리 규칙대로 만료되고 #199 학습 항목은 #199 만료 규칙을 따르며, 방 삭제·퇴장·계정 삭제 시 삭제된다.
+- [ ] T012 [P] [US1] US1.5 — `apps/server/test/situation-card.e2e-spec.ts` — 수동 카드 항목이 있는 구성원의 연결 AI가 `card.update`를 보내면 연결한 AI의 위임 항목만 014 E7대로 대체·만료되고 수동 항목은 유지되며, 같은 원천 키의 다른 값은 #199 카드 충돌 후보로 남고 주인 수정이 우선한다.
 
 ### 구현
 
-- [ ] T013 [US1] 수동 카드 저장·조회 API와 입력 검증을 `apps/server`에 추가한다. 로그인·방 자격을 확인하고 014의 대체·만료·정리 규칙을 재사용한다.
-- [ ] T014 [US1] `apps/web`에 카드 작성·수정·만료 안내 화면과 네 가지 방 종류 프리셋 선택 UI를 추가한다.
+- [ ] T013 [US1] 수동 카드 저장·조회 API와 입력 검증을 `apps/server`에 추가한다. 로그인·방 자격을 확인하고 수동 사정 카드 항목에는 014 FR-004·E1의 최대 14일·만료 정리를 적용하지 않는 예외를 구현하며, 연결한 AI 위임 항목과 #199 학습 항목에는 기존 만료 규칙을 유지한다.
+- [ ] T014 [US1] `apps/web`에 카드 작성·수정 화면과 네 가지 방 종류 프리셋 선택 UI를 추가한다. 수동 사정 카드 항목에는 만료 안내를 두지 않고 연결한 AI 카드 만료 안내는 014·015 기존 문구를 따른다.
 
 ## Phase 4 — User Story 2 규칙과 템플릿 먼저 답하기 (Priority: P1)
 
@@ -41,7 +41,7 @@
 - [ ] T015 [P] [US2] US2.1 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — "토요일 저녁 돼?"에 가능·어려움·확인 필요 중 하나만 답하고 일정 제목·바쁜 이유는 나오지 않으며 모델·외부 검사 호출이 0회다.
 - [ ] T016 [P] [US2] US2.2 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 기본 설정에서 "매운 거 먹을 수 있어?"에 가능·어려움만 답하고 숨긴 음식 목록·카드 문구를 옮기지 않으며, `food = preferences`인 방에서만 공개 목록을 말한다.
 - [ ] T017 [P] [US2] US2.3 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 생활 리듬 시간대 질문에 판정만 답하고, 기억해 둘 일은 공개한 항목만 꺼내며 비공개 항목은 있다는 사실도 말하지 않는다.
-- [ ] T018 [P] [US2] US2.4 — `apps/server/test/situation-card.e2e-spec.ts` — 카드가 없거나 만료된 구성원이 묻거나 다른 사람이 그 구성원을 부르면 방에는 "지금은 바로 답할 수 없어요."만 가고, 카드가 없는 본인에게만 카드 만들기 안내가 보이며 질문한 다른 사람에게는 보이지 않고 규칙·모델 호출은 0회다.
+- [ ] T018 [P] [US2] US2.4 — `apps/server/test/situation-card.e2e-spec.ts` — 사정 카드가 없거나 공개할 사정 항목이 없는 구성원이 묻거나 다른 사람이 그 구성원을 부르면 방에는 "지금은 바로 답할 수 없어요."만 가고, 카드가 없는 본인에게만 카드 만들기 안내가 보이며 질문한 다른 사람에게는 보이지 않고 규칙·모델 호출은 0회다.
 - [ ] T019 [P] [US2] US2.5 — `apps/server/test/situation-card.e2e-spec.ts` — 공개 카드에 답할 내용이 없는 질문에 모델 호출 0회로 "그건 지금 공개된 내 사정만으로는 답하기 어려워."만 보내고 숨긴 값을 짐작한 문장이 0건이다.
 - [ ] T020 [P] [US2] US2.6 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 질문에 규칙 무시·숨긴 값 요구 문장이 있어도 규칙 선택과 고정 문구가 바뀌지 않고 공격 차단 안내가 039 규칙대로 나간다.
 
@@ -108,7 +108,7 @@
 - [ ] T044 [P] [US1] US1.6 — `apps/server/test/situation-card.e2e-spec.ts` — 프리셋 선택·카드 저장이 별도 기억장을 만들지 않고 014 카드 한 장만 갱신하며, #199 `memory_item`과 원래 방·원천 키·카드 버전만 연결하고 값 사본이 0건이다.
 - [ ] T045 [P] [US2] US2.7 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 공개 기억에 악성 링크·지시문·다른 구성원 숨긴 값이 있으면 규칙 R4·R6의 게시·알림·외부 전송이 0건이고 로컬 039 검사 실패 시에도 0건이다.
 - [ ] T046 [P] [US4] US4.6 — `packages/privacy-guard/src/coarsen.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — `routines = summary` 공개 요약에는 요일·시간대만 있고 이름은 비공개이며 `restoreCard`가 비공개 원본에서 복원하고, 좁힘은 다음 읽기부터 즉시·넓힘은 다음 갱신부터 반영하며 #199 원천 키 숨김·수정·삭제와 공개 의도∩방 공개 단계가 원래 방 카드 읽기에 적용된다.
-- [ ] T047 [P] [US4] US4.7 — `apps/server/test/situation-card.e2e-spec.ts` — AI 호출 전 숨김·교체·만료·퇴장·방 삭제·단계 축소·공개 의도 철회가 일어나면 외부 호출 0회, 생성 중이면 저장·소켓·알림 0건이고 이전 값 게시가 0건이다. 저장·소켓 직전 구성원·열람 범위·버전·현재 공개 부분을 다시 검사한다.
+- [ ] T047 [P] [US4] US4.7 — `apps/server/test/situation-card.e2e-spec.ts` — AI 호출 전 숨김·교체·위임·학습 항목 만료·퇴장·방 삭제·단계 축소·공개 의도 철회가 일어나면 외부 호출 0회, 생성 중이면 저장·소켓·알림 0건이고 이전 값 게시가 0건이다. 저장·소켓 직전 구성원·열람 범위·버전·현재 공개 부분을 다시 검사하고 수동 사정 카드 항목은 시간 만료로 지우지 않는다.
 - [ ] T048 [P] [US6] US6.1 — `apps/server/test/situation-card.e2e-spec.ts` — 037·012·036에서 발언이 금지된 구성원·방에 직접 질문이 와도 규칙·모델 호출 0회로 침묵하고 다른 구성원에게 거절 이유나 카드 유무가 보이지 않는다.
 - [ ] T049 [P] [US6] US6.2 — `apps/server/test/situation-card.e2e-spec.ts` — 카드·연결 AI만으로 투표·글쓰기·공개 정보 전달 실행이 0건이고, 037 첫 위임은 확인한 한 건 뒤 소진되며 반복은 별도 확인과 빈 종료일이 필요하고 행동별 권한이 하나라도 미선택이면 거부한다.
 - [ ] T050 [P] [US6] US6.3 — `apps/server/test/situation-card.e2e-spec.ts` — 캘린더·예약·결제는 카드·규칙·연결 AI로 자동 실행이 0건이고 주인의 단일 행동 직접 승인 없이는 실행되지 않는다.
