@@ -271,6 +271,126 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(await roomRows(roomId)).toHaveLength(1);
     });
 
+    it('keeps the answered question on a held reply so approval re-judges the mention exemption', async () => {
+      const { a, b, roomId } = await setup();
+      for (let i = 0; i < 3; i++) {
+        await messages.post({
+          roomId,
+          userId: b.userId,
+          authorKind: 'human',
+          text: `사람 ${i}`,
+          mentions: [],
+        });
+        expect((await bot(roomId, a.userId, `채움 ${i}`, 'agent')).status).toBe('posted');
+      }
+      const question = await messages.post({
+        roomId,
+        userId: b.userId,
+        authorKind: 'human',
+        text: '@A 예산?',
+        mentions: [a.userId],
+      });
+      if (question.status !== 'posted') throw new Error('question not posted');
+      const other = await http()
+        .post('/rooms')
+        .set(auth(a.token))
+        .send({ name: '다른 합성 방' })
+        .expect(201);
+      const copied = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+      await prisma.message.create({
+        data: {
+          roomId: other.body.id,
+          authorKind: 'system',
+          kind: 'system',
+          text: copied,
+        },
+      });
+      const heldReply = await messages.post({
+        roomId,
+        userId: a.userId,
+        authorKind: 'agent',
+        text: `그쪽 방 얘기인데 ${copied}`,
+        replyToId: question.message.id,
+      });
+      expect(heldReply).toEqual({ status: 'held' });
+      const hold = await prisma.heldMessage.findFirstOrThrow({
+        where: { roomId, ownerId: a.userId, status: 'pending' },
+      });
+      expect(hold.replyToId).toBe(question.message.id);
+      const res = await http()
+        .post(heldUrl(roomId, hold.id, 'approve'))
+        .set(auth(a.token))
+        .expect(200);
+      expect(res.body.reply_to).toBe(question.message.id);
+      const row = await prisma.message.findUniqueOrThrow({ where: { id: res.body.id } });
+      expect(row.replyToId).toBe(question.message.id);
+    });
+
+    it('counts a held mention reply when another answer was posted while it waited', async () => {
+      const { a, b, roomId } = await setup();
+      for (let i = 0; i < 3; i++) {
+        await messages.post({
+          roomId,
+          userId: b.userId,
+          authorKind: 'human',
+          text: `사람 ${i}`,
+          mentions: [],
+        });
+        expect((await bot(roomId, a.userId, `채움 ${i}`, 'agent')).status).toBe('posted');
+      }
+      const question = await messages.post({
+        roomId,
+        userId: b.userId,
+        authorKind: 'human',
+        text: '@A 예산?',
+        mentions: [a.userId],
+      });
+      if (question.status !== 'posted') throw new Error('question not posted');
+      const other = await http()
+        .post('/rooms')
+        .set(auth(a.token))
+        .send({ name: '다른 합성 방' })
+        .expect(201);
+      const copied = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+      await prisma.message.create({
+        data: {
+          roomId: other.body.id,
+          authorKind: 'system',
+          kind: 'system',
+          text: copied,
+        },
+      });
+      const heldReply = await messages.post({
+        roomId,
+        userId: a.userId,
+        authorKind: 'agent',
+        text: `그쪽 방 얘기인데 ${copied}`,
+        replyToId: question.message.id,
+      });
+      expect(heldReply).toEqual({ status: 'held' });
+      const hold = await prisma.heldMessage.findFirstOrThrow({
+        where: { roomId, ownerId: a.userId, status: 'pending' },
+      });
+      const answer = await messages.post({
+        roomId,
+        userId: a.userId,
+        authorKind: 'agent',
+        text: '다른 답',
+        replyToId: question.message.id,
+      });
+      expect(answer.status).toBe('posted');
+      const res = await http()
+        .post(heldUrl(roomId, hold.id, 'approve'))
+        .set(auth(a.token))
+        .expect(409);
+      expect(res.body.reason).toBe('rate_limit');
+      expect(await prisma.heldMessage.findUniqueOrThrow({ where: { id: hold.id } })).toMatchObject({
+        status: 'pending',
+      });
+      const texts = (await roomRows(roomId)).map((row) => row.text);
+      expect(texts.some((text) => text.includes(copied))).toBe(false);
+    });
+
     it('US2.3 refuses another member everything and shows no content', async () => {
       const { a, b, roomId } = await setup();
       const id = await holdOne(roomId, a.userId);
@@ -453,6 +573,35 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         status: 'pending',
       });
       expect(await prisma.message.count({ where: { roomId } })).toBe(3);
+    });
+
+    it('does not miss an older bot run behind 50 neutral notices when approving', async () => {
+      const { a, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      await prisma.message.createMany({
+        data: [0, 1, 2].map((i) => ({
+          roomId,
+          userId: a.userId,
+          authorKind: 'agent',
+          text: `합성 봇 ${i}`,
+        })),
+      });
+      await prisma.message.createMany({
+        data: Array.from({ length: 50 }, (_, i) => ({
+          roomId,
+          authorKind: 'system' as const,
+          kind: 'system' as const,
+          text: `합성 공지 ${i}`,
+        })),
+      });
+      const res = await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(a.token))
+        .expect(409);
+      expect(res.body.reason).toBe('consecutive_bot');
+      expect(await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'pending',
+      });
     });
 
     it('blocks agent approval and revision after the private card expires', async () => {

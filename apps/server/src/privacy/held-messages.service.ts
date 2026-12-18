@@ -37,6 +37,7 @@ export type HoldRefusal =
   /** Conversation order refuses the post right now (spec 012). */
   | 'consecutive_bot'
   | 'rate_limit'
+  | 'unmentioned_silent'
   /** Nothing left to post after the check. */
   | 'empty'
   /** Already approved, rejected or expired (US2.7, double approval). */
@@ -149,6 +150,7 @@ export class HeldMessagesService {
       authorKind: hold.authorKind as 'proxy' | 'agent',
       kind: hold.kind,
       mentions: await this.rooms.filterMembers(roomId, hold.mentions),
+      ...(hold.replyToId ? { replyToId: hold.replyToId } : {}),
       text: revised ?? hold.text,
     };
     // Conversation order comes before the output filter (012 US5.1, FR-006).
@@ -208,7 +210,18 @@ function refused(reason: HoldRefusal): ConflictException {
 }
 
 function orderRefusal(reason: string): HoldRefusal {
-  return reason === 'rate_limit' ? 'rate_limit' : 'consecutive_bot';
+  switch (reason) {
+    case 'rate_limit':
+      return 'rate_limit';
+    case 'unmentioned_silent':
+      return 'unmentioned_silent';
+    case 'empty':
+      return 'empty';
+    case 'card_expired':
+      return 'card_expired';
+    default:
+      return 'consecutive_bot';
+  }
 }
 
 function viewOf(row: HeldMessage, text: string): HeldMessageView {

@@ -428,6 +428,9 @@ model HeldMessage {
   authorKind MessageAuthorKind @map("author_kind")
   kind       MessageKind       @default(chat)
   mentions   String[]          @default([])
+  /// Original same-room question this AI answer replied to (spec 021 FR-001), preserved so the
+  /// owner approval re-judges the first-answer mention exemption under the room lock.
+  replyToId  String?           @map("reply_to_id")
   /// Held text. Null once resolved or expired.
   text       String?
   /// Output filter findings (kind, field, label, span). Null once resolved or expired.

@@ -224,9 +224,14 @@ export class MessagesService {
       createdAt: true,
       replyToId: true,
     } as const;
+    const nonNeutralKind = {
+      kind: { notIn: ['system', 'vote', 'confirmation'] as ('system' | 'vote' | 'confirmation')[] },
+    };
     const [latest, mine] = await Promise.all([
       tx.message.findMany({
-        where: { roomId: bot.roomId },
+        // Neutral notices never count for or break a run (012 D-26), so filter them before the
+        // limit; otherwise 50 notices could hide an older run of three bot posts.
+        where: { roomId: bot.roomId, authorKind: { not: 'system' }, ...nonNeutralKind },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 50,
         select,
@@ -236,6 +241,7 @@ export class MessagesService {
           roomId: bot.roomId,
           userId: bot.userId,
           authorKind: { in: ['proxy', 'agent'] },
+          ...nonNeutralKind,
           createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) },
         },
         select,
@@ -295,6 +301,7 @@ export class MessagesService {
           authorKind: bot.authorKind,
           kind: bot.kind ?? 'chat',
           mentions: bot.mentions ?? [],
+          replyToId: bot.replyToId ?? null,
           // The candidate with phone numbers, addresses and account numbers already replaced
           // (005 US2.2); findings without spans or values, for the owner's review.
           text: decision.text,
