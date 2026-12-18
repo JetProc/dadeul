@@ -6,7 +6,7 @@
 
 ## 요약
 
-기존 034 시각 시스템(종이 톤·뉴모피즘·글래스 보조)을 전면 제거하고, CSS 인라인 SVG 노이즈 질감·점선 바느질·스프링 모션을 가진 손바느질 펠트 패치워크 시스템으로 교체한다. 색은 주인 결정대로 크림/아이보리 펠트 바탕과 라즈베리 강조만 쓰고 Gaegu/Noto Sans KR, 손그림 SVG 아이콘, 기존 레이아웃·기능·접근성·문구 규칙을 유지한다. 하단 3탭 바(채팅·내 AI·내 정보)와 스프링 슬라이딩 필을 추가하고 대화방에서는 탭 바를 숨겨 입력 바가 화면 맨 아래에 닿게 한다. 새 의존성 없이 Tailwind v4 토큰, CSS, React 컴포넌트, `requestAnimationFrame` 스프링으로 구현한다.
+기존 034 시각 시스템(종이 톤·뉴모피즘·글래스 보조)을 전면 제거하고, CSS 인라인 SVG 노이즈 질감·하단 탭 바에만 남기는 점선 바느질·절제된 모션을 가진 손바느질 펠트 패치워크 시스템으로 교체한다. 색은 주인 결정대로 크림/아이보리 펠트 바탕과 라즈베리 강조만 쓰고, Noto Sans KR 산세리프만 사용하며(Gaegu 제거) 손그림 SVG 아이콘, 기존 레이아웃·기능·접근성·문구 규칙을 유지한다. 하단 3탭 바(채팅·내 AI·내 정보)와 차분한 슬라이딩 필을 추가하고 대화방에서는 탭 바를 숨겨 입력 바가 화면 맨 아래에 닿게 한다. 새 의존성 없이 Tailwind v4 토큰, CSS, React 컴포넌트, `requestAnimationFrame` 스프링으로 구현한다.
 
 ## 기술 환경 (Technical Context)
 
@@ -39,7 +39,7 @@
 | XIII. 오픈 소스와 에이전트 독립성                           | Pass | 새 의존성 없음, 기존 라이선스 유지.                                                                                                                                |
 | XIV. 접근성과 일관성을 갖춘 UI                              | Pass | 이 명세 PR에서 헌법 XIV를 펠트 시스템·3탭 바 규칙으로 개정한다. WCAG 2.2 AA, 4.5:1, 44px, 16px, reduced-motion, 이모지·개발 용어 금지, 파랑/초록 칩 의미를 지킨다. |
 | 기술 제약                                                   | Pass | React/TypeScript/Vite/Tailwind v4 범위 안에서 구현하고 제품 UI는 `apps/web`, 소개는 `apps/hello`에 둔다. 새 라이브러리 없음.                                       |
-| 명세 규칙(개인정보 영향과 수용 시나리오별 자동 테스트 작업) | Pass | 개인정보 영향 절과 US1–US5 수용 시나리오별 자동 테스트 작업을 tasks.md에 둔다.                                                                                     |
+| 명세 규칙(개인정보 영향과 수용 시나리오별 자동 테스트 작업) | Pass | 개인정보 영향 절과 US1–US9 수용 시나리오별 자동 테스트 작업을 tasks.md에 둔다.                                                                                     |
 
 ## 프로젝트 구조
 
@@ -50,12 +50,12 @@
 
 ## 설계 메모
 
-- **토큰**: `--color-bg:#f2e7d3`, `--color-surface:#fbf3e2`, `--color-fill:#e9dcc4`, `--color-ink:#2b2320`, `--color-sub:#5b4c44`, `--color-sub-chip:#6a5a50`, `--color-stitch:#8a7560`, `--color-brand:#b52462`, `--color-brand-ink:#8f194c`, `--color-brand-soft:#f7dee8`, `--color-on-brand:#ffffff`. 기존 라즈베리 `#B52462` 유지. 반경은 넉넉하게(card 22, bubble 20, input 20, sheet 30, pill 9999). 모션은 `--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1)`.
-- **질감**: `--felt-noise` 데이터 URI SVG(`feTurbulence`+`feColorMatrix`/투명도)와 작은 점 반점을 바탕·패치·필·버튼·입력의 `background-image`에 겹친다. 위쪽 빛은 옅은 `linear-gradient(180deg, rgb(255 255 255 / .28), transparent 42%)`만 쓴다. 바탕 비네트는 `radial-gradient`로 옅게.
-- **바느질**: 공용 `.felt-stitch`는 `position`을 선언하지 않고 (`relative` 유틸리티와 함께 사용) `::before`로 안쪽 4px 점선 테두리를 그린다. 또는 표면 테두리 자체를 `dashed`로 둔다. 실선 구분선 유틸리티는 제거/점선으로 교체한다.
-- **컴포넌트**: `GlassControls.tsx`를 `FeltControls.tsx`로 바꾸고 `Glass*` 이름을 `Felt*`로 바꾼다. 클래스는 `felt-*`로 통일한다. 뉴모피즘 `neu-*`, 글래스 `glass-*`, `@supports not (backdrop-filter...)`, `prefers-reduced-transparency`를 전부 제거한다.
-- **슬라이딩 필**: `AppTabs`가 `useLocation`으로 활성 인덱스를 정하고, 트랙 너비와 필 위치를 계산해 `requestAnimationFrame` 언더댐프드 스프링으로 `translateX`와 `scaleX/scaleY`(이동 속도에 비례해 `scaleX` 최대 1.8, `scaleY` 최소 0.86)를 갱신한다. reduced-motion이면 즉시 이동. CSS 기본 위치는 `--tab-index`로 계산해 스크립트 없이도 올바르게 표시한다. 필 폭 24~25%, 높이 76~78%.
-- **모션**: `.felt-press` 활성 `transform: scale(1.04, 0.94)`와 `transition: transform 320ms var(--ease-spring)`. 페이지 `.felt-screen` `@keyframes felt-page-in`(scale .96 → 1.015 → 1, opacity). `.mention-sheet[open]` 스프링 키프레임. reduced-motion에서 transform 제거 + opacity 페이드.
+- **토큰**: `--color-bg:#f2e7d3`, `--color-surface:#fbf3e2`, `--color-fill:#e9dcc4`, `--color-ink:#2b2320`, `--color-sub:#5b4c44`, `--color-sub-chip:#6a5a50`, `--color-stitch:#8a7560`, `--color-brand:#b52462`, `--color-brand-ink:#8f194c`, `--color-brand-soft:#f7dee8`, `--color-on-brand:#fbf3e2`. 기존 라즈베리 `#B52462` 유지. 반경은 넉넉하게(card 22, bubble 20, input 20, sheet 30, pill 9999). 모션은 `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)` 같은 차분한 곡선을 쓰고 오버슈트 곡선은 쓰지 않는다.
+- **질감**: `--felt-texture` 데이터 URI SVG(`feTurbulence`+`feColorMatrix`/투명도)와 작은 점 반점을 바탕·패치·필·버튼·입력의 `background-image`에 겹친다. 위쪽 빛은 옅은 `linear-gradient(180deg, rgb(255 255 255 / .28), transparent 42%)`만 쓰고 바탕 비네트는 `radial-gradient`로 옅게 둔다. 화면 가장자리 점선 틀은 두지 않는다.
+- **바느질**: 점선 실밥은 하단 탭 바 윤곽(`.felt-tabbar::before`)과 슬라이딩 필(`.felt-tab-pill::before`)에만 둔다. 화면 가장자리 틀, 카드, 입력, 버튼, 구분선, 배지, 칩, 말풍선, 아바타, 토스트, 아코디언, 메뉴, 시트, 소개 페이지에는 점선을 두르지 않고 부드러운 실선 테두리·옅은 실선 구분선·섬유 질감으로 구분한다. 포커스는 라즈베리 실선 링으로 표시한다.
+- **컴포넌트**: `GlassControls.tsx`를 `FeltControls.tsx`로 바꾸고 `Glass*` 이름을 `Felt*`로 바꾼다. 클래스는 `felt-*`로 통일한다. 뉴모피즘 `neu-*`, 글래스 `glass-*`, `@supports not (backdrop-filter...)`, `prefers-reduced-transparency`를 전부 제거한다. 글꼴은 Noto Sans KR 산세리프만 쓰고 Gaegu와 제목 그림자를 쓰지 않는다.
+- **슬라이딩 필**: `AppTabs`가 `useLocation`으로 활성 인덱스를 정하고, 트랙 너비와 필 위치를 계산해 `requestAnimationFrame` 스프링으로 `translateX`와 제한된 `scaleX/scaleY`(이동 방향 스트레치 1.2배 이내, 높이 살짝 스쿼시 후 작게 정착, 오버슈트 없음)를 갱신한다. reduced-motion이면 즉시 이동한다. CSS 기본 위치는 `--tab-index`로 계산해 스크립트 없이도 올바르게 표시한다. 바 높이 68px 안에서 필 높이 약 68%, 위아래 16%·좌우 4.67% 이상 여백이며 바·아이콘·화면은 고정한다.
+- **모션**: `.felt-press` 활성 `transform: scale(1.02, 0.97)` 같은 아주 작은 눌림과 차분한 복귀를 쓰고 오버슈트 없는 곡선으로 돌아온다. 페이지 전환은 화면 확대·축소·스쿼시·오버슈트 없이 즉시 전환하거나 짧은 페이드만 쓰며 하단 탭 바는 고정한다. 멘션 시트는 오버슈트 없는 차분한 곡선으로 열고, reduced-motion에서는 모든 변형·스프링을 끄고 짧은 페이드(또는 즉시)로 대체한다.
 - **레이아웃**: 기존 `max-w-[640px]` 셸·고정 헤더/저장 바·포커스 트랩·ARIA를 유지한다. 공용 데코레이터에 `position`을 넣지 않아 `absolute`/`sticky` 유틸리티를 덮지 않는다.
 - **채팅방 입력 바**: `ChatRoomPage`의 RoomView 하단에는 `Composer`만 두고 `AppTabs`를 두지 않아 하단 탭 바를 숨기며 입력 바가 화면 맨 아래에 닿게 한다. 로딩/오류 래퍼에도 두지 않는다.
 - **문구/접근성**: `CopyRules.test.tsx`, `Accessibility.test.tsx`, `RoomPrivacySettingsPage.test.tsx` 회귀를 유지하고, 테스트를 펠트 기대값으로 갱신한다.
