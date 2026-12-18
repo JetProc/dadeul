@@ -22,6 +22,7 @@
 | `expiry_required`       | 422     | 언제까지할지 골라 주세요                                |
 | `room_required`         | 422     | 어느 방에 보여 줄지 골라 주세요                         |
 | `candidate_stale`       | 410     | 원래 말이 바뀌었거나 볼 수 없게 됐어요                  |
+| `card_candidate_stale`  | 410     | 카드 내용이 바뀌었거나 더 이상 볼 수 없어요             |
 
 ## 1. 홈
 
@@ -179,14 +180,17 @@
 
 `POST /memory/natural-language`가 명확한 중지 의도를 받으면 확인 카드 없이 200 `{ "applied": { "kind": "stop", "revoked_rule_ids": ["dr_1"] } }`를 반환하고 관련 규칙·대기 작업을 즉시 철회·취소한다. 모호한 중지는 관련 규칙 전부를 즉시 멈추고 주인 전용 범위 질문만 반환한다.
 
-## 5. 대화 후보와 확인 카드
+## 5. 확인 대기 후보와 확인 카드
+
+대화 후보(사람 메시지 경로)와 카드 충돌 후보(카드 참조 경로)는 출처·저장·검증·결정 API가 다르다. `pending_count`는 둘을 합한 주인 대기 수다.
 
 ### `GET /memory/candidates`
 
 ```json
 {
-  "candidates": [
+  "utterances": [
     {
+      "kind": "utterance",
       "id": "mc_pending_1",
       "category": "food",
       "statement": "나 요즘 커피 끊었어",
@@ -194,13 +198,27 @@
       "source_label": "대화에서 알게 됨",
       "expires_at": "2026-12-25T10:00:00+09:00"
     }
+  ],
+  "card_conflicts": [
+    {
+      "kind": "card_conflict",
+      "id": "cc_pending_1",
+      "category": "food",
+      "source_field": "food",
+      "statement": "매운 음식을 못 먹어요",
+      "source_room_name": "가족방",
+      "source_label": "연결한 비서가 알려 줌, 확인 필요",
+      "expires_at": "2026-12-25T10:00:00+09:00"
+    }
   ]
 }
 ```
 
-- `statement`는 저장된 사본이 아니라 조회 시점에 원본 메시지를 다시 검증해 읽은 값이다. 원본이 삭제·수정됐거나 주인이 방을 나가거나 권한·버전·만료가 맞지 않으면 후보를 삭제하고 응답에서 뺀다. 후보는 주인만 본다.
+- `utterances`: `memory_candidate`의 주인 본인 사람 메시지 경로다. `statement`는 저장 사본이 아니라 조회 시점에 원본 메시지를 다시 검증해 읽은 값이며, 원본 삭제·수정·퇴장·권한·버전·만료 불일치 시 후보를 삭제하고 응답에서 뺀다. 사람 메시지 FK가 필수다.
+- `card_conflicts`: `memory_card_candidate`의 카드 참조 경로다. 사람 메시지 FK가 없고 제안 값을 저장하지 않으며 조회 시점에 현재 카드 공개 부분을 다시 검증해 읽는다. 카드 교체·만료·공개 단계 축소·주인 숨김/삭제·구성원 변경·버전 불일치 시 후보를 삭제하고 응답에서 뺀다.
+- 후보는 주인만 본다.
 
-### `POST /memory/candidates/:id/decision`
+### `POST /memory/candidates/utterance/:id/decision`
 
 ```json
 { "decision": "remember" }
@@ -212,6 +230,18 @@
 - `just_once`: 200/204, 후보 삭제, 저장 없음, 문장 사본 0건.
 - `wrong`: 200/204, 후보 삭제, 원문 없는 30일 억제 표시만. 감사에는 결과만.
 - 이미 처리·만료된 후보는 409/410. 병렬 요청도 성공은 한 번뿐이다.
+
+### `POST /memory/candidates/card/:id/decision`
+
+```json
+{ "decision": "accept" }
+```
+
+- `decision`은 `accept` `dismiss`.
+- 잠금 아래 현재 카드 존재·만료 아님·현재 공개 부분에 그 필드가 있음·`source_card_version` 일치·현재 방 구성원·공개 단계·`card_field_override` 숨김/삭제 아님·기억 항목 버전을 다시 검사한다. 실패는 `card_candidate_stale` 410이고 저장·수락 0건이다.
+- `accept`: 200, 통과 시에만 현재 공개 카드 값으로 원래 주인 수정 항목을 대체한다. 수락 전 값 사본은 0건이며 수락 뒤 다른 카드 값은 다시 후보로만 만든다.
+- `dismiss`: 200/204, 후보만 삭제하고 저장 없음.
+- 카드 교체·만료·숨김·삭제·방 퇴장 뒤에는 이전 후보 수락이 0건이다. 병렬 요청도 성공은 한 번뿐이다.
 
 ### `POST /memory/natural-language`
 

@@ -6,14 +6,14 @@
 
 ## 1. 기존 저장과의 관계
 
-| 기존 저장                              | 역할                                                | 이 명세의 사용                                                                                                                                                      |
-| -------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DelegationCard` (014)                 | 주인·방별 공개 부분·비공개 부분·만료 시각           | 구조 변경 없음. 원래 방과 현재 공개 부분만 투영 원천으로 읽고 비공개 부분은 쓰지 않는다                                                                             |
-| `RoomPrivacySetting` (004·010)         | 방별 공개 단계·열람 범위·동의                       | `levels`에 새 기억 분야 `favorites`·`dates`·`errands`·`contact`·`health`를 각각 `none`/`shared`, 기본 `none`으로 확장한다. 기존 time·location·budget·food 수준 유지 |
-| `AgentAuditEntry` (018)                | 방·주인별 에이전트 입출력 감사                      | 변경 없음. 기억장 감사는 방과 무관한 주인 데이터이므로 별도 `memory_audit_entry`에 ID·행동·결과만 남긴다                                                            |
-| 037 상시 규칙·권한                     | 방·구성원·주제·행동·공개 필드·기한이 있는 자동 권한 | `decision_rule.permission_ref`가 가리키는 037 권한 기록으로 구현한다. 첫 위임·반복·행동 선택·질문 제한은 037 그대로                                                 |
-| `Message` (003)                        | 방 메시지                                           | 후보 원본 참조용 `version Int @default(1)`을 추가한다. 편집 기능이 생기면 증가하고 삭제되면 FK cascade로 후보·억제 표시를 정리한다                                  |
-| #192 내 사정 카드 (진행 중, PR 미오픈) | 주인이 AI 없이도 적는 사정 카드                     | `memory_item`·`decision_rule`이 그 주인 화면·확장이다. #192 명세가 병합되면 이름·소유를 맞추고 같은 사실을 두 테이블에 저장하지 않는다                              |
+| 기존 저장                                                                                       | 역할                                                | 이 명세의 사용                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DelegationCard` (014)                                                                          | 주인·방별 공개 부분·비공개 부분·만료 시각           | 구조 변경 없음. 원래 방과 현재 공개 부분만 투영 원천으로 읽고 비공개 부분은 쓰지 않는다                                                                                             |
+| `RoomPrivacySetting` (004·010)                                                                  | 방별 공개 단계·열람 범위·동의                       | `levels`에 새 기억 분야 `favorites`·`dates`·`errands`·`contact`·`health`를 각각 `none`/`shared`, 기본 `none`으로 확장한다. 기존 time·location·budget·food 수준 유지                 |
+| `AgentAuditEntry` (018)                                                                         | 방·주인별 에이전트 입출력 감사                      | 변경 없음. 기억장 감사는 방과 무관한 주인 데이터이므로 별도 `memory_audit_entry`에 ID·행동·결과만 남긴다                                                                            |
+| 037 상시 규칙·권한                                                                              | 방·구성원·주제·행동·공개 필드·기한이 있는 자동 권한 | `decision_rule.permission_ref`가 가리키는 037 권한 기록으로 구현한다. 첫 위임·반복·행동 선택·질문 제한은 037 그대로                                                                 |
+| `Message` (003)                                                                                 | 방 메시지                                           | 후보 원본 참조용 `version Int @default(1)`을 추가한다. 편집 기능이 생기면 증가하고 삭제되면 FK cascade로 후보·억제 표시를 정리한다                                                  |
+| #192 내 사정 카드 (PR [#195](https://github.com/JetProc/dadeul/pull/195) 진행 중, 번호 재정 중) | 주인이 AI 없이도 적는 사정 카드                     | PR #195의 사정 카드 명세와 `memory_item`·`decision_rule`을 서로 맞춘다. 번호 확정 전에는 PR 링크를 쓰고, 확정 뒤 최종 경로·이름·소유를 맞춰 같은 사실을 두 테이블에 저장하지 않는다 |
 
 ## 2. `memory_item`
 
@@ -34,18 +34,19 @@
 | `created_at`   | `DateTime`      | 기본 now                                                                         | 감사·정렬                                                                                                                                                             | 행 삭제 시            |
 | `updated_at`   | `DateTime`      | `@updatedAt`                                                                     | 최근 활동·수정                                                                                                                                                        | 행 삭제 시            |
 
-- 확인 상태는 별도로 두지 않는다. `memory_item`은 확인된 사실만 담고 후보는 `memory_candidate`에 둔다.
+- 확인 상태는 별도로 두지 않는다. `memory_item`은 확인된 사실만 담고 대화 후보는 `memory_candidate`, 카드 충돌 후보는 `memory_card_candidate`에 둔다.
 - 공개 의도는 `visibility` enum(`owner_only` 기본, `room`, `all_rooms`)과 `visibility_room_id`(nullable, FK `Room.id` onDelete SetNull)로 명시 저장한다. 제약: `owner_only`·`all_rooms`는 `visibility_room_id = null`, `room`은 반드시 값이 있고 구성원인 방이어야 한다. 손상 값·방 누락·비구성원 방은 `owner_only`로 닫는다.
 - `room`은 지정한 한 방에만 적용한다. 주인이 방을 나가거나 방이 삭제되면 서버 트랜잭션에서 그 항목들을 `owner_only`로 바꾸고 `visibility_room_id`를 비운다. 재가입해도 자동 복원하지 않는다.
 - `all_rooms`는 저장 당시 방 목록을 복사하지 않고 매 읽기 현재 구성원 자격으로 판정한다. 방이 없으면 가시 방 0개(나만)다. 공개 의도는 037 자동 권한과 무관하며 새 방·새 구성원에게 실행 동의를 승계하지 않는다.
 - 위임 카드 투영 항목을 주인이 고치면 `owner_edited = true`, `source = manual`인 행을 저장하거나 갱신하고 `card_field_override`를 `replaced`로 둔다. 숨기거나 지우면 원본 내용 없이 각각 `hidden`/`deleted` 표시만 남긴다. 주인이 만든 항목을 지우면 행을 즉시 삭제한다.
+- 같은 안정된 키(`owner_id + card에서 온 room_id + source_field`)로 다른 카드 값이 도착하면 주인 수정·숨김·삭제를 덮어쓰지 않고 `memory_card_candidate`에 카드 참조만 만든다. 후보 수락은 현재 카드 공개 값으로 주인 항목을 대체하고, 이후 다른 카드 값은 다시 후보로만 만든다.
 - 지우기: 트랜잭션에서 행을 삭제한다. soft delete·tombstone·휴지통을 두지 않는다. 카드 투영 억제 표시는 내용 없는 원천 키만 남긴다. FR-006·FR-016.
 
-## 3. `memory_candidate`와 거절 표시
+## 3. `memory_candidate`·`memory_card_candidate`와 거절 표시
 
-대기열에는 문장 사본을 저장하지 않는다. 추출 문장은 조회·결정 시 원본 메시지에서 읽는다.
+대화 후보와 카드 충돌 후보는 출처·검증·저장 경로가 다르다. 대화 후보만 사람 메시지 FK를 요구한다. 어느 쪽도 확인 전 값·문장 사본을 저장하지 않는다.
 
-### `memory_candidate`
+### `memory_candidate` (대화 후보, 사람 메시지 경로)
 
 | 컬럼                     | 타입            | 제약·기본값                     | 의미                                                               |
 | ------------------------ | --------------- | ------------------------------- | ------------------------------------------------------------------ |
@@ -68,6 +69,24 @@
 
 `id`, `owner_id`, `room_id`, `source_message_id`, `source_message_version`, `expires_at`(생성 30일), `created_at`만 저장한다. 문장·카테고리·추출 결과는 저장하지 않는다. 같은 메시지·버전의 후보 재생성을 막고 버전이 바뀌거나 30일이 지나면 만료 삭제된다.
 
+### `memory_card_candidate` (카드 충돌 후보, 별도 카드 참조 경로)
+
+| 컬럼                  | 타입            | 제약·기본값                                              | 의미                                                                    |
+| --------------------- | --------------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `id`                  | `String` (cuid) | PK                                                       | 카드 충돌 후보 ID                                                       |
+| `owner_id`            | `String`        | FK `User.id` Cascade, 인덱스                             | 주인                                                                    |
+| `room_id`             | `String`        | FK `Room.id` Cascade, 인덱스                             | 카드의 원래 방. 카드 투영 제한과 같은 방                                |
+| `category`            | `String` enum   | 8개 허용 값                                              | 제안 카테고리                                                           |
+| `source_field`        | `String` enum   | `availability` `food` `origin` `budget` `standing_rules` | `card_field_override`와 같은 안정된 원천 필드 키                        |
+| `source_card_version` | `DateTime`      |                                                          | 생성 시 `DelegationCard.updated_at` 스냅숏. 조회·결정 때 현재 값과 비교 |
+| `expires_at`          | `DateTime`      | 인덱스                                                   | 생성 7일과 카드 만료 중 이른 시각                                       |
+| `created_at`          | `DateTime`      | 기본 now                                                 | 감사·정렬                                                               |
+
+- 생성: `card.update`가 주인 수정·숨김·삭제가 있는 같은 안정된 키에 다른 값을 보낼 때 사람 메시지 없이 1건을 만든다. 제안 값은 저장하지 않고 주인·원래 방·원천 필드·카드 버전 참조만 둔다.
+- 조회와 `수락`·`거절` 결정 시 잠금 아래 현재 카드 존재·`isCardExpired` 아님·현재 공개 부분에 그 필드가 있음·`source_card_version` 일치·주인이 아직 방 구성원·현재 공개 단계·`card_field_override`의 숨김/삭제 아님·버전 일치를 다시 검사한다. 하나라도 어긋나면 후보를 삭제하고 수락을 0건으로 거부한다.
+- `수락`(`accept`): 통과하면 현재 공개 카드 값으로 원래 주인 수정 항목을 대체하고 `card_field_override`를 `replaced`로 유지한다. 값 사본은 수락 뒤에만 기억 항목에 저장한다. `거절`(`dismiss`): 후보만 삭제하고 저장 없음.
+- 카드 교체·만료·공개 단계 축소·주인 숨김·삭제·방 퇴장·방 삭제 시 후보를 삭제한다. 같은 카드 버전으로 다시 만들지 않는다.
+
 ## 4. `card_field_override`
 
 위임 카드 투영에 대한 주인 선택을 내용 없이 원래 방·원천 필드 안정된 키로 저장한다. 문장 기반 키를 쓰지 않는다.
@@ -87,6 +106,7 @@
 - 카드 투영은 `isCardExpired`, 현재 공개 단계의 공개 부분, 원래 방만 읽고 같은 키의 조정을 적용한다. 카드 교체·공개 단계 축소·만료·B 방 전환·늦은 A 응답에도 조정이 유지되며 B 방에는 A 카드 필드가 0건이다.
 - `hidden`/`deleted`는 원본 카드 필드를 원래 방에서도 억제한다. `deleted`는 주인 기억 항목을 즉시 삭제하고 내용 없는 이 표시만 남긴다. `replaced`는 주인 항목의 공개 의도·방별 필드 제한을 따르고 원본 카드 필드는 숨긴다.
 - 카드 필드는 공개 필드 수준(`time`/`location`/`food`)으로 매핑하고 현재 방 공개 단계와 교집합한다. `budget`은 2차 전까지 기억장 카테고리에 노출하지 않는다.
+- 같은 안정된 키에 다른 카드 값이 오면 조정을 덮어쓰지 않고 `memory_card_candidate`에 카드 참조만 남긴다. 주인이 수락하기 전에는 새 값 사본을 저장하지 않는다.
 
 ## 5. `decision_rule`
 
@@ -121,16 +141,16 @@
 
 ## 6. `memory_audit_entry`
 
-| 컬럼          | 타입            | 제약·기본값                                                                                                                                                     | 의미                                        |
-| ------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `id`          | `String` (cuid) | PK                                                                                                                                                              | 감사 항목 ID                                |
-| `owner_id`    | `String`        | FK `User.id` Cascade, 인덱스                                                                                                                                    | 주인 전용                                   |
-| `action`      | `String` enum   | `create` `update` `hide` `show` `delete` `rule_change` `rule_revoke` `candidate_remember` `candidate_skip` `candidate_wrong` `confirm` `reject` `expire` `stop` | 행동                                        |
-| `entity_type` | `String` enum   | `memory_item` `decision_rule` `candidate` `visibility` `card_override` `confirmation`                                                                           | 대상 종류                                   |
-| `entity_id`   | `String`        | 인덱스                                                                                                                                                          | 대상 ID. 삭제 뒤에도 ID만 남는다            |
-| `room_id`     | `String?`       | FK `Room.id` SetNull                                                                                                                                            | 방 관련 변경이면 방 ID만                    |
-| `result`      | `String`        |                                                                                                                                                                 | `ok` `rejected` `expired` `stale` 결과 코드 |
-| `created_at`  | `DateTime`      | 기본 now, 인덱스                                                                                                                                                | 시각                                        |
+| 컬럼          | 타입            | 제약·기본값                                                                                                                                                                                                      | 의미                                        |
+| ------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `id`          | `String` (cuid) | PK                                                                                                                                                                                                               | 감사 항목 ID                                |
+| `owner_id`    | `String`        | FK `User.id` Cascade, 인덱스                                                                                                                                                                                     | 주인 전용                                   |
+| `action`      | `String` enum   | `create` `update` `hide` `show` `delete` `rule_change` `rule_revoke` `candidate_remember` `candidate_skip` `candidate_wrong` `card_candidate_accept` `card_candidate_dismiss` `confirm` `reject` `expire` `stop` | 행동                                        |
+| `entity_type` | `String` enum   | `memory_item` `decision_rule` `candidate` `visibility` `card_override` `confirmation`                                                                                                                            | 대상 종류                                   |
+| `entity_id`   | `String`        | 인덱스                                                                                                                                                                                                           | 대상 ID. 삭제 뒤에도 ID만 남는다            |
+| `room_id`     | `String?`       | FK `Room.id` SetNull                                                                                                                                                                                             | 방 관련 변경이면 방 ID만                    |
+| `result`      | `String`        |                                                                                                                                                                                                                  | `ok` `rejected` `expired` `stale` 결과 코드 |
+| `created_at`  | `DateTime`      | 기본 now, 인덱스                                                                                                                                                                                                 | 시각                                        |
 
 - 허용 필드는 ID(소유자·방·대상), 행동, 결과, 시각뿐이다. 필드 이름·카테고리·원문·값·후보 문장·규칙 주제는 저장하지 않는다.
 - 보관 상한 30일, 주인 단건·전체 삭제, 계정 삭제 cascade. 운영 로그도 같은 허용 목록(ID·행동·결과)만 쓴다.
@@ -183,6 +203,7 @@ score(category) =
 | 확정 `memory_item`             | 주인 삭제 또는 계정 삭제까지            | 지우기 즉시 hard delete, 계정 cascade                                 |
 | `memory_candidate`             | 최대 7일                                | 결정 즉시, 만료 정리, 원본 메시지·방 삭제 cascade                     |
 | `memory_candidate_suppression` | 최대 30일                               | 만료 정리, 원본 메시지·방 삭제 cascade                                |
+| `memory_card_candidate`        | 최대 7일, 카드 만료 중 이른 시각        | 결정 즉시, 카드 교체·만료·숨김·삭제·방 삭제 cascade                   |
 | `card_field_override`          | 내용 없는 표시. 카드 만료·계정 삭제까지 | 주인 조정 삭제(카드 필드 복원), 방 삭제 cascade                       |
 | `decision_rule`                | 만료·철회·삭제·계정 삭제까지            | 철회 비활성, 만료 정리, 계정 cascade                                  |
 | `memory_audit_entry`           | 최대 30일                               | 정리 작업, 주인 삭제, 계정 cascade                                    |
@@ -195,6 +216,8 @@ score(category) =
 - `memory_item(owner_id, visibility, visibility_room_id)` — 방 공개 조회.
 - `memory_candidate(owner_id, expires_at)` — 대기열·만료 정리.
 - `memory_candidate(owner_id, source_message_id, category)` — 중복 후보 방지.
+- `memory_card_candidate(owner_id, expires_at)` — 카드 충돌 대기열·만료 정리.
+- `memory_card_candidate` 유일 인덱스 `(owner_id, room_id, source_field, source_card_version)` — 같은 카드 버전 중복 후보 방지.
 - `card_field_override` 유일 인덱스 `(owner_id, room_id, source_field)`.
 - `decision_rule(owner_id, category, status, valid_until)` — 활성 규칙·아는 정도.
 - `decision_rule(owner_id, source, source_ref)` — 카드·037 권한 통합 중복 방지.

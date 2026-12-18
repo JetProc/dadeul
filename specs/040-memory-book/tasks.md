@@ -6,7 +6,7 @@
 
 - [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues`·`checkMemoryInput` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
 - [ ] T002 [P] `apps/server/src/memory/knowledge-level.spec.ts` — US9.1·US9.2 경계값 0·1·2·3·4·5·6·7·8·9·20, 제외 항목, 나만 항목 포함, `owner_id+source_card_room_id+source_field` 안정된 키 중복 한 번 계산을 검증한다. 기대: 0→0칸, 1–2→1칸, 3–4→2칸, 5–6→3칸, 7–8→4칸, 9 이상→5칸과 이름 표.
-- [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `card_field_override`, `memory_audit_entry`, `messages.version`, `RoomPrivacySetting.levels` 새 기억 분야 기본 `none`을 [data-model.md](./data-model.md)대로 추가한다. 기대: `db:check` 통과, `DelegationCard` 구조 유지.
+- [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `memory_card_candidate`, `card_field_override`, `memory_audit_entry`, `messages.version`, `RoomPrivacySetting.levels` 새 기억 분야 기본 `none`을 [data-model.md](./data-model.md)대로 추가한다. 기대: `db:check` 통과, `DelegationCard` 구조 유지, `memory_card_candidate`에 사람 메시지 FK 없음.
 - [ ] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 `{ stitches, label, confirmed_items, active_rules }` 구현.
 - [ ] T005 [P] `packages/privacy-guard/src/memory.ts`, `policy.ts`, `index.ts` — T001 함수와 새 방 공개 단계 파싱·기본값 구현. 기대: 패키지 테스트 통과, 기존 공개 함수 동작 불변.
 
@@ -31,7 +31,7 @@
 - [ ] T016 [P] [US2] US2.1 — `MemoryCategoryPage.test.tsx` — 머리·요약, 내용·세 출처 꼬리표·세 공개 범위 칩·키보드 넘김 메뉴. 방 필드 단계로 막힌 항목의 쉬운 이유와 방 공개 설정 안내 포함.
 - [ ] T017 [P] [US2] US2.2 — `apps/server/test/memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — `숨기기` 뒤 `owner_only`, 다음 미리보기·AI 0건, 숨긴 수 +1, 내용 유지.
 - [ ] T018 [P] [US2] US2.3 — `memory.e2e-spec.ts` — `DELETE` 뒤 DB 행 0건, 후보·확인 카드·캐시 무효, 감사 ID·행동·결과만.
-- [ ] T019 [P] [US2] US2.4 — `memory.e2e-spec.ts` — 카드 투영 주인 수정 우선, `owner_edited`·출처 변경, 다른 값 `card.update`는 후보만, 원본 카드 필드 억제.
+- [ ] T019 [P] [US2] US2.4 — `memory.e2e-spec.ts`·`MemoryQueuePage.test.tsx` — 카드 투영 주인 수정 우선, `owner_edited`·출처 변경, 다른 값 `card.update`는 사람 메시지 없이 `memory_card_candidate`에 1건만 생김, 확인 전 값 사본 0건, 조회·수락 시 현재 공개 부분·소유·구성원·만료·버전·숨김·삭제 재검사, 카드 교체·만료·숨김·삭제 뒤 이전 후보 수락 0건, 원본 카드 필드 억제, 이후 다른 카드 값은 다시 후보로만.
 - [ ] T020 [P] [US2] US2.5 — `memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — 일괄 숨김이 모든 항목 `owner_only`, 끄기 자동 공유 0건.
 - [ ] T021 [P] [US2] US2.6 — `packages/privacy-guard/src/memory.test.ts`·`memory.e2e-spec.ts` — 비구성원·없는 방 거부, 손상 visibility·방 누락·방 필드 단계 막힘은 좁게 해석하고 화면 이유 표시.
 - [ ] T022 [US2] `MemoryCategoryPage.tsx`, `MemoryRow.tsx`, 삭제 확인, `PATCH`·`DELETE`·일괄 숨김 구현. T016–T021 통과.
@@ -56,12 +56,12 @@
 
 ## Phase 7 — User Story 5: 대화에서 배운 것 확인 대기 (Priority: P1)
 
-- [ ] T035 [P] [US5] US5.1 — `apps/server/test/memory.e2e-spec.ts`·`apps/web/src/pages/MemoryQueuePage.test.tsx` — 후보 카드에 조회 시점 원본 메시지의 방 이름·문장 표시, `memory_candidate` 행에 문장 사본 0건, `memory_item` 저장 0건, 주인 외 조회 0건.
-- [ ] T036 [P] [US5] US5.2 — `memory.e2e-spec.ts`·`MemoryQueuePage.test.tsx` — `기억해` 잠금 아래 원본·작성자=주인·사람 발화·인용 아님·구성원·읽기 권한·버전·만료 재검사, 기본 나만·`대화에서 알게 됨, 확인함` 한 번 생성, 개수·칸 갱신, 성공 짧은 페이드·reduced-motion 즉시.
+- [ ] T035 [P] [US5] US5.1 — `apps/server/test/memory.e2e-spec.ts`·`apps/web/src/pages/MemoryQueuePage.test.tsx` — 대화 후보(utterance) 카드에 조회 시점 원본 메시지의 방 이름·문장 표시, `memory_candidate` 행에 문장 사본 0건, `memory_item` 저장 0건, 주인 외 조회 0건, 카드 충돌 후보가 사람 메시지 FK 경로를 타지 않음.
+- [ ] T036 [P] [US5] US5.2 — `memory.e2e-spec.ts`·`MemoryQueuePage.test.tsx` — 대화 후보 `기억해`(utterance 결정) 잠금 아래 원본·작성자=주인·사람 발화·인용 아님·구성원·읽기 권한·버전·만료 재검사, 기본 나만·`대화에서 알게 됨, 확인함` 한 번 생성, 개수·칸 갱신, 성공 짧은 페이드·reduced-motion 즉시.
 - [ ] T037 [P] [US5] US5.3 — `memory.e2e-spec.ts` — `이번만` 뒤 영구 기억 0건·후보 삭제, DB·대기열·로그·캐시 문장 사본 0건.
 - [ ] T038 [P] [US5] US5.4 — `memory.e2e-spec.ts` — `틀렸어` 뒤 후보 삭제, 원문 없는 30일 억제 표시, 같은 메시지·버전 재제안 0건, 버전 변경·30일 뒤 재후보 가능, 감사 원문 0건.
-- [ ] T039 [P] [US5] US5.5 — `memory.e2e-spec.ts` — 원본 삭제·수정·퇴장·읽기 권한 상실·7일 만료·병렬 확인 경합 시 후보 삭제·`기억해` 0건, 확인 전 모든 경로 문장 사본 0건.
-- [ ] T040 [US5] `candidate.service.ts`(참조·버전·재검사·억제), 입력 필터, `MemoryQueuePage.tsx`, 차분한 성공 반응 구현. T035–T039 통과.
+- [ ] T039 [P] [US5] US5.5 — `memory.e2e-spec.ts` — utterance 후보의 원본 삭제·수정·퇴장·읽기 권한 상실·7일 만료·병렬 확인 경합 시 후보 삭제·`기억해` 0건, 확인 전 모든 경로 문장 사본 0건.
+- [ ] T040 [US5] `candidate.service.ts`(대화 후보 참조·버전·재검사·억제)와 별도 `card-candidate.service.ts`(카드 참조·버전·재검사·수락/거절), 분리된 API `/memory/candidates/utterance/:id/decision`·`/memory/candidates/card/:id/decision`, 입력 필터, `MemoryQueuePage.tsx`의 두 출처 카드, 차분한 성공 반응 구현. T019·T035–T039 통과.
 
 ## Phase 8 — User Story 6: 이 방에서 보이는 나 미리보기 (Priority: P1)
 
@@ -111,7 +111,7 @@
 - [ ] T069 `apps/web/src/router.tsx`, 기존 `MentionHandoff.tsx`·`AccountSettingsPage.tsx`·023·028 링크, 라우트 중첩 — `/settings/agents` 기억장 홈, `/settings/agents/connect` 연결 관리, 카테고리·대기열·미리보기 하위 경로, 직접 진입·뒤로 가기·하위 화면 가운데 탭 활성(#167 접두사 판정 재사용) 회귀 테스트. 탭 컴포넌트·아이콘은 수정하지 않는다.
 - [ ] T070 전체 통합 — `pnpm --filter @dadeul/privacy-guard test`, `pnpm --filter @dadeul/server test`, `pnpm --filter @dadeul/web test`에서 SC-001–SC-007을 확인한다.
 - [ ] T071 루트 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`와 320·390·1280 기억장 화면 캡처·reduced-motion 확인을 구현 PR에 첨부한다.
-- [ ] T072 명세·구현 대조 — US1.1–US10.4와 tasks의 테스트 경로·근거를 대조하고 증거 없는 항목은 완료로 표시하지 않는다. #192·#177·#167 상태에 따라 이름·경로를 맞춘다.
+- [ ] T072 명세·구현 대조 — US1.1–US10.4와 tasks의 테스트 경로·근거를 대조하고 증거 없는 항목은 완료로 표시하지 않는다. 사정 카드 명세 PR #195(이슈 #192, 번호 재정 중)·#177·#167 상태에 따라 이름·경로를 맞춘다.
 
 ## 의존성과 실행 순서
 
@@ -125,4 +125,4 @@
 1. P1 기반(개인정보 필터·방 필드 단계·공개 의도·스키마·아는 정도)을 먼저 테스트로 고정한다. 숨긴 값이 AI 입력·미리보기·로그에 0건이고 호출 전·게시 직전 재검사가 통과하지 못하면 다음으로 넘어가지 않는다.
 2. 홈·카테고리·결정 규칙·말로 확인을 구현해 기억장 한 바퀴를 완성하고, 이어서 후보(원문 참조만)·미리보기·상태·디자인을 더한다.
 3. 각 단계는 해당 사용자 이야기 자동 테스트와 개인정보 허용·차단 테스트가 통과할 때만 완료로 표시한다.
-4. 구현 전에 #192 내 사정 카드 명세 PR과 #177·#167 펠트 시스템·디자인 갱신 병합 상태를 확인해 저장 이름과 경로를 맞춘다.
+4. 구현 전에 사정 카드 명세 PR [#195](https://github.com/JetProc/dadeul/pull/195)(이슈 #192, 번호 재정 중)와 #177·#167 펠트 시스템·디자인 갱신 병합 상태를 확인해 저장 이름과 경로를 맞춘다.

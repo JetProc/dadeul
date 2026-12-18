@@ -6,13 +6,13 @@
 
 ## 요약
 
-사람당 하나의 기억장을 `apps/web`의 가운데 탭 메인으로 만들고, 서버의 `memory_item`·`decision_rule`·`memory_candidate`·`card_field_override`·`memory_audit_entry`와 `packages/privacy-guard`의 결정론적 필터로 저장·표시·AI 입력·삭제·감사를 한 경로로 묶는다. 기존 014 위임 카드는 원래 방·현재 공개 부분으로만 투영하고 안정된 원천 필드 키로 주인 숨김·수정·삭제를 유지한다. 037 상시 규칙은 `decision_rule`의 첫 위임·반복·행동 선택·질문 제한 절차로 확장하고, 진행 중인 #192 내 사정 카드의 주인 화면·저장 확장으로 맞춘다. 아는 정도는 서버 순수 함수가 단순한 5칸으로 계산한다. 숨긴 값은 공개 의도·방별 필드 단계·미리보기·모든 AI 입력·출력·로그에서 결정론적으로 제거하고 AI 호출 전과 게시 직전에 다시 검사한다. 디자인은 바느질을 하단 탭 바에만 남기고 기억장 본문은 깔끔한 표면·차분한 페이드 모션으로 한다.
+사람당 하나의 기억장을 `apps/web`의 가운데 탭 메인으로 만들고, 서버의 `memory_item`·`decision_rule`·`memory_candidate`·`card_field_override`·`memory_audit_entry`와 `packages/privacy-guard`의 결정론적 필터로 저장·표시·AI 입력·삭제·감사를 한 경로로 묶는다. 기존 014 위임 카드는 원래 방·현재 공개 부분으로만 투영하고 안정된 원천 필드 키로 주인 숨김·수정·삭제를 유지한다. 037 상시 규칙은 `decision_rule`의 첫 위임·반복·행동 선택·질문 제한 절차로 확장하고, 진행 중인 사정 카드 명세 PR [#195](https://github.com/JetProc/dadeul/pull/195)(이슈 #192, 번호 재정 중)의 주인 화면·저장 확장으로 맞춘다. 아는 정도는 서버 순수 함수가 단순한 5칸으로 계산한다. 숨긴 값은 공개 의도·방별 필드 단계·미리보기·모든 AI 입력·출력·로그에서 결정론적으로 제거하고 AI 호출 전과 게시 직전에 다시 검사한다. 디자인은 바느질을 하단 탭 바에만 남기고 기억장 본문은 깔끔한 표면·차분한 페이드 모션으로 한다.
 
 ## 기술 환경 (Technical Context)
 
 **Language/Version**: TypeScript (Node.js 22, `.nvmrc`), React 19 계열 현행 웹 스택
 **Primary Dependencies**: NestJS 12, Prisma 7, PostgreSQL, socket.io, zod, React, Vite, TanStack Query, Zustand, Tailwind CSS v4. 새 의존성 없음
-**Storage**: PostgreSQL(Prisma). `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `card_field_override`, `memory_audit_entry` 추가, `messages.version` 추가, `RoomPrivacySetting.levels`에 새 기억 분야 공개 단계(기본 `none`) 확장. 기존 `DelegationCard` 구조 유지
+**Storage**: PostgreSQL(Prisma). `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `memory_card_candidate`, `card_field_override`, `memory_audit_entry` 추가, `messages.version` 추가, `RoomPrivacySetting.levels`에 새 기억 분야 공개 단계(기본 `none`) 확장. 기존 `DelegationCard` 구조 유지
 **Testing**: Vitest(서버 단위·e2e, `apps/web` 컴포넌트), `packages/privacy-guard` Vitest, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`
 **Target Platform**: 웹 앱 우선(`apps/web`), Expo 셸 WebView는 그대로. 네이티브 변경 없음
 **Project Type**: pnpm workspaces + Turborepo 모노레포
@@ -61,11 +61,12 @@
 
 - `memory_item`은 주인의 확인된 사실만 담는다. 공개 의도는 `owner_only` / `room`+`visibility_room_id` / `all_rooms`로 명시 저장하고 손상 값은 `owner_only`로 닫는다. `room`은 퇴장·방 삭제 시 `owner_only`로 전환하고 재가입해도 복원하지 않는다. `all_rooms`는 현재 구성원 자격으로 매 읽기 판정한다. 공개 의도는 037 자동 권한과 분리한다.
 - 방 공개는 항목 공개 의도와 방별 필드 공개 단계의 교집합이다. 기존 time(`none`/`availability`/`details`), location(`none`/`station`), food(`none`/`preferences`), budget(`none`/`amount`)을 유지하고 새 분야 `favorites`·`dates`·`errands`·`contact`·`health`를 `none`/`shared`, 기본 `none`으로 확장한다. 항목은 `public_field`·`field_level`을 가지며 자유 문장을 안전하게 분리할 수 없으면 `none`으로 닫아 제외한다. 예: 기본 `food=none`에서는 음식 문장이 숨김, `time=availability`에서는 세부 문장이 숨김, `location=station`에서는 주소·자유 문장이 숨김.
-- 대화 후보는 `memory_candidate`에 원본 메시지 ID·방·카테고리·`source_message_version`·만료(7일)만 둔다. 추출 문장은 저장하지 않고 조회·결정 시 원본 메시지를 다시 읽어 주인 본인 사람 발화·인용 아님·구성원·읽기 권한·버전·만료를 잠금 아래 확인한다. `기억해`만 `memory_item`을 한 번 생성한다. `틀렸어`는 원문 없는 `memory_candidate_suppression`(30일)만 남긴다.
+- 대화 후보는 사람 메시지 FK가 필수인 `memory_candidate`에 원본 메시지 ID·방·카테고리·`source_message_version`·만료(7일)만 둔다. 추출 문장은 저장하지 않고 조회·결정 시 원본 메시지를 다시 읽어 주인 본인 사람 발화·인용 아님·구성원·읽기 권한·버전·만료를 잠금 아래 확인한다. `기억해`만 `memory_item`을 한 번 생성한다. `틀렸어`는 원문 없는 `memory_candidate_suppression`(30일)만 남긴다.
+- 카드 충돌 후보는 대화 후보와 분리된 `memory_card_candidate` 경로에 주인·원래 방·원천 필드·카드 버전 참조·만료만 둔다. 사람 메시지 FK가 없고 제안 값을 복사하지 않으며 조회·결정 시 현재 카드 공개 부분·소유·구성원·만료·버전·숨김·삭제를 다시 검사한다. 카드 교체·만료·숨김·삭제 뒤에는 이전 후보 수락을 0건으로 거부한다.
 - 위임 카드 투영은 원래 방·현재 공개 부분·현재 공개 단계로 한정하고 `card_field_override`에 주인·원래 방·안정된 `source_field` 키별 `hidden`/`deleted`/`replaced`를 내용 없이 저장한다. 카드 교체·단계 축소·만료·B 방 전환·늦은 A 응답에도 원래 방 읽기에 적용한다. B 방에는 A 카드 필드가 0건이다.
 - `decision_rule`은 직접·위임 카드·037·사정 카드 규칙을 통합한다. 037 권한은 첫 위임 `one_time` 완료 즉시 소진, 반복 `repeated`는 별도 카드에서 매번 빈 기한, `{ vote, post, share_public }` 각각 기본 false, 복합 행동은 전부 허용, 최종 미리보기의 제안 기한과 확인 기한 일치, 범위·행동·기한 변경 시 최종 미리보기 재발급을 지킨다.
 - `memory_audit_entry`와 운영 로그는 ID(소유자·방·대상), 행동, 결과, 시각만 저장한다. 내용·값·필드 이름·카테고리·후보 문장은 남기지 않는다.
-- #192 내 사정 카드 명세가 아직 PR로 열려 있지 않으므로 구현 전에 이름·저장 소유를 맞춘다. `memory_item`·`decision_rule`이 사정 카드의 주인 화면·확장이며 같은 사실을 두 테이블에 중복 저장하지 않는다.
+- 사정 카드 명세는 이슈 #192의 PR [#195](https://github.com/JetProc/dadeul/pull/195)로 진행 중이며 번호·경로를 재정 중이다. 구현 전에 PR #195와 `memory_item`·`decision_rule` 이름·저장 소유를 맞춘다. `memory_item`·`decision_rule`이 사정 카드의 주인 화면·확장이며 같은 사실을 두 테이블에 중복 저장하지 않는다.
 
 ### 아는 정도 계산
 
@@ -126,6 +127,6 @@
 
 의존성으로 남는 확인 사항은 구현 전에 해소한다.
 
-- 포지셔닝·내 사정 카드 명세 #192의 PR이 아직 열려 있지 않다. PR이 올라오면 `memory_item`·`decision_rule` 이름과 저장 소유를 맞추고 중복 저장을 만들지 않는다.
+- 포지셔닝·내 사정 카드 명세는 이슈 #192의 PR [#195](https://github.com/JetProc/dadeul/pull/195)로 진행 중이며 번호·경로를 재정 중이다. 새 번호가 확정되면 PR 링크와 경로를 맞추고, `memory_item`·`decision_rule` 이름·저장 소유를 맞춰 중복 저장을 만들지 않는다.
 - 펠트 시스템 명세 #177과 구현 #167이 열려 있다. 주인 디자인 갱신(바느질은 하단 탭 바에만, 깔끔한 본문, 글자 없는 아이콘 탭, 반동 없는 모션)을 우선하고 공용 토큰·컴포넌트 이름이 달라지면 구현 PR에서 화면 테스트 선택자를 맞춘다.
 - 하단 탭의 글자 없는 채팅·모인·사람 아이콘·접근성 이름·`/settings/agents` 경로는 PR #167 소유다. 기억장은 홈과 하위 경로, 기존 링크 이전만 제공한다.
