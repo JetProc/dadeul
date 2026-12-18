@@ -2,6 +2,7 @@ import { CreateRoomInput, JoinRoomInput } from '@dadeul/room-protocol';
 import { type FormEvent, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { InviteCodeNotFoundError, useEnterRoom } from '../api';
+import { FeltInput } from './FeltControls';
 
 export type RoomEntryMode = 'create' | 'join';
 
@@ -64,30 +65,33 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
     <form
       onSubmit={submit}
       noValidate
-      className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-sm"
+      className="felt-strip flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-sm"
     >
       <label htmlFor={inputId} className="w-full text-meta text-sub">
         {copy.label}
       </label>
-      <input
+      <FeltInput
         id={inputId}
-        // biome-ignore lint/a11y/noAutofocus: the form opens on an explicit request to type
         autoFocus
         autoComplete="off"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-base"
+        className="min-w-0 flex-1"
       />
       <button
         type="submit"
         disabled={enter.isPending}
-        className="min-h-11 rounded-lg bg-brand-ink px-4 font-semibold text-on-brand disabled:opacity-50"
+        className="felt-brand felt-press min-h-11 rounded-md bg-brand px-4 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
       >
         {enter.isPending ? copy.pending : copy.submit}
       </button>
-      <button type="button" onClick={onCancel} className="min-h-11 px-3 text-sm text-sub">
+      <button
+        type="button"
+        onClick={onCancel}
+        className="felt-control felt-press min-h-11 rounded-md px-3 text-sm text-sub-chip"
+      >
         취소
       </button>
       {error ? (

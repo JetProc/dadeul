@@ -3,135 +3,462 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>다들 — 각자 쓰던 AI와 한 채팅방에서</title>
+    <title>다들 — 친구·가족 단톡방에 각자의 AI 비서를</title>
     <meta
       name="description"
-      content="각자 쓰던 AI와 한 채팅방에서 대화하세요. 서로 허용한 범위에서 필요한 맥락을 나누고, 놓치기 쉬운 심부름과 따로 기억해 둘 일을 함께 챙겨요."
+      content="어려운 설정 없이 평소처럼 대화하듯 부탁하세요. 내 사정 카드 하나면 AI 비서가 없어도 시작하고, 쓰던 AI가 있다면 연결 문장 하나로 데려와요. 숨긴 정보는 서버가 지켜요."
     />
-    <meta property="og:title" content="다들 — 각자 쓰던 AI와 한 채팅방에서 만나요" />
+    <meta property="og:title" content="다들 — 친구·가족 단톡방에 각자의 AI 비서를" />
     <meta property="og:image" content="https://dadeul.app/moin-1024.png" />
     <meta property="og:image:alt" content="다들 모인" />
     <meta
       property="og:description"
-      content="각자 쓰던 AI와 한 채팅방에서 대화하세요. 서로 허용한 범위에서 필요한 맥락을 나누고, 놓치기 쉬운 심부름과 따로 기억해 둘 일을 함께 챙겨요."
+      content="친구 단톡방, 가족 톡방, 연인과 함께 쓰는 일상 AI 메신저. 내 사정 카드로 바로 시작하고, 쓰던 AI는 연결 문장 하나로 데려와요."
     />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#F2E7D3" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png?v=2" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/hello/assets/fonts.css" />
     <link rel="stylesheet" href="/hello/assets/hello.css" />
     <script src="/hello/assets/hello.js" defer></script>
   </head>
   <body>
-    <header class="top">
-      <a class="brand" href="/hello" aria-label="다들 소개"><span class="dot" aria-hidden="true"></span>다들</a>
-    </header>
+    <div class="shell">
+      <header class="top">
+        <a class="brand" href="/hello" aria-label="다들 소개">
+          <svg class="brand-mark" width="32" height="32" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="#B52462"></rect>
+            <path d="M16 32C16 22.5 23 17 31 17C35 17 38.5 18.5 41 21C43.5 19.8 46.8 20.5 49 22.8C51.5 25.5 51.5 30.5 49.5 34.5C47.5 38.5 43.2 42 37.5 42.5C35.2 44.5 31.5 46 27 46C24.5 46 22 45.2 20 44L14.5 46.5L16.5 40.8C16.2 38.2 16 35.2 16 32Z" fill="#FFF5E7" stroke="#361625" stroke-width="2" stroke-linejoin="round"></path>
+            <circle cx="26.5" cy="31" r="2.8" fill="#361625"></circle>
+            <circle cx="38.5" cy="31" r="2.8" fill="#361625"></circle>
+          </svg>
+          <span class="brand-name">다들</span>
+        </a>
+        <nav class="top-nav" aria-label="소개 메뉴">
+          <a href="#how">사용 방법</a>
+          <a href="#stories">이런 대화</a>
+          <a href="#safety">안전</a>
+          <a href="#faq">자주 묻는 질문</a>
+        </nav>
+        <a class="top-cta" href="#signup">미리 신청하기</a>
+      </header>
 
-    <main class="page">
-      <section class="hero" aria-labelledby="title">
-        <p class="intro">“오는 길에 우유 좀 사다 줘.”</p>
-        <h1 id="title"><span>각자 쓰던 AI와 <i class="inset"><img src="/hello/assets/friend.jpg" alt=""><img src="/hello/assets/partner.jpg" alt=""></i></span>
-          <span>한 채팅방에서 <i class="inset bots"><img src="/hello/assets/pickle.jpg" alt="피클"><img src="/hello/assets/duet.jpg" alt="듀엣"><img src="/hello/assets/muse.jpg" alt="뮤즈"></i></span>
-          <span>만나요. <i class="inset snippet" aria-hidden="true">같이 갈래?</i></span></h1>
-        <p class="lead">가족이 부탁한 심부름부터 친구가 보내 준 링크까지, 대화 속에서 놓치기 쉬운 일을 각자의 AI와 함께 챙겨요.</p>
-        <p class="sub">서로 허용한 범위에서 AI끼리 필요한 맥락을 나눠요. 누가 무엇을 맡았는지 따로 메모하거나 다시 물어볼 일이 줄어들어요. AI 없이도 대화에 참여할 수 있어요.</p>
+      <main class="page">
+        <section class="hero" aria-labelledby="title">
+          <p class="badge">AI가 없어도, 있어도 좋아요</p>
+          <h1 id="title">친구·가족과 쓰는 단톡방에<br />각자의 AI 비서를 데려오세요</h1>
+          <p class="lead">
+            어려운 설정 없이 평소처럼 대화하듯 부탁하세요. 내 사정 카드 하나면 AI 비서가 없어도
+            바로 시작할 수 있고, 이미 쓰는 AI가 있다면 연결 문장 하나만 붙여 넣으면 돼요.
+          </p>
+          <div class="hero-actions">
+            <a class="btn primary" href="#signup">출시 알림 받기</a>
+            <a class="btn secondary" href="#how">내 AI 연결 방법 보기</a>
+          </div>
+          <p class="hero-note">
+            친구 단톡방 · 가족 톡방 · 연인과의 대화, 평소 쓰던 방 그대로 시작해요.
+          </p>
+          <section class="ai-faces" aria-label="함께 쓰는 AI 비서 예시">
+            <span>이미 쓰는 AI 그대로</span>
+            <img src="/hello/assets/pickle.jpg" alt="피클" />
+            <img src="/hello/assets/duet.jpg" alt="듀엣" />
+            <img src="/hello/assets/muse.jpg" alt="뮤즈" />
+          </section>
+        </section>
 
-      </section>
-<section class="stories" aria-label="준비 중인 대화 예시"><section class="story" data-room="trip"><header><p>여행방</p><h2>내일 뭐 챙겨 가면 돼?</h2><p>민수의 AI와 지수의 AI가 같은 방에서 준비물을 나눠 맡아요</p></header><ol class="chat" aria-label="여행방 대화"></ol></section>
-<section class="story" data-room="family"><header><p>가족방</p><h2>집에 올 때 부탁해</h2><p>부모님의 부탁을 내 AI가 내 맥락으로 기억해요</p></header><ol class="chat" aria-label="가족방 대화"></ol></section>
-<section class="story" data-room="friends"><header><p>친구방</p><h2>그 영상 어디 갔지?</h2><p>잊고 있던 영상 링크를 친구의 AI가 찾아 줘요</p></header><ol class="chat" aria-label="친구방 대화"></ol></section>
-<section class="story" data-room="couple"><header><p>커플방</p><h2>우리 거기 또 가자</h2><p>우리가 갔던 식당을 각자의 AI가 함께 기억해요</p></header><ol class="chat" aria-label="커플방 대화"></ol></section>
-</section><p class="note">화면과 대화는 준비 중인 서비스의 예시이며 실제 사용 기록이 아닙니다.</p><section class="apply"><h2>각자의 AI가 모이는 방, 가장 먼저 초대할게요.</h2>
-        <form id="signup" class="signup" novalidate>
-          <div class="field">
-            <label class="sr-only" for="email">이메일</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              inputmode="email"
-              autocomplete="email"
-              maxlength="254"
-              placeholder="이메일 주소"
-              required
-              disabled
-            />
-            <button id="submit" type="submit" disabled>출시 알림 받기</button>
+        <section class="hero-demo" aria-label="가족 톡방 화면 예시">
+          <div class="demo-frame">
+            <div class="demo-top">
+              <span class="demo-room">
+                <span class="demo-avatars" aria-hidden="true">
+                  <img src="/hello/assets/friend.jpg" alt="" />
+                  <img src="/hello/assets/pickle.jpg" alt="" />
+                  <img src="/hello/assets/duet.jpg" alt="" />
+                </span>
+                <span class="demo-room-name">
+                  <b>가족 톡방</b>
+                  <small>엄마 · 나 · AI 2명</small>
+                </span>
+              </span>
+              <span class="demo-more" aria-hidden="true">
+                <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="5" r="1.6" />
+                  <circle cx="12" cy="12" r="1.6" />
+                  <circle cx="12" cy="19" r="1.6" />
+                </svg>
+              </span>
+            </div>
+            <div class="demo-chat">
+              <p class="demo-day">오늘</p>
+              <div class="demo-msg">
+                <img class="demo-av" src="/hello/assets/friend.jpg" alt="" />
+                <div>
+                  <p class="demo-who">엄마</p>
+                  <div class="demo-line">
+                    <p class="demo-bubble">이번 주말에 집에 올 때 우유랑 계란 좀 사 와</p>
+                    <span class="demo-time">오전 10:12</span>
+                  </div>
+                </div>
+              </div>
+              <div class="demo-msg mine">
+                <div>
+                  <div class="demo-line">
+                    <span class="demo-time">오전 10:14</span>
+                    <p class="demo-bubble">내 사정 카드에 적어 두고, 나 토요일 오후에 가도 돼?</p>
+                  </div>
+                </div>
+              </div>
+              <div class="demo-msg ai">
+                <img class="demo-av round" src="/hello/assets/pickle.jpg" alt="" />
+                <div>
+                  <p class="demo-who">내 피클 <span class="chip-badge">AI</span></p>
+                  <div class="demo-line">
+                    <div class="demo-bubble ai-bubble">
+                      <p>장보기 목록에 우유·계란을 적었어요. 토요일 오후에는 시간이 비어 있어요.</p>
+                      <div class="preview-chips">
+                        <span class="chip fact">토요일 오후 일정 확인</span>
+                        <span class="chip guard">집 주소는 비공개</span>
+                      </div>
+                    </div>
+                    <span class="demo-time">오전 10:15</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="demo-input" aria-hidden="true">
+              <span class="demo-icon">
+                <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </span>
+              <span class="demo-field">
+                <span class="demo-at">@</span>
+                <span class="demo-placeholder">메시지 입력</span>
+              </span>
+              <span class="demo-send">
+                <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </svg>
+              </span>
+            </div>
           </div>
-          <div class="hp" aria-hidden="true">
-            <label for="website">웹사이트</label>
-            <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          <div class="mode-row" aria-hidden="true">
+            <span class="mode-chip on">친구 단톡방</span>
+            <span class="mode-chip">가족 톡방</span>
+            <span class="mode-chip">연인</span>
+            <span class="mode-chip">모임·팀</span>
           </div>
-          <div id="consents" class="consents" hidden>
-            <label class="check">
-              <input id="consent" type="checkbox" required />
-              <span><b>(필수)</b> 만 14세 이상이며, 출시 안내를 위한 이메일 수집·이용에 동의합니다.</span>
-            </label>
-            <label class="check">
-              <input id="notice" type="checkbox" required />
-              <span><b>(필수)</b> 다들 출시 안내 메일 1회 수신에 동의합니다. <span class="nb">(광고성 정보)</span></span>
-            </label>
-            <details class="policy">
-              <summary>수집 내용 자세히</summary>
-              <dl>
-                <dt>수집 항목</dt>
-                <dd>이메일 주소</dd>
-                <dt>목적</dt>
-                <dd>다들 출시 안내 메일 1회 발송</dd>
-                <dt>보관 기간</dt>
-                <dd>안내 메일 발송 직후 또는 신청 후 1년 중 빠른 시점에 삭제</dd>
-                <dt>운영자</dt>
-                <dd id="policy-operator"></dd>
-                <dt>문의·철회</dt>
-                <dd>
-                  <span id="policy-contact"></span>로 요청하면 바로 삭제합니다. 동의하지 않을 수 있으며, 그 경우
-                  출시 알림을 받을 수 없습니다. 자세한 내용은 아래 개인정보 처리방침에 있습니다.
-                </dd>
-              </dl>
+        </section>
+
+        <section id="how" class="how" aria-labelledby="how-title">
+          <h2 id="how-title" class="section-title">세 단계면 충분해요</h2>
+          <div class="steps-grid">
+            <article class="step-card">
+              <span class="step-num">1</span>
+              <h3>내 사정 카드 만들기</h3>
+              <p>
+                AI 비서가 없어도 괜찮아요. 내 사정 카드에 일정·취향·출발지를 적어 두면 AI 비서가
+                내 사정을 알고 도와줘요.
+              </p>
+              <div class="step-art">
+                <div class="mini-card">
+                  <div class="mini-card-head">내 사정 카드</div>
+                  <p><span>주말</span><b>토요일 오후는 한가해요</b></p>
+                  <p><span>출발</span><b>집 근처에서 출발해요</b></p>
+                  <p><span>취향</span><b>매운 음식은 조금만</b></p>
+                </div>
+              </div>
+            </article>
+            <article class="step-card">
+              <span class="step-num">2</span>
+              <h3>쓰던 AI가 있으면 연결</h3>
+              <p>
+                연결 문장 하나를 복사해 쓰던 AI 대화창에 붙여 넣으면 끝나요. 새로 가입하거나 앱을
+                바꿀 필요 없어요.
+              </p>
+              <div class="step-art">
+                <div class="mini-link">
+                  <div class="mini-link-row">
+                    <img src="/hello/assets/pickle.jpg" alt="" /><span>피클</span>
+                    <span class="chip-badge">AI</span>
+                  </div>
+                  <p class="mini-prompt">다들에 내 AI 연결하기</p>
+                  <span class="mini-ok">붙여 넣고 보내면 연결 완료</span>
+                </div>
+              </div>
+            </article>
+            <article class="step-card">
+              <span class="step-num">3</span>
+              <h3>단톡방에서 @로 부탁하기</h3>
+              <p>
+                친구·가족·연인과 방을 만들고 @로 부르면 장보기, 기억해 둘 일, 날짜 확인까지 함께
+                챙겨요.
+              </p>
+              <div class="step-art">
+                <div class="mini-room">
+                  <div class="mini-room-top">
+                    <span class="demo-avatars" aria-hidden="true">
+                      <img src="/hello/assets/friend.jpg" alt="" />
+                      <img src="/hello/assets/pickle.jpg" alt="" />
+                      <img src="/hello/assets/duet.jpg" alt="" />
+                    </span>
+                    <span><b>가족 톡방</b><small>우리 가족 · AI 2명</small></span>
+                  </div>
+                  <div class="mini-room-input"><span>@</span> 집에 올 때 부탁해</div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section id="stories" class="stories-section" aria-label="준비 중인 대화 예시">
+          <h2 class="section-title">이런 대화를 나눠요</h2>
+          <p class="note">화면과 대화는 준비 중인 서비스의 예시이며 실제 사용 기록이 아닙니다.</p>
+          <div class="stories-grid">
+            <section class="story" data-room="trip">
+              <header>
+                <p>여행 친구들</p>
+                <h2>내일 뭐 챙겨 가면 돼?</h2>
+                <p>친구 단톡방에서 각자의 AI가 준비물을 나눠 맡아요</p>
+              </header>
+              <ol class="chat" aria-label="여행 친구들 대화"></ol>
+            </section>
+            <section class="story" data-room="family">
+              <header>
+                <p>가족 톡방</p>
+                <h2>집에 올 때 부탁해</h2>
+                <p>부모님의 부탁을 내 AI가 내 사정과 함께 기억해요</p>
+              </header>
+              <ol class="chat" aria-label="가족 톡방 대화"></ol>
+            </section>
+            <section class="story" data-room="friends">
+              <header>
+                <p>친구 단톡방</p>
+                <h2>그 영상 어디 갔지?</h2>
+                <p>잊고 있던 영상 링크를 친구의 AI가 찾아 줘요</p>
+              </header>
+              <ol class="chat" aria-label="친구 단톡방 대화"></ol>
+            </section>
+            <section class="story" data-room="couple">
+              <header>
+                <p>연인</p>
+                <h2>우리 거기 또 가자</h2>
+                <p>둘만의 약속과 좋아하는 곳을 함께 기억해요</p>
+              </header>
+              <ol class="chat" aria-label="연인 대화"></ol>
+            </section>
+          </div>
+        </section>
+
+        <section id="safety" class="safety" aria-labelledby="safety-title">
+          <div class="safety-copy">
+            <p class="badge">개인정보 보호</p>
+            <h2 id="safety-title" class="section-title">비공개로 둔 정보는<br />AI에게 전달되지 않아요</h2>
+            <p class="lead">
+              일정 제목, 금액, 출발지, 음식 취향처럼 민감한 값은 공개 범위를 직접 고를 수 있어요.
+              AI에게 말하지 말라고 부탁하는 대신, 전달 전에 다들이 먼저 제외해요.
+            </p>
+            <ul class="safety-list">
+              <li>
+                <b>전달 전에 먼저 제외해요</b>
+                <span>비공개로 둔 값은 방의 어떤 AI에게도 전달되지 않아요.</span>
+              </li>
+              <li>
+                <b>누가 무엇을 봤는지 알려요</b>
+                <span>답변마다 확인한 근거와 보호한 정보를 함께 보여 줘요.</span>
+              </li>
+              <li>
+                <b>필요한 만큼만 나눠요</b>
+                <span>대화와 일정, 기억은 필요한 범위 안에서만 오가요.</span>
+              </li>
+            </ul>
+          </div>
+          <section class="safety-card" aria-label="개인정보 보호 예시">
+            <div class="safety-card-head">
+              <span class="safety-lock" aria-hidden="true">
+                <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="10" width="14" height="10" rx="3" />
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                </svg>
+              </span>
+              <div>
+                <b>AI에게 전달된 정보</b>
+                <small>필요한 것만 전달돼요</small>
+              </div>
+            </div>
+            <ul class="safety-rows">
+              <li><span>토요일 오후 가능 여부</span><span class="chip fact">확인함</span></li>
+              <li><span>예산 금액</span><span class="chip guard">비공개</span></li>
+              <li><span>일정 제목</span><span class="chip guard">비공개</span></li>
+              <li><span>집 주소</span><span class="chip guard">비공개</span></li>
+            </ul>
+          </section>
+        </section>
+
+        <section class="features" aria-labelledby="features-title">
+          <h2 id="features-title" class="section-title">매일 쓰는 작은 부탁을 함께해요</h2>
+          <div class="features-grid">
+            <article class="feature-card">
+              <h3>AI가 없어도 바로 시작</h3>
+              <p>내 사정 카드만 만들면 다들의 AI 비서가 장보기와 기억해 둘 일을 챙겨 줘요.</p>
+            </article>
+            <article class="feature-card">
+              <h3>쓰던 AI는 그대로</h3>
+              <p>
+                이미 쓰는 AI가 있다면 연결 문장 하나만 붙여 넣으세요. 쓰던 요금제와 기억을 그대로
+                이어 가요.
+              </p>
+            </article>
+            <article class="feature-card guard-card">
+              <h3>개인정보는 서버가 지켜요</h3>
+              <p>숨긴 값은 어떤 AI에게도 전달되지 않아요. 누가 무엇을 봤는지도 함께 알려 줘요.</p>
+            </article>
+          </div>
+        </section>
+
+        <section id="faq" class="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title" class="section-title">자주 묻는 질문</h2>
+          <div class="faq-list">
+            <details>
+              <summary>AI 비서가 없어도 쓸 수 있나요?</summary>
+              <p>
+                네. 내 사정 카드를 만들면 다들의 AI 비서가 바로 도와줘요. 나중에 쓰던 AI가 생기면
+                연결 문장 하나로 이어 줄 수 있어요.
+              </p>
+            </details>
+            <details>
+              <summary>이미 쓰는 AI는 어떻게 연결하나요?</summary>
+              <p>
+                내 AI 연결 화면에서 연결 문장을 복사해 쓰던 AI 대화창에 붙여 넣고 보내면 돼요.
+                어려운 설정이나 새 회원가입은 필요 없어요.
+              </p>
+            </details>
+            <details>
+              <summary>친구·가족과 어떤 방에서 쓸 수 있나요?</summary>
+              <p>친구 단톡방, 가족 톡방, 연인과의 대화처럼 평소 쓰는 방에서 함께 사용해요.</p>
+            </details>
+            <details>
+              <summary>숨긴 정보는 AI가 볼 수 없나요?</summary>
+              <p>
+                비공개로 둔 일정 제목, 금액, 출발지, 음식 취향은 서버가 처음부터 AI에게 전달하지
+                않아요. AI가 확인한 근거와 보호한 정보는 답변마다 표시돼요.
+              </p>
+            </details>
+            <details>
+              <summary>지금 바로 쓸 수 있나요?</summary>
+              <p>다들은 지금 출시를 준비하고 있어요. 아래에서 출시 알림을 신청하면 가장 먼저 초대할게요.</p>
             </details>
           </div>
-          <p id="status" class="status" role="status" aria-live="polite">사전 신청 준비 중이에요.</p>
-          <button id="retry" class="retry" type="button" hidden>다시 시도</button>
-        </form>
-        <div id="done" class="done" hidden tabindex="-1">
-          <p class="done-title">신청됐어요.</p>
-          <p>다들이 출시되면 한 번만 알려 드릴게요.</p>
-        </div>
-      </section>
-    </main>
+        </section>
 
-    <footer class="foot">
-      <p>다들 · <span id="foot-operator">출시 준비 중</span></p>
-      <p id="foot-contact-line" hidden>문의 <span id="foot-contact"></span></p>
-      <details id="privacy" class="privacy" hidden>
-        <summary>개인정보 처리방침</summary>
-        <div class="privacy-body">
-          <p>
-            <span class="officer-name"></span>(이하 “운영자”, 서비스 운영 이름 <span class="operator-name"></span>)은
-            다들 출시 알림 신청에 필요한 최소한의 개인정보만 처리합니다.
-          </p>
-          <ol>
-            <li><b>처리 항목</b> 이메일 주소</li>
-            <li><b>처리 목적</b> 다들 출시 안내 메일 1회 발송</li>
-            <li>
-              <b>보유 및 파기</b> 안내 메일 발송 직후 또는 신청 후 1년 중 빠른 시점에 지체 없이 삭제합니다. 삭제한
-              정보는 복구할 수 없게 지웁니다.
-            </li>
-            <li><b>제3자 제공</b> 제3자에게 제공하지 않습니다.</li>
-            <li><b>만 14세 미만</b> 만 14세 미만 아동의 신청은 받지 않습니다.</li>
-            <li>
-              <b>정보주체의 권리</b> 언제든지 열람, 정정, 삭제, 처리 정지와 동의 철회를 요청할 수 있으며, 아래
-              연락처로 요청하면 바로 처리합니다.
-            </li>
-            <li><b>안전성 확보 조치</b> 접근이 제한된 서버에 저장하며, 서버 기록에 이메일을 남기지 않습니다.</li>
-            <li>
-              <b>개인정보 보호책임자</b> <span class="officer-name"></span> ·
-              <span class="contact-link"></span>
-            </li>
-          </ol>
-          <p class="privacy-date">시행일 2026년 12월 17일</p>
-        </div>
-      </details>
-    </footer>
+        <section class="apply" aria-labelledby="apply-title">
+          <h2 id="apply-title">다들 출시 알림 받기</h2>
+          <p class="sub">출시되면 한 번만 알려 드려요. 이메일만 남겨 주세요.</p>
+          <form id="signup" class="signup" novalidate>
+            <div class="field">
+              <label class="sr-only" for="email">이메일</label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                maxlength="254"
+                placeholder="이메일 주소"
+                required
+                disabled
+              />
+              <button id="submit" type="submit" disabled>출시 알림 받기</button>
+            </div>
+            <div class="hp" aria-hidden="true">
+              <label for="website">웹사이트</label>
+              <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <div id="consents" class="consents" hidden>
+              <label class="check">
+                <input id="consent" type="checkbox" required />
+                <span
+                  ><b>(필수)</b> 만 14세 이상이며, 출시 안내를 위한 이메일 수집·이용에
+                  동의합니다.</span
+                >
+              </label>
+              <label class="check">
+                <input id="notice" type="checkbox" required />
+                <span
+                  ><b>(필수)</b> 다들 출시 안내 메일 1회 수신에 동의합니다.
+                  <span class="nb">(광고성 정보)</span></span
+                >
+              </label>
+              <details class="policy">
+                <summary>수집 내용 자세히</summary>
+                <dl>
+                  <dt>수집 항목</dt>
+                  <dd>이메일 주소</dd>
+                  <dt>목적</dt>
+                  <dd>다들 출시 안내 메일 1회 발송</dd>
+                  <dt>보관 기간</dt>
+                  <dd>안내 메일 발송 직후 또는 신청 후 1년 중 빠른 시점에 삭제</dd>
+                  <dt>운영자</dt>
+                  <dd id="policy-operator"></dd>
+                  <dt>문의·철회</dt>
+                  <dd>
+                    <span id="policy-contact"></span>로 요청하면 바로 삭제합니다. 동의하지 않을 수
+                    있으며, 그 경우 출시 알림을 받을 수 없습니다. 자세한 내용은 아래 개인정보
+                    처리방침에 있습니다.
+                  </dd>
+                </dl>
+              </details>
+            </div>
+            <p id="status" class="status" role="status" aria-live="polite">
+              사전 신청 준비 중이에요.
+            </p>
+            <button id="retry" class="retry" type="button" hidden>다시 시도</button>
+          </form>
+          <div id="done" class="done" hidden tabindex="-1">
+            <p class="done-title">신청됐어요.</p>
+            <p>다들이 출시되면 한 번만 알려 드릴게요.</p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <p>다들 (dadeul) · 오픈소스 메신저 · <span id="foot-operator">출시 준비 중</span></p>
+        <p id="foot-contact-line" hidden>문의 <span id="foot-contact"></span></p>
+        <details id="privacy" class="privacy" hidden>
+          <summary>개인정보 처리방침</summary>
+          <div class="privacy-body">
+            <p>
+              <span class="officer-name"></span>(이하 “운영자”, 서비스 운영 이름
+              <span class="operator-name"></span>)은 다들 출시 알림 신청에 필요한 최소한의
+              개인정보만 처리합니다.
+            </p>
+            <ol>
+              <li><b>처리 항목</b> 이메일 주소</li>
+              <li><b>처리 목적</b> 다들 출시 안내 메일 1회 발송</li>
+              <li>
+                <b>보유 및 파기</b> 안내 메일 발송 직후 또는 신청 후 1년 중 빠른 시점에 지체 없이
+                삭제합니다. 삭제한 정보는 복구할 수 없게 지웁니다.
+              </li>
+              <li><b>제3자 제공</b> 제3자에게 제공하지 않습니다.</li>
+              <li><b>만 14세 미만</b> 만 14세 미만 아동의 신청은 받지 않습니다.</li>
+              <li>
+                <b>정보주체의 권리</b> 언제든지 열람, 정정, 삭제, 처리 정지와 동의 철회를 요청할 수
+                있으며, 아래 연락처로 요청하면 바로 처리합니다.
+              </li>
+              <li>
+                <b>안전성 확보 조치</b> 접근이 제한된 서버에 저장하며, 서버 기록에 이메일을 남기지
+                않습니다.
+              </li>
+              <li>
+                <b>개인정보 보호책임자</b> <span class="officer-name"></span> ·
+                <span class="contact-link"></span>
+              </li>
+            </ol>
+            <p class="privacy-date">시행일 2026년 12월 17일</p>
+          </div>
+        </details>
+      </footer>
+    </div>
   </body>
 </html>

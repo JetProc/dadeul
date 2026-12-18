@@ -1,5 +1,6 @@
 import type { AiProfile } from '@dadeul/room-protocol';
 import type { Member } from '../api';
+
 export const colors = [
     '#B52462',
     '#EB8863',
@@ -16,7 +17,7 @@ const bubble =
   'M16 46C8 42 7 33 11 25C15 16 26 11 37 12C49 13 55 23 54 34C53 46 42 51 27 49Q21 54 15 54Q13 54 16 46Z';
 const dot = (x: number, y = 31, r = 3) => <circle cx={x} cy={y} r={r} />;
 const line = (d: string) => (
-  <path d={d} fill="none" stroke="#412318" strokeWidth="1.8" strokeLinecap="round" />
+  <path d={d} fill="none" stroke="#361625" strokeWidth="1.8" strokeLinecap="round" />
 );
 const blush = (
   <g fill="#ef9e91">
@@ -65,35 +66,38 @@ const faces = [
 export const aiName = (m: Member) => m.profile?.name ?? `${m.name}의 AI`;
 export const hasAi = (m: Member) => m.profile !== undefined || !!m.service;
 
-/** Small neutral tag that marks an AI speaker or option; never uses fact/guard colors. */
+/** Neutral sketch tag that marks an AI speaker or option; never uses fact/guard colors. */
 export function AiBadge({ className = '' }: { className?: string }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded border border-ai-line bg-ai-surface px-2 text-meta font-semibold text-sub ${className}`.trim()}
+      className={`felt-chip inline-flex shrink-0 items-center rounded-chip border border-ai-line px-2 py-1 text-meta leading-none font-semibold text-ink ${className}`.trim()}
     >
       AI
     </span>
   );
 }
 
+/** Circular Moin-bubble AI avatar; people keep the rounded-square initial avatar. */
 export function AiAvatar({
   profile,
-  size = 34,
+  size = 36,
 }: {
   profile?: Pick<AiProfile, 'face' | 'color'> | null | undefined;
   size?: number;
 }) {
+  const bg = profile ? colors[profile.color] : '#EDE3D0';
+  const face = profile?.face ?? 0;
   return (
     <svg
       aria-hidden="true"
-      className="shrink-0 rounded-full ring-1 ring-ai-line"
+      className="shrink-0 rounded-full border border-ai-line"
       width={size}
       height={size}
       viewBox="0 0 64 64"
     >
-      <circle cx="32" cy="32" r="32" fill={profile ? colors[profile.color] : '#887780'} />
-      <path fill="#fff6df" d={bubble} />
-      <g fill="#412318">{faces[profile?.face ?? 0]}</g>
+      <circle cx="32" cy="32" r="32" fill={bg} />
+      <path fill="#FFF5E7" stroke="#361625" strokeWidth="2" strokeLinejoin="round" d={bubble} />
+      <g fill="#361625">{faces[face] ?? faces[0]}</g>
     </svg>
   );
 }

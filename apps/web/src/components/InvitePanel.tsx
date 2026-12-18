@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRoomApi } from '../api';
+import { FeltSpinner } from './FeltControls';
 
 type State =
   | { status: 'loading' }
@@ -40,14 +41,11 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
   return (
     <section
       aria-label="초대하기"
-      className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-meta"
+      className="felt-strip flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-meta text-ink"
     >
       {state.status === 'loading' ? (
         <p role="status" className="flex items-center gap-2">
-          <span
-            aria-hidden
-            className="spinner size-4 rounded-full border-2 border-line border-t-brand"
-          />
+          <FeltSpinner className="border-2" />
           초대 코드를 불러오는 중이에요
         </p>
       ) : null}
@@ -66,13 +64,13 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
       {state.status === 'ready' ? (
         <>
           <span className="text-sub">초대 코드</span>
-          <code className="rounded bg-fill px-2 py-1 text-sm font-semibold tabular-nums select-all">
+          <code className="felt-chip rounded-chip px-2 py-1 text-sm font-semibold tabular-nums select-all">
             {state.code}
           </code>
           <button
             type="button"
             onClick={() => copy(state.code)}
-            className="min-h-11 rounded-lg bg-brand-ink px-3 text-sm font-semibold text-on-brand"
+            className="felt-brand felt-press min-h-11 rounded-md bg-brand px-3 text-sm font-semibold text-on-brand hover:bg-brand-ink"
           >
             복사
           </button>
@@ -88,7 +86,11 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
           </p>
         </>
       ) : null}
-      <button type="button" onClick={onClose} className="ml-auto min-h-11 px-3 text-sm text-sub">
+      <button
+        type="button"
+        onClick={onClose}
+        className="felt-control felt-press ml-auto min-h-11 px-3 text-sm text-sub-chip"
+      >
         닫기
       </button>
     </section>

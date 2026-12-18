@@ -1,21 +1,29 @@
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { startEmailMigration, usePublicAuthOptions, verifyEmailMigration } from '../api/auth';
+import { Link, Navigate, useSearchParams } from 'react-router';
+import {
+  startEmailMigration,
+  useMe,
+  usePublicAuthOptions,
+  verifyEmailMigration,
+} from '../api/auth';
 import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
 import { authButton, SocialButtons } from './SocialButtons';
 
 export function AccountMigrationPage() {
   const [params] = useSearchParams();
+  const { data: me } = useMe();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const start = useMutation({ mutationFn: startEmailMigration });
   const verify = useMutation({ mutationFn: () => verifyEmailMigration(email.trim(), code.trim()) });
   const { data: options, isPending } = usePublicAuthOptions();
-  const field =
-    'mt-2 block min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base';
+  const field = 'felt-input mt-2 block min-h-11 w-full px-3 py-2 text-base text-ink';
   const error = verify.error ?? start.error;
+  const next = params.get('next');
+  if (me)
+    return <Navigate to={next?.startsWith('/') && !next.startsWith('//') ? next : '/'} replace />;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (start.isSuccess) verify.mutate();
@@ -23,8 +31,8 @@ export function AccountMigrationPage() {
   };
 
   return (
-    <main className="mx-auto flex h-full w-full max-w-sm flex-col justify-center gap-4 overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)]">
-      <h1 className="text-title font-semibold">기존 이메일 계정 이전</h1>
+    <main className="felt-screen mx-auto flex h-full w-full max-w-[384px] flex-col justify-center gap-4 overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)]">
+      <h1 className="font-title text-title font-bold text-ink">기존 이메일 계정 이전</h1>
       {isPending ? (
         <Notice compact loading title="계정 이전 정보를 불러오는 중이에요" />
       ) : !options?.migration ? (

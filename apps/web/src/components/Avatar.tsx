@@ -13,8 +13,8 @@ const serviceDotClasses: Record<ServiceId, string> = {
 };
 
 const sizeClasses = {
-  md: 'size-[30px] rounded-xl text-meta',
-  sm: 'size-5 rounded-[7px] text-[9.5px]',
+  md: 'size-8 rounded-md text-meta',
+  sm: 'size-6 rounded-md text-[11px]',
   xs: 'size-4 rounded-[5px] text-[8.5px]',
 } as const;
 
@@ -32,7 +32,7 @@ export interface AvatarProps {
   decorative?: boolean;
 }
 
-/** Initial-in-a-square avatar from mockup v4, with an optional service dot. */
+/** Rounded-square person avatar; AI avatars are circles (spec 034 FR-005). */
 export function Avatar({
   name,
   tone,
@@ -48,7 +48,11 @@ export function Avatar({
   return (
     <span
       {...a11y}
-      className={`relative flex flex-none items-center justify-center font-semibold text-white ${sizeClasses[size]} ${absent ? 'bg-absent' : toneClasses[tone]}`}
+      data-size={size}
+      style={{
+        borderRadius: size === 'xs' ? 5 : size === 'sm' ? 8 : 10,
+      }}
+      className={`felt-person-avatar relative flex flex-none items-center justify-center font-semibold text-white ${sizeClasses[size]} ${absent ? 'bg-absent' : toneClasses[tone]}`}
     >
       {name.slice(0, 1)}
       {service ? (

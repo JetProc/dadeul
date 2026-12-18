@@ -1,0 +1,160 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const root = import.meta.dirname;
+const css = readFileSync(`${root}/index.css`, 'utf8');
+const shellCss = readFileSync(`${root}/app-shell.css`, 'utf8');
+const fonts = readFileSync(`${root}/fonts.css`, 'utf8');
+const html = readFileSync(`${root}/../index.html`, 'utf8');
+const helloCss = readFileSync(`${root}/../../hello/public/assets/hello.css`, 'utf8');
+
+const token = (name: string) => {
+  const match = css.match(new RegExp(`--${name}:\\s*([^;]+);`));
+  if (!match?.[1]) throw new Error(`missing --${name}`);
+  return match[1].trim().toLowerCase();
+};
+
+describe('stitched-felt design tokens (spec 038 US1.1, US1.5, US1.6)', () => {
+  it('uses the cream felt palette, raspberry accent and light-mode surfaces only', () => {
+    expect(token('color-bg')).toBe('#f2e7d3');
+    expect(token('color-surface')).toBe('#fbf3e2');
+    expect(token('color-ink')).toBe('#2b2320');
+    expect(token('color-sub')).toBe('#5b4c44');
+    expect(token('color-sub-chip')).toBe('#6a5a50');
+    expect(token('color-line')).toBe('#c9b69c');
+    expect(token('color-stitch')).toBe('#8a7560');
+    expect(token('color-fill')).toBe('#e9dcc4');
+    expect(token('color-brand')).toBe('#b52462');
+    expect(token('color-brand-ink')).toBe('#8f194c');
+    expect(token('color-brand-soft')).toBe('#f7dee8');
+    expect(token('color-fact')).toBe('#3b5bdb');
+    expect(token('color-guard')).toBe('#2f7d57');
+    expect(token('color-absent')).toBe('#c9b69c');
+    expect(token('color-ai-surface')).toBe('#ede3d0');
+    expect(token('color-ai-line')).toBe('#b7a389');
+    expect(token('color-ai-accent')).toBe('#6b594b');
+    expect(token('color-moin-cream')).toBe('#fff5e7');
+    expect(token('color-moin-ink')).toBe('#361625');
+    expect(token('color-danger')).toBe('#b3261e');
+    expect(token('color-on-brand')).toBe('#fbf3e2');
+    expect(token('color-stitch-cream')).toBe('#fbf3e2');
+    expect(css).not.toMatch(/prefers-color-scheme:\s*dark|dark:/);
+  });
+
+  it('uses Noto Sans KR only (no handwriting font) and keeps inputs at 16px or more', () => {
+    expect(token('font-title')).toContain('"noto sans kr"');
+    expect(token('font-title')).not.toContain('gaegu');
+    expect(token('font-sans')).toContain('"noto sans kr"');
+    expect(token('text-title')).toBe('28px');
+    expect(token('text-meta')).toBe('12px');
+    expect(css).toMatch(/input,\s*select,\s*textarea\s*\{\s*font-size:\s*16px;/);
+    expect(fonts).not.toMatch(/Gaegu/i);
+    expect(fonts).toMatch(/font-family: ["']Noto Sans KR["']/);
+    expect(fonts).toMatch(/font-family: ["']Noto Sans KR["']/);
+    expect(fonts).toContain('font-weight: 400');
+    expect(fonts).toContain('font-weight: 600');
+    expect(fonts).toMatch(/url\(\/fonts\/[^)]+\.woff2\)/);
+    expect(fonts).not.toContain('fonts.googleapis.com');
+    expect(fonts).not.toContain('fonts.gstatic.com');
+    expect(html).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  });
+
+  it('defines generously rounded radii, spacing and spring motion tokens', () => {
+    expect(token('radius-chip')).toBe('9999px');
+    expect(token('radius-sm')).toBe('14px');
+    expect(token('radius-md')).toBe('18px');
+    expect(token('radius-bubble')).toBe('20px');
+    expect(token('radius-card')).toBe('22px');
+    expect(token('radius-input')).toBe('20px');
+    expect(token('radius-sheet')).toBe('30px');
+    expect(token('radius-full')).toBe('9999px');
+    expect(token('spacing-xs')).toBe('4px');
+    expect(token('spacing-lg')).toBe('16px');
+    expect(token('spacing-xl')).toBe('24px');
+    expect(token('spacing-shell')).toBe('640px');
+    expect(token('duration-sheet-up')).toBe('190ms');
+    expect(token('ease-sheet-up')).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
+    expect(token('ease-spring')).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
+    expect(token('duration-spinner')).toBe('800ms');
+    expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
+  });
+});
+
+describe('felt fiber texture, stitching and motion (spec 038 US1.2–US1.4, US1.5)', () => {
+  it('builds fiber grain and speckles from a small inline SVG noise data URI', () => {
+    expect(css).toMatch(/--felt-texture:\s*url\("data:image\/svg\+xml,/);
+    expect(css).toContain('feTurbulence');
+    expect(css).toContain('feColorMatrix');
+    expect(css).toContain('stitchTiles');
+    expect(css).toMatch(/background-image:\s*var\(--felt-vignette\),\s*var\(--felt-texture\)/);
+    expect(css).toMatch(/background-image:\s*var\(--felt-top-light\),\s*var\(--felt-texture\)/);
+    expect(helloCss).toMatch(/--felt-texture:\s*url\("data:image\/svg\+xml,/);
+    expect(helloCss).toContain('feTurbulence');
+    expect(css).not.toMatch(/url\(["']?https?:/);
+    expect(helloCss).not.toMatch(/url\(["']?https?:/);
+  });
+
+  it('keeps yarn stitching only on the bottom tab bar and sliding pill', () => {
+    expect(css).toMatch(/--stitch:\s*1\.5px dashed var\(--color-stitch\)/);
+    expect(css).toMatch(/--stitch-cream:\s*1\.5px dashed var\(--color-stitch-cream\)/);
+    expect(css).toMatch(/\.felt-tabbar::before[\s\S]*?border:\s*var\(--stitch\)/);
+    expect(css).toMatch(/\.felt-tab-pill::before[\s\S]*?border:\s*var\(--stitch-cream\)/);
+    expect(css).not.toMatch(/\.felt-(?:surface|card|control|chip|accordion|toast|swatch)::before/);
+    expect(css).toMatch(/\.felt-input input:focus-visible[\s\S]*?outline:\s*none/);
+    expect(css).toMatch(/\.chat-room \.felt-input\s*\{[\s\S]*?border-radius:\s*9999px/);
+    expect(css).toMatch(/\.felt-tab-pill\s*\{[\s\S]*?top:\s*16%;[\s\S]*?bottom:\s*16%/);
+    expect(css).not.toMatch(/#root::after/);
+    expect(css).not.toMatch(/border[^;]*dashed/);
+    expect(css).toMatch(/\.felt-chip\s*\{[\s\S]*?border:\s*1\.5px solid/);
+    expect(css).toMatch(/\.felt-list > \* \+ \*\s*\{[\s\S]*?border-top:\s*1\.5px solid/);
+    expect(css).toMatch(/\.felt-input\s*\{[\s\S]*?border:\s*2px solid/);
+    expect(css).toMatch(/\.felt-person-avatar\s*\{[\s\S]*?var\(--felt-texture\)/);
+    expect(helloCss).not.toMatch(/dashed/);
+  });
+
+  it('adds the background vignette and soft heading shadow without an edge stitch frame', () => {
+    expect(css).toMatch(/--felt-vignette:\s*radial-gradient\(/);
+    expect(css).toMatch(/\.felt-input input:focus-visible[\s\S]*?outline:\s*none/);
+    expect(css).toMatch(/\.chat-room \.felt-input\s*\{[\s\S]*?border-radius:\s*9999px/);
+    expect(css).toMatch(/\.felt-tab-pill\s*\{[\s\S]*?top:\s*16%;[\s\S]*?bottom:\s*16%/);
+    expect(css).not.toMatch(/#root::after/);
+    expect(css).toMatch(/\.font-title\s*\{[\s\S]*?font-family:\s*var\(--font-title\)/);
+    expect(css).not.toMatch(/Gaegu/i);
+    expect(css).toMatch(/\.tabular-nums\s*\{[\s\S]*?tabular-nums/);
+    expect(shellCss).toMatch(/\.settings-shell/);
+  });
+
+  it('removes neumorphism, glass and blur from web, shell and hello styles', () => {
+    for (const file of [css, shellCss, helloCss]) {
+      expect(file).not.toMatch(/\bneu-/);
+      expect(file).not.toMatch(/\bglass-/);
+      expect(file).not.toMatch(/neu-shadow|glass-shadow|glass-blur/);
+      expect(file).not.toMatch(/backdrop-filter/);
+      expect(file).not.toMatch(/prefers-reduced-transparency/);
+      expect(file).not.toMatch(/--glass-/);
+    }
+    expect(css).not.toMatch(
+      /\.felt-(?:surface|control|input|chip|segmented|accordion|swatch)[^{]*\{[^}]*backdrop-filter/,
+    );
+  });
+
+  it('uses calm subtle press motion with instant page switches and reduced-motion fades', () => {
+    expect(css).toMatch(
+      /\.felt-press:active:not\(:disabled\):not\(\[aria-disabled="true"\]\)\s*\{[\s\S]*?transform:\s*scale\(1\.02,\s*0\.97\)/,
+    );
+    expect(css).toMatch(/transition:\s*transform 220ms var\(--ease-spring\)/);
+    expect(css).not.toMatch(/@keyframes felt-page-in/);
+    expect(css).not.toMatch(/\.felt-screen\s*\{[\s\S]*?animation:/);
+    expect(css).toMatch(/@keyframes felt-fade-in/);
+    expect(css).toMatch(
+      /prefers-reduced-motion:\s*reduce[\s\S]*?\.mention-sheet\[open\]\s*\{[\s\S]*?felt-fade-in/,
+    );
+    expect(css).toMatch(
+      /prefers-reduced-motion:\s*reduce[\s\S]*?:root \.felt-press:active:not\(:disabled\):not\(\[aria-disabled="true"\]\)[\s\S]*?transform:\s*none/,
+    );
+    expect(helloCss).toMatch(/prefers-reduced-motion:\s*reduce[\s\S]*?\.btn[\s\S]*?transition:/);
+    expect(helloCss).toMatch(
+      /prefers-reduced-motion:\s*reduce[\s\S]*?:root \.btn:active[\s\S]*?transform:\s*none/,
+    );
+  });
+});

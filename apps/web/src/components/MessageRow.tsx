@@ -1,29 +1,27 @@
 import { withKoreanParticle } from '@dadeul/room-protocol';
 import type { AgentMessage, Member, TextMessage } from '../api';
 import { AiAvatar, AiBadge, aiName } from './AiAvatar';
-
 import { Avatar } from './Avatar';
 import { Chip, ChipRow } from './Chip';
+import { Icon } from './Icon';
 import { MessageText } from './MessageText';
 import { MessageTime } from './MessageTime';
 
 const bubbleBase =
-  'min-w-0 max-w-[min(69vw,420px)] whitespace-pre-wrap break-keep px-3 py-2 text-base leading-[1.5] [overflow-wrap:anywhere]';
+  'min-w-0 max-w-[min(78%,420px)] whitespace-pre-wrap break-keep rounded-bubble px-4 py-2 text-base leading-[1.5] [overflow-wrap:anywhere]';
 const aiBubble =
-  'min-w-0 max-w-[min(69vw,420px)] whitespace-pre-wrap break-keep rounded-[4px_14px_14px_14px] border border-ai-line border-l-2 border-l-ai-accent bg-ai-surface px-3 py-2 text-base leading-[1.5] [overflow-wrap:anywhere]';
+  'felt-bubble felt-bubble-ai min-w-0 max-w-[min(82%,420px)] whitespace-pre-wrap break-keep rounded-bubble rounded-tl-[4px] border border-ai-line border-l-2 border-l-ai-accent bg-ai-surface px-4 py-3 text-base leading-[1.5] text-on-ai-surface [overflow-wrap:anywhere]';
 
 function SenderLabel({ name, ai = false }: { name: string; ai?: boolean }) {
   return (
-    <div
-      className={`mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold [overflow-wrap:anywhere] ${ai ? 'text-ink' : 'text-sub'}`}
-    >
+    <div className="mb-1 flex flex-wrap items-center gap-1 text-meta font-semibold [overflow-wrap:anywhere]">
+      <span className={ai ? 'text-ink' : 'text-sub-chip'}>{name}</span>
       {ai ? <AiBadge /> : null}
-      <span>{name}</span>
     </div>
   );
 }
 
-/** A message typed by another person: square initial avatar, gray name, white bubble. */
+/** A message typed by another person: rounded-square avatar, muted name, paper bubble. */
 export function PersonMessageRow({ message, sender }: { message: TextMessage; sender: Member }) {
   return (
     <article aria-label={`${sender.name}의 메시지`} className="flex items-start gap-2">
@@ -31,7 +29,9 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
       <div className="min-w-0">
         <SenderLabel name={sender.name} />
         <div className="flex items-end gap-2">
-          <p className={`${bubbleBase} rounded-[4px_14px_14px_14px] bg-surface`}>
+          <p
+            className={`${bubbleBase} felt-bubble rounded-tl-[4px] border border-line bg-surface text-ink`}
+          >
             <MessageText text={message.text} />
           </p>
           <MessageTime sentAt={message.sentAt} />
@@ -41,13 +41,15 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
   );
 }
 
-/** A message the current user sent: right-aligned brand bubble, no avatar. */
+/** A message the current user sent: right-aligned raspberry bubble, no avatar. */
 export function MyMessageRow({ message }: { message: TextMessage }) {
   return (
     <article aria-label="내 메시지" className="flex items-end justify-end gap-2">
       <MessageTime sentAt={message.sentAt} />
-      <p className={`${bubbleBase} rounded-[14px_4px_14px_14px] bg-brand text-on-brand`}>
-        <MessageText text={message.text} />
+      <p
+        className={`${bubbleBase} felt-bubble felt-bubble-mine rounded-tr-[4px] bg-brand text-on-brand`}
+      >
+        <MessageText text={message.text} onBrand />
       </p>
     </article>
   );
@@ -56,17 +58,21 @@ export function MyMessageRow({ message }: { message: TextMessage }) {
 function Evidence({ owner, message }: { owner: Member; message: TextMessage | AgentMessage }) {
   if (message.answeredBy === 'proxy')
     return (
-      <details className="mt-1 text-meta text-fact">
-        <summary className="min-h-11 cursor-pointer py-3 [overflow-wrap:anywhere]">
-          {withKoreanParticle(owner.name, '이/가')} 허용한 정보로 답했어요 ⓘ
+      <details className="mt-1 text-meta text-sub-chip">
+        <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 py-2 [overflow-wrap:anywhere]">
+          <span>{withKoreanParticle(owner.name, '이/가')} 허용한 정보로 답했어요</span>
+          <Icon name="info" size={14} />
         </summary>
-        위임 카드에서 허용한 정보만 사용
+        <span className="block">위임 카드에서 허용한 정보만 사용</span>
       </details>
     );
   if (message.kind !== 'text' || message.answeredBy !== 'agent' || !message.evidence) return null;
   return (
-    <p className="mt-1 text-meta text-fact">
-      {message.evidence === 'calendar' ? '캘린더에서 직접 확인했어요' : '직접 확인했어요'}
+    <p className="mt-1 flex min-h-11 items-center gap-1 text-meta text-sub-chip">
+      <span>
+        {message.evidence === 'calendar' ? '캘린더에서 직접 확인했어요' : '직접 확인했어요'}
+      </span>
+      <Icon name="info" size={14} />
     </p>
   );
 }
@@ -161,7 +167,7 @@ export function AiTextRow({
 
 export function SystemLine({ text }: { text: string }) {
   return (
-    <p className="mx-auto w-fit max-w-full rounded-xl bg-fill px-3 py-2 text-center text-meta text-sub">
+    <p className="system-line mx-auto w-fit max-w-full rounded-full bg-fill px-3 py-1 text-center text-meta text-sub-chip">
       {text}
     </p>
   );

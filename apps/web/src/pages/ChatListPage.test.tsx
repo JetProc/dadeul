@@ -11,17 +11,15 @@ describe('ChatListPage', () => {
     expect(screen.getByRole('heading', { name: '채팅' })).toBeInTheDocument();
     const tabs = within(screen.getByRole('navigation', { name: '주 메뉴' }));
     expect(tabs.getByRole('link', { name: '채팅' })).toHaveAttribute('aria-current', 'page');
-    expect(tabs.getByRole('link', { name: '내 AI 연결' })).toHaveAttribute(
-      'href',
-      '/settings/agents',
-    );
+    expect(tabs.getByRole('link', { name: '내 AI' })).toHaveAttribute('href', '/settings/agents');
     expect(tabs.getByRole('link', { name: '내 정보' })).toHaveAttribute(
       'href',
       '/settings/account',
     );
     const link = await screen.findByRole('link', { name: /대학 동기/ });
     expect(link).toHaveAttribute('href', '/rooms/r_classmates');
-    expect(link).toHaveTextContent('멤버 4명 · AI 4개');
+    expect(link).toHaveTextContent('4 · AI 4');
+    expect(link).toHaveAttribute('aria-label', '대학 동기, 멤버 4명, AI 4개');
     expect(link).toHaveTextContent('다음 주 저녁 후보');
     expect(screen.getByRole('link', { name: /등산 모임/ })).toHaveTextContent('물 챙겨 와');
   });
@@ -67,7 +65,7 @@ describe('ChatListPage with the room server (US1.2)', () => {
     expect(rows()).toEqual(['같이 쓰는 방', '가온 혼자']);
     expect(screen.queryByText(/나래 혼자/)).not.toBeInTheDocument();
     const shared = screen.getByRole('link', { name: /같이 쓰는 방/ });
-    expect(shared).toHaveTextContent('멤버 2명');
+    expect(shared).toHaveAttribute('aria-label', '같이 쓰는 방, 멤버 2명');
     expect(shared).not.toHaveTextContent('AI');
     expect(shared).toHaveTextContent('공통 방 글');
     expect(within(shared).getByRole('time')).toHaveAttribute(
@@ -76,7 +74,8 @@ describe('ChatListPage with the room server (US1.2)', () => {
     );
     const empty = screen.getByRole('link', { name: /가온 혼자/ });
     expect(empty.querySelector('time')).toBeNull();
-    expect(empty).toHaveTextContent(/^가가온 혼자멤버 1명$/);
+    expect(empty).toHaveTextContent(/^가가온 혼자1$/);
+    expect(empty).toHaveAttribute('aria-label', '가온 혼자, 멤버 1명');
   });
 
   it('reorders and updates the preview when a message arrives, also during a read', async () => {
@@ -99,5 +98,35 @@ describe('ChatListPage with the room server (US1.2)', () => {
     hold.resolve();
     await waitFor(() => expect(rows()).toEqual(['가온 혼자', '같이 쓰는 방']));
     expect(screen.getByRole('link', { name: /가온 혼자/ })).toHaveTextContent('두 번째 글');
+  });
+});
+
+describe('ChatListPage Stitch design (spec 034 US2)', () => {
+  it('uses Gaegu title, 44px header actions, paper room rows and 56px tabs without a fake search box', async () => {
+    renderAt('/');
+    const heading = screen.getByRole('heading', { name: '채팅' });
+    expect(heading).toHaveClass('font-title', 'text-title');
+    expect(screen.getByRole('button', { name: '방 만들기' })).toHaveClass('size-11');
+    expect(screen.getByRole('button', { name: '코드로 참여' })).toHaveClass('size-11');
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/검색/)).not.toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: /대학 동기/ });
+    expect(link.querySelector('[aria-hidden]')).toHaveClass('size-12', 'rounded-card');
+    expect(within(link).getByText('대학 동기')).toHaveClass('font-semibold', 'text-base');
+    const avatar = link.querySelector('[aria-hidden]') as HTMLElement;
+    expect(avatar).toHaveClass('felt-room-avatar', 'felt-soft-brand');
+    const tabs = within(screen.getByRole('navigation', { name: '주 메뉴' }));
+    expect(tabs.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual([
+      '채팅',
+      '내 AI',
+      '내 정보',
+    ]);
+    for (const tab of tabs.getAllByRole('link')) {
+      expect(tab).toHaveClass('felt-tab');
+      expect(tab.textContent).toBe('');
+      expect(tab.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    }
+    expect(tabs.getByRole('link', { name: '채팅' })).toHaveAttribute('aria-current', 'page');
+    expect(link.closest('li')).toHaveClass('room-list-item');
   });
 });

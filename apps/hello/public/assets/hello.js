@@ -133,7 +133,7 @@ const MESSAGES = {
 };
 
 function mailLink(address) {
-  const a = el('a', '', address);
+  const a = el('a', 'mail-link', address);
   a.href = `mailto:${address}`;
   return a;
 }

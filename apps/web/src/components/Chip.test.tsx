@@ -10,7 +10,7 @@ describe('Chip', () => {
   ] as const)('renders a %s chip with its colors', (variant, text, classes) => {
     render(<Chip variant={variant}>{text}</Chip>);
     const chip = screen.getByText(text);
-    expect(chip).toHaveClass(...classes, 'whitespace-nowrap', 'text-[10.5px]', 'rounded-[5px]');
+    expect(chip).toHaveClass(...classes, 'whitespace-nowrap', 'text-meta', 'rounded-chip');
     expect(chip).toHaveAttribute('data-variant', variant);
   });
 
@@ -39,18 +39,19 @@ describe('Chip contrast (US3.1)', () => {
 
 describe('Chip computed size and wrapping (FR-002, US2.1)', () => {
   it.each(['fact', 'guard', 'mute'] as const)(
-    '%s chip uses 10.5px medium text, 2px/7px padding, a 5px radius and no inner wrap',
+    '%s chip uses 12px medium text, 4px/8px padding, a felt pill radius and no inner wrap',
     async (variant) => {
       render(<Chip variant={variant}>긴 레이블도 칩 안에서 줄바꿈하지 않는다</Chip>);
       const chip = screen.getByText('긴 레이블도 칩 안에서 줄바꿈하지 않는다');
       await applyAppStyles(chip);
       const style = getComputedStyle(chip);
-      expect(style.fontSize).toBe('10.5px');
+      expect(style.fontSize).toBe('12px');
       expect(style.fontWeight).toBe('500');
-      expect([style.paddingTop, style.paddingBottom]).toEqual(['2px', '2px']);
-      expect([style.paddingLeft, style.paddingRight]).toEqual(['7px', '7px']);
-      expect(style.borderTopLeftRadius).toBe('5px');
-      expect(style.borderBottomRightRadius).toBe('5px');
+      expect([style.paddingTop, style.paddingBottom]).toEqual(['4px', '4px']);
+      expect([style.paddingLeft, style.paddingRight]).toEqual(['8px', '8px']);
+      expect(parseFloat(style.borderTopLeftRadius)).toBeGreaterThanOrEqual(1000);
+      expect(parseFloat(style.borderBottomRightRadius)).toBeGreaterThanOrEqual(1000);
+      expect(style.borderTopStyle).toBe('solid');
       expect(style.whiteSpace).toBe('nowrap');
     },
   );

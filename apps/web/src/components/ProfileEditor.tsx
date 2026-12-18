@@ -1,9 +1,10 @@
 import { AiProfile } from '@dadeul/room-protocol';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { AgentConnection } from '../api/agents';
 import { apiFetch } from '../api/http';
 import { AiAvatar, AiBadge, colors, icons, names } from './AiAvatar';
+import { FeltColorSwatch, FeltInput, FeltToast } from './FeltControls';
 export function ProfileEditor({
   connection: c,
   refresh,
@@ -11,6 +12,7 @@ export function ProfileEditor({
   connection: AgentConnection;
   refresh: () => Promise<unknown>;
 }) {
+  const nameId = useId();
   const [step, setStep] = useState(c.profile ? 0 : 1);
   const [profile, set] = useState(c.profile ?? { name: '', color: 0, face: 0 });
   const [saving, busy] = useState(false),
@@ -38,14 +40,16 @@ export function ProfileEditor({
   if (!step)
     return (
       <div className="flex items-center gap-3">
-        <AiAvatar profile={profile} />
+        <AiAvatar profile={profile} size={44} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <strong className="min-w-0 break-all">{profile.name}</strong>
+          <strong className="min-w-0 text-base font-semibold break-all text-ink">
+            {profile.name}
+          </strong>
           <AiBadge />
         </div>
         <button
           type="button"
-          className="ml-auto min-h-11 shrink-0 px-1 text-sm font-semibold text-brand-ink"
+          className="felt-control felt-press ml-auto inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-ai-line px-3 text-meta font-semibold text-brand-ink"
           onClick={() => setStep(1)}
         >
           프로필 수정
@@ -53,12 +57,12 @@ export function ProfileEditor({
       </div>
     );
   return (
-    <div className="mb-4 space-y-4 border-b border-line pb-5">
-      <p className="text-sm font-semibold tabular-nums text-brand">연동 완료 · {step} / 3</p>
-      <h2 className="text-title font-semibold break-keep">
+    <div className="flex flex-col gap-4">
+      <p className="text-meta font-semibold text-brand tabular-nums">연동 완료 · {step} / 3</p>
+      <h2 className="font-title text-title font-bold break-keep text-ink">
         {['', '연동한 AI의 프로필 만들기', '어떤 이름으로 부를까요?', '이 모습으로 보여요'][step]}
       </h2>
-      <p className="text-sm leading-relaxed text-sub break-keep">
+      <p className="text-sm leading-relaxed text-sub-chip break-keep">
         이미 쓰던 AI가 다들에서 어떻게 보일지 정해요. 연결은 그대로 유지돼요.
       </p>
       <div className="flex justify-center">
@@ -69,48 +73,56 @@ export function ProfileEditor({
           <fieldset key={key}>
             <legend className="text-sm font-semibold">{key === 'color' ? '배경색' : '표정'}</legend>
             <div className="mt-2 grid grid-cols-4 gap-2">
-              {(key === 'color' ? names : icons).map((label, j) => (
-                <button
-                  type="button"
-                  key={label}
-                  aria-label={label}
-                  aria-pressed={profile[key] === j}
-                  className="flex min-h-12 items-center justify-center rounded-xl border border-line aria-pressed:bg-brand-soft aria-pressed:ring-2 aria-pressed:ring-brand-ink"
-                  onClick={() => set({ ...profile, [key]: j })}
-                >
-                  {key === 'color' ? (
-                    <span className="size-8 rounded-full" style={{ backgroundColor: colors[j] }} />
-                  ) : (
+              {(key === 'color' ? names : icons).map((label, j) =>
+                key === 'color' ? (
+                  <div key={label} className="flex min-h-12 items-center justify-center">
+                    <FeltColorSwatch
+                      color={colors[j] ?? colors[0] ?? '#B52462'}
+                      label={label}
+                      selected={profile[key] === j}
+                      onClick={() => set({ ...profile, [key]: j })}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-label={label}
+                    aria-pressed={profile[key] === j}
+                    className="felt-control felt-press flex min-h-12 items-center justify-center rounded-md border border-line aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:ring-2 aria-pressed:ring-brand-ink"
+                    onClick={() => set({ ...profile, [key]: j })}
+                  >
                     <AiAvatar profile={{ color: profile.color, face: j }} size={40} />
-                  )}
-                </button>
-              ))}
+                  </button>
+                ),
+              )}
             </div>
           </fieldset>
         ))}
       {step === 2 && (
-        <label className="block text-sm">
+        <label htmlFor={nameId} className="block text-sm">
           다들에서 쓸 이름
-          <input
+          <FeltInput
+            id={nameId}
             value={profile.name}
             maxLength={20}
             onChange={(e) => set({ ...profile, name: e.target.value })}
-            className="mt-2 block min-h-11 w-full rounded-xl bg-fill px-3 text-base"
+            className="mt-2"
           />
-          <small className="text-meta text-sub">1~20자, @ 제외</small>
+          <small className="text-meta text-sub-chip">1~20자, @ 제외</small>
         </label>
       )}
       {step === 3 && (
-        <div className="flex items-center gap-2 rounded-xl bg-fill p-3">
+        <div className="felt-control felt-card flex items-center gap-2 rounded-card border border-ai-line p-3">
           <AiAvatar profile={profile} />
           <strong className="break-all">{profile.name}</strong>
-          <small className="text-meta text-sub">내 AI</small>
+          <small className="text-meta text-sub-chip">내 AI</small>
         </div>
       )}
       {failed && (
-        <p role="alert" className="text-sm text-brand-ink">
+        <FeltToast role="alert" tone="alert">
           저장하지 못했어요. 연결을 확인해 주세요.
-        </p>
+        </FeltToast>
       )}
       <div className="flex gap-3">
         {step > 1 && (
@@ -118,14 +130,14 @@ export function ProfileEditor({
             type="button"
             disabled={saving}
             onClick={() => setStep(step - 1)}
-            className="min-h-12 min-w-12 rounded-xl px-3 text-base font-semibold text-sub disabled:opacity-50"
+            className="felt-control felt-press min-h-12 min-w-12 rounded-md px-3 text-base font-semibold text-sub-chip disabled:opacity-50"
           >
             이전
           </button>
         )}
         <button
           type="button"
-          className="min-h-12 flex-1 rounded-xl bg-brand px-4 text-base font-semibold text-on-brand disabled:opacity-50"
+          className="felt-brand felt-press min-h-12 flex-1 rounded-md bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
           disabled={saving || (step > 1 && !valid.success)}
           onClick={() => (step === 3 ? void save() : setStep(step + 1))}
         >

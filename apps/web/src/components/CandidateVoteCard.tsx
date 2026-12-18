@@ -23,7 +23,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
   const titleId = `${message.id}-title`;
 
   return (
-    <section aria-labelledby={titleId} className="plan-card">
+    <section aria-labelledby={titleId} className="felt-surface rounded-card border border-line p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 id={titleId} className="text-base font-semibold">
           {message.title}
@@ -45,7 +45,8 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
             <li
               key={option.id}
               data-best={isBest || undefined}
-              className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
+              data-selected={isBest ? 'true' : undefined}
+              className={`felt-row mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
             >
               <span>
                 {isBest ? <b className="font-semibold">{option.label}</b> : option.label}
@@ -73,7 +74,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
         <button
           type="button"
           onClick={() => onConfirm?.(best.id)}
-          className="mt-2 block min-h-12 w-full rounded-xl bg-brand p-3 text-center text-base font-semibold text-on-brand"
+          className="felt-brand felt-press mt-2 block min-h-12 w-full rounded-md bg-brand p-3 text-center text-base font-semibold text-on-brand hover:bg-brand-ink"
         >
           {best.actionLabel ?? '이 시간으로 정하기'}
         </button>

@@ -13,9 +13,9 @@ export const navigation = {
 };
 
 const primary =
-  'min-h-11 flex-1 rounded-lg bg-brand-ink px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
+  'felt-brand felt-press min-h-11 flex-1 rounded-full px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 const secondary =
-  'min-h-11 flex-1 rounded-lg border border-line bg-surface px-4 text-base font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
+  'felt-control felt-press min-h-11 flex-1 rounded-full border border-line bg-surface px-4 text-base font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 
 /** The server's message for a refused approval (spec 022 US1.3, US2.1), if it sent one. */
 function refusalMessage(error: unknown): string | null {
@@ -77,9 +77,9 @@ export function ConnectAgentPage() {
 
   const { account } = data;
   return (
-    <main className="flex h-full flex-col items-center justify-end overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),48px)]">
-      <div className="my-auto w-full max-w-sm">
-        <h1 className="mb-3 text-title font-semibold break-keep">{data.title}</h1>
+    <main className="felt-screen flex h-full flex-col items-center justify-end overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),48px)]">
+      <div className="my-auto w-full max-w-[384px]">
+        <h1 className="mb-3 font-title text-title font-bold break-keep text-ink">{data.title}</h1>
         <p className="mb-1 text-sm text-sub">
           {account.display_name ?? '이름 없음'}
           {account.masked_email ? ` · ${account.masked_email}` : ''}
@@ -94,14 +94,14 @@ export function ConnectAgentPage() {
         </button>
 
         {data.replace_notice ? (
-          <p className="mb-4 rounded-lg border border-line bg-surface p-4 text-sm">
+          <p className="felt-surface mb-4 rounded-card border border-ai-line bg-surface p-4 text-sm text-ink">
             {data.replace_notice}
           </p>
         ) : null}
 
-        <dl className="mb-5 flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 text-sm">
+        <dl className="felt-surface mb-5 flex flex-col gap-3 rounded-card border border-ai-line bg-surface p-4 text-sm text-ink">
           <div>
-            <dt className="text-sub">요청한 권한</dt>
+            <dt className="text-sub-chip">요청한 권한</dt>
             <dd>
               <ul className="mt-1 list-disc pl-5">
                 {data.scopes.map((s) => (
@@ -111,7 +111,7 @@ export function ConnectAgentPage() {
             </dd>
           </div>
           <div>
-            <dt className="text-sub">대상 방</dt>
+            <dt className="text-sub-chip">대상 방</dt>
             <dd>지금 내가 속한 모든 방. 방에서 나가면 그 방에는 바로 접근할 수 없어요.</dd>
           </div>
         </dl>

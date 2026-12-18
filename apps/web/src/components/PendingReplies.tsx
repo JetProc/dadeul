@@ -63,7 +63,7 @@ function Delay({ since }: { since: number }) {
     const timer = setTimeout(() => set(true), Math.max(0, since + 30000 - Date.now()));
     return () => clearTimeout(timer);
   }, [since]);
-  return slow ? <small className="text-meta text-sub">조금 걸려요</small> : null;
+  return slow ? <small className="text-meta text-sub-chip">조금 걸려요</small> : null;
 }
 export function PendingReplies({
   rows,
@@ -79,22 +79,22 @@ export function PendingReplies({
   if (!rows.length) return null;
   return (
     <div className="mt-3 flex items-start gap-2">
-      <Moin />
+      <Moin variant="avatar" size={36} />
       <div
         role="status"
-        className="min-w-0 rounded-2xl rounded-tl-sm border border-ai-line bg-ai-surface p-3 text-sm [overflow-wrap:anywhere]"
+        className="felt-bubble felt-bubble-ai flex min-w-0 flex-col gap-2 rounded-bubble rounded-tl-[4px] border border-ai-line border-l-2 border-l-ai-accent bg-ai-surface px-4 py-3 text-sm text-on-ai-surface [overflow-wrap:anywhere]"
       >
         {rows.map((row) => (
           <div key={row.ownerId} className="flex flex-wrap items-center gap-2">
             <AiBadge />
-            <strong>{aiName(member(row.ownerId))}</strong>
-            {labels[row.stage]}
+            <strong className="font-semibold">{aiName(member(row.ownerId))}</strong>
+            <span className="text-meta text-sub-chip">{labels[row.stage]}</span>
             {row.stage === 'failed' ? (
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => retry(row)}
-                className="min-h-11 px-1 font-semibold text-brand-ink disabled:opacity-50"
+                className="min-h-11 px-1 text-meta font-semibold text-brand-ink disabled:opacity-50"
               >
                 · 다시 요청
               </button>

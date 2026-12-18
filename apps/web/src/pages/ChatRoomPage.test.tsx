@@ -48,6 +48,25 @@ describe('ChatRoomPage', () => {
     expect(details.open).toBe(true);
     expect(within(details).getByText('참가자')).toBeInTheDocument();
     expect(within(details).getAllByText('AI').length).toBeGreaterThan(0);
+    const panel = details.querySelector('.room-members-panel') as HTMLElement;
+    expect(panel).toBeInTheDocument();
+    expect(within(panel).getAllByRole('listitem').length).toBeGreaterThan(0);
+    expect(within(panel).getByText('내 AI')).toBeVisible();
+    expect(within(panel).getByRole('link', { name: /방 정보·공개 설정/ })).toHaveAttribute(
+      'href',
+      '/rooms/r_classmates/privacy',
+    );
+  });
+
+  it('uses a clean room surface without felt texture and keeps the input bar at the bottom', async () => {
+    const { container } = renderAt(room);
+    await screen.findByRole('heading', { name: '대학 동기' });
+    expect(container.querySelector('.chat-room')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: '주 메뉴' })).not.toBeInTheDocument();
+    const composer = container.querySelector('.room-composer') as HTMLElement;
+    expect(composer).toBeInTheDocument();
+    const textbox = screen.getByRole('textbox', { name: '메시지 입력' });
+    expect(composer).toContainElement(textbox);
   });
 
   it('moves through the room menu with arrow keys, Home/End, Escape and Tab', async () => {

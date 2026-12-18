@@ -32,7 +32,11 @@ describe('ReadOnlyApproval (spec 035 US4.2)', () => {
       />,
     );
     expect(screen.getByText('대상 방: 가족 모임')).toBeVisible();
+    expect(screen.getByText('대상 방: 가족 모임').closest('.felt-card')).toBeTruthy();
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
+    expect(screen.getByRole('button', { name: JOIN_MESSAGES.read_only_approve })).toHaveClass(
+      'felt-brand',
+    );
     expect(screen.getByText(JOIN_MESSAGES.approve_prompt_b)).toBeVisible();
     expect(screen.getByText(JOIN_MESSAGES.number_guide)).toBeVisible();
     expect(screen.getByLabelText(JOIN_MESSAGES.include_plan)).toBeChecked();

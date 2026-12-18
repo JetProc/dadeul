@@ -6,7 +6,7 @@ describe('Avatar', () => {
     render(<Avatar name="준호" tone={2} />);
     const avatar = screen.getByRole('img', { name: '준호' });
     expect(avatar).toHaveTextContent('준');
-    expect(avatar).toHaveClass('bg-person-2');
+    expect(avatar).toHaveClass('felt-person-avatar', 'bg-person-2');
   });
 
   it('adds the service dot for an AI', () => {

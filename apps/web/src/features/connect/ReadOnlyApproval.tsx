@@ -1,5 +1,6 @@
 import { JOIN_CAPABILITIES_READ_ONLY, JOIN_MESSAGES } from '@dadeul/room-protocol';
 import type { CurrentLink } from '../../api/agents';
+import { FeltCheckbox } from '../../components/FeltControls';
 
 export interface ReadOnlyApprovalProps {
   link: CurrentLink;
@@ -26,43 +27,39 @@ export function ReadOnlyApproval({
   showCancel = true,
 }: ReadOnlyApprovalProps) {
   const button =
-    'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
+    'inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-      <p className="text-sm text-sub">대상 방: {link.room_name}</p>
-      <p className="text-sm text-sub">{JOIN_MESSAGES.number_guide}</p>
+    <div className="felt-control felt-card flex flex-col gap-3 border border-ai-line p-4">
+      <p className="text-sm text-sub-chip">대상 방: {link.room_name}</p>
+      <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
       <fieldset
         aria-label="4자리 숫자"
-        className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums"
+        className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums text-brand-ink"
       >
         {link.user_code}
       </fieldset>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="text-sm font-semibold">{JOIN_MESSAGES.read_only_approve}</legend>
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={includePlan}
-            onChange={(event) => onTogglePlan(event.target.checked)}
-          />
-          {JOIN_MESSAGES.include_plan}
-        </label>
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={includeMessages}
-            onChange={(event) => onToggleMessages(event.target.checked)}
-          />
-          {JOIN_MESSAGES.include_messages}
-        </label>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="text-sm font-semibold text-ink">
+          {JOIN_MESSAGES.read_only_approve}
+        </legend>
+        <FeltCheckbox
+          label={JOIN_MESSAGES.include_plan}
+          checked={includePlan}
+          onChange={(event) => onTogglePlan(event.target.checked)}
+        />
+        <FeltCheckbox
+          label={JOIN_MESSAGES.include_messages}
+          checked={includeMessages}
+          onChange={(event) => onToggleMessages(event.target.checked)}
+        />
       </fieldset>
-      <p className="text-sm">{JOIN_CAPABILITIES_READ_ONLY}</p>
-      <p className="text-sm font-semibold">{JOIN_MESSAGES.approve_prompt_b}</p>
+      <p className="text-sm leading-relaxed text-sub-chip">{JOIN_CAPABILITIES_READ_ONLY}</p>
+      <p className="text-sm font-semibold text-ink">{JOIN_MESSAGES.approve_prompt_b}</p>
       <div className="flex flex-wrap gap-2">
         {showCancel ? (
           <button
             type="button"
-            className={`${button} border border-line bg-surface text-brand-ink`}
+            className={`${button} felt-control felt-press border border-ai-line text-ink`}
             disabled={busy}
             onClick={onCancel}
           >
@@ -71,7 +68,7 @@ export function ReadOnlyApproval({
         ) : null}
         <button
           type="button"
-          className={`${button} bg-brand-ink text-on-brand`}
+          className={`${button} felt-brand felt-press bg-brand text-on-brand hover:bg-brand-ink`}
           disabled={busy || (!includePlan && !includeMessages)}
           onClick={onApprove}
         >

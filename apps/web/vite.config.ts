@@ -9,6 +9,10 @@ export default defineConfig({
     // Listen on the LAN too, so the native shell on a phone can load the dev server.
     host: true,
     port: 5173,
+    proxy: {
+      // Production Caddy sends /hello to the intro app; mirror that in local dev.
+      '/hello': 'http://localhost:3100',
+    },
   },
   test: {
     environment: 'jsdom',

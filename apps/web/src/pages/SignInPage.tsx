@@ -8,8 +8,7 @@ import { Notice } from '../components/Notice';
 import { bridge } from '../lib/bridge';
 import { authButton, SocialButtons } from './SocialButtons';
 
-const field =
-  'mt-2 block min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base';
+const field = 'felt-input mt-2 block min-h-11 w-full px-3 py-2 text-base text-ink';
 
 function safeNext(next: string | null): string {
   if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '/';
@@ -23,7 +22,7 @@ export function SignInPage() {
   const next = safeNext(params.get('next'));
   const { data: me, isPending } = useMe();
   const reviewer = !bridge.isNative && !handoff && params.has('review');
-  const options = usePublicAuthOptions(!reviewer && (!me || !!handoff));
+  const options = usePublicAuthOptions(!reviewer && !me);
   const queryClient = useQueryClient();
   const native = useMutation({
     mutationFn: () => {
@@ -40,13 +39,13 @@ export function SignInPage() {
         <Notice loading title="로그인 상태를 확인하는 중이에요" />
       </div>
     );
-  if (me?.displayName && !handoff) return <Navigate to={next} replace />;
+  if (me?.displayName) return <Navigate to={next} replace />;
 
   return (
-    <div className="flex h-full flex-col justify-end px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),64px)]">
-      <div className="mx-auto w-full max-w-sm">
-        <h1 className="mb-6 text-title font-semibold">다들</h1>
-        {me && !handoff ? (
+    <div className="felt-screen flex h-full flex-col justify-end px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),64px)]">
+      <div className="mx-auto w-full max-w-[384px]">
+        <h1 className="mb-6 font-title text-title font-bold text-ink">다들</h1>
+        {me ? (
           <NameStep />
         ) : reviewer ? (
           <ReviewStep />
@@ -67,7 +66,7 @@ export function SignInPage() {
             handoff={handoff}
           />
         ) : null}
-        {!reviewer && (!me || handoff) ? (
+        {!reviewer && !me ? (
           <>
             {options.data?.migration && !bridge.isNative ? (
               <Link

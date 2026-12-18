@@ -29,10 +29,13 @@ import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
 import { AiAvatar, AiBadge, aiName, hasAi } from '../components/AiAvatar';
+import { Avatar } from '../components/Avatar';
 import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
 import { ConnectionBanner } from '../components/ConnectionBanner';
+import { FeltMenu, FeltSelect } from '../components/FeltControls';
+import { Icon } from '../components/Icon';
 import { InvitePanel } from '../components/InvitePanel';
 import { MentionHandoff } from '../components/MentionHandoff';
 import type { Target } from '../components/MentionPicker';
@@ -167,7 +170,7 @@ function ChatRoom({ roomId }: { roomId: string }) {
 
 function Wrapper({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-sm">
+    <div className="chat-room mx-auto flex h-full w-full max-w-[640px] flex-col text-sm">
       {children}
     </div>
   );
@@ -756,47 +759,76 @@ function RoomView({
   }
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg text-sm tracking-[-0.1px]">
+    <div className="chat-room mx-auto flex h-full w-full max-w-[640px] flex-col text-sm tracking-[-0.1px]">
       <RoomHeader
         info={
-          <details className="relative min-w-0">
-            <summary className="flex min-h-11 cursor-pointer list-none flex-col justify-center rounded-lg px-1 [&::-webkit-details-marker]:hidden">
-              <h1 className="truncate text-base font-semibold">{room.name}</h1>
-              <span className="block truncate text-meta text-sub">
+          <details className="room-members relative min-w-0">
+            <summary className="room-info-summary flex min-h-11 cursor-pointer list-none flex-col justify-center rounded-lg px-1 text-left [&::-webkit-details-marker]:hidden">
+              <h1 className="truncate text-[17px] leading-tight font-semibold text-ink">
+                {room.name}
+              </h1>
+              <span className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-meta text-sub-chip tabular-nums">
                 {room.status ? (
                   <>
-                    <span>{room.status}</span>
+                    <span className="truncate">{room.status}</span>
                     <span aria-hidden="true"> · </span>
                   </>
                 ) : null}
-                <span>
+                <span className="shrink-0">
                   {room.members.length}명
                   {room.agentCount !== undefined && ` · AI ${room.agentCount}`}
                 </span>
+                <Icon name="chevron-down" size={12} className="shrink-0 text-sub-chip" />
                 <span className="sr-only"> 참가자 목록 열기</span>
               </span>
             </summary>
-            <div className="absolute top-full left-0 z-20 mt-1 max-h-64 w-60 overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-soft">
-              <p className="text-meta font-semibold">참가자</p>
-              <ul>
+            <div className="room-members-panel absolute top-full left-0 z-30 mt-2 w-[min(20rem,calc(100vw-4rem))] overflow-hidden rounded-2xl">
+              <div className="flex items-center justify-between border-b border-line px-3 py-2">
+                <p className="text-meta font-semibold text-sub-chip">참가자</p>
+                <span className="text-meta text-sub-chip tabular-nums">
+                  {room.members.length}명 · AI {room.agentCount ?? 0}
+                </span>
+              </div>
+              <ul className="max-h-72 overflow-y-auto p-1.5">
                 {room.members.map((m) => (
-                  <li key={m.id} className="mt-2 text-sm break-words [overflow-wrap:anywhere]">
-                    {m.name}
-                    {hasAi(m) && (
-                      <span className="mt-1 flex items-center gap-2 text-meta text-sub">
-                        <AiAvatar profile={m.profile} />
-                        <AiBadge />
-                        {aiName(m)}
-                      </span>
-                    )}
+                  <li
+                    key={m.id}
+                    className="room-member-row flex items-center gap-3 rounded-xl px-2 py-2"
+                  >
+                    <Avatar name={m.name} tone={m.tone} size="sm" decorative />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-ink">{m.name}</span>
+                        {m.id === me.data?.id ? <span className="room-tag">나</span> : null}
+                      </p>
+                      {hasAi(m) ? (
+                        <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-meta text-sub">
+                          <AiAvatar profile={m.profile} size={18} />
+                          <AiBadge />
+                          <span className="truncate">{aiName(m)}</span>
+                          {m.id === me.data?.id ? (
+                            <span className="room-tag room-tag-ai">내 AI</span>
+                          ) : null}
+                        </p>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>
+              <div className="border-t border-line p-1.5">
+                <Link
+                  to={`/rooms/${roomId}/privacy`}
+                  className="room-panel-link flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-sm font-semibold text-brand-ink"
+                >
+                  <span>방 정보·공개 설정</span>
+                  <Icon name="chevron-right" size={16} />
+                </Link>
+              </div>
             </div>
           </details>
         }
         menu={
-          <div ref={menuRef} className="relative shrink-0">
+          <div className="relative shrink-0">
             <button
               ref={leaveButtonRef}
               type="button"
@@ -805,32 +837,23 @@ function RoomView({
               aria-expanded={menuOpen}
               aria-controls="room-menu"
               onClick={() => setMenuOpen((open) => !open)}
-              className="flex size-11 items-center justify-center rounded-full text-sub focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+              className="room-icon-button inline-flex size-11 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
-              <svg
-                aria-hidden="true"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <circle cx="5" cy="12" r="1.8" />
-                <circle cx="12" cy="12" r="1.8" />
-                <circle cx="19" cy="12" r="1.8" />
-              </svg>
+              <Icon name="menu" size={20} />
             </button>
             {menuOpen ? (
-              <div
+              <FeltMenu
+                ref={menuRef}
                 id="room-menu"
                 role="menu"
                 aria-label="채팅방 메뉴"
                 onKeyDown={onMenuKeyDown}
-                className="absolute top-full right-0 z-30 mt-1 w-48 rounded-2xl border border-line bg-surface p-2 shadow-soft"
+                className="absolute top-full right-0 z-30 mt-1 w-48 rounded-card p-2 shadow-soft"
               >
                 <button
                   type="button"
                   role="menuitem"
-                  className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-ink hover:bg-fill focus-visible:bg-fill"
+                  className="felt-menu-item flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
                   onClick={() => {
                     setInviteOpen((open) => !open);
                     setMenuOpen(false);
@@ -841,7 +864,7 @@ function RoomView({
                 <Link
                   role="menuitem"
                   to={`/rooms/${roomId}/privacy`}
-                  className="flex min-h-11 w-full items-center rounded-xl px-3 text-sm text-ink hover:bg-fill focus-visible:bg-fill"
+                  className="felt-menu-item flex min-h-11 w-full items-center rounded-md px-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
                   onClick={() => setMenuOpen(false)}
                 >
                   공개 설정
@@ -850,7 +873,7 @@ function RoomView({
                   type="button"
                   role="menuitem"
                   disabled={leave !== 'idle' && leave !== 'failed'}
-                  className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-ink hover:bg-fill focus-visible:bg-fill disabled:opacity-50"
+                  className="felt-menu-item flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50"
                   onClick={() => {
                     setMenuOpen(false);
                     setSuccessor('');
@@ -859,7 +882,7 @@ function RoomView({
                 >
                   나가기
                 </button>
-              </div>
+              </FeltMenu>
             ) : null}
           </div>
         }
@@ -875,16 +898,17 @@ function RoomView({
             aria-modal="true"
             aria-labelledby="leave-title"
             onKeyDown={onLeaveDialogKeyDown}
-            className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 text-sm"
+            className="felt-strip flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-sm text-ink"
           >
             <p id="leave-title" className="flex-1">
               이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
             </p>
             {ownership.data?.isOwner && (
-              <label className="w-full text-meta text-sub">
+              <label htmlFor="leave-successor" className="w-full text-meta text-sub">
                 다음 방장{' '}
-                <select
-                  className="mt-1 min-h-11 w-full rounded-lg border border-line bg-bg px-2 text-base text-ink"
+                <FeltSelect
+                  id="leave-successor"
+                  className="mt-1"
                   value={successor}
                   disabled={leave === 'leaving'}
                   onChange={(e) => setSuccessor(e.target.value)}
@@ -897,7 +921,7 @@ function RoomView({
                         {m.name}
                       </option>
                     ))}
-                </select>
+                </FeltSelect>
               </label>
             )}
             <button
@@ -905,7 +929,7 @@ function RoomView({
               type="button"
               onClick={cancelLeave}
               disabled={leave === 'leaving'}
-              className="min-h-11 rounded-lg px-3 text-sm text-sub"
+              className="felt-control felt-press min-h-11 rounded-md px-3 text-sm text-sub-chip"
             >
               취소
             </button>
@@ -913,7 +937,7 @@ function RoomView({
               type="button"
               onClick={confirmLeave}
               disabled={leave === 'leaving'}
-              className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-on-brand disabled:opacity-50"
+              className="felt-brand felt-press min-h-11 rounded-md bg-brand px-3 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
             >
               {leave === 'leaving' ? '나가는 중' : '나가기'}
             </button>
@@ -946,7 +970,7 @@ function RoomView({
           ref={logRef}
           role="log"
           aria-label="메시지"
-          className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-2"
+          className="room-log flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3"
         >
           {log}
         </div>
