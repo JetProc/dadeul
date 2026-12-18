@@ -32,10 +32,17 @@ export class AgentRoomReader {
       const { settings, policy } = await memberPrivacy(tx, roomId, ownerId);
       const raw = await this.history.readWindow(roomId, page.limit, page, tx);
       if (!raw) return null;
-      const messages = filterForScope(raw.messages, resolveScope(settings, policy), {
+      // Wire messages use `mention_all`; align the field the privacy-guard scope filter reads.
+      const scoped = raw.messages.map((message) => ({
+        message,
+        kind: message.kind,
+        mentions: message.mentions,
+        mentionAll: message.mention_all === true,
+      }));
+      const messages = filterForScope(scoped, resolveScope(settings, policy), {
         userId: ownerId,
         agentId,
-      });
+      }).map((entry) => entry.message);
       await this.audit.record(
         { roomId, ownerId, kind: 'read', answerer: 'agent', messageIds: messages.map((m) => m.id) },
         tx,

@@ -423,7 +423,7 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     expect(rep?.ownerId).toBe(a!.userId);
     expect(rep?.status).toBe('immediate');
 
-    clock.advance(10_001);
+    clock.advance(10_000);
     await t.app.get(MentionAllService).sweepDue();
     expect(
       (await prisma().mentionAllTarget.findUniqueOrThrow({ where: { id: rep!.id } })).status,
@@ -614,6 +614,123 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     await vi.waitFor(async () => {
       expect(await bundleMessages(room.id, q5.data.id)).toHaveLength(1);
     });
+  });
+
+  it('T002 FR-002 actual assistant sees an @모두 question through room.read and replies through the single posting path', async () => {
+    const { users, room } = await roomWith(['나', '가']);
+    const [sender, a] = users;
+    const conn = await connect(a!.token);
+    const socket = await chat(sender!.token);
+    const ack = await sendAll(socket, room.id, '토요일 저녁 어때?');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        }),
+      ).toMatchObject({ status: 'handoff' });
+    });
+    // The owner's real assistant reads the room through the real 019 room.read path; the
+    // schedule_signals scope must still include the @모두 question.
+    const read = await http()
+      .get(`/agent/rooms/${room.id}/messages`)
+      .set('Authorization', `Bearer ${conn.access}`)
+      .expect(200);
+    expect(read.body.messages.find((m: ChatMessage) => m.id === originalId)).toMatchObject({
+      text: '토요일 저녁 어때?',
+      author_kind: 'human',
+      mention_all: true,
+      mentions: [],
+    });
+    const posted = await postReply(conn.access, room.id, '토요일 저녁 좋아요', originalId).expect(
+      201,
+    );
+    expect(posted.body).toMatchObject({ status: 'posted' });
+    const [answer] = await bundleMessages(room.id, originalId);
+    expect(answer).toMatchObject({
+      authorKind: 'agent',
+      userId: a!.userId,
+      bundleId: originalId,
+      replyToId: null,
+    });
+  });
+
+  it('T002 FR-002 reducing the read scope revokes an existing handoff and blocks the answer', async () => {
+    const { users, room } = await roomWith(['나', '가']);
+    const [sender, a] = users;
+    const conn = await connect(a!.token);
+    const senderSocket = await chat(sender!.token);
+    const ownerSocket = await chat(a!.token);
+    const handoffs = collect<MentionAllHandoff>(ownerSocket, MentionAllHandoffEvent);
+    const ack = await sendAll(senderSocket, room.id, '범위를 줄일 질문');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    await vi.waitFor(async () => {
+      expect(
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        }),
+      ).toMatchObject({ status: 'handoff' });
+    });
+    expect(
+      (await as(a!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([expect.objectContaining({ message_id: originalId })]);
+    await as(a!.token).post(`/rooms/${room.id}/privacy`, { scope: 'mentions' }).expect(200);
+    await vi.waitFor(() =>
+      expect(handoffs.some((h) => h.message_id === originalId && h.available === false)).toBe(true),
+    );
+    expect(
+      (await as(a!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([]);
+    expect(
+      (
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        })
+      ).status,
+    ).toBe('closed');
+    const denied = await postReply(conn.access, room.id, '범위 밖 답', originalId).expect(201);
+    expect(denied.body).toMatchObject({ status: 'denied' });
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(0);
+  });
+
+  it('T002 FR-002 scope reduction during the immediate window closes the target without offering handoff', async () => {
+    const { users, room } = await roomWith(['나', '가']);
+    const [sender, a] = users;
+    const conn = await connect(a!.token);
+    await giveCard(a!.userId, room.id);
+    let release!: (value: string) => void;
+    model.answer = () =>
+      new Promise<string>((resolve) => {
+        release = resolve;
+      });
+    const senderSocket = await chat(sender!.token);
+    const ownerSocket = await chat(a!.token);
+    const handoffs = collect<MentionAllHandoff>(ownerSocket, MentionAllHandoffEvent);
+    const ack = await sendAll(senderSocket, room.id, '즉시 답변 중 범위 축소');
+    if (!ack.ok) throw new Error('expected posted');
+    const originalId = ack.data.id;
+    await vi.waitFor(() => expect(model.inputs).toHaveLength(1));
+    await as(a!.token).post(`/rooms/${room.id}/privacy`, { scope: 'mentions' }).expect(200);
+    clock.advance(10_000);
+    await t.app.get(MentionAllService).sweepDue();
+    expect(
+      (
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId: originalId }, ownerId: a!.userId },
+        })
+      ).status,
+    ).toBe('closed');
+    expect(handoffs.some((h) => h.message_id === originalId && h.available === true)).toBe(false);
+    expect(
+      (await as(a!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body.handoffs,
+    ).toEqual([]);
+    release('늦은 답');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(await bundleMessages(room.id, originalId)).toHaveLength(0);
+    const denied = await postReply(conn.access, room.id, '실제 답', originalId).expect(201);
+    expect(denied.body).toMatchObject({ status: 'denied' });
   });
 
   it('T002 FR-002/003 restores only current server-allowed handoffs and retracts them on reconnect or expiry', async () => {

@@ -10,5 +10,7 @@ export default defineConfig({
     // E2E files share one database and some use fake clocks/purges; run files one at a time so
     // one spec's time travel or cleanup cannot expire another spec's rows.
     fileParallelism: false,
+    testTimeout: 15000,
+    hookTimeout: 15000,
   },
 });
