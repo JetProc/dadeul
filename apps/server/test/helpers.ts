@@ -12,8 +12,9 @@ import request from 'supertest';
 import {
   AI_GUARD_PROVIDER,
   type AiGuardProvider,
-  type GuardModelRequest,
   type GuardProviderCallOptions,
+  type GuardrailRequest,
+  type GuardrailResult,
   type ModerationResult,
 } from '../src/ai-guard/ai-guard.types.js';
 import { AppModule } from '../src/app.module.js';
@@ -25,10 +26,10 @@ import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
 
-/** Deterministic test double for the OpenAI guard provider; records every call. */
+/** Deterministic test double for the guard provider (Moderation + Bedrock Guardrails). */
 export class FakeGuardProvider implements AiGuardProvider {
   moderationCalls: string[] = [];
-  decisionCalls: GuardModelRequest[] = [];
+  guardrailCalls: GuardrailRequest[] = [];
   moderation: (input: string, options?: GuardProviderCallOptions) => Promise<ModerationResult> =
     async () => ({
       flagged: false,
@@ -37,32 +38,24 @@ export class FakeGuardProvider implements AiGuardProvider {
       maxScore: 0,
       maxCategory: null,
     });
-  decision: (
-    input: GuardModelRequest,
+  guardrailResult: (
+    input: GuardrailRequest,
     options?: GuardProviderCallOptions,
-  ) => Promise<{
-    answers: {
-      name: 'prompt_injection' | 'permission_bypass' | 'internal_instruction_leak';
-      choice: 'safe' | 'unsafe';
-    }[];
-  }> = async () => ({
-    answers: [
-      { name: 'prompt_injection', choice: 'safe' },
-      { name: 'permission_bypass', choice: 'safe' },
-      { name: 'internal_instruction_leak', choice: 'safe' },
-    ],
-  });
+  ) => Promise<GuardrailResult> = async () => ({ verdict: 'allow', code: 'clean' });
   async moderate(input: string, options?: GuardProviderCallOptions): Promise<ModerationResult> {
     this.moderationCalls.push(input);
     return this.moderation(input, options);
   }
-  async decide(input: GuardModelRequest) {
-    this.decisionCalls.push(input);
-    return this.decision(input);
+  async guardrail(
+    input: GuardrailRequest,
+    options?: GuardProviderCallOptions,
+  ): Promise<GuardrailResult> {
+    this.guardrailCalls.push(input);
+    return this.guardrailResult(input, options);
   }
   reset(): void {
     this.moderationCalls = [];
-    this.decisionCalls = [];
+    this.guardrailCalls = [];
   }
 }
 

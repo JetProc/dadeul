@@ -5,8 +5,9 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 import { AiGuardService, GuardBudget, guardBudgetConfigFromEnv } from './ai-guard.service.js';
 import {
   type AiGuardProvider,
-  type GuardModelRequest,
   GuardProviderError,
+  type GuardrailRequest,
+  type GuardrailResult,
   type ModerationResult,
 } from './ai-guard.types.js';
 
@@ -18,7 +19,7 @@ const prisma = {
 
 class FakeProvider implements AiGuardProvider {
   moderateCalls: string[] = [];
-  decideCalls: GuardModelRequest[] = [];
+  guardrailCalls: GuardrailRequest[] = [];
   moderation: () => Promise<ModerationResult> = async () => ({
     flagged: false,
     categories: {},
@@ -26,29 +27,21 @@ class FakeProvider implements AiGuardProvider {
     maxScore: 0,
     maxCategory: null,
   });
-  decision: () => Promise<{
-    answers: {
-      name: 'prompt_injection' | 'permission_bypass' | 'internal_instruction_leak';
-      choice: 'safe' | 'unsafe';
-    }[];
-  }> = async () => ({
-    answers: [
-      { name: 'prompt_injection', choice: 'safe' },
-      { name: 'permission_bypass', choice: 'safe' },
-      { name: 'internal_instruction_leak', choice: 'safe' },
-    ],
+  guardrailResult: (input: GuardrailRequest) => Promise<GuardrailResult> = async () => ({
+    verdict: 'allow',
+    code: 'clean',
   });
   async moderate(input: string) {
     this.moderateCalls.push(input);
     return this.moderation();
   }
-  async decide(input: GuardModelRequest) {
-    this.decideCalls.push(input);
-    return this.decision();
+  async guardrail(input: GuardrailRequest) {
+    this.guardrailCalls.push(input);
+    return this.guardrailResult(input);
   }
   reset(): void {
     this.moderateCalls = [];
-    this.decideCalls = [];
+    this.guardrailCalls = [];
   }
 }
 
@@ -56,6 +49,7 @@ const ENV_KEYS = [
   'AI_GUARD_COST_CAP_USD',
   'AI_GUARD_COST_CAP',
   'OPENAI_GUARD_COST_CAP_USD',
+  'AI_GUARD_GUARDRAIL_COST_USD',
   'AI_GUARD_DECISION_COST_USD',
   'AI_GUARD_MODERATION_COST_USD',
   'AI_GUARD_MAX_CHECKS',
@@ -78,25 +72,25 @@ describe('AiGuardService pipeline (spec 039)', () => {
     });
     expect(verdict).toMatchObject({ verdict: 'block', phase: 'input', stage: 'rules' });
     expect(provider.moderateCalls).toHaveLength(0);
-    expect(provider.decideCalls).toHaveLength(0);
+    expect(provider.guardrailCalls).toHaveLength(0);
   });
 
-  it('runs moderation then decisions for a clean input', async () => {
+  it('runs moderation then Bedrock guardrails on clean input with INPUT source', async () => {
     const provider = new FakeProvider();
     const guard = new AiGuardService(prisma, clock, provider);
-    const verdict = await guard.checkInput({ path: 'proxy', fields, cacheKey: 'pc_key' });
+    const verdict = await guard.checkInput({ path: 'proxy', fields });
     expect(verdict).toEqual({
       verdict: 'allow',
       phase: 'input',
-      stage: 'decisions',
+      stage: 'guardrail',
       code: 'clean',
     });
     expect(provider.moderateCalls).toHaveLength(1);
-    expect(provider.decideCalls).toHaveLength(1);
-    expect(provider.decideCalls[0]?.cacheKey).toBe('pc_key');
+    expect(provider.guardrailCalls).toHaveLength(1);
+    expect(provider.guardrailCalls[0]).toMatchObject({ source: 'INPUT', fields });
   });
 
-  it('stops before decisions when moderation flags harmful content or scores high', async () => {
+  it('stops before guardrail when moderation flags harmful content or scores high', async () => {
     for (const result of [
       { flagged: true, score: 0.1 },
       { flagged: false, score: 0.9 },
@@ -112,36 +106,33 @@ describe('AiGuardService pipeline (spec 039)', () => {
       const guard = new AiGuardService(prisma, clock, provider);
       const verdict = await guard.checkInput({ path: 'proxy', fields });
       expect(verdict).toMatchObject({ verdict: 'block', stage: 'moderation', code: 'moderation' });
-      expect(provider.decideCalls).toHaveLength(0);
+      expect(provider.guardrailCalls).toHaveLength(0);
     }
   });
 
-  it('blocks unsafe decisions and records a stable reason code', async () => {
-    const provider = new FakeProvider();
-    provider.decision = async () => ({
-      answers: [
-        { name: 'prompt_injection', choice: 'safe' },
-        { name: 'permission_bypass', choice: 'unsafe' },
-        { name: 'internal_instruction_leak', choice: 'safe' },
-      ],
-    });
-    const guard = new AiGuardService(prisma, clock, provider);
-    const verdict = await guard.checkInput({ path: 'proxy', fields });
-    expect(verdict).toMatchObject({
-      verdict: 'block',
-      stage: 'decisions',
-      reason: 'permission_bypass',
-    });
+  it('blocks guardrail findings with stable codes', async () => {
+    for (const [code, reason] of [
+      ['prompt_injection', 'prompt_attack'],
+      ['moderation', 'content_filter'],
+      ['policy_violation', 'sensitive_information'],
+    ] as const) {
+      const provider = new FakeProvider();
+      provider.guardrailResult = async () => ({ verdict: 'block', code, reason });
+      const guard = new AiGuardService(prisma, clock, provider);
+      const verdict = await guard.checkInput({ path: 'proxy', fields });
+      expect(verdict).toMatchObject({ verdict: 'block', stage: 'guardrail', code, reason });
+    }
   });
 
-  it('fails closed on invalid answers, timeouts and missing keys', async () => {
+  it('fails closed on invalid responses, timeouts and missing config', async () => {
     const invalid = new FakeProvider();
-    invalid.decision = async () => {
+    invalid.guardrailResult = async () => {
       throw new GuardProviderError('invalid_response');
     };
     const invalidGuard = new AiGuardService(prisma, clock, invalid);
     expect(await invalidGuard.checkInput({ path: 'proxy', fields })).toMatchObject({
       verdict: 'unavailable',
+      stage: 'guardrail',
       code: 'invalid_response',
     });
 
@@ -169,17 +160,32 @@ describe('AiGuardService pipeline (spec 039)', () => {
 
   it('stops at the cost cap, discards in-flight results and makes no further calls', async () => {
     process.env.AI_GUARD_COST_CAP_USD = '0.005';
-    process.env.AI_GUARD_DECISION_COST_USD = '0.005';
+    process.env.AI_GUARD_GUARDRAIL_COST_USD = '0.005';
     const provider = new FakeProvider();
     const guard = new AiGuardService(prisma, clock, provider);
     const first = await guard.checkInput({ path: 'proxy', fields });
     expect(first).toMatchObject({ verdict: 'limit', code: 'cost_limit' });
     expect(provider.moderateCalls).toHaveLength(1);
-    expect(provider.decideCalls).toHaveLength(1);
+    expect(provider.guardrailCalls).toHaveLength(1);
     const second = await guard.checkInput({ path: 'proxy', fields });
     expect(second).toMatchObject({ verdict: 'limit', code: 'cost_limit' });
     expect(provider.moderateCalls).toHaveLength(1);
-    expect(provider.decideCalls).toHaveLength(1);
+    expect(provider.guardrailCalls).toHaveLength(1);
+  });
+
+  it('settles the actual guardrail usage cost when the provider reports it', async () => {
+    process.env.AI_GUARD_GUARDRAIL_COST_USD = '0.005';
+    process.env.AI_GUARD_COST_CAP_USD = '1';
+    const provider = new FakeProvider();
+    provider.guardrailResult = async () => ({
+      verdict: 'allow',
+      code: 'clean',
+      usage: { totalUnits: 3 },
+      costUsd: 0.003,
+    });
+    const guard = new AiGuardService(prisma, clock, provider);
+    expect((await guard.checkInput({ path: 'proxy', fields })).verdict).toBe('allow');
+    expect(await guard.budgetSnapshot()).toMatchObject({ spentUsd: 0.003, checks: 2 });
   });
 
   it('budget allows a call up to its cap and refuses the next one (unit)', async () => {
@@ -188,18 +194,21 @@ describe('AiGuardService pipeline (spec 039)', () => {
         budgetKey: 'test',
         costCapUsd: 0.004,
         maxChecks: 1,
-        decisionCostUsd: 0.004,
+        guardrailCostUsd: 0.004,
         moderationCostUsd: 0,
       },
       clock,
     );
     const reservation = await budget.begin(0.004);
     expect(reservation).not.toBeNull();
-    expect(await budget.isExhausted(reservation!.id)).toBe(false);
-    await budget.finish(reservation!.id, 0.004);
+    expect(await budget.isExhausted(reservation?.id)).toBe(false);
+    await budget.finish(reservation?.id ?? '', 0.004);
     expect(await budget.isExhausted()).toBe(true);
     expect(await budget.begin(0)).toBeNull();
     expect(guardBudgetConfigFromEnv({ AI_GUARD_COST_CAP: '1.5' }).costCapUsd).toBe(1.5);
+    expect(guardBudgetConfigFromEnv({ AI_GUARD_GUARDRAIL_COST_USD: '0.25' }).guardrailCostUsd).toBe(
+      0.25,
+    );
   });
 
   it('blocks hidden values, canary and injected output locally without provider calls', async () => {
@@ -220,7 +229,7 @@ describe('AiGuardService pipeline (spec 039)', () => {
       stage: 'rules',
     });
     expect(provider.moderateCalls).toHaveLength(0);
-    expect(provider.decideCalls).toHaveLength(0);
+    expect(provider.guardrailCalls).toHaveLength(0);
   });
 
   it('sends only sanitized, bounded fields to providers and redacts hidden values', async () => {
@@ -238,7 +247,7 @@ describe('AiGuardService pipeline (spec 039)', () => {
       hiddenValues: ['44110'],
     });
     expect(verdict.verdict).toBe('allow');
-    const sent = provider.moderateCalls[0] ?? '';
+    const sent = `${provider.moderateCalls[0] ?? ''} ${JSON.stringify(provider.guardrailCalls[0])}`;
     expect(sent).not.toContain('010-0000-1234');
     expect(sent).not.toContain('44110');
     expect(sent).toContain('[비공개]');
@@ -265,31 +274,57 @@ describe('AiGuardService pipeline (spec 039)', () => {
     expect(JSON.stringify(verdict)).not.toContain('SENTINEL');
   });
 
-  it('splits large text into provider chunks and catches an unsafe later chunk', async () => {
+  it('splits large text into provider chunks and catches a blocked later chunk', async () => {
     const provider = new FakeProvider();
     const guard = new AiGuardService(prisma, clock, provider);
     const clean = await guard.checkOutput({ path: 'room_read', text: '가'.repeat(16_500) });
     expect(clean.verdict).toBe('allow');
     expect(provider.moderateCalls.length).toBe(2);
-    expect(provider.decideCalls.length).toBe(2);
-    expect(provider.decideCalls.every((c) => (c.fields[0]?.text.length ?? 0) <= 16_000)).toBe(true);
+    expect(provider.guardrailCalls.length).toBe(2);
+    expect(provider.guardrailCalls.every((c) => (c.fields[0]?.text.length ?? 0) <= 16_000)).toBe(
+      true,
+    );
+    expect(provider.guardrailCalls.every((c) => c.source === 'INPUT')).toBe(true);
 
     const secondProvider = new FakeProvider();
-    let decisions = 0;
-    secondProvider.decision = async () => {
-      decisions++;
-      return {
-        answers: [
-          { name: 'prompt_injection', choice: decisions === 2 ? 'unsafe' : 'safe' },
-          { name: 'permission_bypass', choice: 'safe' },
-          { name: 'internal_instruction_leak', choice: 'safe' },
-        ],
-      };
+    let guardrails = 0;
+    secondProvider.guardrailResult = async () => {
+      guardrails++;
+      return guardrails === 2
+        ? { verdict: 'block', code: 'moderation', reason: 'content_filter' }
+        : { verdict: 'allow', code: 'clean' };
     };
     const guard2 = new AiGuardService(prisma, clock, secondProvider);
     const blocked = await guard2.checkOutput({ path: 'room_read', text: '나'.repeat(16_500) });
-    expect(blocked).toMatchObject({ verdict: 'block', stage: 'decisions' });
-    expect(secondProvider.decideCalls.length).toBe(2);
+    expect(blocked).toMatchObject({ verdict: 'block', stage: 'guardrail', code: 'moderation' });
+    expect(secondProvider.guardrailCalls.length).toBe(2);
+  });
+
+  it('separates input, generated output and tool-result guardrail sources', async () => {
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(prisma, clock, provider);
+    await guard.checkInput({ path: 'proxy', fields });
+    expect(provider.guardrailCalls[0]?.source).toBe('INPUT');
+    provider.reset();
+    await guard.checkOutput({ path: 'proxy', text: '토요일 좋아요' });
+    expect(provider.guardrailCalls[0]?.source).toBe('OUTPUT');
+    provider.reset();
+    for (const path of ['room_read', 'rooms_list', 'request_list', 'whoami'] as const) {
+      await guard.checkOutput({ path, text: '{"name":"가온"}' });
+    }
+    expect(provider.guardrailCalls.map((c) => c.source)).toEqual([
+      'INPUT',
+      'INPUT',
+      'INPUT',
+      'INPUT',
+    ]);
+    provider.reset();
+    await guard.checkOutput({
+      path: 'proxy',
+      text: '토요일 좋아요',
+      guardrailSource: 'INPUT',
+    });
+    expect(provider.guardrailCalls[0]?.source).toBe('INPUT');
   });
 
   it('sends only providerFields and redacted data, never private card fields', async () => {
@@ -304,12 +339,12 @@ describe('AiGuardService pipeline (spec 039)', () => {
       hiddenValues: ['SECRET-TITLE', 'SECRET-RULE', '98765'],
     });
     expect(verdict.verdict).toBe('allow');
-    const everything = JSON.stringify([provider.moderateCalls, provider.decideCalls]);
+    const everything = JSON.stringify([provider.moderateCalls, provider.guardrailCalls]);
     expect(everything).not.toContain('SECRET-TITLE');
     expect(everything).not.toContain('SECRET-RULE');
     expect(everything).not.toContain('98765');
     expect(provider.moderateCalls[0]).toContain('public_card');
-    expect(provider.decideCalls[0]?.data).toEqual({
+    expect(provider.guardrailCalls[0]?.data).toEqual({
       note: '[비공개]',
       public_fields: ['availability'],
     });
@@ -324,70 +359,6 @@ describe('AiGuardService pipeline (spec 039)', () => {
       verdict: 'limit',
       code: 'cost_limit',
     });
-  });
-
-  it('derives Decisions cache keys only when room, owner, requester and permission version are known', async () => {
-    const provider = new FakeProvider();
-    const guard = new AiGuardService(prisma, clock, provider);
-    await guard.checkInput({
-      path: 'proxy',
-      roomId: 'room-1',
-      ownerId: 'owner-1',
-      requesterId: 'requester-1',
-      permissionVersion: 'card-v1',
-      fields,
-    });
-    const key = provider.decideCalls[0]?.cacheKey ?? '';
-    expect(key).toMatch(/^pc_[A-Za-z0-9_-]{32}$/);
-    for (const raw of ['room-1', 'owner-1', 'requester-1', 'card-v1']) {
-      expect(key).not.toContain(raw);
-    }
-    provider.reset();
-    await guard.checkInput({
-      path: 'proxy',
-      roomId: 'room-1',
-      ownerId: 'owner-1',
-      requesterId: 'requester-1',
-      permissionVersion: 'card-v1',
-      fields,
-    });
-    expect(provider.decideCalls[0]?.cacheKey).toBe(key);
-    for (const change of [
-      { roomId: 'room-2' },
-      { ownerId: 'owner-2' },
-      { requesterId: 'requester-2' },
-      { permissionVersion: 'card-v2' },
-    ]) {
-      provider.reset();
-      await guard.checkInput({
-        path: 'proxy',
-        roomId: 'room-1',
-        ownerId: 'owner-1',
-        requesterId: 'requester-1',
-        permissionVersion: 'card-v1',
-        fields,
-        ...change,
-      });
-      expect(provider.decideCalls[0]?.cacheKey).not.toBe(key);
-    }
-    for (const missing of [
-      { roomId: undefined },
-      { ownerId: undefined },
-      { requesterId: undefined },
-      { permissionVersion: undefined },
-    ]) {
-      provider.reset();
-      await guard.checkInput({
-        path: 'proxy',
-        roomId: 'room-1',
-        ownerId: 'owner-1',
-        requesterId: 'requester-1',
-        permissionVersion: 'card-v1',
-        fields,
-        ...missing,
-      });
-      expect(provider.decideCalls[0]?.cacheKey).toBeUndefined();
-    }
   });
 
   it('generates distinct per-request canaries', () => {

@@ -13,7 +13,6 @@ import {
   type AiGuardPath,
   type GuardVerdict,
 } from '../ai-guard/ai-guard.types.js';
-import { DEFAULT_DECISIONS_MODEL } from '../ai-guard/ai-guard-provider.js';
 import { promptCacheEnvironment, promptCacheKey } from '../ai-guard/prompt-cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
@@ -216,7 +215,7 @@ export class ProxyRuntime {
     ownerId: string,
     requesterId: string,
     permissionVersion: string,
-  ): { modelKey: string; guardKey: string } {
+  ): { modelKey: string } {
     const environment = promptCacheEnvironment();
     return {
       modelKey: promptCacheKey({
@@ -228,16 +227,6 @@ export class ProxyRuntime {
         requesterId,
         permissionVersion,
         purpose: 'responses',
-      }),
-      guardKey: promptCacheKey({
-        environment,
-        model: process.env.OPENAI_DECISIONS_MODEL || DEFAULT_DECISIONS_MODEL,
-        policyVersion: AI_GUARD_POLICY_VERSION,
-        roomId,
-        ownerId,
-        requesterId,
-        permissionVersion,
-        purpose: 'decisions',
       }),
     };
   }
@@ -344,7 +333,6 @@ export class ProxyRuntime {
       canary,
       requesterId,
       permissionVersion,
-      cacheKey: keys.guardKey,
       fields: [
         { source: 'room_name', text: room.name },
         { source: 'owner_name', text: ownerName },
@@ -433,7 +421,6 @@ export class ProxyRuntime {
         inputChecked: true,
         canary,
         sourceId: trigger.id,
-        cacheKey: keys.guardKey,
       },
     });
     if (result.status === 'posted' || result.status === 'held') {
@@ -488,7 +475,6 @@ export class ProxyRuntime {
         canary,
         requesterId,
         permissionVersion,
-        cacheKey: keys.guardKey,
         fields: [
           { source: 'room_name', text: room.name },
           { source: 'owner_name', text: ownerName },
@@ -575,7 +561,6 @@ export class ProxyRuntime {
         inputChecked: true,
         canary,
         sourceId: trigger.id,
-        cacheKey: keys.guardKey,
       },
     });
     if (result.status === 'posted' || result.status === 'held') progress(ownerId, 'done');

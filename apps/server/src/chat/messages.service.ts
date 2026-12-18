@@ -73,7 +73,6 @@ export interface BotGuardMetadata {
   canary?: string;
   sourceId?: string;
   hiddenValues?: readonly string[];
-  cacheKey?: string;
 }
 
 export interface AssessBotOptions {
@@ -81,7 +80,6 @@ export interface AssessBotOptions {
   sourceId?: string;
   canary?: string;
   hiddenValues?: readonly string[];
-  cacheKey?: string;
 }
 
 export type BotAssessment =
@@ -175,7 +173,6 @@ export class MessagesService {
           : {}),
         ...(guard.canary ? { canary: guard.canary } : {}),
         ...(guard.hiddenValues ? { hiddenValues: guard.hiddenValues } : {}),
-        ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
         fields: [{ source: 'candidate_message', text: bot.text }],
       });
       if (inputVerdict.verdict !== 'allow') {
@@ -189,7 +186,6 @@ export class MessagesService {
         : {}),
       ...(guard.canary ? { canary: guard.canary } : {}),
       ...(guard.hiddenValues ? { hiddenValues: guard.hiddenValues } : {}),
-      ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
     });
     if (assessment.status === 'guard_refused') {
       return this.refuseGuard(
@@ -276,7 +272,7 @@ export class MessagesService {
   /**
    * Output side of the mandatory pipeline (spec 039): existing output filter (ordinary PII
    * redaction/hold), then deterministic guard rules + hidden values/canary, then Moderation and
-   * Decisions. A private-card disclosure is a hidden-value leak and is blocked, never approved.
+   * Bedrock Guardrails. A private-card disclosure is a hidden-value leak and is blocked, never approved.
    */
   async assessBotOutput(bot: BotOutgoing, options: AssessBotOptions): Promise<BotAssessment> {
     const result = await this.gate.check(
@@ -299,7 +295,6 @@ export class MessagesService {
       ...(options.sourceId ? { sourceId: options.sourceId } : {}),
       ...(options.canary ? { canary: options.canary } : {}),
       ...(options.hiddenValues ? { hiddenValues: options.hiddenValues } : {}),
-      ...(options.cacheKey ? { cacheKey: options.cacheKey } : {}),
     });
     if (verdict.verdict !== 'allow') return { status: 'guard_refused', verdict };
     return { status: 'assessed', decision };
@@ -342,7 +337,6 @@ export class MessagesService {
       ownerId: bot.userId,
       sourceId: bot.bundleId,
       ...(bot.guard?.canary ? { canary: bot.guard.canary } : {}),
-      ...(bot.guard?.cacheKey ? { cacheKey: bot.guard.cacheKey } : {}),
       text: [...snapshot.texts, candidateText].join('\n'),
     });
     return { version: snapshot.version, verdict };

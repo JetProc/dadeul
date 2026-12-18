@@ -6,13 +6,7 @@ import {
 } from '@dadeul/privacy-guard';
 import { Module } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
-import {
-  AI_GUARD_POLICY_VERSION,
-  GuardRefusedError,
-  type GuardVerdict,
-} from '../ai-guard/ai-guard.types.js';
-import { DEFAULT_DECISIONS_MODEL } from '../ai-guard/ai-guard-provider.js';
-import { promptCacheEnvironment, promptCacheKey } from '../ai-guard/prompt-cache.js';
+import { GuardRefusedError, type GuardVerdict } from '../ai-guard/ai-guard.types.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CardsService } from '../cards/cards.service.js';
@@ -90,17 +84,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             room: room ?? null,
           });
         };
-        const decisionKey = (roomId: string, ownerId: string, requesterId: string, pv: string) =>
-          promptCacheKey({
-            environment: promptCacheEnvironment(),
-            model: process.env.OPENAI_DECISIONS_MODEL || DEFAULT_DECISIONS_MODEL,
-            policyVersion: AI_GUARD_POLICY_VERSION,
-            purpose: 'decisions',
-            roomId,
-            ownerId,
-            requesterId,
-            permissionVersion: pv,
-          });
         const refuseTool = async (
           userId: string,
           roomId: string,
@@ -162,7 +145,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 ownerId: userId,
                 requesterId: userId,
                 permissionVersion: pv,
-                cacheKey: decisionKey(room.id, userId, userId, pv),
                 text: JSON.stringify({ room_id: room.id, name: room.name }),
               });
               if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
@@ -210,7 +192,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ownerId: userId,
               requesterId: userId,
               permissionVersion: pv,
-              cacheKey: decisionKey(input.room_id, userId, userId, pv),
               skipHiddenValueBlock: true,
               hiddenValues: newPrivateValues,
               fields: [
@@ -249,7 +230,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 ownerId: userId,
                 requesterId: userId,
                 permissionVersion: pv,
-                cacheKey: decisionKey(roomId, userId, userId, pv),
                 text: JSON.stringify(requests),
               });
               if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
@@ -269,14 +249,12 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             if (!member) return false;
             const { roomName, ownerName } = await names(userId, request.roomId);
             const pv = await permissionVersion(userId, request.roomId);
-            const key = decisionKey(request.roomId, userId, request.requesterId, pv);
             const verdict = await guard.checkInput({
               path: 'request_respond',
               roomId: request.roomId,
               ownerId: userId,
               requesterId: request.requesterId,
               permissionVersion: pv,
-              cacheKey: key,
               sourceId: input.id,
               fields: [
                 { source: 'room_name', text: roomName },
@@ -293,7 +271,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ownerId: userId,
               requesterId: request.requesterId,
               permissionVersion: pv,
-              cacheKey: key,
               sourceId: input.id,
               text: JSON.stringify(input.answer),
             });
@@ -311,7 +288,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ownerId: userId,
               requesterId: userId,
               permissionVersion: pv,
-              cacheKey: decisionKey(roomId, userId, userId, pv),
               ...(input.action.request_id ? { sourceId: input.action.request_id } : {}),
               fields: [
                 { source: 'room_name', text: roomName },
@@ -342,14 +318,12 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             if (!candidate) return null;
             const { roomName, ownerName } = await names(userId, request.roomId);
             const pv = await permissionVersion(userId, request.roomId);
-            const key = decisionKey(request.roomId, userId, request.requesterId, pv);
             const verdict = await guard.checkInput({
               path: 'request_vote',
               roomId: request.roomId,
               ownerId: userId,
               requesterId: request.requesterId,
               permissionVersion: pv,
-              cacheKey: key,
               sourceId: input.request_id,
               fields: [
                 { source: 'room_name', text: roomName },
@@ -366,7 +340,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ownerId: userId,
               requesterId: request.requesterId,
               permissionVersion: pv,
-              cacheKey: key,
               sourceId: input.request_id,
               text: JSON.stringify({ title: request.title, candidate }),
             });
@@ -399,7 +372,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ownerId: userId,
               requesterId: userId,
               permissionVersion: pv,
-              cacheKey: decisionKey(roomId, userId, userId, pv),
               text: JSON.stringify(result),
             });
             if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
@@ -435,14 +407,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             const { roomName, ownerName } = await names(userId, roomId);
             const pv = await permissionVersion(userId, roomId);
             const requesterId = replyTo !== undefined ? targetAuthorId : userId;
-            const key = requesterId ? decisionKey(roomId, userId, requesterId, pv) : undefined;
-            const cacheProps = requesterId
-              ? {
-                  requesterId,
-                  permissionVersion: pv,
-                  ...(key ? { cacheKey: key } : {}),
-                }
-              : {};
+            const cacheProps = requesterId ? { requesterId, permissionVersion: pv } : {};
             const inputVerdict = await guard.checkInput({
               path: 'mcp_room_post',
               roomId,
@@ -475,7 +440,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               guard: {
                 path: 'mcp_room_post',
                 inputChecked: true,
-                ...(key ? { cacheKey: key } : {}),
                 ...(replyTo ? { sourceId: replyTo } : {}),
               },
             });

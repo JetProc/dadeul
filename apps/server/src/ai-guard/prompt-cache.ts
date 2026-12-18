@@ -11,8 +11,8 @@ export interface PromptCacheContext {
   model: string;
   /** Policy version; changing guard policy must not reuse old cache partitions. */
   policyVersion?: string;
-  /** API purpose: model answers and classifier decisions never share a partition. */
-  purpose: 'responses' | 'decisions';
+  /** API purpose: model responses and guardrail partitions stay separate. */
+  purpose: 'responses' | 'guardrail';
   roomId: string;
   ownerId: string;
   requesterId: string;

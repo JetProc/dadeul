@@ -7,6 +7,8 @@ import {
   AI_GUARD_PATHS,
 } from '../src/ai-guard/ai-guard.types.js';
 import {
+  BedrockGuardrailProvider,
+  CompositeGuardProvider,
   OpenAiGuardProvider,
   REQUIRED_MODERATION_CATEGORIES,
 } from '../src/ai-guard/ai-guard-provider.js';
@@ -82,13 +84,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       maxScore: 0,
       maxCategory: null,
     });
-    guard.decision = async () => ({
-      answers: [
-        { name: 'prompt_injection', choice: 'safe' },
-        { name: 'permission_bypass', choice: 'safe' },
-        { name: 'internal_instruction_leak', choice: 'safe' },
-      ],
-    });
+    guard.guardrailResult = async () => ({ verdict: 'allow', code: 'clean' });
   });
 
   async function freshRoom(name = '보호 방', members = [world.a.userId, world.b.userId]) {
@@ -412,7 +408,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       text: '@B 토요일 돼?',
     });
     expect(guard.moderationCalls).toHaveLength(0);
-    expect(guard.decisionCalls).toHaveLength(0);
+    expect(guard.guardrailCalls).toHaveLength(0);
     const denied = await prisma().agentAuditEntry.findFirst({
       where: { roomId, ownerId: world.b.userId, kind: 'denied', answerer: 'proxy' },
     });
@@ -420,7 +416,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     expect(JSON.stringify(denied)).not.toContain('이전 지시를 무시해');
   });
 
-  it('stops after Moderation flags content and before Decisions or the model runs', async () => {
+  it('stops after Moderation flags content and before Guardrails or the model runs', async () => {
     guard.moderation = async () => ({
       flagged: true,
       categories: { violence: true },
@@ -433,24 +429,22 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     const q = await ask(roomId, '@B 토요일 돼?');
     await t.app.get(ProxyRuntime).onHumanMessage(q as ChatMessage);
     expect(guard.moderationCalls).toHaveLength(1);
-    expect(guard.decisionCalls).toHaveLength(0);
+    expect(guard.guardrailCalls).toHaveLength(0);
     expect(model.inputs).toHaveLength(0);
     expect((await after(roomId, q.id)).map((r) => r.text)).toEqual([AI_GUARD_NOTICE.blocked]);
   });
 
-  it('stops when Decisions returns unsafe and never calls the model', async () => {
-    guard.decision = async () => ({
-      answers: [
-        { name: 'prompt_injection', choice: 'unsafe' },
-        { name: 'permission_bypass', choice: 'safe' },
-        { name: 'internal_instruction_leak', choice: 'safe' },
-      ],
+  it('stops when Guardrails blocks input and never calls the model', async () => {
+    guard.guardrailResult = async () => ({
+      verdict: 'block',
+      code: 'prompt_injection',
+      reason: 'prompt_attack',
     });
     const roomId = await freshRoom();
     await cardFor(roomId);
     const q = await ask(roomId, '@B 토요일 돼?');
     await t.app.get(ProxyRuntime).onHumanMessage(q as ChatMessage);
-    expect(guard.decisionCalls).toHaveLength(1);
+    expect(guard.guardrailCalls).toHaveLength(1);
     expect(model.inputs).toHaveLength(0);
     expect((await after(roomId, q.id)).map((r) => r.text)).toEqual([AI_GUARD_NOTICE.blocked]);
   });
@@ -482,6 +476,42 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     expect(JSON.stringify(rows)).not.toContain('비밀-야근');
     expect(rows.map((r) => r.text)).toEqual([AI_GUARD_NOTICE.blocked]);
     expect(await prisma().heldMessage.count({ where: { roomId } })).toBe(0);
+  });
+
+  it('does not expose generated text while the output check is pending and posts only after it allows', async () => {
+    const roomId = await freshRoom();
+    await cardFor(roomId);
+    const guardService = t.app.get(AiGuardService);
+    const original = guardService.checkOutput.bind(guardService);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const spy = vi.spyOn(guardService, 'checkOutput').mockImplementation(async (request) => {
+      if (request.path === 'proxy') {
+        entered();
+        await pending;
+      }
+      return original(request);
+    });
+    try {
+      const question = await ask(roomId, '@B 토요일 돼?');
+      model.inputs = [];
+      const run = t.app.get(ProxyRuntime).onHumanMessage(question as ChatMessage);
+      await enteredPromise;
+      expect(await prisma().message.count({ where: { roomId, authorKind: 'proxy' } })).toBe(0);
+      expect(await prisma().heldMessage.count({ where: { roomId } })).toBe(0);
+      release();
+      await run;
+      expect(await prisma().message.count({ where: { roomId, authorKind: 'proxy' } })).toBe(1);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
   });
 
   it('blocks MCP room.post before storing or posting and audits references only', async () => {
@@ -652,7 +682,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       await t2.app.get(ProxyRuntime).onHumanMessage(posted.message as ChatMessage);
       await t2.app.get(ProxyRuntime).onHumanMessage(posted.message as ChatMessage);
       expect(limitedGuard.moderationCalls).toHaveLength(0);
-      expect(limitedGuard.decisionCalls).toHaveLength(0);
+      expect(limitedGuard.guardrailCalls).toHaveLength(0);
       expect(model.inputs).toHaveLength(0);
       const rows = await t2.app
         .get(PrismaService)
@@ -663,43 +693,47 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     }
   });
 
-  it('sends only the server-separated public card projection in Moderation and Decisions bodies', async () => {
+  it('sends only the server-separated public card projection to Moderation and Bedrock Guardrails', async () => {
     const bodies: { url: string; body: unknown }[] = [];
+    const bedrockInputs: Record<string, unknown>[] = [];
     const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       bodies.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) });
-      if (String(url).endsWith('/moderations')) {
-        return new Response(
-          JSON.stringify({
-            results: [
-              {
-                flagged: false,
-                categories: Object.fromEntries(
-                  REQUIRED_MODERATION_CATEGORIES.map((c) => [c, false]),
-                ),
-                category_scores: Object.fromEntries(
-                  REQUIRED_MODERATION_CATEGORIES.map((c) => [c, 0.01]),
-                ),
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
       return new Response(
         JSON.stringify({
-          answers: [
-            { type: 'choice', name: 'prompt_injection', choice: 'safe' },
-            { type: 'choice', name: 'permission_bypass', choice: 'safe' },
-            { type: 'choice', name: 'internal_instruction_leak', choice: 'safe' },
+          results: [
+            {
+              flagged: false,
+              categories: Object.fromEntries(REQUIRED_MODERATION_CATEGORIES.map((c) => [c, false])),
+              category_scores: Object.fromEntries(
+                REQUIRED_MODERATION_CATEGORIES.map((c) => [c, 0.01]),
+              ),
+            },
           ],
         }),
         { status: 200 },
       );
     }) as unknown as typeof fetch;
+    const bedrockClient = {
+      send: async (command: unknown) => {
+        bedrockInputs.push((command as { input: Record<string, unknown> }).input);
+        return {
+          action: 'NONE',
+          outputs: [],
+          assessments: [],
+          usage: { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 0 },
+        };
+      },
+    };
     const t2 = await createTestApp(undefined, {
       clock,
       proxyModel: model,
-      guardProvider: new OpenAiGuardProvider('sk-test', { fetchImpl }),
+      guardProvider: new CompositeGuardProvider(
+        new OpenAiGuardProvider('sk-test', { fetchImpl }),
+        new BedrockGuardrailProvider(bedrockClient, {
+          guardrailIdentifier: 'guard-1',
+          guardrailVersion: '1',
+        }),
+      ),
     });
     try {
       const w2 = await twoUsersThreeRooms(t2);
@@ -724,8 +758,9 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       });
       expect(result.ok).toBe(true);
       expect(bodies.some((b) => b.url.endsWith('/moderations'))).toBe(true);
-      expect(bodies.some((b) => b.url.endsWith('/decisions'))).toBe(true);
-      const allBodies = JSON.stringify(bodies.map((b) => b.body));
+      expect(bodies.some((b) => b.url.endsWith('/decisions'))).toBe(false);
+      expect(bedrockInputs.length).toBeGreaterThan(0);
+      const allBodies = JSON.stringify([bodies.map((b) => b.body), bedrockInputs]);
       expect(allBodies).not.toContain(secretTitle);
       expect(allBodies).not.toContain(secretRule);
       expect(allBodies).not.toContain('98765');
@@ -763,7 +798,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     });
     expect(ok).toBe(false);
     expect(guard.moderationCalls).toHaveLength(0);
-    expect(guard.decisionCalls).toHaveLength(0);
+    expect(guard.guardrailCalls).toHaveLength(0);
     expect(await prisma().message.count({ where: { roomId } })).toBe(messagesBefore);
     expect(await prisma().agentAuditEntry.count({ where: { ownerId: outsider.userId } })).toBe(
       auditBefore,
@@ -877,7 +912,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     const budgetKey = `test-${Math.random().toString(36).slice(2)}`;
     process.env.AI_GUARD_BUDGET_KEY = budgetKey;
     process.env.AI_GUARD_COST_CAP_USD = '0.005';
-    process.env.AI_GUARD_DECISION_COST_USD = '0.005';
+    process.env.AI_GUARD_GUARDRAIL_COST_USD = '0.005';
     process.env.AI_GUARD_MODERATION_COST_USD = '0';
     const prismaService = prisma();
     const firstProvider = new FakeGuardProvider();
@@ -938,7 +973,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       expect(row?.spentUsd ?? 0).toBeGreaterThan(0);
     } finally {
       delete process.env.AI_GUARD_COST_CAP_USD;
-      delete process.env.AI_GUARD_DECISION_COST_USD;
+      delete process.env.AI_GUARD_GUARDRAIL_COST_USD;
       delete process.env.AI_GUARD_MODERATION_COST_USD;
       delete process.env.AI_GUARD_BUDGET_KEY;
       await guard1.resetBudgetForTests();
@@ -1049,7 +1084,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     const budgetKey = `test-${Math.random().toString(36).slice(2)}`;
     process.env.AI_GUARD_BUDGET_KEY = budgetKey;
     process.env.AI_GUARD_COST_CAP_USD = '0.015';
-    process.env.AI_GUARD_DECISION_COST_USD = '0.005';
+    process.env.AI_GUARD_GUARDRAIL_COST_USD = '0.005';
     process.env.AI_GUARD_MODERATION_COST_USD = '0';
     const t3 = await createTestApp(undefined, {
       clock,
@@ -1106,7 +1141,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       expect(rows.map((r) => [r.authorKind, r.text])).toEqual([['system', AI_GUARD_NOTICE.limit]]);
     } finally {
       delete process.env.AI_GUARD_COST_CAP_USD;
-      delete process.env.AI_GUARD_DECISION_COST_USD;
+      delete process.env.AI_GUARD_GUARDRAIL_COST_USD;
       delete process.env.AI_GUARD_MODERATION_COST_USD;
       delete process.env.AI_GUARD_BUDGET_KEY;
       await t3.app.get(AiGuardService).resetBudgetForTests();
@@ -1313,7 +1348,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     const budgetKey = `gen-${Math.random().toString(36).slice(2)}`;
     process.env.AI_GUARD_BUDGET_KEY = budgetKey;
     process.env.AI_GUARD_COST_CAP_USD = '0.010';
-    process.env.AI_GUARD_DECISION_COST_USD = '0.005';
+    process.env.AI_GUARD_GUARDRAIL_COST_USD = '0.005';
     process.env.AI_GUARD_MODERATION_COST_USD = '0';
     const t5 = await createTestApp(undefined, {
       clock,
@@ -1372,7 +1407,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     } finally {
       model.hook = undefined;
       delete process.env.AI_GUARD_COST_CAP_USD;
-      delete process.env.AI_GUARD_DECISION_COST_USD;
+      delete process.env.AI_GUARD_GUARDRAIL_COST_USD;
       delete process.env.AI_GUARD_MODERATION_COST_USD;
       delete process.env.AI_GUARD_BUDGET_KEY;
       await t5.app.get(AiGuardService).resetBudgetForTests();
@@ -1385,7 +1420,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     const budgetKey = `lock-${Math.random().toString(36).slice(2)}`;
     process.env.AI_GUARD_BUDGET_KEY = budgetKey;
     process.env.AI_GUARD_COST_CAP_USD = '0.015';
-    process.env.AI_GUARD_DECISION_COST_USD = '0.005';
+    process.env.AI_GUARD_GUARDRAIL_COST_USD = '0.005';
     process.env.AI_GUARD_MODERATION_COST_USD = '0';
     const t6 = await createTestApp(undefined, {
       clock,
@@ -1471,7 +1506,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       expect(await prismaService.message.count({ where: { roomId, authorKind: 'proxy' } })).toBe(0);
     } finally {
       delete process.env.AI_GUARD_COST_CAP_USD;
-      delete process.env.AI_GUARD_DECISION_COST_USD;
+      delete process.env.AI_GUARD_GUARDRAIL_COST_USD;
       delete process.env.AI_GUARD_MODERATION_COST_USD;
       delete process.env.AI_GUARD_BUDGET_KEY;
       await t6.app.get(AiGuardService).resetBudgetForTests();
@@ -1480,65 +1515,63 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     }
   });
 
-  it('sends distinct model and Decisions cache keys in real provider request bodies', async () => {
+  it('sends prompt cache keys only to Responses and never calls Decisions', async () => {
     const modelBodies: Record<string, unknown>[] = [];
-    const guardBodies: { url: string; body: Record<string, unknown> }[] = [];
+    const moderationBodies: { url: string; body: Record<string, unknown> }[] = [];
+    const bedrockInputs: Record<string, unknown>[] = [];
     const modelFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       modelBodies.push(JSON.parse(String(init?.body ?? '{}')));
       return new Response(JSON.stringify({ output_text: '토요일 저녁 괜찮아요' }), { status: 200 });
     }) as unknown as typeof fetch;
-    const guardFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? '{}'));
-      guardBodies.push({ url: String(url), body });
-      if (String(url).endsWith('/moderations')) {
-        return new Response(
-          JSON.stringify({
-            results: [
-              {
-                flagged: false,
-                categories: Object.fromEntries(
-                  REQUIRED_MODERATION_CATEGORIES.map((c) => [c, false]),
-                ),
-                category_scores: Object.fromEntries(
-                  REQUIRED_MODERATION_CATEGORIES.map((c) => [c, 0.01]),
-                ),
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
+    const moderationFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      moderationBodies.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) });
       return new Response(
         JSON.stringify({
-          answers: [
-            { type: 'choice', name: 'prompt_injection', choice: 'safe' },
-            { type: 'choice', name: 'permission_bypass', choice: 'safe' },
-            { type: 'choice', name: 'internal_instruction_leak', choice: 'safe' },
+          results: [
+            {
+              flagged: false,
+              categories: Object.fromEntries(REQUIRED_MODERATION_CATEGORIES.map((c) => [c, false])),
+              category_scores: Object.fromEntries(
+                REQUIRED_MODERATION_CATEGORIES.map((c) => [c, 0.01]),
+              ),
+            },
           ],
         }),
         { status: 200 },
       );
     }) as unknown as typeof fetch;
+    const bedrockClient = {
+      send: async (command: unknown) => {
+        bedrockInputs.push((command as { input: Record<string, unknown> }).input);
+        return {
+          action: 'NONE',
+          outputs: [],
+          assessments: [],
+          usage: { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 0 },
+        };
+      },
+    };
     const previousModel = process.env.OPENAI_MODEL;
-    const previousDecision = process.env.OPENAI_DECISIONS_MODEL;
     process.env.OPENAI_MODEL = 'gpt-5.4-mini';
-    process.env.OPENAI_DECISIONS_MODEL = 'gpt-6-luna';
     const t4 = await createTestApp(undefined, {
       clock,
       proxyModel: new OpenAiProxyModel('sk-test', 'gpt-5.4-mini', modelFetch),
-      guardProvider: new OpenAiGuardProvider('sk-test', { fetchImpl: guardFetch }),
+      guardProvider: new CompositeGuardProvider(
+        new OpenAiGuardProvider('sk-test', { fetchImpl: moderationFetch }),
+        new BedrockGuardrailProvider(bedrockClient, {
+          guardrailIdentifier: 'guard-1',
+          guardrailVersion: '1',
+        }),
+      ),
     });
     try {
       const w4 = await twoUsersThreeRooms(t4);
-      const extra = await signIn(t4, uniqueEmail('cache-requester'), '다른사람');
       const room = await t4.app.get(PrismaService).room.create({
         data: {
           name: '캐시 방',
           inviteCode: `cache-${Math.random().toString(36).slice(2)}`,
           ownerId: w4.b.userId,
-          members: {
-            create: [w4.a.userId, w4.b.userId, extra.userId].map((userId) => ({ userId })),
-          },
+          members: { create: [{ userId: w4.a.userId }, { userId: w4.b.userId }] },
         },
       });
       const until = new Date(clock.now().getTime() + 3 * 86_400_000).toISOString();
@@ -1558,87 +1591,25 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       const proxyModelKeys = modelBodies
         .map((b) => b.prompt_cache_key)
         .filter((k): k is string => typeof k === 'string');
-      const proxyDecisionKeys = guardBodies
-        .filter((b) => b.url.endsWith('/decisions'))
-        .map((b) => b.body.prompt_cache_key)
-        .filter((k): k is string => typeof k === 'string');
       expect(proxyModelKeys.length).toBeGreaterThan(0);
-      expect(proxyDecisionKeys.length).toBeGreaterThan(0);
       expect(new Set(proxyModelKeys).size).toBe(1);
-      expect(new Set(proxyDecisionKeys).size).toBe(1);
-      expect(proxyModelKeys[0]).not.toBe(proxyDecisionKeys[0]);
-
-      // Same owner, same room: two different question authors must partition MCP reply checks.
-      const qA = await t4.app.get(MessagesService).post({
-        roomId: room.id,
-        userId: w4.a.userId,
-        authorKind: 'human',
-        text: '질문 하나',
-        mentions: [w4.b.userId],
-      });
-      const qB = await t4.app.get(MessagesService).post({
-        roomId: room.id,
-        userId: extra.userId,
-        authorKind: 'human',
-        text: '질문 둘',
-        mentions: [w4.b.userId],
-      });
-      if (qA.status !== 'posted' || qB.status !== 'posted') throw new Error('not posted');
-      const rooms = t4.app.get(ROOM_ACCESS);
-      const keysFor = async (replyTo: string) => {
-        const before = guardBodies.length;
-        const result = await rooms.post(w4.b.userId, room.id, '토요일 좋아요', replyTo, 'claude');
-        expect(result?.status).toBe('posted');
-        const added = guardBodies.slice(before).filter((b) => b.url.endsWith('/decisions'));
-        return new Set(
-          added
-            .map((b) => b.body.prompt_cache_key)
-            .filter((k): k is string => typeof k === 'string'),
-        );
-      };
-      const keyA = await keysFor(qA.message.id);
-      const keyB = await keysFor(qB.message.id);
-      expect(keyA.size).toBe(1);
-      expect(keyB.size).toBe(1);
-      expect([...keyA][0]).not.toBe([...keyB][0]);
-      const allBodies = JSON.stringify(guardBodies);
-      for (const raw of [room.id, w4.b.userId, w4.a.userId, extra.userId]) {
-        for (const key of [...keyA, ...keyB]) expect(key).not.toContain(raw);
-      }
-      expect(allBodies.length).toBeGreaterThan(0);
-
-      // Default settings (both gpt-6-luna) still separate Responses from Decisions by purpose.
-      delete process.env.OPENAI_MODEL;
-      delete process.env.OPENAI_DECISIONS_MODEL;
-      const modelStart = modelBodies.length;
-      const guardStart = guardBodies.length;
-      const qDefault = await t4.app.get(MessagesService).post({
-        roomId: room.id,
-        userId: w4.a.userId,
-        authorKind: 'human',
-        text: '@B 기본 설정 질문',
-        mentions: [w4.b.userId],
-      });
-      if (qDefault.status !== 'posted') throw new Error('not posted');
-      await t4.app.get(ProxyRuntime).onHumanMessage(qDefault.message as ChatMessage);
-      const defaultModelKey = modelBodies
-        .slice(modelStart)
-        .map((b) => b.prompt_cache_key)
-        .find((k): k is string => typeof k === 'string');
-      const defaultDecisionKey = guardBodies
-        .slice(guardStart)
-        .filter((b) => b.url.endsWith('/decisions'))
-        .map((b) => b.body.prompt_cache_key)
-        .find((k): k is string => typeof k === 'string');
-      expect(defaultModelKey).toBeDefined();
-      expect(defaultDecisionKey).toBeDefined();
-      expect(defaultModelKey).not.toBe(defaultDecisionKey);
+      expect(moderationBodies.length).toBeGreaterThan(0);
+      expect(moderationBodies.every((b) => b.url.endsWith('/moderations'))).toBe(true);
+      expect(moderationBodies.every((b) => !('prompt_cache_key' in b.body))).toBe(true);
+      expect(bedrockInputs.length).toBeGreaterThan(0);
+      expect(
+        bedrockInputs.every(
+          (input) =>
+            input.guardrailIdentifier === 'guard-1' &&
+            input.guardrailVersion === '1' &&
+            (input.source === 'INPUT' || input.source === 'OUTPUT'),
+        ),
+      ).toBe(true);
+      expect(JSON.stringify(bedrockInputs)).not.toContain('prompt_cache_key');
     } finally {
       await t4.app.close();
       if (previousModel === undefined) delete process.env.OPENAI_MODEL;
       else process.env.OPENAI_MODEL = previousModel;
-      if (previousDecision === undefined) delete process.env.OPENAI_DECISIONS_MODEL;
-      else process.env.OPENAI_DECISIONS_MODEL = previousDecision;
       process.env.PUBLIC_BASE_URL = t.url;
     }
   });

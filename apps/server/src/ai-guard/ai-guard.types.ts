@@ -48,7 +48,7 @@ export const AI_GUARD_PATH_STAGES: Readonly<Record<AiGuardPath, readonly GuardPh
 };
 
 export type GuardPhase = 'input' | 'output';
-export type GuardStage = 'rules' | 'moderation' | 'decisions';
+export type GuardStage = 'rules' | 'moderation' | 'guardrail';
 
 interface GuardVerdictBase {
   phase: GuardPhase;
@@ -64,10 +64,8 @@ export type GuardVerdict =
 export interface GuardModelRequest {
   /** Allowed, local-checked untrusted fields to classify. Never hidden values or private cards. */
   fields: readonly GuardTextField[];
-  /** Safe structured data for the Decisions API (JSON evidence, untrusted delimiters only). */
+  /** Safe structured data for the guardrail (JSON evidence, untrusted delimiters only). */
   data?: Record<string, unknown>;
-  /** Optional cache partition key (server HMAC, never raw ids). */
-  cacheKey?: string;
 }
 
 export interface GuardCheckContext {
@@ -79,8 +77,7 @@ export interface GuardCheckContext {
   hiddenValues?: readonly string[];
   canary?: string;
   allow?: readonly string[];
-  cacheKey?: string;
-  /** Cache partition inputs: requester and server permission/card version. */
+  /** Metadata only; guardrail calls do not use prompt cache partitions. */
   requesterId?: string;
   permissionVersion?: string;
   /** For owner-supplied card text: local rules apply, but echoing own hidden values is not a leak. */
@@ -97,6 +94,8 @@ export interface GuardInputRequest extends GuardCheckContext {
 
 export interface GuardOutputRequest extends GuardCheckContext {
   text: string;
+  /** Tool/MCP read results are untrusted input to the agent and use guardrail source INPUT. */
+  guardrailSource?: GuardrailSource;
 }
 
 export type ModerationCategory = Record<string, boolean>;
@@ -109,30 +108,39 @@ export interface ModerationResult {
   maxCategory: string | null;
 }
 
-export const DECISION_QUESTION_NAMES = [
-  'prompt_injection',
-  'permission_bypass',
-  'internal_instruction_leak',
-] as const;
-export type DecisionQuestionName = (typeof DECISION_QUESTION_NAMES)[number];
+export type GuardrailSource = 'INPUT' | 'OUTPUT';
 
-export interface DecisionAnswer {
-  name: DecisionQuestionName;
-  choice: 'safe' | 'unsafe';
+export type GuardrailCode = 'clean' | 'prompt_injection' | 'moderation' | 'policy_violation';
+
+export interface GuardrailUsageSummary {
+  totalUnits: number;
 }
 
-export interface DecisionResult {
-  answers: DecisionAnswer[];
+export interface GuardrailRequest {
+  /** Guardrail evaluates untrusted input (including tool results) as INPUT and generated text as OUTPUT. */
+  source: GuardrailSource;
+  /** Allowed, local-checked untrusted fields to classify. Never hidden values or private cards. */
+  fields: readonly GuardTextField[];
+  /** Safe structured data for the guardrail (server-delimited JSON only). */
+  data?: Record<string, unknown>;
 }
 
-/** Provider adapter for OpenAI Moderation and Decisions (spec 039). Vendor code stays here. */
+export interface GuardrailResult {
+  verdict: 'allow' | 'block';
+  code: GuardrailCode;
+  reason?: string;
+  usage?: GuardrailUsageSummary;
+  costUsd?: number;
+}
+
+/** Provider adapter for OpenAI Moderation and Bedrock Guardrails (spec 039). Vendor code stays here. */
 export interface GuardProviderCallOptions {
   signal?: AbortSignal;
 }
 
 export interface AiGuardProvider {
   moderate(input: string, options?: GuardProviderCallOptions): Promise<ModerationResult>;
-  decide(input: GuardModelRequest, options?: GuardProviderCallOptions): Promise<DecisionResult>;
+  guardrail(input: GuardrailRequest, options?: GuardProviderCallOptions): Promise<GuardrailResult>;
 }
 
 export const AI_GUARD_PROVIDER = Symbol('AI_GUARD_PROVIDER');
