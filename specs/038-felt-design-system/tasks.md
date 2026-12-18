@@ -1,0 +1,70 @@
+# 작업 — 손바느질 펠트 패치워크 디자인 시스템과 3탭 하단 바
+
+**Input**: `/specs/038-felt-design-system/`의 spec.md와 헌법 점검을 통과한 plan.md
+
+## Phase 1 — 준비
+
+- [ ] T001 [US1] `apps/web/src/design-tokens.test.ts` — US1.1·US1.6: 크림 펠트·라즈베리 토큰, 라이트 모드 단일, `neu-*`·`glass-*`·`backdrop-filter`·`prefers-reduced-transparency` 부재를 검증한다.
+- [ ] T002 [US1] `apps/web/src/design-tokens.test.ts` — US1.2·US1.3·US1.4·US1.5: 인라인 SVG `feTurbulence` 노이즈 데이터 URI, 외부 이미지 없음, 점선 바느질·비네트·화면 가장자리 틀, Gaegu 제목 그림자·`tabular-nums`·16px 입력을 검증한다.
+- [ ] T003 [US2] `apps/web/src/felt-controls.test.tsx` — US2.1·US2.3·US2.4·US2.5·US2.6·US2.8: Felt 공용 컴포넌트 렌더, 주요/보조/비활성 펠트 버튼, 입력 포커스 바느질, 선택 상태 비그림자 단서, 떠 있는 레이어 blur 없음, 대비 4.5:1을 검증한다.
+- [ ] T004 [US2] `apps/web/src/felt-controls.test.tsx` — US2.2·US2.7: `.felt-press` 스쿼시·스프링 곡선, reduced-motion 변형 제거와 페이드, 멘션 시트 스프링 보정·reduced-motion 즉시 전환을 검증한다.
+
+## Phase 2 — 공통 기반
+
+- [ ] T005 [US1] `apps/web/src/index.css` — `@theme` 토큰·반경·스프링 모션, 크림 펠트 팔레트, 인라인 SVG 노이즈, 바탕 비네트·가장자리 점선 틀, 점선 바느질 유틸리티, 페이지 전환·스쿼시·reduced-motion 페이드를 구현한다. 뉴모피즘·글래스 규칙을 삭제한다.
+- [ ] T006 [US2] `apps/web/src/components/FeltControls.tsx` — `GlassControls.tsx`를 대체해 공용 펠트 컴포넌트(FeltInput·Select·Checkbox·Radio·Segment·Menu·Panel·Accordion·Divider·Badge·Toast·Spinner·ColorSwatch)를 구현하고 `GlassControls.tsx`를 삭제한다.
+- [ ] T007 [US1] `apps/web/src/app-shell.css` — 설정 셸·목록·기본 버튼을 펠트 스타일로 바꾸고 `neu-*` 규칙을 제거한다. 공용 데코레이터가 `position`을 덮지 않게 한다.
+- [ ] T008 [US1] `apps/web/src/test/app-styles.ts` — 새 토큰·유틸리티가 테스트 CSS 컴파일에 반영되도록 확인한다.
+
+## Phase 3 — User Story 1·2 공용 표면 적용 (Priority: P1)
+
+**목표와 독립 검증** — 토큰·질감·컴포넌트 테스트와 화면 회귀 테스트로 확인한다.
+
+- [ ] T009 [US4] `apps/web/src/components/Notice.tsx`, `Avatar.tsx`, `AiAvatar.tsx`, `Chip.tsx`, `Moin.tsx`, `RoomHeader.tsx`, `ConnectionBanner.tsx`, `SuggestionBar.tsx`, `WatchBar.tsx`, `InvitePanel.tsx`, `PendingReplies.tsx`, `MessageRow.tsx`, `MessageTime.tsx`, `CandidateVoteCard.tsx`, `ConfirmationCard.tsx`, `RequestCard.tsx`, `RequestForm.tsx`, `MentionHandoff.tsx`, `ServiceBadge.tsx` — US4.2·US4.3: 펠트 패치·점선 바느질·펠트 칩/말풍선/카드/배지/아바타를 적용하고 `neu-*`·`glass-*` 클래스를 제거한다.
+- [ ] T010 [US4] `apps/web/src/components/Composer.tsx`, `MentionPicker.tsx` — US4.3: 펠트 입력 셸·멘션 시트·손잡이·후보 패치·선택 필·스프링 보정을 적용하고 기능·44px·16px를 유지한다.
+- [ ] T011 [US2] `apps/web/src/components/ProfileEditor.tsx` — US4.4: 프로필 3단계 스와치·표정 버튼·입력·저장 버튼을 펠트 스타일로 바꾼다.
+
+## Phase 4 — User Story 3 3탭 하단 바와 슬라이딩 필 (Priority: P1)
+
+**목표와 독립 검증** — 탭 경로·aria-current·필 스프링·reduced-motion 테스트와 390px 캡처로 확인한다.
+
+- [ ] T012 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.1·US3.2·US3.3·US3.5: 3탭 라벨·경로·`aria-current`, 크림 펠트 캡슐 바·안쪽 바느질·44px 이상, 라즈베리 필 크기·바느질·질감, 선택/비선택 아이콘 모양 유지와 색 반전을 검증한다.
+- [ ] T013 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.4·US3.6: 탭 전환 스프링·스쿼시 앤 스트레치(rAF 스프링 또는 키프레임), reduced-motion 즉시/페이드 이동을 검증한다.
+- [ ] T014 [US3] `apps/web/src/components/AppTabs.tsx` — 하단 3탭 바와 슬라이딩 필(위치 계산, rAF 스프링, 이동 방향 스트레치·높이 스쿼시·오버슈트, reduced-motion 대체, `aria-current`)을 구현한다.
+- [ ] T015 [US3] `apps/web/src/pages/ChatListPage.tsx`, `AccountSettingsPage.tsx`, `AgentConnectionsPage.tsx`, `ChatRoomPage.tsx` — US3.7·US3.8·US4.1·US4.2·US4.4: 탭 바를 연결하고 채팅방 하단에도 표시하며, 중복 내비게이션 항목 없이 채팅 목록·채팅방·내 정보·내 AI 화면을 펠트 스타일로 바꾼다.
+- [ ] T016 [P] [US3] `apps/web/src/pages/ChatRoomPage.test.tsx`, `ChatListPage.test.tsx`, `CopyRules.test.tsx` — US3.7·US3.8: 채팅방에 3탭 바·채팅 활성, 중복 항목 없음, 기존 방 메뉴·입력·전송 유지, 문구 규칙을 검증한다.
+
+## Phase 5 — User Story 4 모든 화면·소개 적용 (Priority: P1)
+
+**목표와 독립 검증** — 화면별 기존 기능 테스트·측정·캡처로 확인한다.
+
+- [ ] T017 [US4] `apps/web/src/pages/RoomPrivacySettingsPage.tsx`, `SignInPage.tsx`, `AccountMigrationPage.tsx`, `ConnectAgentPage.tsx`, `DirectoryPolicyPage.tsx`, `SocialButtons.tsx`, `SignOutPage.tsx`, `RoomLayout.tsx` — US4.4·US4.6: 펠트 입력·버튼·카드·토스트·보호 배너·세그먼트·라디오·체크·고정 저장 바를 적용하고 `neu-*`·`glass-*`를 제거한다.
+- [ ] T018 [P] [US4] `apps/web/src/pages/RoomPrivacySettingsPage.test.tsx`, `AccountSettingsPage.test.tsx`, `AgentConnectionsPage.test.tsx` — US4.4·US4.6: 펠트 스타일 기대값으로 갱신하고 헤더·저장 바 `sticky`, 접근성·기능 회귀를 검증한다.
+- [ ] T019 [P] [US4] `apps/web/src/pages/Accessibility.test.tsx`, `RoomEntry.test.tsx`, `LeaveRoom.test.tsx`, `Scheduling.test.tsx`, `TwoUsers.test.tsx`, `ChatState.test.tsx`, `Mentions.test.tsx`, `MentionHandoff.test.tsx`, `SignInPage.test.tsx`, `ConnectAgentPage.test.tsx` — US4.2·US4.3·US4.6: 펠트 클래스·스타일 갱신 후 기능·접근성 회귀를 검증한다.
+- [ ] T020 [P] [US4] `apps/hello/public/assets/hello.css`, `apps/hello/public/index.html`(테마 색) — US4.5: 크림 펠트 바탕·노이즈·안쪽 바느질·펠트 패치·스프링 버튼·스쿼시·reduced-motion 페이드를 적용하고 `neu-*`·blur를 제거한다.
+- [ ] T021 [P] [US4] `apps/hello/test/app.test.mjs` — US4.5·US5.1·US5.5: 펠트 토큰·노이즈 `feTurbulence`·점선 바느질·스프링·reduced-motion, 자체 호스팅 글꼴·CSP·사전 신청 유지, 44px·16px를 검증한다.
+- [ ] T022 [US4] `docs/ui/screenshots/038-felt/{390,320,1280}/` — US4.7: 채팅 목록, 채팅방+탭 바, 멘션 시트, 방 공개 설정, 내 정보, 내 AI, `/hello` 캡처를 갱신하고 390·320·1280에서 가로 넘침 0·44px·16px를 측정한다.
+
+## Phase 6 — User Story 5 모션·접근성·문구 (Priority: P1)
+
+**목표와 독립 검증** — 모션·대비·문구·배치 회귀 테스트로 확인한다.
+
+- [ ] T023 [P] [US5] `apps/web/src/components/Icon.test.tsx`, `MessageRow.test.tsx`, `Chip.test.tsx` — US5.5: 둥근 선 인라인 SVG·이모지 없음, 펠트 말풍선·칩 대비·크기를 검증한다.
+- [ ] T024 [P] [US5] `apps/web/src/layout-regression.test.tsx` — US5.4: 메뉴·참가자 목록 `absolute`, 공개 설정 헤더·저장 바 `sticky`가 펠트 데코레이터에 덮이지 않음을 검증한다.
+- [ ] T025 [P] [US5] `apps/web/src/pages/CopyRules.test.tsx`, `Accessibility.test.tsx` — US5.2·US5.3: 금지 문구·이모지 0건, 키보드 포커스·ARIA·포커스 트랩 유지, 포커스 표시·대비를 검증한다.
+- [ ] T026 [US5] `apps/web/src/index.css`, `apps/web/src/app-shell.css`, `apps/hello/public/assets/hello.css` — US5.1: 페이지 전환 새 패치 오버슈트·이전 화면 축소, reduced-motion 페이드 대체를 점검하고 모든 스쿼시·스프링을 reduced-motion에서 끈다.
+
+## Phase 7 — 마무리
+
+- [ ] T027 `apps/web/src/index.css`, `apps/web/src/**/*.tsx` — `neu-`·`glass-`·`backdrop-filter`·글래스 클래스 잔존 검색으로 0건 확인.
+- [ ] T028 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs` — 전체 검증을 통과시킨다.
+- [ ] T029 로컬 미리보기 `apps/server/.local-preview/start.sh` 실행 후 `http://localhost:5173/sign-in?review` 접속·로그인과 주요 화면 렌더를 확인한다.
+- [ ] T030 구현 PR(#167) 제목·본문을 펠트 재설계로 갱신하고 명세·이슈·스크린샷 경로·영어 요약을 연결한다.
+
+## 의존성과 실행 순서
+
+T001–T004(실패하는 테스트) → T005–T008(공통 토큰·컴포넌트) → T009–T011(공용 표면) → T012–T016(3탭 바) → T017–T022(화면·소개·캡처) → T023–T026(모션·접근성·문구) → T027–T030(정리·전체 검증·프리뷰·PR 본문). `[P]` 표시 작업은 서로 다른 파일에서 병렬로 진행할 수 있다.
+
+## 구현 전략
+
+P1 공통 토큰·컴포넌트를 먼저 완성해 전체 화면이 같은 재질을 쓰게 하고, 3탭 바를 독립 컴포넌트로 검증한 뒤 각 화면에 적용한다. 마지막에 실제 Chrome 390·320·1280 캡처와 DOM 측정으로 넘침·터치 크기·입력 크기·대비·reduced-motion을 확인하고 PR을 갱신한다.

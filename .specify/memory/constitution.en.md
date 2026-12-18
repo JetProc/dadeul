@@ -157,13 +157,19 @@ license-compatible?
 
 ### XIV. Accessible, consistent UI
 
-Web screens meet WCAG 2.2 AA. UI copy is written in Korean first. The approved design rules from
-[docs/ui/flow-v4.html](../../docs/ui/flow-v4.html) apply: system font stack only, no emoji anywhere
-in product UI, a blue chip means "this AI checked its owner's real context", a green chip means "the
-server hid or protected information", and neither color is reused for another meaning.
+Web screens meet WCAG 2.2 AA. UI copy is written in Korean first. Product UI and the intro page follow
+the stitched-felt patchwork design system (038): a cream/ivory felt background with felt patches,
+inset dashed stitching, CSS inline SVG fiber noise, raspberry `#B52462` accents, Gaegu headings and
+Noto Sans KR body text, and rounded-line inline SVG icons. Neumorphism, glass, blur, dark mode, emoji
+and external icon fonts are not used. The bottom three-tab bar (채팅, 내 AI, 내 정보) uses a sliding
+pill; spring and squash-and-stretch motion falls back to fades under
+`prefers-reduced-motion: reduce`. Every interactive target is at least 44×44px, input text is at
+least 16px, text and icon contrast is at least 4.5:1, and state is never shown by shadow alone. A blue
+chip means "this AI checked its owner's real context", a green chip means "the server hid or protected
+information", and neither color is reused for another meaning.
 
 **Check**: Does the UI change pass WCAG 2.2 AA (contrast, keyboard, names, target size), use Korean
-copy, and keep fonts, emoji and chip meanings as above?
+copy, and keep the felt design system, three-tab bar, motion, emoji and chip-meaning rules?
 
 ### XV. An everyday messenger everyone can use immediately, with a situation card
 
