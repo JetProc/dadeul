@@ -24,7 +24,6 @@ fi
 cleanup_build_cache() {
   docker builder prune -af >/dev/null 2>&1 || true
   docker image prune -f >/dev/null 2>&1 || true
-  docker container prune -f >/dev/null 2>&1 || true
 }
 trap cleanup_build_cache EXIT
 

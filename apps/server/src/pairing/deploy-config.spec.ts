@@ -102,10 +102,10 @@ describe('staging deploy script resilience', () => {
     );
   });
 
-  it('prunes Docker build cache, dangling images and stopped containers without pruning volumes', () => {
+  it('prunes Docker build cache and dangling images without pruning containers or volumes', () => {
     expect(staging).toContain('docker builder prune -af');
     expect(staging).toContain('docker image prune -f');
-    expect(staging).toContain('docker container prune -f');
+    expect(staging).not.toMatch(/docker\s+container\s+prune/);
     expect(staging).not.toContain('volume prune');
     expect(staging).toContain('trap cleanup_build_cache EXIT');
     expect(staging.indexOf('cleanup_build_cache')).toBeLessThan(
