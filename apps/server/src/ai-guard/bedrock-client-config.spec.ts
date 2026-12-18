@@ -35,7 +35,7 @@ describe('Bedrock client endpoint pinning (spec 039)', () => {
     delete process.env.AWS_ENDPOINT_URL_BEDROCK_RUNTIME;
   });
 
-  it('pins the approved Seoul HTTPS endpoint on both client creation paths even with AWS endpoint env', () => {
+  it('pins the approved Sydney HTTPS endpoint on both client creation paths even with AWS endpoint env', () => {
     process.env.AWS_ENDPOINT_URL_BEDROCK_RUNTIME = 'https://evil.example';
     new BedrockGuardrailProvider({
       guardrailIdentifier: 'guard1',
@@ -43,7 +43,7 @@ describe('Bedrock client endpoint pinning (spec 039)', () => {
     });
     expect(captured).toHaveLength(1);
     expect(captured[0]).toMatchObject({
-      region: 'ap-northeast-2',
+      region: 'ap-southeast-2',
       endpoint: ALLOWED_BEDROCK_ENDPOINT,
     });
 
@@ -60,7 +60,7 @@ describe('Bedrock client endpoint pinning (spec 039)', () => {
     expect(provider).not.toBeNull();
     expect(captured).toHaveLength(1);
     expect(captured[0]).toMatchObject({
-      region: 'ap-northeast-2',
+      region: 'ap-southeast-2',
       endpoint: ALLOWED_BEDROCK_ENDPOINT,
     });
   });

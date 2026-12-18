@@ -33,7 +33,7 @@
    (유료 플랜으로 올리지 않는 한 요금이 청구되지 않는다). 루트 계정에 MFA를 켠다.
 2. **결제 알림**: Billing and Cost Management → Budgets → "Zero spend budget"과 월 $20 정도의
    비용 예산을 만들고 알림 이메일을 등록한다. 크레딧 잔액은 Billing → Credits에서 본다.
-3. **리전**: 서울 `ap-northeast-2`.
+3. **리전**: 시드니 `ap-southeast-2` (AWS 관리형 SCP가 `ap-southeast-2`만 허용하는 AWS "project" free plan).
 4. **키 페어**: EC2 → Key Pairs → 만들기 (ED25519, `.pem`). 받은 파일은 `chmod 400 dadeul.pem`.
 5. **EC2 인스턴스 만들기**
    - AMI: Ubuntu Server 24.04 LTS (**64-bit Arm**)
@@ -102,10 +102,10 @@ nano .env
 
 AI 답변의 입력·출력 검사는 결정론적 TypeScript 규칙 → OpenAI Moderation(무보관) → AWS Bedrock Guardrails ApplyGuardrail 순서로 동작합니다. Bedrock 가드레일 정의와 최소 권한 정책은 `infra/bedrock-guardrail.yaml`에 있으며, 이 저장소의 CI나 배포 자동화는 AWS에 적용하지 않습니다.
 
-- 가드레일은 서울(`ap-northeast-2`)의 Standard tier와 APAC 교차 리전 프로필 `apac.guardrail.v1:0`을 사용하며, 목적 리전(`ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`)에서 처리될 수 있습니다. 검사 요청과 응답은 보관하지 않으며, 이 사실은 개인정보 처리방침과 서비스 안내에 공개합니다.
-- 스테이징 EC2 인스턴스 역할에는 `infra/README.md`의 절차로 런타임 정책을 연결합니다. 정책은 서울 source 가드레일 ARN과 `apac.guardrail.v1:0` guardrail-profile ARN의 source·목적 리전 리소스에만 `bedrock:ApplyGuardrail`을 허용합니다.
+- 가드레일은 시드니(`ap-southeast-2`)의 Standard tier와 APAC 교차 리전 프로필 `apac.guardrail.v1:0`을 사용하며, 목적 리전(`ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`)에서 처리될 수 있습니다. 검사 요청과 응답은 보관하지 않으며, 이 사실은 개인정보 처리방침과 서비스 안내에 공개합니다.
+- 스테이징 EC2 인스턴스 역할에는 `infra/README.md`의 절차로 런타임 정책을 연결합니다. 정책은 시드니 source 가드레일 ARN과 `apac.guardrail.v1:0` guardrail-profile ARN의 source·목적 리전 리소스에만 `bedrock:ApplyGuardrail`을 허용합니다.
 - 서버 컨테이너가 EC2 인스턴스 역할 자격 증명을 받도록 인스턴스 메타데이터에서 `HttpTokens=required`, `HttpPutResponseHopLimit=2`를 설정합니다. `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`은 `deploy/.env`와 Compose 환경에 넣지 않습니다.
-- `deploy/.env`에는 `AI_GUARD_BEDROCK_GUARDRAIL_ID`, `AI_GUARD_BEDROCK_GUARDRAIL_VERSION`(게시된 숫자 버전, `DRAFT` 금지), 필요 시 `AI_GUARD_BEDROCK_REGION`(기본 `ap-northeast-2`)과 `AI_GUARD_GUARDRAIL_COST_USD`를 설정합니다. `AI_GUARD_PROVIDER_APPROVED=true`이고 위 설정이 모두 있을 때만 외부 Bedrock 호출이 열리며, 없으면 fail-closed로 장애 안내만 보냅니다.
+- `deploy/.env`에는 `AI_GUARD_BEDROCK_GUARDRAIL_ID`, `AI_GUARD_BEDROCK_GUARDRAIL_VERSION`(게시된 숫자 버전, `DRAFT` 금지), 필요 시 `AI_GUARD_BEDROCK_REGION`(기본 `ap-southeast-2`)과 `AI_GUARD_GUARDRAIL_COST_USD`를 설정합니다. `AI_GUARD_PROVIDER_APPROVED=true`이고 위 설정이 모두 있을 때만 외부 Bedrock 호출이 열리며, 없으면 fail-closed로 모델·검사 호출 없이 방에 “지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.”를 질문당 한 번 표시합니다.
 
 ## 4. 기동과 점검
 

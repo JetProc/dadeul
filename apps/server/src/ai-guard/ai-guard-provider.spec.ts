@@ -259,7 +259,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
 
   it('preflights region and resolved credentials before any provider send', async () => {
     const good = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
-      region: 'ap-northeast-2',
+      region: 'ap-southeast-2',
       credentials: async () => ({ accessKeyId: 'AK', secretAccessKey: 'SK' }),
     });
     await expect(
@@ -282,7 +282,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     ).rejects.toMatchObject({ kind: 'invalid_response' });
 
     const noCreds = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
-      region: 'ap-northeast-2',
+      region: 'ap-southeast-2',
       credentials: async () => {
         throw Object.assign(new Error('no credentials'), { name: 'CredentialsProviderError' });
       },
@@ -435,7 +435,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     expect(client.calls).toHaveLength(1);
   });
 
-  it('keeps external calls off until approval, Seoul region, published guardrail config and safe endpoint are present', () => {
+  it('keeps external calls off until approval, Sydney region, published guardrail config and safe endpoint are present', () => {
     expect(guardProviderFromEnv({})).toBeNull();
     expect(guardProviderFromEnv({ OPENAI_API_KEY: 'k' })).toBeNull();
     expect(
@@ -460,7 +460,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
         {
           ...base,
           AI_GUARD_BEDROCK_GUARDRAIL_ID:
-            'arn:aws:bedrock:ap-northeast-2:123456789012:guardrail/guard-1',
+            'arn:aws:bedrock:ap-southeast-2:123456789012:guardrail/guard-1',
         },
       ],
       ['empty version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '' }],
@@ -468,7 +468,8 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
       ['zero version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0' }],
       ['leading zero version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '01' }],
       ['nine digit version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '123456789' }],
-      ['non-Seoul region', { ...base, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
+      ['non-Sydney region', { ...base, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
+      ['old Seoul region', { ...base, AI_GUARD_BEDROCK_REGION: 'ap-northeast-2' }],
       ['custom endpoint', { ...base, AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example' }],
     ] as const) {
       expect(guardProviderFromEnv(env as NodeJS.ProcessEnv), label).toBeNull();
@@ -486,7 +487,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
         {
           ...base,
           AI_GUARD_BEDROCK_GUARDRAIL_ID:
-            'arn:aws:bedrock:ap-northeast-2:123456789012:guardrail/guard1',
+            'arn:aws:bedrock:ap-southeast-2:123456789012:guardrail/guard1',
         },
         { bedrockClient: client, fetchImpl: ok(moderationBody) },
       ),
