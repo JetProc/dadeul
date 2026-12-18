@@ -160,4 +160,77 @@ describe.skipIf(!hasDatabase)('OutputContextBuilder (database, spec 011 US3)', (
     const { checkOutput } = await import('@dadeul/privacy-guard');
     expect(checkOutput('가상역에서 봬요', context).action).toBe('allow');
   });
+
+  it('uses the stored narrower visibility scope of another room (010, 011 D-15)', async () => {
+    const [a, b] = [await user(), await user()];
+    const here = await room(a.id);
+    const there = await room(a.id, b.id);
+    await prisma.roomPrivacySetting.create({
+      data: {
+        roomId: there.id,
+        userId: a.id,
+        scope: 'mentions',
+        levels: { time: 'availability', location: 'station', budget: 'none', food: 'none' },
+      },
+    });
+    await prisma.message.createMany({
+      data: [
+        {
+          roomId: there.id,
+          authorKind: 'system',
+          kind: 'system',
+          text: '일정 소식',
+          createdAt: now,
+        },
+        {
+          roomId: there.id,
+          userId: b.id,
+          authorKind: 'human',
+          kind: 'chat',
+          text: '멘션 대화',
+          mentions: [a.id],
+          createdAt: now,
+        },
+      ],
+    });
+    const { context } = await builder.build({ roomId: here.id, ownerId: a.id });
+    expect(context.otherRoomTexts).toEqual(['멘션 대화']);
+  });
+
+  it('does not widen to full_room when the other room forbids it (010)', async () => {
+    const [a, b] = [await user(), await user()];
+    const here = await room(a.id);
+    const there = await room(a.id, b.id);
+    await prisma.room.update({ where: { id: there.id }, data: { fullRoomForbidden: true } });
+    await prisma.roomPrivacySetting.create({
+      data: {
+        roomId: there.id,
+        userId: a.id,
+        scope: 'full_room',
+        fullRoomConsentAt: now,
+        levels: { time: 'availability', location: 'station', budget: 'none', food: 'none' },
+      },
+    });
+    await prisma.message.createMany({
+      data: [
+        {
+          roomId: there.id,
+          authorKind: 'system',
+          kind: 'system',
+          text: '일정 소식',
+          createdAt: now,
+        },
+        {
+          roomId: there.id,
+          userId: b.id,
+          authorKind: 'human',
+          kind: 'chat',
+          text: '일반 잡담',
+          createdAt: now,
+        },
+      ],
+    });
+    const { context } = await builder.build({ roomId: here.id, ownerId: a.id });
+    expect(context.otherRoomTexts).toEqual(['일정 소식']);
+  });
 });

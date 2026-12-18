@@ -1,9 +1,9 @@
 import {
-  DEFAULT_ROOM_PRIVACY_SETTINGS,
   filterForScope,
   isCardExpired,
   type OutputContext,
   type PrivateCard,
+  parseRoomPrivacySettings,
   resolveScope,
 } from '@dadeul/privacy-guard';
 import { Inject, Injectable } from '@nestjs/common';
@@ -64,15 +64,24 @@ export class OutputContextBuilder {
   private async otherRoomTexts(speaker: Speaker, now: Date): Promise<string[]> {
     const memberships = await this.prisma.roomMember.findMany({
       where: { userId: speaker.ownerId, roomId: { not: speaker.roomId } },
-      select: { roomId: true },
+      select: {
+        roomId: true,
+        privacy: true,
+        room: { select: { fullRoomForbidden: true } },
+      },
     });
     const since = new Date(now.getTime() - WINDOW_MS);
-    // Per-owner room privacy settings are not stored yet, so every room resolves to the default
-    // scope. Agents have no ids of their own yet; mentioning the owner is what counts.
-    const scope = resolveScope(DEFAULT_ROOM_PRIVACY_SETTINGS, { fullRoomForbidden: false });
+    // Agents have no ids of their own yet; mentioning the owner is what counts.
     const owner = { userId: speaker.ownerId, agentId: speaker.ownerId };
     const perRoom = await Promise.all(
-      memberships.map(async ({ roomId }) => {
+      memberships.map(async ({ roomId, privacy, room }) => {
+        const settings = parseRoomPrivacySettings({
+          ...(privacy ?? {}),
+          fullRoomConsentAt: privacy?.fullRoomConsentAt?.toISOString() ?? null,
+        });
+        const scope = resolveScope(settings, {
+          fullRoomForbidden: room.fullRoomForbidden,
+        });
         const rows = await this.prisma.message.findMany({
           where: {
             roomId,
