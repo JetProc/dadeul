@@ -71,6 +71,36 @@ export function mentionedIds(text: string, members: readonly { id: string; name:
     .map((m) => m.id);
 }
 
+export const MENTION_ALL_NOTICE_TEXT = {
+  no_targets: '이 방에 연결된 AI가 없어요',
+  no_answers: '아직 도착한 답이 없어요',
+  late: '답할 시간이 지났어요. 새로 불러 주세요',
+} as const;
+
+/** Collect each @모두 question's answers under it, in posted order (spec 036 FR-003). */
+export function groupMentionAll(messages: Message[]): { message: Message; answers: Message[] }[] {
+  const byBundle = new Map<string, Message[]>();
+  for (const m of messages) {
+    if (m.kind !== 'text' || !m.bundleId) continue;
+    const list = byBundle.get(m.bundleId) ?? [];
+    list.push(m);
+    byBundle.set(m.bundleId, list);
+  }
+  const items: { message: Message; answers: Message[] }[] = [];
+  const rendered = new Set<string>();
+  for (const m of messages) {
+    if (m.kind === 'text' && m.bundleId) continue;
+    const answers = m.kind === 'text' && m.mentionAll ? (byBundle.get(m.id) ?? []) : [];
+    if (m.kind === 'text' && m.mentionAll) rendered.add(m.id);
+    items.push({ message: m, answers });
+  }
+  for (const m of messages) {
+    if (m.kind !== 'text' || !m.bundleId || rendered.has(m.bundleId)) continue;
+    items.push({ message: m, answers: [] });
+  }
+  return items;
+}
+
 export function ChatRoomPage() {
   const { roomId = '' } = useParams();
   return <ChatRoom key={roomId} roomId={roomId} />;
@@ -174,6 +204,14 @@ function RoomView({
   const [sentCount, markSent] = useState(0);
   const [draft, setDraft] = useState('');
   const [send, setSend] = useState<SendState>('idle');
+  const [notices, setNotices] = useState<Record<string, string>>({});
+  const [allSent, setAllSent] = useState<Record<string, number>>({});
+  const [handoffs, setHandoffs] = useState<
+    Record<string, { provider?: string; expiresAt?: number }>
+  >({});
+  const [allProgress, setAllProgress] = useState<
+    Record<string, { pending: number; done: boolean }>
+  >({});
   const [leave, setLeave] = useState<LeaveState>('idle');
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const sending = useRef(false);
@@ -204,6 +242,37 @@ function RoomView({
     ownerId: memberId,
     enabled: handoffEnabled && timeline.messages.some(mentioned),
   });
+  const mentionAllCount = timeline.messages.filter(
+    (m) => m.kind === 'text' && m.mentionAll === true,
+  ).length;
+  const handoffQuery = useQuery({
+    queryKey: [
+      'mention-all-handoffs',
+      roomId,
+      memberId,
+      connection.readyCount,
+      timeline.status,
+      mentionAllCount,
+    ],
+    queryFn: () => api.listMentionAllHandoffs(roomId),
+    enabled: Boolean(handoffEnabled && memberId && timeline.status === 'ready'),
+    staleTime: 0,
+    retry: false,
+  });
+  useEffect(() => {
+    if (!handoffQuery.data) return;
+    setHandoffs(
+      Object.fromEntries(
+        handoffQuery.data.handoffs.map((h) => [
+          h.message_id,
+          {
+            provider: h.provider,
+            ...(h.expires_at ? { expiresAt: Date.parse(h.expires_at) } : {}),
+          },
+        ]),
+      ),
+    );
+  }, [handoffQuery.data]);
   const ownership = useQuery({
     queryKey: ['leave-owner', roomId, me.data?.id],
     queryFn: () => apiFetch<{ isOwner: boolean }>(`/rooms/${encodeURIComponent(roomId)}/privacy`),
@@ -310,6 +379,129 @@ function RoomView({
     const log = logRef.current;
     if (log && messageCount > 0) log.scrollTop = log.scrollHeight;
   }, [messageCount]);
+  useEffect(() => {
+    const offNotice = api.subscribeMentionAll?.((notice) => {
+      if (notice.room_id !== roomId) return;
+      setNotices((prev) => ({
+        ...prev,
+        [notice.message_id]:
+          notice.text ??
+          (notice.code === 'no_targets'
+            ? MENTION_ALL_NOTICE_TEXT.no_targets
+            : notice.code === 'no_answers'
+              ? MENTION_ALL_NOTICE_TEXT.no_answers
+              : MENTION_ALL_NOTICE_TEXT.late),
+      }));
+    });
+    const offHandoff = api.subscribeMentionAllHandoff?.((handoff) => {
+      if (handoff.room_id !== roomId) return;
+      setHandoffs((prev) => {
+        const next = { ...prev };
+        if (handoff.available) {
+          next[handoff.message_id] = {
+            ...((handoff.provider ?? prev[handoff.message_id]?.provider)
+              ? { provider: handoff.provider ?? prev[handoff.message_id]?.provider }
+              : {}),
+            ...(handoff.expires_at
+              ? { expiresAt: Date.parse(handoff.expires_at) }
+              : prev[handoff.message_id]?.expiresAt !== undefined
+                ? { expiresAt: prev[handoff.message_id]?.expiresAt }
+                : {}),
+          };
+        } else delete next[handoff.message_id];
+        return next;
+      });
+    });
+    const offProgress = api.subscribeMentionAllProgress?.((progress) => {
+      if (progress.room_id !== roomId) return;
+      setAllProgress((prev) => ({
+        ...prev,
+        [progress.message_id]: { pending: progress.pending, done: progress.done },
+      }));
+    });
+    return () => {
+      offNotice?.();
+      offHandoff?.();
+      offProgress?.();
+    };
+  }, [api, roomId]);
+
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let changed = false;
+    const next = { ...handoffs };
+    for (const [id, entry] of Object.entries(handoffs)) {
+      if (entry.expiresAt === undefined) continue;
+      const wait = entry.expiresAt - Date.now();
+      if (wait <= 0) {
+        delete next[id];
+        changed = true;
+      } else {
+        timers.push(
+          setTimeout(() => {
+            setHandoffs((prev) => {
+              if (!(id in prev)) return prev;
+              const copy = { ...prev };
+              delete copy[id];
+              return copy;
+            });
+          }, wait),
+        );
+      }
+    }
+    if (changed) setHandoffs(next);
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [handoffs]);
+
+  useEffect(() => {
+    setHandoffs((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of timeline.messages) {
+        if (
+          m.kind === 'text' &&
+          m.bundleId &&
+          memberId &&
+          m.senderId === memberId &&
+          next[m.bundleId]
+        ) {
+          delete next[m.bundleId];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [timeline.messages, memberId]);
+
+  useEffect(() => {
+    const ids = Object.keys(allSent);
+    if (!ids.length) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (const id of ids) {
+      if (timeline.messages.some((m) => m.kind === 'text' && m.bundleId === id)) {
+        setAllSent((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        continue;
+      }
+      if (notices[id]) continue;
+      const wait = Math.max(0, (allSent[id] ?? 0) - Date.now());
+      const fire = () =>
+        setNotices((prev) =>
+          prev[id] ? prev : { ...prev, [id]: MENTION_ALL_NOTICE_TEXT.no_answers },
+        );
+      if (wait === 0) fire();
+      else timers.push(setTimeout(fire, wait));
+    }
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [allSent, timeline.messages, notices]);
 
   const loseAccess = useCallback(() => {
     // Access lost: drop the draft rather than keep it (spec, edge cases).
@@ -335,6 +527,17 @@ function RoomView({
         sending.current = false;
         if (!alive.current) return;
         current?.add(message);
+        if (targets.some((t) => t.kind === 'all')) {
+          setAllSent((prev) => ({
+            ...prev,
+            [message.id]: Date.now() + 5 * 60 * 1000,
+          }));
+          if (!room.members.some(hasAi))
+            setNotices((prev) => ({
+              ...prev,
+              [message.id]: MENTION_ALL_NOTICE_TEXT.no_targets,
+            }));
+        }
         setDraft('');
         markSent((n) => n + 1);
         setSend('idle');
@@ -447,6 +650,45 @@ function RoomView({
     }
   };
 
+  const handoffFor = (message: Message) => {
+    if (!handoffEnabled || message.kind !== 'text') return null;
+    if (message.mentionAll) {
+      if (memberId === undefined) return null;
+      const entry = handoffs[message.id];
+      if (!entry) return null;
+      if (
+        timeline.messages.some(
+          (m) => m.kind === 'text' && m.bundleId === message.id && m.senderId === memberId,
+        )
+      )
+        return null;
+      const provider = entry.provider ?? agentConnections.data?.[0]?.provider;
+      if (!provider) return null;
+      return (
+        <MentionHandoff
+          key={`${message.id}:${provider}`}
+          roomId={roomId}
+          messageId={message.id}
+          provider={provider}
+          connectionPending={false}
+          retryConnection={undefined}
+        />
+      );
+    }
+    if (mentioned(message))
+      return (
+        <MentionHandoff
+          key={agentConnections.data?.[0]?.id}
+          roomId={roomId}
+          messageId={message.id}
+          provider={agentConnections.data?.[0]?.provider}
+          connectionPending={agentConnections.isPending}
+          retryConnection={agentConnections.isError ? agentConnections.refetch : undefined}
+        />
+      );
+    return null;
+  };
+
   let log: ReactNode;
   if (timeline.status === 'loading' || !me.data)
     log = <Notice loading title="대화를 불러오는 중이에요" />;
@@ -462,10 +704,44 @@ function RoomView({
   } else if (timeline.messages.length === 0) {
     log = <Notice visual={<Moin />} title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
   } else {
-    log = timeline.messages.map((message, index) => (
+    const items = groupMentionAll(timeline.messages);
+    log = items.map(({ message, answers }, index) => (
       <div key={message.id}>
-        <DayDivider sentAt={message.sentAt} previous={timeline.messages[index - 1]?.sentAt} />
+        <DayDivider sentAt={message.sentAt} previous={items[index - 1]?.message.sentAt} />
         {renderMessage(message)}
+        {message.kind === 'text' && message.mentionAll && notices[message.id] ? (
+          <p
+            role="status"
+            className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] text-meta text-sub"
+          >
+            {notices[message.id]}
+          </p>
+        ) : null}
+        {message.kind === 'text' &&
+        message.mentionAll &&
+        answers.length === 0 &&
+        allProgress[message.id] &&
+        !allProgress[message.id]?.done &&
+        (allProgress[message.id]?.pending ?? 0) > 0 ? (
+          <p
+            role="status"
+            className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] text-meta text-sub"
+          >
+            AI {allProgress[message.id]?.pending}개에 물어보는 중이에요
+          </p>
+        ) : null}
+        {message.kind === 'text' && message.mentionAll && answers.length > 0 ? (
+          <details className="mt-2 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-3 text-sm">
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold text-brand-ink">
+              AI 답변 {answers.length}개
+            </summary>
+            <div className="flex flex-col gap-3 pb-3">
+              {answers.map((answer) => (
+                <div key={answer.id}>{renderMessage(answer)}</div>
+              ))}
+            </div>
+          </details>
+        ) : null}
         {message.kind === 'text' && (
           <PendingReplies
             rows={replies.rows.filter((r) => r.requestId === message.id)}
@@ -474,16 +750,7 @@ function RoomView({
             retry={replies.retry}
           />
         )}
-        {handoffEnabled && mentioned(message) ? (
-          <MentionHandoff
-            key={agentConnections.data?.[0]?.id}
-            roomId={roomId}
-            messageId={message.id}
-            provider={agentConnections.data?.[0]?.provider}
-            connectionPending={agentConnections.isPending}
-            retryConnection={agentConnections.isError ? agentConnections.refetch : undefined}
-          />
-        ) : null}
+        {handoffFor(message)}
       </div>
     ));
   }

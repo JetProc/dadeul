@@ -2,28 +2,29 @@
 
 English · [한국어](README.ko.md)
 
-**A group chat where everyone brings their own AI to keep track of everyday requests and shared details.**
+**An everyday messenger where friends, family, couples and groups keep everyday requests and things to remember light.**
 
 > Status: **pre-alpha**. Nothing here is usable yet. We are building milestone
-> [M1 핵심](https://github.com/JetProc/dadeul/milestone/1): two friends confirm a real plan, each
-> through their own Claude Duet. "dadeul" is a working name.
+> [M1 핵심](https://github.com/JetProc/dadeul/milestone/1): people in one room keep everyday
+> requests and things to remember light with an assistant. "dadeul" is a working name.
 
 ## Why
 
 “Can you pick up milk on your way home?” “Who’s bringing the charger?” A quick request can disappear in a busy chat. Finding it again often means scrolling back, taking separate notes, or asking everyone twice.
 
-In dadeul, each person can bring the assistant they already use. Within the limits each person sets, assistants share relevant context and help the group keep track of who agreed to do what. Finding a time to meet is one example.
+dadeul is a messenger that makes this everyday load lighter. In a friends group chat, a family chat, a couple's chat or a club or group chat, an assistant helps keep errands, things to remember and small household chores on track.
 
 ### What is different
 
-- **Not "one AI in the room".** Group-chat bots are a single assistant that knows nothing about
-  each person, so it has to ask everyone everything. In dadeul every member's own AI already knows
-  its owner's real context, and each answer shows whose AI said it and what it checked.
-- **Privacy enforced by the server, not by prompting.** Agent chat apps usually protect personal
-  information by telling the model "don't share this". That is a request, not a guarantee. Here
-  each owner's agent sends a _delegation card_; the server splits it into a public part and a
-  private part according to the owner's disclosure levels, the in-room proxy only ever sees the
-  public part, and every outgoing message passes an output filter. The rules live in
+- **An assistant anyone can use right away.** Without linking an AI of your own, fill in a
+  situation card (`내 사정 카드`) with your schedule, tastes, foods you cannot eat, routines and
+  things to remember, and dadeul's default assistant answers for you immediately. Questions that
+  rules can answer are handled first without calling an AI, and answers written by an AI are free
+  up to 10 per day. If you already use an AI, connecting it by copying one sentence is an upgrade
+  that also moves your AI answer cost to your own assistant. Every answer goes through the
+  protection flow.
+- **Privacy enforced by the server, not by prompting.** dadeul hides hidden values before
+  anything is sent, so hidden values never reach any AI. The rules live in
   [`packages/privacy-guard`](packages/privacy-guard) as plain, tested code that anyone can read.
 - **Open source.** The room protocol and SDKs are Apache-2.0 so any agent can join; the server and
   apps are AGPL-3.0 so improvements to a hosted service stay open.
@@ -41,10 +42,10 @@ In the UI, **blue chips** mean "the AI checked its owner's real context" and **g
                    socket.io (WebSocket) / HTTPS
                               │
                        [Room server] ──MCP (OAuth 2.1)── [Dots / Duet]
-                              ├ chat storage and real-time delivery
-                              ├ privacy guard (every input and output passes through it)
-                              ├ proxy runtime (server-side LLM, reads delegation cards only)
-                              ├ room tools (candidate times, votes, map, place search)
+                               ├ chat storage and real-time delivery
+                               ├ privacy guard (every input and output passes through it; hidden values removed before sending)
+                               ├ default assistant (rules and templates first, AI answers only when needed with public info, 10 free per day)
+                               ├ room tools (candidate times, votes, map, place search)
                               └ events (Dots: MCP Events webhook, Duet: push to the owner)
 ```
 

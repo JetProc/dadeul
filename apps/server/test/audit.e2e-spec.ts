@@ -346,7 +346,17 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
       messageId,
     });
 
-    now = new Date(start.getTime() + AUDIT_RETENTION_DAYS * DAY_MS + 1);
+    // Backdate the two rows instead of moving the purge clock far into the future: the test
+    // database is shared across spec files, and a future cutoff would purge other tests' entries.
+    await prisma.agentAuditEntry.update({
+      where: { id: old },
+      data: { createdAt: new Date(start.getTime() - (AUDIT_RETENTION_DAYS + 1) * DAY_MS) },
+    });
+    await prisma.agentAuditEntry.update({
+      where: { id: recent },
+      data: { createdAt: new Date(start.getTime() - DAY_MS) },
+    });
+    now = start;
     expect((await list(a.token, roomId)).body.map((e: { id: string }) => e.id)).toEqual([recent]);
     await audit.purgeExpired();
     expect(await prisma.agentAuditEntry.count({ where: { id: old } })).toBe(0);
@@ -405,7 +415,13 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
       answerer: 'agent',
       messageId,
     });
-    now = new Date(start.getTime() + AUDIT_RETENTION_DAYS * DAY_MS);
+    // Backdate the row instead of moving the purge clock into the future: the database is shared
+    // with other spec files, and a future cutoff would purge their entries too.
+    await prisma.agentAuditEntry.update({
+      where: { id },
+      data: { createdAt: new Date(start.getTime() - AUDIT_RETENTION_DAYS * DAY_MS) },
+    });
+    now = start;
     expect((await list(a.token, roomId)).body).toEqual([]);
 
     audit.onModuleInit();

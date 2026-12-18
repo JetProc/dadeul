@@ -218,3 +218,17 @@ describe('parseRoomPrivacySettings', () => {
     expect(parsed.fullRoomConsentAt).toBeNull();
   });
 });
+
+describe('filterForScope with an @모두 question (spec 036)', () => {
+  const question = { id: 'q', kind: 'chat' as const, mentions: [], mentionAll: true };
+  it('shows it under schedule_signals and full_room but not under mentions-only', () => {
+    expect(filterForScope([question], 'schedule_signals', owner)).toEqual([question]);
+    expect(filterForScope([question], 'full_room', owner)).toEqual([question]);
+    expect(filterForScope([question], 'mentions', owner)).toEqual([]);
+  });
+  it('still shows ordinary chat only where the scope allows it', () => {
+    const chat = { id: 'c', kind: 'chat' as const, mentions: [] };
+    expect(filterForScope([chat], 'schedule_signals', owner)).toEqual([]);
+    expect(filterForScope([chat], 'full_room', owner)).toEqual([chat]);
+  });
+});

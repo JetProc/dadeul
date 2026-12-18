@@ -106,6 +106,7 @@ interface SandboxDb {
   };
   $transaction: <T>(run: (tx: SandboxDb) => Promise<T>) => Promise<T>;
   $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+  $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
 }
 
 function asSandboxDb(prisma: PrismaService | undefined): SandboxDb | null {
@@ -205,17 +206,10 @@ export class GuardBudget {
   }
 
   private async lockDbState(tx: SandboxDb, now: number): Promise<BudgetState> {
-    await tx.aiGuardBudget.upsert({
-      where: { key: this.config.budgetKey },
-      create: {
-        key: this.config.budgetKey,
-        windowStart: new Date(now),
-        spentUsd: 0,
-        checks: 0,
-        reservations: [],
-      },
-      update: {},
-    });
+    await tx.$executeRaw`
+      INSERT INTO ai_guard_budgets (key, window_start, spent_usd, checks, reservations, updated_at)
+      VALUES (${this.config.budgetKey}, ${new Date(now)}, 0, 0, '[]'::jsonb, ${new Date(now)})
+      ON CONFLICT (key) DO NOTHING`;
     const rows = (await tx.$queryRaw`
       SELECT window_start AS "windowStart", spent_usd AS "spentUsd", checks, reservations
       FROM ai_guard_budgets

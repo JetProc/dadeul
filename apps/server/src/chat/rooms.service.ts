@@ -135,7 +135,14 @@ export class RoomsService {
     const room = await this.detail(userId, roomId);
     if (!room.members.some((m) => m.user_id === ownerId && m.ai_profile !== undefined)) return null;
     const original = await this.prisma.message.findFirst({
-      where: { roomId, id: requestId, userId, authorKind: 'human', mentions: { has: ownerId } },
+      where: {
+        roomId,
+        id: requestId,
+        userId,
+        authorKind: 'human',
+        mentions: { has: ownerId },
+        mentionAll: false,
+      },
     });
     if (
       !original ||

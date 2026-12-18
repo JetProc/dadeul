@@ -42,7 +42,10 @@ export function useReplies(api: RoomApi, roomId: string, messages: Message[]) {
       old.filter(
         (r) =>
           !messages.some(
-            (m) => m.kind === 'text' && m.replyTo === r.requestId && m.senderId === r.ownerId,
+            (m) =>
+              m.kind === 'text' &&
+              (m.replyTo === r.requestId || m.bundleId === r.requestId) &&
+              m.senderId === r.ownerId,
           ),
       ),
     );

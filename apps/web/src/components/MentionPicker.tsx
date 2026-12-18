@@ -106,14 +106,15 @@ export function MentionPicker({
         aria-label="멘션 후보"
         className="min-h-0 overflow-y-auto overscroll-contain"
       >
-        {(!term || '방 전체 ai에게 묻기'.includes(term)) && (
+        {(!term || '@모두 · 이 방의 ai에게 묻기'.includes(term) || '모두'.includes(term)) && (
           <button
             type="button"
             className={`${style} w-full rounded-2xl border-ai-line bg-ai-surface font-semibold text-brand-ink`}
-            disabled={used > 0 || !members.some(hasAi)}
-            onClick={() => choose({ kind: 'all', id: 'all', label: '방 전체 AI' })}
+            disabled={used > 0}
+            onClick={() => choose({ kind: 'all', id: 'all', label: '모두' })}
           >
-            <AiAvatar size={28} />방 전체 AI에게 묻기
+            <AiAvatar size={28} />
+            @모두 · 이 방의 AI에게 묻기
           </button>
         )}
         {sorted.map((m) => (

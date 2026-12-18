@@ -74,6 +74,10 @@ export const ChatMessage = z.object({
   client_id: z.string().max(64).optional(),
   /** For `request`, `vote` and `confirmation` messages: the scheduling request (spec 017). */
   request_id: z.string().min(1).optional(),
+  /** True for a human message that called every connected AI in the room (spec 036). */
+  mention_all: z.boolean().optional(),
+  /** For an AI answer inside an @모두 bundle: the original question's message id (spec 036). */
+  bundle_id: z.string().min(1).optional(),
   /**
    * For an agent's post through its connection: the provider's display name (e.g. `Claude`), so
    * the speaker reads "<owner>의 AI(Claude)" (spec 022 US4.5). Never a client or product name.
@@ -164,6 +168,37 @@ export type SendMessageInput = z.infer<typeof SendMessageInput>;
 
 export const MessageHistoryInput = MessageHistoryQuery.extend({ room_id: z.string().min(1) });
 export type MessageHistoryInput = z.infer<typeof MessageHistoryInput>;
+
+/** Sender/owner-only notices around an @모두 request (spec 036). */
+export const MentionAllNotice = z.object({
+  room_id: z.string().min(1),
+  message_id: z.string().min(1),
+  code: z.enum(['no_targets', 'no_answers', 'late']),
+  text: z.string().min(1).optional(),
+});
+export type MentionAllNotice = z.infer<typeof MentionAllNotice>;
+export const MentionAllNoticeEvent = 'mention.all.notice';
+
+/** Sender-only aggregate progress for an @모두 request (no per-owner state). */
+export const MentionAllProgress = z.object({
+  room_id: z.string().min(1),
+  message_id: z.string().min(1),
+  pending: z.number().int().nonnegative(),
+  done: z.boolean(),
+});
+export type MentionAllProgress = z.infer<typeof MentionAllProgress>;
+export const MentionAllProgressEvent = 'mention.all.progress';
+
+/** Owner-only handoff availability for one @모두 question (spec 036 FR-002). */
+export const MentionAllHandoff = z.object({
+  room_id: z.string().min(1),
+  message_id: z.string().min(1),
+  available: z.boolean(),
+  provider: z.string().min(1).optional(),
+  expires_at: z.iso.datetime().optional(),
+});
+export type MentionAllHandoff = z.infer<typeof MentionAllHandoff>;
+export const MentionAllHandoffEvent = 'mention.all.handoff';
 
 export const ChatErrorCode = z.enum(['invalid_input', 'forbidden', 'not_found', 'internal']);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;

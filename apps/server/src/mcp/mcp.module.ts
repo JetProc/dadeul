@@ -304,16 +304,22 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           },
           async post(userId, roomId, text, replyTo, provider) {
             let mentionReply = false;
+            let bundleId: string | undefined;
             let targetText = '';
             if (replyTo !== undefined) {
               const target = await prisma.message.findFirst({
                 where: { id: replyTo, roomId },
-                select: { authorKind: true, mentions: true, text: true },
+                select: { authorKind: true, mentions: true, text: true, mentionAll: true },
               });
               if (!target) return null;
               targetText = target.text;
-              // A person's message that mentioned the owner or their agent (owner id in M1).
-              mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
+              if (target.mentionAll) {
+                // A separate @모두 bundle reference (spec 036): never a personal mention reply.
+                bundleId = replyTo;
+              } else {
+                // A person's message that mentioned the owner or their agent (owner id in M1).
+                mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
+              }
             }
             const { roomName, ownerName } = await names(userId, roomId);
             const inputVerdict = await guard.checkInput({
@@ -343,6 +349,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               agentProvider: provider,
               text,
               ...(mentionReply ? { replyToId: replyTo } : {}),
+              ...(bundleId ? { bundleId } : {}),
               guard: {
                 path: 'mcp_room_post',
                 inputChecked: true,
@@ -354,7 +361,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             // Agents are never discarded; only proxies are (spec 015 P-06).
             if (result.status === 'held' || result.status === 'discarded')
               return { status: 'held' };
-            if (result.reason === 'rate_limit')
+            if (result.reason === 'rate_limit' && 'retryAfter' in result)
               return {
                 status: 'denied',
                 rule: 'rate_limit',

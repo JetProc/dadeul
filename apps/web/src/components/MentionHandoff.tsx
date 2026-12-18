@@ -99,16 +99,19 @@ export function MentionHandoff({
               ? '요청을 복사하고 있어요.'
               : copy === 'copied'
                 ? '요청을 복사했어요. AI 채팅에 붙여 넣고 보내 주세요.'
-                : '자동 복사에 실패했어요. 아래 요청을 직접 복사해 AI 채팅에 붙여 넣고 보내 주세요.'}
+                : '자동 복사에 실패했어요. 아래 복사용 원문을 길게 눌러 복사한 뒤 AI 대화에 붙여 넣어 주세요.'}
           </p>
           {copy === 'failed' ? (
-            <textarea
-              aria-label="AI에게 보낼 요청"
-              className="mt-2 w-full rounded border border-line bg-bg p-2"
-              rows={5}
-              value={request}
-              readOnly
-            />
+            <>
+              <p className="mt-2 text-meta font-semibold">복사용 원문</p>
+              <textarea
+                aria-label="AI에게 보낼 요청"
+                className="mt-1 w-full rounded border border-line bg-bg p-2"
+                rows={5}
+                value={request}
+                readOnly
+              />
+            </>
           ) : null}
           <div className="flex flex-wrap gap-x-4">
             <button

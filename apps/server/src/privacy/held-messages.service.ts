@@ -11,7 +11,7 @@ import { type HeldMessage, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from './hold-expiry.js';
 import { OutputContextBuilder } from './output-context.js';
-import { OutputGateFailedError } from './output-gate.js';
+import { OutputGate, OutputGateFailedError } from './output-gate.js';
 
 /** Shown to the owner in place of text copied from another room. */
 export const OTHER_ROOM_PLACEHOLDER = '[다른 방 내용]';
@@ -44,6 +44,8 @@ export type HoldRefusal =
   | 'empty'
   /** Already approved, rejected or expired (US2.7, double approval). */
   | 'not_pending'
+  /** An @모두 answer's target/connection/window no longer allows posting (spec 036). */
+  | 'not_eligible'
   /** The original question/message the hold answered is gone (spec 039). */
   | 'source_missing'
   /** Spec 039 AI guard refused the input or output; nothing was posted. */
@@ -66,6 +68,7 @@ export class HeldMessagesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RoomsService) private readonly rooms: RoomsService,
+    @Inject(OutputGate) private readonly gate: OutputGate,
     @Inject(OutputContextBuilder) private readonly contexts: OutputContextBuilder,
     @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -160,14 +163,17 @@ export class HeldMessagesService {
       mentions: await this.rooms.filterMembers(roomId, hold.mentions),
       ...(hold.replyToId ? { replyToId: hold.replyToId } : {}),
       ...(hold.requestId ? { requestId: hold.requestId } : {}),
+      ...(hold.bundleId ? { bundleId: hold.bundleId } : {}),
+      ...(hold.agentProvider ? { agentProvider: hold.agentProvider } : {}),
       text: revised ?? hold.text,
     };
     // Latest raw material input check before re-accepting the held candidate (spec 039).
+    const sourceRef = hold.replyToId ?? hold.bundleId ?? null;
     let sourceText = '';
     let sourceAuthor = '';
-    if (hold.replyToId) {
+    if (sourceRef) {
       const source = await this.prisma.message.findFirst({
-        where: { id: hold.replyToId, roomId },
+        where: { id: sourceRef, roomId },
         select: { text: true, userId: true },
       });
       if (!source) throw refused('source_missing');
@@ -194,7 +200,7 @@ export class HeldMessagesService {
       path: 'held_release',
       roomId,
       ownerId,
-      sourceId: hold.replyToId ?? holdId,
+      sourceId: sourceRef ?? holdId,
       fields: [
         { source: 'room_name', text: room?.name ?? '' },
         { source: 'owner_name', text: owner?.displayName ?? '' },
@@ -205,7 +211,7 @@ export class HeldMessagesService {
       ],
     });
     if (inputVerdict.verdict !== 'allow') {
-      await this.messages.refuseGuard(bot, inputVerdict, hold.replyToId ?? holdId);
+      await this.messages.refuseGuard(bot, inputVerdict, sourceRef ?? holdId);
       throw refused(refusalForVerdict(inputVerdict));
     }
     // Conversation order comes before the output filter (012 US5.1, FR-006).
@@ -213,10 +219,10 @@ export class HeldMessagesService {
     if (refusedFirst) throw refused(orderRefusal(refusedFirst.reason));
     const assessment = await this.messages.assessBotOutput(bot, {
       path: 'held_release',
-      sourceId: hold.replyToId ?? holdId,
+      sourceId: sourceRef ?? holdId,
     });
     if (assessment.status === 'guard_refused') {
-      await this.messages.refuseGuard(bot, assessment.verdict, hold.replyToId ?? holdId);
+      await this.messages.refuseGuard(bot, assessment.verdict, sourceRef ?? holdId);
       throw refused(refusalForVerdict(assessment.verdict));
     }
     if (assessment.status === 'card_expired') throw refused('card_expired');
@@ -289,6 +295,14 @@ function orderRefusal(reason: string): HoldRefusal {
       return 'empty';
     case 'card_expired':
       return 'card_expired';
+    case 'closed':
+    case 'duplicate':
+    case 'expired':
+    case 'late':
+    case 'not_targeted':
+    case 'connection_changed':
+    case 'scope':
+      return 'not_eligible';
     default:
       return 'consecutive_bot';
   }

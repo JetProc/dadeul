@@ -31,6 +31,7 @@ model User {
   pendingOAuthCodes PendingOAuthCode[]
   voteOptOuts      RequestVoteOptOut[]
   voteNotices      AgentVoteNotice[]
+  mentionAllTargets MentionAllTarget[]
 
   @@map("users")
 }
@@ -138,6 +139,7 @@ model Room {
   heldMessages      HeldMessage[]
   requests          SchedulingRequest[]
   approvals         Approval[]
+  mentionAllRequests MentionAllRequest[]
 
   @@map("rooms")
 }
@@ -200,6 +202,13 @@ model Message {
   replyToId        String?           @map("reply_to_id")
   /// The scheduling request a request, vote or confirmation message belongs to (spec 017).
   requestId        String?           @map("request_id")
+  /// Sender's optimistic id, stored for the @모두 send retry deduplication (spec 036).
+  clientId         String?           @map("client_id")
+  /// True when this human message selected every connected AI in the room (spec 036).
+  mentionAll       Boolean           @default(false) @map("mention_all")
+  /// The original mention-all question this AI answer belongs to (spec 036). Never a personal
+  /// mention, so it does not grant the first-mention frequency exemption.
+  bundleId         String?           @map("bundle_id")
   /// Provider of the connection an agent posted through MCP with (spec 022 US4.5). Agent posts only.
   agentProvider    String?           @map("agent_provider")
   /// Source question/request id for a fixed AI guard refusal notice (spec 039). Unique per source.
@@ -207,8 +216,11 @@ model Message {
   createdAt        DateTime          @default(now()) @map("created_at")
   room             Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  mentionAllRequest MentionAllRequest?
 
   @@index([roomId, createdAt])
+  @@index([roomId, bundleId])
+  @@index([roomId, userId, clientId])
   @@map("messages")
 }
 
@@ -246,6 +258,8 @@ enum AgentAuditKind {
   request_list
   /// The agent recorded the owner's opinion with request.respond (spec 017/018). Request id only.
   request_respond
+  /// An @모두 target delivery reference, distinct from an actual room.read (spec 036).
+  mention_all_delivery
 }
 
 /// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).
@@ -439,6 +453,9 @@ model HeldMessage {
   replyToId  String?           @map("reply_to_id")
   /// Voting request an unmentioned proxy answer references for exception ② (spec 017 US3.3).
   requestId  String?           @map("request_id")
+  /// Mention-all bundle fields kept until the owner approves (spec 036).
+  bundleId      String?           @map("bundle_id")
+  agentProvider String?           @map("agent_provider")
   /// Held text. Null once resolved or expired.
   text       String?
   /// Output filter findings (kind, field, label, span). Null once resolved or expired.
@@ -453,6 +470,46 @@ model HeldMessage {
   @@index([ownerId, roomId, status])
   @@index([status, expiresAt])
   @@map("held_messages")
+}
+
+/// One @모두 request (spec 036). Deleted at its 5-minute end, or with its room/original message.
+model MentionAllRequest {
+  id                     String            @id @default(cuid())
+  roomId                 String            @map("room_id")
+  messageId              String            @unique @map("message_id")
+  requesterId            String            @map("requester_id")
+  representativeTargetId String?           @map("representative_target_id")
+  createdAt              DateTime          @default(now()) @map("created_at")
+  expiresAt              DateTime          @map("expires_at")
+  room                   Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  message                Message           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  targets                MentionAllTarget[]
+
+  @@index([roomId, createdAt])
+  @@index([expiresAt])
+  @@map("mention_all_requests")
+}
+
+/// One owner called by an @모두 message, with the connection version fixed at send time.
+/// Deleted with its request (spec 036), at the latest 5 minutes after send.
+model MentionAllTarget {
+  id                String            @id @default(cuid())
+  requestId         String            @map("request_id")
+  ownerId           String            @map("owner_id")
+  grantId           String?           @map("grant_id")
+  connectionVersion Int?              @map("connection_version")
+  provider          String?
+  canView           Boolean           @default(true) @map("can_view")
+  /// immediate (representative) | handoff | answered | closed
+  status            String            @default("handoff")
+  answeredMessageId String?           @map("answered_message_id")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  request           MentionAllRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  owner             User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, ownerId])
+  @@index([requestId, status])
+  @@map("mention_all_targets")
 }
 
 /// Scheduling request state (spec 017 FR-001): open → voting → confirmed | cancelled.
