@@ -432,6 +432,29 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
   });
 
   describe('US3 check context', () => {
+    it('refuses approving a held message when conversation order denies it (012 FR-006)', async () => {
+      const { a, roomId } = await setup();
+      const id = await holdOne(roomId, a.userId);
+      await prisma.message.createMany({
+        data: [0, 1, 2].map((i) => ({
+          roomId,
+          userId: a.userId,
+          authorKind: 'agent',
+          text: `합성 봇 ${i}`,
+          createdAt: new Date(now.getTime() + i + 1),
+        })),
+      });
+      const res = await http()
+        .post(heldUrl(roomId, id, 'approve'))
+        .set(auth(a.token))
+        .expect(409);
+      expect(res.body.reason).toBe('consecutive_bot');
+      expect(await prisma.heldMessage.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'pending',
+      });
+      expect(await prisma.message.count({ where: { roomId } })).toBe(3);
+    });
+
     it('blocks agent approval and revision after the private card expires', async () => {
       const { a, roomId, eventsB } = await setup(10000);
       const text = '저는 4만 원까지 괜찮아요';

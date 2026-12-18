@@ -86,7 +86,7 @@ describe('judgeConversationOrder (012 US2, 021 US2)', () => {
     expect(judgeConversationOrder(req(recent, { now: at(1.01) }))).toEqual({ allow: true });
   });
 
-  it("does not count other AIs, the same owner's proxy, or mention replies", () => {
+  it('does not count other AIs or mention replies, but shares the cap between proxy and agent', () => {
     const recent = [
       bot(-3, 'u_b'),
       human(-2.9),
@@ -98,6 +98,40 @@ describe('judgeConversationOrder (012 US2, 021 US2)', () => {
       human(-0.5),
       bot(0),
       human(0.5),
+    ];
+    expect(judgeConversationOrder(req(recent))).toEqual({
+      allow: false,
+      rule: 'rate_limit',
+      retryAfter: new Date(at(-2.5).getTime() + RATE_WINDOW_MS),
+    });
+  });
+
+  it('shares one 3-post bucket between a proxy and the agent of the same owner (036 FR-004)', () => {
+    const recent = [
+      bot(-4, 'u_a', { authorKind: 'agent' }),
+      human(-3.5),
+      bot(-3, 'u_a', { authorKind: 'proxy' }),
+      human(-2.5),
+      bot(-2, 'u_a', { authorKind: 'agent' }),
+      human(-1),
+    ];
+    for (const authorKind of ['proxy', 'agent'] as const) {
+      expect(judgeConversationOrder(req(recent, { authorKind }))).toEqual({
+        allow: false,
+        rule: 'rate_limit',
+        retryAfter: new Date(at(-4).getTime() + RATE_WINDOW_MS),
+      });
+    }
+  });
+
+  it('does not count another AI owner in the shared bucket', () => {
+    const recent = [
+      bot(-4, 'u_a', { authorKind: 'agent' }),
+      human(-3.5),
+      bot(-3, 'u_a', { authorKind: 'proxy' }),
+      human(-2.5),
+      bot(-2, 'u_b', { authorKind: 'agent' }),
+      human(-1),
     ];
     expect(judgeConversationOrder(req(recent))).toEqual({ allow: true });
   });

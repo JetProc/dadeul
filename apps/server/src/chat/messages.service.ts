@@ -102,11 +102,8 @@ export class MessagesService {
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
     const bot = outgoing as BotOutgoing;
     // Conversation order before the output filter (012 US5.1, spec 021 FR-003, spec 015 FR-002).
-    const ordered = true;
-    if (ordered) {
-      const refused = await this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
-      if (refused) return refused;
-    }
+    const refused = await this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
+    if (refused) return refused;
     const result = await this.gate.check(
       { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
       bot.text,
@@ -135,10 +132,8 @@ export class MessagesService {
     }
     const stored = await this.prisma.$transaction(async (tx) => {
       // Judge again under the room lock, so posts arriving together are judged in order.
-      if (ordered) {
-        const refused = await this.checkOrder(tx, bot);
-        if (refused) return refused;
-      }
+      const refused = await this.checkOrder(tx, bot);
+      if (refused) return refused;
       return this.persistChecked(tx, bot, decision);
     });
     if (stored && 'status' in stored) return stored;
@@ -182,11 +177,15 @@ export class MessagesService {
   }
 
   /**
-   * Judge conversation order for a proxy before its model is called (spec 015 FR-002). A
-   * refusal is recorded like any other; null means the proxy may answer.
+   * Judge conversation order before a proxy's model call (spec 015 FR-002) or before publishing
+   * an approved hold. A refusal is recorded like any other; null means the post may proceed.
+   * Pass the caller's transaction to lock and judge atomically with its own writes.
    */
-  async refuseByOrder(bot: BotOutgoing): Promise<Extract<PostResult, { status: 'denied' }> | null> {
-    return this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
+  async refuseByOrder(
+    bot: BotOutgoing,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    return tx ? this.checkOrder(tx, bot) : this.prisma.$transaction((t) => this.checkOrder(t, bot));
   }
 
   /**
@@ -199,33 +198,23 @@ export class MessagesService {
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     await lockRoom(tx, bot.roomId);
     const now = this.clock.now();
-    // Only the first answer to a mention skips the cap (spec 021 FR-001). A later one to the same
-    // message is an ordinary post: it is counted, and stored without `replyToId`.
+    // Only the first answer to a mention skips the cap (spec 021 FR-001, 036 FR-004). Another
+    // answer by the same owner's proxy or agent is an ordinary post: it is counted, and stored
+    // without `replyToId`. A proxy never answers the same question twice.
     if (bot.replyToId !== undefined) {
       const answered = await tx.message.findFirst({
         where: {
           roomId: bot.roomId,
           userId: bot.userId,
-          authorKind: bot.authorKind,
+          authorKind: { in: ['proxy', 'agent'] },
           replyToId: bot.replyToId,
         },
         select: { id: true },
       });
-      if (
-        bot.authorKind === 'proxy' &&
-        (answered ||
-          (await tx.message.findFirst({
-            where: {
-              roomId: bot.roomId,
-              userId: bot.userId,
-              replyToId: bot.replyToId,
-              authorKind: 'agent',
-            },
-            select: { id: true },
-          })))
-      )
-        return { status: 'denied', reason: 'empty' };
-      if (answered) bot.replyToId = undefined;
+      if (answered) {
+        if (bot.authorKind === 'proxy') return { status: 'denied', reason: 'empty' };
+        bot.replyToId = undefined;
+      }
     }
     const select = {
       id: true,
@@ -246,7 +235,7 @@ export class MessagesService {
         where: {
           roomId: bot.roomId,
           userId: bot.userId,
-          authorKind: bot.authorKind,
+          authorKind: { in: ['proxy', 'agent'] },
           createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) },
         },
         select,
