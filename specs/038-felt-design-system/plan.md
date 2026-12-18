@@ -6,7 +6,7 @@
 
 ## 요약
 
-기존 034 시각 시스템(종이 톤·뉴모피즘·글래스 보조)을 전면 제거하고, CSS 인라인 SVG 노이즈 질감·점선 바느질·스프링 모션을 가진 손바느질 펠트 패치워크 시스템으로 교체한다. 색은 주인 결정대로 크림/아이보리 펠트 바탕과 라즈베리 강조만 쓰고 Gaegu/Noto Sans KR, 손그림 SVG 아이콘, 기존 레이아웃·기능·접근성·문구 규칙을 유지한다. 하단 3탭 바(채팅·내 AI·내 정보)와 스프링 슬라이딩 필을 추가하고 채팅방에도 표시한다. 새 의존성 없이 Tailwind v4 토큰, CSS, React 컴포넌트, `requestAnimationFrame` 스프링으로 구현한다.
+기존 034 시각 시스템(종이 톤·뉴모피즘·글래스 보조)을 전면 제거하고, CSS 인라인 SVG 노이즈 질감·점선 바느질·스프링 모션을 가진 손바느질 펠트 패치워크 시스템으로 교체한다. 색은 주인 결정대로 크림/아이보리 펠트 바탕과 라즈베리 강조만 쓰고 Gaegu/Noto Sans KR, 손그림 SVG 아이콘, 기존 레이아웃·기능·접근성·문구 규칙을 유지한다. 하단 3탭 바(채팅·내 AI·내 정보)와 스프링 슬라이딩 필을 추가하고 대화방에서는 탭 바를 숨겨 입력 바가 화면 맨 아래에 닿게 한다. 새 의존성 없이 Tailwind v4 토큰, CSS, React 컴포넌트, `requestAnimationFrame` 스프링으로 구현한다.
 
 ## 기술 환경 (Technical Context)
 
@@ -44,9 +44,9 @@
 ## 프로젝트 구조
 
 - 문서 — `specs/038-felt-design-system/`에 `spec.md`, `plan.md`, `tasks.md`. 기존 `specs/034-stitch-design-system/spec.md`의 US8/FR-013–017/SC-006과 탭 규칙을 038로 대체 표시한다. `.specify/memory/constitution{,.en}.md` XIV를 개정한다.
-- 소스 — `apps/web/src/index.css`, `app-shell.css`, `components/FeltControls.tsx`(GlassControls 대체), `components/AppTabs.tsx`(슬라이딩 필), 모든 `components/*.tsx`·`pages/*.tsx`의 스타일 클래스와 `ChatRoomPage` 탭 바, `apps/web/src/test/app-styles.ts`. 테스트는 `design-tokens.test.ts`, `felt-controls.test.tsx`, `layout-regression.test.tsx`, `Icon.test.tsx`, 각 화면 테스트, `apps/hello/test/app.test.mjs`.
+- 소스 — `apps/web/src/index.css`, `app-shell.css`, `components/FeltControls.tsx`(GlassControls 대체), `components/AppTabs.tsx`(슬라이딩 필), 모든 `components/*.tsx`·`pages/*.tsx`의 스타일 클래스와 `ChatRoomPage` 입력 바(탭 바 숨김), `apps/web/src/test/app-styles.ts`. 테스트는 `design-tokens.test.ts`, `felt-controls.test.tsx`, `layout-regression.test.tsx`, `Icon.test.tsx`, 각 화면 테스트, `apps/hello/test/app.test.mjs`.
 - 소개 — `apps/hello/public/assets/hello.css`, `apps/hello/public/index.html`(테마 색만 필요 시), `apps/hello/test/app.test.mjs`.
-- 캡처 — `docs/ui/screenshots/038-felt/{390,320,1280}/`(채팅 목록, 채팅방+탭 바, 멘션 시트, 방 공개 설정, 내 정보, 내 AI, `/hello`).
+- 캡처 — `docs/ui/screenshots/038-felt/{390,320,1280}/`(채팅 목록, 탭 바 없이 입력 바가 맨 아래에 붙은 채팅방, 멘션 시트, 방 공개 설정, 내 정보, 내 AI, `/hello`).
 
 ## 설계 메모
 
@@ -57,7 +57,7 @@
 - **슬라이딩 필**: `AppTabs`가 `useLocation`으로 활성 인덱스를 정하고, 트랙 너비와 필 위치를 계산해 `requestAnimationFrame` 언더댐프드 스프링으로 `translateX`와 `scaleX/scaleY`(이동 속도에 비례해 `scaleX` 최대 1.8, `scaleY` 최소 0.86)를 갱신한다. reduced-motion이면 즉시 이동. CSS 기본 위치는 `--tab-index`로 계산해 스크립트 없이도 올바르게 표시한다. 필 폭 24~25%, 높이 76~78%.
 - **모션**: `.felt-press` 활성 `transform: scale(1.04, 0.94)`와 `transition: transform 320ms var(--ease-spring)`. 페이지 `.felt-screen` `@keyframes felt-page-in`(scale .96 → 1.015 → 1, opacity). `.mention-sheet[open]` 스프링 키프레임. reduced-motion에서 transform 제거 + opacity 페이드.
 - **레이아웃**: 기존 `max-w-[640px]` 셸·고정 헤더/저장 바·포커스 트랩·ARIA를 유지한다. 공용 데코레이터에 `position`을 넣지 않아 `absolute`/`sticky` 유틸리티를 덮지 않는다.
-- **채팅방 탭 바**: `ChatRoomPage`의 RoomView 하단에 `Composer` 아래 `AppTabs`를 두어 3탭 바가 보이게 한다. 로딩/오류 래퍼에는 두지 않는다.
+- **채팅방 입력 바**: `ChatRoomPage`의 RoomView 하단에는 `Composer`만 두고 `AppTabs`를 두지 않아 하단 탭 바를 숨기며 입력 바가 화면 맨 아래에 닿게 한다. 로딩/오류 래퍼에도 두지 않는다.
 - **문구/접근성**: `CopyRules.test.tsx`, `Accessibility.test.tsx`, `RoomPrivacySettingsPage.test.tsx` 회귀를 유지하고, 테스트를 펠트 기대값으로 갱신한다.
 
 ## 복잡성 기록 (Complexity Tracking)

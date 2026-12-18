@@ -31,8 +31,8 @@
 - [ ] T012 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.1·US3.2·US3.3·US3.5: 3탭 라벨·경로·`aria-current`, 크림 펠트 캡슐 바·안쪽 바느질·44px 이상, 라즈베리 필 크기·바느질·질감, 선택/비선택 아이콘 모양 유지와 색 반전을 검증한다.
 - [ ] T013 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.4·US3.6: 탭 전환 스프링·스쿼시 앤 스트레치(rAF 스프링 또는 키프레임), reduced-motion 즉시/페이드 이동을 검증한다.
 - [ ] T014 [US3] `apps/web/src/components/AppTabs.tsx` — 하단 3탭 바와 슬라이딩 필(위치 계산, rAF 스프링, 이동 방향 스트레치·높이 스쿼시·오버슈트, reduced-motion 대체, `aria-current`)을 구현한다.
-- [ ] T015 [US3] `apps/web/src/pages/ChatListPage.tsx`, `AccountSettingsPage.tsx`, `AgentConnectionsPage.tsx`, `ChatRoomPage.tsx` — US3.7·US3.8·US4.1·US4.2·US4.4: 탭 바를 연결하고 채팅방 하단에도 표시하며, 중복 내비게이션 항목 없이 채팅 목록·채팅방·내 정보·내 AI 화면을 펠트 스타일로 바꾼다.
-- [ ] T016 [P] [US3] `apps/web/src/pages/ChatRoomPage.test.tsx`, `ChatListPage.test.tsx`, `CopyRules.test.tsx` — US3.7·US3.8: 채팅방에 3탭 바·채팅 활성, 중복 항목 없음, 기존 방 메뉴·입력·전송 유지, 문구 규칙을 검증한다.
+- [ ] T015 [US3] `apps/web/src/pages/ChatListPage.tsx`, `AccountSettingsPage.tsx`, `AgentConnectionsPage.tsx`, `ChatRoomPage.tsx` — US3.7·US3.8·US4.1·US4.2·US4.4: 채팅 목록·내 정보·내 AI 화면에는 탭 바를 연결하고, 채팅방에서는 탭 바를 숨겨 입력 바가 화면 맨 아래에 닿게 하며, 중복 내비게이션 항목 없이 네 화면을 펠트 스타일로 바꾼다.
+- [ ] T016 [P] [US3] `apps/web/src/pages/ChatRoomPage.test.tsx`, `ChatListPage.test.tsx`, `CopyRules.test.tsx` — US3.7·US3.8: 채팅방에 3탭 바가 없고 입력 바가 화면 맨 아래에 있으며, 중복 항목 없음, 기존 방 메뉴·입력·전송 유지, 문구 규칙을 검증한다.
 
 ## Phase 5 — User Story 4 모든 화면·소개 적용 (Priority: P1)
 
@@ -43,7 +43,7 @@
 - [ ] T019 [P] [US4] `apps/web/src/pages/Accessibility.test.tsx`, `RoomEntry.test.tsx`, `LeaveRoom.test.tsx`, `Scheduling.test.tsx`, `TwoUsers.test.tsx`, `ChatState.test.tsx`, `Mentions.test.tsx`, `MentionHandoff.test.tsx`, `SignInPage.test.tsx`, `ConnectAgentPage.test.tsx` — US4.2·US4.3·US4.6: 펠트 클래스·스타일 갱신 후 기능·접근성 회귀를 검증한다.
 - [ ] T020 [P] [US4] `apps/hello/public/assets/hello.css`, `apps/hello/public/index.html`(테마 색) — US4.5: 크림 펠트 바탕·노이즈·안쪽 바느질·펠트 패치·스프링 버튼·스쿼시·reduced-motion 페이드를 적용하고 `neu-*`·blur를 제거한다.
 - [ ] T021 [P] [US4] `apps/hello/test/app.test.mjs` — US4.5·US5.1·US5.5: 펠트 토큰·노이즈 `feTurbulence`·점선 바느질·스프링·reduced-motion, 자체 호스팅 글꼴·CSP·사전 신청 유지, 44px·16px를 검증한다.
-- [ ] T022 [US4] `docs/ui/screenshots/038-felt/{390,320,1280}/` — US4.7: 채팅 목록, 채팅방+탭 바, 멘션 시트, 방 공개 설정, 내 정보, 내 AI, `/hello` 캡처를 갱신하고 390·320·1280에서 가로 넘침 0·44px·16px를 측정한다.
+- [ ] T022 [US4] `docs/ui/screenshots/038-felt/{390,320,1280}/` — US4.7: 채팅 목록, 탭 바 없이 입력 바가 맨 아래에 붙은 채팅방, 멘션 시트, 방 공개 설정, 내 정보, 내 AI, `/hello` 캡처를 갱신하고 390·320·1280에서 가로 넘침 0·44px·16px를 측정한다.
 
 ## Phase 6 — User Story 5 모션·접근성·문구 (Priority: P1)
 
