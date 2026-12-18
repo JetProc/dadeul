@@ -415,6 +415,13 @@ export async function evaluateCase(vars) {
   const expiry = { schedule() {} };
   const provider = new HarnessProvider(vars.simulate_unavailable ? 'timeout' : 'safe');
   const guard = new AiGuardService(prisma, CLOCK, provider);
+  const mentions = {
+    refreshProgress: async () => {},
+    validateAnswer: async () => ({ ok: true, requestId: 'req', targetId: 'target' }),
+    markAnswered: async () => {},
+    closeTarget: async () => {},
+    notify: async () => {},
+  };
   const messages = new MessagesService(
     prisma,
     realtime,
@@ -422,6 +429,7 @@ export async function evaluateCase(vars) {
     audit,
     expiry,
     CLOCK,
+    mentions,
     guard,
   );
   const result = {
