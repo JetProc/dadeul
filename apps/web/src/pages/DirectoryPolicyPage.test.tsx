@@ -1,0 +1,34 @@
+import { render, screen } from '@testing-library/react';
+import { PrivacyPage, SupportPage, TermsPage } from './DirectoryPolicyPage';
+
+const forbidden = [
+  '대리인',
+  'API',
+  'MCP',
+  'OAuth',
+  '토큰',
+  'URL',
+  'JSON',
+  '미인증',
+  '확인 안 됨',
+  'OpenAI',
+  'AWS',
+  'SES',
+];
+
+it.each([
+  ['개인정보 처리방침', PrivacyPage],
+  ['이용약관', TermsPage],
+  ['고객지원', SupportPage],
+] as const)('%s has no developer terms or banned words (FR-008)', (title, Page) => {
+  const { container } = render(<Page />);
+  expect(screen.getByRole('heading', { name: title })).toBeVisible();
+  const text = container.textContent ?? '';
+  for (const term of forbidden) expect(text, term).not.toContain(term);
+});
+
+it('keeps the privacy disclosure about external AI processing', () => {
+  render(<PrivacyPage />);
+  expect(screen.getByText(/외부 AI 서비스에 전송합니다/)).toBeVisible();
+  expect(screen.getByText(/표시 이름과 대화 내용/)).toBeVisible();
+});
