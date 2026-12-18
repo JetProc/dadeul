@@ -26,6 +26,7 @@ import {
   type GuardrailSource,
   type GuardVerdict,
 } from './ai-guard.types.js';
+import { classifierEvidence, MAX_GUARDRAIL_TEXT_LENGTH } from './ai-guard-provider.js';
 
 /** Max text length sent to a classifier in one chunk after local checks pass. */
 const MAX_PROVIDER_TEXT = 16_000;
@@ -476,6 +477,26 @@ export function chunkProviderFields(
 }
 
 /**
+ * Split fields so the actual ApplyGuardrail content (labels, field text and first-chunk data)
+ * stays at or below the provider limit. The service passes one field chunk per provider call.
+ */
+function guardrailChunkFields(
+  fields: readonly GuardTextField[],
+  data?: Record<string, unknown>,
+): GuardTextField[] {
+  const source = fields.length === 1 ? (fields[0]?.source ?? 'empty') : 'fields';
+  const overhead = Array.from(
+    classifierEvidence({
+      fields: [{ source, text: '' }],
+      ...(data !== undefined ? { data } : {}),
+    }),
+  ).length;
+  const limit = MAX_GUARDRAIL_TEXT_LENGTH - overhead;
+  if (limit < 1) return [];
+  return chunkProviderFields(fields, limit);
+}
+
+/**
  * The single mandatory guard pipeline (spec 039): deterministic TypeScript rules first, then
  * OpenAI Moderation, then AWS Bedrock Guardrails (ApplyGuardrail). Any failure fails closed.
  *
@@ -657,6 +678,17 @@ export class AiGuardService {
     }
   }
 
+  private async providerPreflight(phase: 'input' | 'output'): Promise<GuardVerdict | null> {
+    const provider = this.provider;
+    if (!provider?.preflight) return null;
+    try {
+      await provider.preflight();
+      return null;
+    } catch (error) {
+      return this.providerErrorVerdict(phase, 'guardrail', error);
+    }
+  }
+
   private async moderate(
     phase: 'input' | 'output',
     text: string,
@@ -729,21 +761,26 @@ export class AiGuardService {
       return blocked;
     }
     const safeFields = this.safeFields(request.providerFields ?? request.fields, hiddenValues);
-    const chunks = chunkProviderFields(safeFields);
-    if (chunks.length > MAX_PROVIDER_CHUNKS) {
+    const safeData =
+      request.data !== undefined
+        ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
+        : undefined;
+    const chunks = guardrailChunkFields(safeFields, safeData);
+    if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
       const verdict: GuardVerdict = {
         verdict: 'unavailable',
         phase: 'input',
-        stage: 'moderation',
+        stage: chunks.length === 0 ? 'guardrail' : 'moderation',
         code: 'unavailable',
       };
       this.noticeLog(verdict, request);
       return verdict;
     }
-    const safeData =
-      request.data !== undefined
-        ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
-        : undefined;
+    const preflight = await this.providerPreflight('input');
+    if (preflight) {
+      this.noticeLog(preflight, request);
+      return preflight;
+    }
     for (const [index, chunk] of chunks.entries()) {
       const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
       const moderated = await this.moderate('input', evidence, 'moderation');
@@ -790,16 +827,21 @@ export class AiGuardService {
       [{ source: 'candidate_output', text: request.text }],
       hiddenValues,
     );
-    const chunks = chunkProviderFields(safeFields);
-    if (chunks.length > MAX_PROVIDER_CHUNKS) {
+    const chunks = guardrailChunkFields(safeFields);
+    if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
       const verdict: GuardVerdict = {
         verdict: 'unavailable',
         phase: 'output',
-        stage: 'moderation',
+        stage: chunks.length === 0 ? 'guardrail' : 'moderation',
         code: 'unavailable',
       };
       this.noticeLog(verdict, request);
       return verdict;
+    }
+    const preflight = await this.providerPreflight('output');
+    if (preflight) {
+      this.noticeLog(preflight, request);
+      return preflight;
     }
     const source: GuardrailSource =
       request.guardrailSource ?? (TOOL_RESULT_PATHS.has(request.path) ? 'INPUT' : 'OUTPUT');

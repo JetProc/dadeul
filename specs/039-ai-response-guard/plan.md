@@ -16,7 +16,7 @@
   - `AI_GUARD_BEDROCK_REGION`: 기본 `ap-northeast-2`(서울). 스테이징 EC2가 있는 `AWS_REGION`과 독립적으로 이 리전을 명시한다. 요청 엔드포인트이자 가드레일 source 리전이며 교차 리전 처리는 가드레일 프로필 `apac.guardrail.v1:0`으로 라우팅한다.
   - `AI_GUARD_BEDROCK_GUARDRAIL_ID`: 가드레일 ID 또는 ARN
   - `AI_GUARD_BEDROCK_GUARDRAIL_VERSION`: 게시된 숫자 버전. 운영에서는 `DRAFT`를 허용하지 않는다.
-  - `AI_GUARD_BEDROCK_ENDPOINT`: 선택. 로컬·시험용 엔드포인트 재정의에만 쓰고 운영 기본값은 비운다.
+  - `AI_GUARD_BEDROCK_ENDPOINT`: 선택. 비우거나 서울 Bedrock 런타임 엔드포인트만 허용한다. 로컬·시험은 클라이언트를 주입한다.
   - `AI_GUARD_GUARDRAIL_COST_USD`: 호출 1회 사전 예약 비용(기본 0.005 USD). 기존 `AI_GUARD_DECISION_COST_USD`는 제거하거나 하위 호환으로만 읽는다. 응답 `usage` 단위로 실제 비용을 계산해 정산하며, 선택 환경 변수 `AI_GUARD_BEDROCK_TEXT_UNIT_COST_USD`(기본 0.0001 USD)로 단가를 조정한다.
   - `OPENAI_API_KEY`, `OPENAI_MODERATION_MODEL`(OpenAI Moderation)은 유지한다. `OPENAI_DECISIONS_MODEL`은 제거한다.
   - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`을 `deploy/.env`나 Compose 환경에 넣지 않는다. 서버는 AWS SDK 기본 자격 증명 체인(EC2 인스턴스 역할, IMDSv2)만 사용한다. 컨테이너에서 IMDSv2에 접근하도록 인스턴스 메타데이터 `HttpTokens=required`, `HttpPutResponseHopLimit=2`를 전제로 한다. 로컬 개발은 AWS 프로필/SSO를 쓰고 시험은 클라이언트를 모의한다.

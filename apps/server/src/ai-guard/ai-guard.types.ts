@@ -141,6 +141,8 @@ export interface GuardProviderCallOptions {
 export interface AiGuardProvider {
   moderate(input: string, options?: GuardProviderCallOptions): Promise<ModerationResult>;
   guardrail(input: GuardrailRequest, options?: GuardProviderCallOptions): Promise<GuardrailResult>;
+  /** Optional fail-closed configuration/credential check before any external call. */
+  preflight?(): Promise<void>;
 }
 
 export const AI_GUARD_PROVIDER = Symbol('AI_GUARD_PROVIDER');

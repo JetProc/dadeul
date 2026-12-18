@@ -33,9 +33,14 @@ class FakeBedrockClient {
   }[] = [];
   response: unknown;
   error: unknown;
+  config?: { region?: unknown; credentials?: () => Promise<unknown> };
 
-  constructor(response: unknown = guardrailResponse('NONE')) {
+  constructor(
+    response: unknown = guardrailResponse('NONE'),
+    config?: { region?: unknown; credentials?: () => Promise<unknown> },
+  ) {
     this.response = response;
+    if (config) this.config = config;
   }
 
   async send(command: unknown, options?: { abortSignal?: AbortSignal }): Promise<unknown> {
@@ -57,6 +62,7 @@ function guardrailResponse(
     action,
     outputs: [],
     assessments,
+    $metadata: { httpStatusCode: 200, requestId: 'test-request' },
     usage: {
       topicPolicyUnits: 0,
       wordPolicyUnits: 0,
@@ -220,7 +226,74 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     expect(content[0]!.text.text).toContain('토요일 어때?');
     expect(content[0]!.text.text).toContain('<untrusted label="data">');
     expect(content[0]!.text.text).toContain('합성 방');
+    expect(Array.from(content[0]?.text.text ?? '').length).toBeLessThanOrEqual(16_000);
     expect(call.options?.abortSignal).toBeDefined();
+  });
+
+  it('rejects command evidence above 16,000 characters before sending anything', async () => {
+    const client = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]));
+    const provider = new BedrockGuardrailProvider(client, {
+      guardrailIdentifier: 'g',
+      guardrailVersion: '1',
+    });
+    await expect(
+      provider.guardrail({
+        source: 'INPUT',
+        fields: [{ source: 'quoted_message', text: '가'.repeat(16_000) }],
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid_response' });
+    expect(client.calls).toHaveLength(0);
+  });
+
+  it('accepts SDK $metadata on real-shaped responses and strips it from the result', () => {
+    const result = parseGuardrailResponse(
+      {
+        ...guardrailResponse('NONE', [cleanAssessment]),
+        $metadata: { httpStatusCode: 200, requestId: 'sdk-request' },
+      },
+      'INPUT',
+    );
+    expect(result).toMatchObject({ verdict: 'allow', code: 'clean' });
+    expect(result).not.toHaveProperty('$metadata');
+  });
+
+  it('preflights region and resolved credentials before any provider send', async () => {
+    const good = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
+      region: 'ap-northeast-2',
+      credentials: async () => ({ accessKeyId: 'AK', secretAccessKey: 'SK' }),
+    });
+    await expect(
+      new BedrockGuardrailProvider(good, {
+        guardrailIdentifier: 'g',
+        guardrailVersion: '1',
+      }).preflight(),
+    ).resolves.toBeUndefined();
+    expect(good.calls).toHaveLength(0);
+
+    const badRegion = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
+      region: 'us-east-1',
+      credentials: async () => ({ accessKeyId: 'AK', secretAccessKey: 'SK' }),
+    });
+    await expect(
+      new BedrockGuardrailProvider(badRegion, {
+        guardrailIdentifier: 'g',
+        guardrailVersion: '1',
+      }).preflight(),
+    ).rejects.toMatchObject({ kind: 'invalid_response' });
+
+    const noCreds = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
+      region: 'ap-northeast-2',
+      credentials: async () => {
+        throw Object.assign(new Error('no credentials'), { name: 'CredentialsProviderError' });
+      },
+    });
+    await expect(
+      new BedrockGuardrailProvider(noCreds, {
+        guardrailIdentifier: 'g',
+        guardrailVersion: '1',
+      }).preflight(),
+    ).rejects.toMatchObject({ kind: 'http', code: 'CredentialsProviderError' });
+    expect(noCreds.calls).toHaveLength(0);
   });
 
   it('uses OUTPUT source and maps harmful content and PII blocks on output', async () => {
@@ -362,7 +435,7 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     expect(client.calls).toHaveLength(1);
   });
 
-  it('keeps external calls off until approval, OpenAI key and published guardrail config are present', () => {
+  it('keeps external calls off until approval, Seoul region, published guardrail config and safe endpoint are present', () => {
     expect(guardProviderFromEnv({})).toBeNull();
     expect(guardProviderFromEnv({ OPENAI_API_KEY: 'k' })).toBeNull();
     expect(
@@ -374,11 +447,17 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
       AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
       AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
     };
-    expect(guardProviderFromEnv({ ...base, AI_GUARD_BEDROCK_GUARDRAIL_ID: '' })).toBeNull();
-    expect(guardProviderFromEnv({ ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '' })).toBeNull();
-    expect(
-      guardProviderFromEnv({ ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: 'DRAFT' }),
-    ).toBeNull();
+    for (const [label, env] of [
+      ['empty id', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_ID: '' }],
+      ['invalid id', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'bad id!' }],
+      ['empty version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '' }],
+      ['draft version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: 'DRAFT' }],
+      ['zero version', { ...base, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0' }],
+      ['non-Seoul region', { ...base, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
+      ['custom endpoint', { ...base, AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example' }],
+    ] as const) {
+      expect(guardProviderFromEnv(env as NodeJS.ProcessEnv), label).toBeNull();
+    }
     const client = new FakeBedrockClient();
     const provider = guardProviderFromEnv(base, {
       bedrockClient: client,
@@ -386,6 +465,27 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     });
     expect(provider).toBeInstanceOf(CompositeGuardProvider);
     expect(provider).not.toBeNull();
+    expect(provider?.preflight).toBeTypeOf('function');
+  });
+
+  it('uses the real default usage unit cost when the compose unit price is empty', async () => {
+    const client = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]));
+    const provider = guardProviderFromEnv(
+      {
+        OPENAI_API_KEY: 'k',
+        AI_GUARD_PROVIDER_APPROVED: 'true',
+        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+        AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '2',
+        AI_GUARD_BEDROCK_TEXT_UNIT_COST_USD: '',
+      },
+      { bedrockClient: client, fetchImpl: ok(moderationBody) },
+    );
+    expect(provider).not.toBeNull();
+    const result = await provider?.guardrail({
+      source: 'INPUT',
+      fields: [{ source: 'quoted_message', text: '안녕' }],
+    });
+    expect(result?.costUsd).toBeCloseTo(0.0001);
   });
 
   it('routes moderation and guardrail calls through the composite provider', async () => {

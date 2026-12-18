@@ -12,7 +12,14 @@ import {
 
 export const DEFAULT_MODERATION_MODEL = 'omni-moderation-latest';
 export const DEFAULT_BEDROCK_REGION = 'ap-northeast-2';
+export const EXPECTED_BEDROCK_REGION = 'ap-northeast-2';
+export const ALLOWED_BEDROCK_ENDPOINT = 'https://bedrock-runtime.ap-northeast-2.amazonaws.com';
+export const MAX_GUARDRAIL_TEXT_LENGTH = 16_000;
 export const DEFAULT_BEDROCK_TEXT_UNIT_COST_USD = 0.0001;
+const GUARDRAIL_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const GUARDRAIL_ARN_PATTERN =
+  /^arn:aws:bedrock:ap-northeast-2:\d{12}:guardrail\/[a-z0-9][a-z0-9-]{0,63}$/;
+const PUBLISHED_VERSION_PATTERN = /^[1-9]\d*$/;
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -127,6 +134,7 @@ const GuardrailResponseSchema = z
     assessments: z.array(AssessmentSchema),
     usage: UsageSchema,
     guardrailCoverage: z.unknown().optional(),
+    $metadata: z.unknown().optional(),
   })
   .strict();
 
@@ -172,6 +180,35 @@ export function parseModerationResponse(value: unknown): ModerationResult {
 
 function sanitizeProviderCode(value: unknown): string | null {
   return typeof value === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(value) ? value : null;
+}
+
+function normalizeEndpoint(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.replace(/\/+$/, '') : undefined;
+}
+
+export function isValidGuardrailIdentifier(value: string): boolean {
+  return GUARDRAIL_ID_PATTERN.test(value) || GUARDRAIL_ARN_PATTERN.test(value);
+}
+
+export function isPublishedGuardrailVersion(value: string): boolean {
+  return PUBLISHED_VERSION_PATTERN.test(value);
+}
+
+export function isValidBedrockRegion(value: string): boolean {
+  return value === EXPECTED_BEDROCK_REGION;
+}
+
+export function isValidBedrockEndpoint(value: string | undefined): boolean {
+  const endpoint = normalizeEndpoint(value);
+  return endpoint === undefined || endpoint === ALLOWED_BEDROCK_ENDPOINT;
+}
+
+function parsePositiveUnitCost(raw: string | undefined, fallback: number): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function totalUsageUnits(usage: z.infer<typeof UsageSchema>): number {
@@ -371,20 +408,61 @@ export class BedrockGuardrailProvider {
     const options = (second ?? first) as Omit<BedrockGuardrailProviderOptions, 'client'> & {
       client?: BedrockRuntimeClientLike;
     };
-    if (!options.guardrailIdentifier || !options.guardrailVersion) {
+    const region = options.region ?? EXPECTED_BEDROCK_REGION;
+    if (
+      !isValidGuardrailIdentifier(options.guardrailIdentifier) ||
+      !isPublishedGuardrailVersion(options.guardrailVersion) ||
+      !isValidBedrockRegion(region) ||
+      !isValidBedrockEndpoint(options.endpoint)
+    ) {
       throw new GuardProviderError('invalid_response');
     }
     this.guardrailIdentifier = options.guardrailIdentifier;
     this.guardrailVersion = options.guardrailVersion;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.unitCostUsd = options.unitCostUsd ?? DEFAULT_BEDROCK_TEXT_UNIT_COST_USD;
+    const endpoint = normalizeEndpoint(options.endpoint);
     this.client =
       (second ? (first as BedrockRuntimeClientLike) : options.client) ??
       new BedrockRuntimeClient({
-        region: options.region ?? DEFAULT_BEDROCK_REGION,
+        region,
         maxAttempts: options.maxAttempts ?? 1,
-        ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+        ...(endpoint ? { endpoint } : {}),
       });
+  }
+
+  /** Validate the client region/credentials before the service sends any external body. */
+  async preflight(): Promise<void> {
+    const config = (
+      this.client as {
+        config?: { region?: unknown; credentials?: unknown };
+      }
+    ).config;
+    let resolvedRegion: unknown = config?.region;
+    if (typeof resolvedRegion === 'function') {
+      try {
+        resolvedRegion = await (resolvedRegion as () => Promise<unknown>)();
+      } catch {
+        throw new GuardProviderError('invalid_response');
+      }
+    }
+    if (resolvedRegion !== undefined && resolvedRegion !== EXPECTED_BEDROCK_REGION) {
+      throw new GuardProviderError('invalid_response');
+    }
+    if (typeof config?.credentials === 'function') {
+      let resolved: unknown;
+      try {
+        resolved = await (config.credentials as () => Promise<unknown>)();
+      } catch (error) {
+        const candidate = error as { name?: unknown; code?: unknown };
+        const code = sanitizeProviderCode(candidate.code) ?? sanitizeProviderCode(candidate.name);
+        if (code) throw new GuardProviderError('http', undefined, code);
+        throw new GuardProviderError('network');
+      }
+      if (!resolved || typeof resolved !== 'object') {
+        throw new GuardProviderError('http', undefined, 'CredentialsProviderError');
+      }
+    }
   }
 
   async guardrail(
@@ -393,11 +471,15 @@ export class BedrockGuardrailProvider {
   ): Promise<GuardrailResult> {
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+    const evidence = classifierEvidence(input);
+    if (Array.from(evidence).length > MAX_GUARDRAIL_TEXT_LENGTH) {
+      throw new GuardProviderError('invalid_response');
+    }
     const command = new ApplyGuardrailCommand({
       guardrailIdentifier: this.guardrailIdentifier,
       guardrailVersion: this.guardrailVersion,
       source: input.source,
-      content: [{ text: { text: classifierEvidence(input) } }],
+      content: [{ text: { text: evidence } }],
     });
     let response: unknown;
     try {
@@ -432,7 +514,9 @@ export class BedrockGuardrailProvider {
 export class CompositeGuardProvider implements AiGuardProvider {
   constructor(
     private readonly moderation: Pick<AiGuardProvider, 'moderate'>,
-    private readonly guardrails: Pick<AiGuardProvider, 'guardrail'>,
+    private readonly guardrails: Pick<AiGuardProvider, 'guardrail'> & {
+      preflight?: () => Promise<void>;
+    },
   ) {}
 
   moderate(input: string, options?: GuardProviderCallOptions): Promise<ModerationResult> {
@@ -441,6 +525,10 @@ export class CompositeGuardProvider implements AiGuardProvider {
 
   guardrail(input: GuardrailRequest, options?: GuardProviderCallOptions): Promise<GuardrailResult> {
     return this.guardrails.guardrail(input, options);
+  }
+
+  async preflight(): Promise<void> {
+    await this.guardrails.preflight?.();
   }
 }
 
@@ -464,17 +552,26 @@ export function guardProviderFromEnv(
   if (!key) return null;
   const approved = (env.AI_GUARD_PROVIDER_APPROVED ?? '').trim().toLowerCase();
   if (!['1', 'true', 'yes'].includes(approved)) return null;
-  const guardrailIdentifier = env.AI_GUARD_BEDROCK_GUARDRAIL_ID?.trim();
-  const guardrailVersion = env.AI_GUARD_BEDROCK_GUARDRAIL_VERSION?.trim();
-  if (!guardrailIdentifier || !guardrailVersion || !/^\d+$/.test(guardrailVersion)) return null;
-  const region = env.AI_GUARD_BEDROCK_REGION?.trim() || DEFAULT_BEDROCK_REGION;
-  const endpoint = env.AI_GUARD_BEDROCK_ENDPOINT?.trim();
+  const guardrailIdentifier = env.AI_GUARD_BEDROCK_GUARDRAIL_ID?.trim() ?? '';
+  const guardrailVersion = env.AI_GUARD_BEDROCK_GUARDRAIL_VERSION?.trim() ?? '';
+  const region = env.AI_GUARD_BEDROCK_REGION?.trim() || EXPECTED_BEDROCK_REGION;
+  if (
+    !isValidGuardrailIdentifier(guardrailIdentifier) ||
+    !isPublishedGuardrailVersion(guardrailVersion) ||
+    !isValidBedrockRegion(region) ||
+    !isValidBedrockEndpoint(env.AI_GUARD_BEDROCK_ENDPOINT)
+  ) {
+    return null;
+  }
+  const endpoint = normalizeEndpoint(env.AI_GUARD_BEDROCK_ENDPOINT);
   const timeout = Number(env.AI_GUARD_TIMEOUT_MS);
   const timeoutMs = Number.isFinite(timeout) && timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS;
-  const unitCost = Number(env.AI_GUARD_BEDROCK_TEXT_UNIT_COST_USD);
   const unitCostUsd =
     options.unitCostUsd ??
-    (Number.isFinite(unitCost) && unitCost >= 0 ? unitCost : DEFAULT_BEDROCK_TEXT_UNIT_COST_USD);
+    parsePositiveUnitCost(
+      env.AI_GUARD_BEDROCK_TEXT_UNIT_COST_USD,
+      DEFAULT_BEDROCK_TEXT_UNIT_COST_USD,
+    );
   const moderation = new OpenAiGuardProvider(key, {
     ...(env.OPENAI_API_BASE_URL ? { baseUrl: env.OPENAI_API_BASE_URL } : {}),
     ...(env.OPENAI_MODERATION_MODEL ? { moderationModel: env.OPENAI_MODERATION_MODEL } : {}),

@@ -10,6 +10,12 @@ import {
   type GuardrailResult,
   type ModerationResult,
 } from './ai-guard.types.js';
+import {
+  BedrockGuardrailProvider,
+  CompositeGuardProvider,
+  guardProviderFromEnv,
+  REQUIRED_MODERATION_CATEGORIES,
+} from './ai-guard-provider.js';
 
 const now = new Date('2026-12-18T00:00:00Z');
 const clock: Clock = { now: () => now };
@@ -20,6 +26,7 @@ const prisma = {
 class FakeProvider implements AiGuardProvider {
   moderateCalls: string[] = [];
   guardrailCalls: GuardrailRequest[] = [];
+  preflight?: () => Promise<void>;
   moderation: () => Promise<ModerationResult> = async () => ({
     flagged: false,
     categories: {},
@@ -359,6 +366,135 @@ describe('AiGuardService pipeline (spec 039)', () => {
       verdict: 'limit',
       code: 'cost_limit',
     });
+  });
+
+  it('checks provider preflight before Moderation and makes zero calls when credentials are invalid', async () => {
+    const provider = new FakeProvider();
+    provider.preflight = async () => {
+      throw new GuardProviderError('http', undefined, 'CredentialsProviderError');
+    };
+    const guard = new AiGuardService(prisma, clock, provider);
+    const verdict = await guard.checkInput({ path: 'proxy', fields });
+    expect(verdict).toMatchObject({ verdict: 'unavailable', stage: 'guardrail' });
+    expect(provider.moderateCalls).toHaveLength(0);
+    expect(provider.guardrailCalls).toHaveLength(0);
+  });
+
+  it('makes zero Moderation and Bedrock calls when provider configuration is invalid', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as typeof fetch;
+    const bedrockClient = { send: vi.fn(async () => ({})) };
+    const provider = guardProviderFromEnv(
+      {
+        OPENAI_API_KEY: 'k',
+        AI_GUARD_PROVIDER_APPROVED: 'true',
+        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+        AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
+        AI_GUARD_BEDROCK_REGION: 'us-east-1',
+        AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example',
+      },
+      { bedrockClient, fetchImpl },
+    );
+    expect(provider).toBeNull();
+    const guard = new AiGuardService(
+      prisma,
+      clock,
+      guardProviderFromEnv(
+        {
+          OPENAI_API_KEY: 'k',
+          AI_GUARD_PROVIDER_APPROVED: 'true',
+          AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+          AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0',
+        },
+        { bedrockClient, fetchImpl },
+      ),
+    );
+    const verdict = await guard.checkInput({ path: 'proxy', fields });
+    expect(verdict).toMatchObject({ verdict: 'unavailable', code: 'not_configured' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(bedrockClient.send).not.toHaveBeenCalled();
+  });
+
+  it('does not call Moderation or Bedrock when credential preflight fails', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as typeof fetch;
+    const client = {
+      config: {
+        region: 'ap-northeast-2',
+        credentials: async () => {
+          throw Object.assign(new Error('no credentials'), { name: 'CredentialsProviderError' });
+        },
+      },
+      send: vi.fn(async () => ({})),
+    };
+    const provider = guardProviderFromEnv(
+      {
+        OPENAI_API_KEY: 'k',
+        AI_GUARD_PROVIDER_APPROVED: 'true',
+        AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1',
+        AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '1',
+      },
+      { bedrockClient: client, fetchImpl },
+    );
+    expect(provider).not.toBeNull();
+    const guard = new AiGuardService(prisma, clock, provider);
+    const verdict = await guard.checkInput({ path: 'proxy', fields });
+    expect(verdict).toMatchObject({ verdict: 'unavailable', stage: 'guardrail' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(client.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps actual ApplyGuardrail command content within 16,000 characters including labels and data', async () => {
+    const commands: string[] = [];
+    const moderationResponse = {
+      results: [
+        {
+          flagged: false,
+          categories: Object.fromEntries(
+            REQUIRED_MODERATION_CATEGORIES.map((category) => [category, false]),
+          ),
+          category_scores: Object.fromEntries(
+            REQUIRED_MODERATION_CATEGORIES.map((category) => [category, 0.01]),
+          ),
+        },
+      ],
+    };
+    const provider = new CompositeGuardProvider(
+      {
+        moderate: async () => ({
+          flagged: false,
+          categories: {},
+          categoryScores: {},
+          maxScore: 0.01,
+          maxCategory: null,
+        }),
+      },
+      new BedrockGuardrailProvider(
+        {
+          send: async (command: unknown) => {
+            const content = (command as { input: { content: { text: { text: string } }[] } }).input
+              .content;
+            commands.push(content[0]?.text.text ?? '');
+            return {
+              action: 'NONE',
+              outputs: [],
+              assessments: [],
+              usage: { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 0 },
+            };
+          },
+        },
+        { guardrailIdentifier: 'guard-1', guardrailVersion: '1' },
+      ),
+    );
+    expect(moderationResponse.results).toHaveLength(1);
+    const guard = new AiGuardService(prisma, clock, provider);
+    const verdict = await guard.checkInput({
+      path: 'proxy',
+      fields: [{ source: 'quoted_message', text: '가'.repeat(16_500) }],
+      data: { note: 'x'.repeat(500) },
+    });
+    expect(verdict.verdict).toBe('allow');
+    expect(commands.length).toBe(2);
+    expect(commands.every((text) => Array.from(text).length <= 16_000)).toBe(true);
+    expect(commands.join('')).toContain('x'.repeat(500));
   });
 
   it('generates distinct per-request canaries', () => {
