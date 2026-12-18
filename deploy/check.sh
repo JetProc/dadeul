@@ -34,6 +34,16 @@ health=$(curl -sS --max-time 15 "$base/api/health" 2>/dev/null || true)
 [[ $(status "$base/api/auth/me") == 401 ]] && ok "API auth guard answers 401 without a session" || bad "GET /api/auth/me should be 401"
 [[ $(status "$base/api/auth/public-options") == 200 ]] && ok "public sign-in options" || bad "GET /api/auth/public-options should be 200"
 
+# Spec 035: the public /r/{reply_ref} link serves the SPA confirmation screen, while the API
+# lives under /api/r/*. Sensitive paths carry Referrer-Policy: no-referrer at the first hop.
+[[ $(status "$base/r/some-ref") == 200 ]] && ok "SPA reply confirmation route at /r/*" || bad "GET /r/some-ref should be 200 SPA"
+[[ $(status "$base/api/r/some-ref") == 401 ]] && ok "reply API under /api/r/*" || bad "GET /api/r/some-ref should be 401"
+[[ $(status "$base/llms.txt?token=x") == 400 ]] && ok "llms.txt rejects query strings" || bad "GET /llms.txt?token=x should be 400"
+for sensitive in "/r/some-ref" "/api/r/some-ref" "/join?token=invalid" "/llms.txt"; do
+  ref=$(curl -sS -D - -o /dev/null --max-time 15 "$base$sensitive" 2>/dev/null | tr -d '\r' | grep -i '^referrer-policy:' | head -1 || true)
+  [[ "${ref,,}" == *no-referrer* ]] && ok "no-referrer on $sensitive" || bad "no-referrer missing on $sensitive (got: $ref)"
+done
+
 # socket.io handshake over the proxy, then a real WebSocket upgrade (101).
 poll=$(curl -sS --max-time 15 "$base/api/socket.io/?EIO=4&transport=polling" 2>/dev/null || true)
 [[ "$poll" == 0\{*\"sid\"* ]] && ok "socket.io handshake at /api/socket.io" || bad "socket.io handshake (got: ${poll:0:80})"

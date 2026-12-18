@@ -1,3 +1,4 @@
+import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -12,7 +13,36 @@ export type ConnectionEventKind =
   | 'replaced'
   | 'disconnected'
   | 'token_refreshed'
-  | 'refresh_reuse_detected';
+  | 'refresh_reuse_detected'
+  | 'link_issued'
+  | 'link_cancelled'
+  | 'link_expired'
+  | 'link_requested'
+  | 'link_code_mismatch'
+  | 'link_approved'
+  | 'link_rejected'
+  | 'link_replaced'
+  | 'link_locked'
+  | 'tier_conflict'
+  | 'anomaly_disconnected'
+  | 'link_claimed'
+  | 'credential_claimed'
+  | 'credential_refreshed'
+  | 'credential_revoked'
+  | 'credential_reuse_detected'
+  | 'read_only_approved'
+  | 'read_only_rejected'
+  | 'read_only_revoked'
+  | 'read_only_expired'
+  | 'summary_read'
+  | 'reply_prepared'
+  | 'reply_prepare_limited'
+  | 'reply_confirmed'
+  | 'reply_posted'
+  | 'reply_held'
+  | 'reply_denied'
+  | 'ai_blocked'
+  | 'rate_limited';
 
 export interface ConnectionEvent {
   ownerId: string;
@@ -21,8 +51,11 @@ export interface ConnectionEvent {
   transport?: string;
   /** A fixed reason code such as `expired`; never a code, token or input value. */
   reason?: string;
-  /** What the assistant called itself on exchange. Server-side only (023 FR-012). */
+  /** Legacy 023 field; spec 035 never accepts or stores client_name. */
   clientName?: string;
+  requestId?: string;
+  roomId?: string;
+  messageId?: string;
 }
 
 /**
@@ -48,6 +81,9 @@ export class ConnectionEventsService {
         transport: event.transport ?? null,
         reason: event.reason ?? null,
         clientName: event.clientName?.slice(0, 80) ?? null,
+        requestId: event.requestId ?? null,
+        roomId: event.roomId ?? null,
+        messageId: event.messageId ?? null,
       },
     });
     this.logger.log(
@@ -59,9 +95,9 @@ export class ConnectionEventsService {
     );
   }
 
-  /** The owner's entries, newest first. Client names stay on the server (022 FR-011). */
-  listForOwner(ownerId: string) {
-    return this.prisma.agentConnectionEvent.findMany({
+  /** The owner's entries, newest first. Client names stay on the server. */
+  async listForOwner(ownerId: string) {
+    const rows = await this.prisma.agentConnectionEvent.findMany({
       where: { ownerId },
       orderBy: { createdAt: 'desc' },
       select: {
@@ -70,10 +106,35 @@ export class ConnectionEventsService {
         provider: true,
         transport: true,
         reason: true,
+        requestId: true,
+        roomId: true,
+        messageId: true,
         createdAt: true,
       },
       take: 200,
     });
+    return rows.map((row) => ({
+      ...row,
+      request_id: row.requestId,
+      room_id: row.roomId,
+      message_id: row.messageId,
+      ...(row.kind === 'link_locked'
+        ? { message: JOIN_MESSAGES.link_locked }
+        : row.kind === 'anomaly_disconnected'
+          ? { message: JOIN_MESSAGES.anomaly }
+          : {}),
+    }));
+  }
+
+  async deleteOne(ownerId: string, entryId: string): Promise<boolean> {
+    const deleted = await this.prisma.agentConnectionEvent.deleteMany({
+      where: { id: entryId, ownerId },
+    });
+    return deleted.count === 1;
+  }
+
+  async deleteAll(ownerId: string): Promise<void> {
+    await this.prisma.agentConnectionEvent.deleteMany({ where: { ownerId } });
   }
 
   async purgeExpired(): Promise<void> {

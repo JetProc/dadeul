@@ -16,9 +16,10 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { RateLimiter } from '../mcp/rate-limiter.js';
+import { csrfTokenFor } from '../pairing/join-secret.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Public } from './auth.decorators.js';
-import { sessionCookie } from './cookies.js';
+import { csrfCookie, sessionCookie } from './cookies.js';
 import { reviewAccounts } from './review-accounts.js';
 import { SESSION_TTL_SECONDS, SessionService } from './session.service.js';
 
@@ -71,7 +72,8 @@ export class ReviewLoginController {
       });
       if (memberships.length === 1 && memberships[0]?.roomId === roomId) {
         const session = await this.sessions.create(userId);
-        res.setHeader('Set-Cookie', sessionCookie(session.token, SESSION_TTL_SECONDS));
+        res.append('Set-Cookie', sessionCookie(session.token, SESSION_TTL_SECONDS));
+        res.append('Set-Cookie', csrfCookie(csrfTokenFor(session.token), SESSION_TTL_SECONDS));
         this.audit.log('success');
         return;
       }

@@ -1,0 +1,15 @@
+export const LINK_TTL_SECONDS = 10 * 60;
+export const LINK_ISSUES_PER_MINUTE = 5;
+export const LINK_EXCHANGE_PER_MINUTE = 10;
+export const LINK_CLAIM_PER_MINUTE = 10;
+export const LINK_DECISION_PER_MINUTE = 10;
+export const LINK_SUMMARY_PER_MINUTE = 30;
+export const LINK_AGENT_API_PER_MINUTE = 120;
+export const LINK_MAX_CODE_ATTEMPTS = 5;
+export const READ_ONLY_PASS_TTL_SECONDS = 5 * 60;
+export const READ_ONLY_PASS_MAX_AFTER_ISSUE_SECONDS = 15 * 60;
+export const LINK_RETENTION_SECONDS = 24 * 60 * 60;
+export const REPLY_MAX_CHARS = 500;
+export const REPLY_NONCE_TTL_SECONDS = 2 * 60;
+export const REPLY_PREPARE_PER_MINUTE = 5;
+export const REPLY_PREPARE_PER_HOUR = 20;

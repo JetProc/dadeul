@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import type { ToolName } from '@dadeul/room-protocol';
+import { JOIN_MESSAGES, type ToolName } from '@dadeul/room-protocol';
 import { legacyStatelessFallback } from '@modelcontextprotocol/server';
 import { All, Controller, Inject, Logger, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -13,7 +13,9 @@ import {
   type AgentPrincipal,
   TokensService,
 } from '../oauth/tokens.service.js';
+import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
 import { hasTokenInQuery } from '../pairing/bearer.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { createAgentMcpServer, MCP_PROTOCOL_VERSIONS, type RoomAccess } from './mcp-tools.js';
 import { PoppySessionVerifier } from './poppy-session.js';
 import type { RateLimiter } from './rate-limiter.js';
@@ -37,6 +39,8 @@ export class McpController {
     @Inject(ROOM_ACCESS) private readonly rooms: RoomAccess,
     @Inject(MCP_RATE_LIMITER) private readonly limiter: RateLimiter,
     @Inject(PoppySessionVerifier) private readonly poppy: PoppySessionVerifier,
+    @Inject(AnomalyService) private readonly anomaly: AnomalyService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
   @All()
@@ -117,6 +121,33 @@ export class McpController {
     if (wait > 0) {
       res.status(429).setHeader('Retry-After', String(wait)).json({ error: 'rate_limited' });
       return;
+    }
+
+    // Link-bound credentials get the same role-separated anomaly check as the REST agent API.
+    if (principal.roomId) {
+      const link = await this.prisma.connectionLink.findFirst({
+        where: { grantId: principal.grantId },
+        select: { id: true, userId: true },
+      });
+      if (link) {
+        const signals = extractSignals(req);
+        const verdict = this.anomaly.observe({
+          linkId: link.id,
+          role: 'assistant',
+          signals,
+          credential: true,
+        });
+        if (verdict.blocked) {
+          await this.anomaly.enforce({
+            linkId: link.id,
+            ownerId: link.userId,
+            reason: verdict.reason ?? 'anomaly',
+            signals,
+          });
+          res.status(403).json({ error: 'connection_revoked', message: JOIN_MESSAGES.anomaly });
+          return;
+        }
+      }
     }
 
     const version = req.headers['mcp-protocol-version'];

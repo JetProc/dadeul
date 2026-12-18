@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { installPrivacyLogging } from './common/privacy-logging.js';
 
 /**
  * Number of reverse proxies in front of the server whose `X-Forwarded-For` is trusted
@@ -15,4 +16,5 @@ export function trustProxyHops(): number {
 export function configureHttp(app: INestApplication): void {
   const hops = trustProxyHops();
   if (hops > 0) (app as NestExpressApplication).set('trust proxy', hops);
+  app.use(installPrivacyLogging);
 }

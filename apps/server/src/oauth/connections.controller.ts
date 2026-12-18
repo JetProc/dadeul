@@ -14,6 +14,7 @@ import {
 import { ConnectionEventsService } from '../audit/connection-events.service.js';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { ConnectionLinkService } from '../pairing/link.service.js';
 import { providerDisplayName } from './providers.js';
 import { SCOPE_LABELS, type Scope } from './scopes.js';
 import { TokensService } from './tokens.service.js';
@@ -42,6 +43,7 @@ export class ConnectionsController {
   constructor(
     @Inject(TokensService) private readonly tokens: TokensService,
     @Inject(ConnectionEventsService) private readonly events: ConnectionEventsService,
+    @Inject(ConnectionLinkService) private readonly links: ConnectionLinkService,
   ) {}
 
   @Get()
@@ -74,6 +76,7 @@ export class ConnectionsController {
   async disconnect(@CurrentUser() auth: AuthUser, @Param('id') id: string): Promise<void> {
     const grant = (await this.tokens.listForUser(auth.userId)).find((g) => g.id === id);
     if (!(await this.tokens.disconnect(auth.userId, id))) throw new NotFoundException();
+    await this.links.cancelForUser(auth.userId, 'disconnected');
     // Spec 023 FR-018: disconnecting is recorded with the provider only.
     await this.events.record({
       ownerId: auth.userId,

@@ -1,11 +1,12 @@
-import { Body, Controller, Get, HttpCode, Inject, Patch, Post, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import { Body, Controller, Get, HttpCode, Inject, Patch, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
+import { csrfTokenFor } from '../pairing/join-secret.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUser, Public } from './auth.decorators.js';
 import { HandoffCreateInput, HandoffExchangeInput, UpdateMeInput } from './auth.schemas.js';
 import type { AuthUser } from './auth.types.js';
-import { sessionCookie } from './cookies.js';
+import { csrfCookie, sessionCookie } from './cookies.js';
 import { NativeHandoffService } from './native-handoff.service.js';
 import { SessionService } from './session.service.js';
 
@@ -14,6 +15,9 @@ export interface MeResponse {
   /** Null until the user picks a name after their first sign-in. */
   displayName: string | null;
   email: string | null;
+  /** HMAC-derived CSRF token for session-changing requests (spec 035 FR-017). */
+  csrf_token?: string;
+  csrf?: string;
 }
 
 @Controller('auth')
@@ -35,16 +39,33 @@ export class AuthController {
   }
 
   @Get('me')
-  async me(@CurrentUser() auth: AuthUser): Promise<MeResponse> {
+  async me(
+    @CurrentUser() auth: AuthUser,
+    @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
+  ): Promise<MeResponse> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: auth.userId },
       include: { identities: { where: { provider: 'email' }, take: 1 } },
     });
+    const csrfToken =
+      auth.csrfToken ?? (req as (Request & { csrfToken?: string }) | undefined)?.csrfToken;
+    if (csrfToken && res) {
+      res.setHeader('Set-Cookie', csrfCookie(csrfToken, 30 * 24 * 60 * 60));
+      res.setHeader('X-CSRF-Token', csrfToken);
+    }
     return {
       id: user.id,
       displayName: user.displayName,
       email: user.identities[0]?.subject ?? null,
+      ...(csrfToken ? { csrf_token: csrfToken, csrf: csrfToken } : {}),
     };
+  }
+
+  @Get('csrf')
+  @HttpCode(200)
+  csrf(@CurrentUser() auth: AuthUser, @Req() req: Request) {
+    return { csrf_token: (req as Request & { csrfToken?: string }).csrfToken ?? auth.csrfToken };
   }
 
   @Patch('me')
@@ -75,9 +96,19 @@ export class AuthController {
   @HttpCode(200)
   async exchangeHandoff(
     @Body(new ZodValidationPipe(HandoffExchangeInput)) body: HandoffExchangeInput,
-  ): Promise<{ token: string; user: MeResponse }> {
+  ): Promise<{ token: string; csrf_token: string; user: MeResponse }> {
     const userId = await this.handoffs.exchange(body.code, body.codeVerifier);
     const session = await this.sessions.create(userId);
-    return { token: session.token, user: await this.me({ userId, sessionId: session.sessionId }) };
+    const csrf = csrfTokenFor(session.token);
+    return {
+      token: session.token,
+      csrf_token: csrf,
+      user: await this.me({
+        userId,
+        sessionId: session.sessionId,
+        csrfToken: csrf,
+        source: 'bearer',
+      }),
+    };
   }
 }

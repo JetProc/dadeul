@@ -67,3 +67,9 @@ export const CLAUDE_PLUGINS_URL = 'https://claude.ai/plugins';
 export function replacementQuestion(current: string, next: string): string {
   return `지금 연결된 ${withKoreanParticle(current, '을/를')} 끊고 ${withKoreanParticle(next, '으로/로')} 바꿀까요?`;
 }
+
+export {
+  JOIN_CAPABILITIES_FULL as LINK_CAPABILITIES,
+  JOIN_MESSAGES as LINK_MESSAGES,
+  joinSentence as linkSentence,
+} from './join.js';

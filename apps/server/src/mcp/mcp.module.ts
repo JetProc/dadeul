@@ -20,6 +20,7 @@ import { ChatModule } from '../chat/chat.module.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
+import { LinkModule } from '../pairing/link.module.js';
 import { PairingModule } from '../pairing/pairing.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
@@ -35,7 +36,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
 
 /** Remote MCP server for members' agents (spec 013), and the same tools over REST (spec 023). */
 @Module({
-  imports: [OAuthModule, ChatModule, AuditModule, PairingModule],
+  imports: [OAuthModule, ChatModule, AuditModule, PairingModule, LinkModule],
   controllers: [McpController, AgentRestController],
   providers: [
     PoppySessionVerifier,
@@ -147,9 +148,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               );
             return user.displayName;
           },
-          async listRoomsAudited(userId) {
+          async listRoomsAudited(userId, boundRoomId) {
             const rows = await prisma.roomMember.findMany({
-              where: { userId },
+              where: { userId, ...(boundRoomId ? { roomId: boundRoomId } : {}) },
               select: { room: { select: { id: true, name: true } } },
               orderBy: { joinedAt: 'asc' },
             });

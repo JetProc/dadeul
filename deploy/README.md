@@ -5,7 +5,8 @@
 ```
 브라우저 ──HTTPS──▶ Caddy (web)  ─┬─ /            → Vite 빌드 정적 파일 (SPA)
                                   ├─ /api/*       → server:3000 (접두사 제거, socket.io 포함)
-                                  ├─ /mcp, /oauth/*, /.well-known/* → server:3000 (그대로)
+                                  ├─ /mcp, /oauth/*, /.well-known/*, /pair/*, /agent/*, /join, /llms.txt → server:3000
+                                  ├─ /r/* → SPA 확인 화면 (API는 /api/r/* → server:3000)
                                   └─ /hello, /hello/* → hello:3100 (소개 페이지·사전 신청, 025)
                    server (NestJS) ──▶ postgres (볼륨 postgres-data)
 ```
@@ -14,6 +15,7 @@
 - HTTPS 인증서는 Caddy가 Let's Encrypt에서 자동으로 받고 갱신한다. 주소는 도메인을 사지 않고
   `sslip.io`를 쓴다. `dadeul.3-35-10-20.sslip.io`는 `3.35.10.20`으로 풀린다.
 - 웹은 `VITE_API_URL=/api`로 빌드되고 socket.io는 `/api/socket.io` 경로로 연결한다.
+- 링크·요약·답장 경로(`/join*`, `/llms.txt`, `/r/*`, `/api/join*`, `/api/llms.txt`, `/api/r/*`)는 Caddy 첫 진입에서 접근 로그를 남기지 않고 `Referrer-Policy: no-referrer`를 붙인다. 클라이언트가 보낸 거친 네트워크/지역 헤더는 Caddy가 제거한다.
 
 | 파일           | 내용                                                                           |
 | -------------- | ------------------------------------------------------------------------------ |

@@ -36,6 +36,10 @@ export const WhoamiOutput = z.object({
   display_name: z.string().nullable(),
   provider: z.string().min(1),
   provider_verified: z.boolean(),
+  /** Present for link-bound connections (spec 035 FR-026). */
+  room_id: z.string().min(1).optional(),
+  /** Connection tier (`full` for link-bound full connections). */
+  tier: z.enum(['full', 'read_only']).optional(),
 });
 export type WhoamiOutput = z.infer<typeof WhoamiOutput>;
 
@@ -116,6 +120,10 @@ export const RoomPostOutput = z.object({
       'unavailable',
       'limit',
       'bundle_changed',
+      'permission_required',
+      'representative_only',
+      'question_answered',
+      'expired',
     ])
     .optional(),
   /** Present when denied by `rate_limit`. */

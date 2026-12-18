@@ -18,6 +18,31 @@ export class ApiError extends Error {
 }
 
 let cachedToken: string | null | undefined;
+let cachedCsrf: string | null | undefined;
+
+function readCsrfCookie(): string | null {
+  if (typeof document === 'undefined') return null;
+  for (const part of document.cookie.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() === 'dadeul_csrf') {
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export function setCsrfToken(token: string | null): void {
+  cachedCsrf = token;
+}
+
+export function getCsrfToken(): string | null {
+  return readCsrfCookie() ?? cachedCsrf ?? null;
+}
 
 /**
  * The native shell's bearer token, or null in a browser (which uses the HttpOnly cookie).
@@ -49,9 +74,14 @@ export async function apiFetch<T>(
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = await getSessionToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  const method = init.method ?? 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    const csrf = getCsrfToken();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
 
   const res = await fetch(`${API_URL}${path}`, {
-    method: init.method ?? 'GET',
+    method,
     headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     credentials: 'include',

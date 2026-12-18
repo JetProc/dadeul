@@ -1,4 +1,4 @@
-import { connectFailureMessage, PAIRING_PROVIDERS } from '@dadeul/room-protocol';
+import { connectFailureMessage, JOIN_MESSAGES, PAIRING_PROVIDERS } from '@dadeul/room-protocol';
 import {
   All,
   Body,
@@ -22,6 +22,7 @@ import { RateLimiter } from '../mcp/rate-limiter.js';
 import { mcpResource } from '../oauth/oauth.config.js';
 import { providerDisplayName } from '../oauth/providers.js';
 import { AddressLock } from './address-lock.js';
+import { extractSignals } from './anomaly.js';
 import { connectDocument } from './connect-doc.js';
 import {
   ASSISTANT_CHOICES,
@@ -144,10 +145,17 @@ export class PairingController {
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     if (Object.keys(req.query).length > 0) return this.reject(res, 400, 'invalid_request');
     try {
-      return await this.pairing.refresh((req.body as { refresh_token?: unknown })?.refresh_token);
+      return await this.pairing.refresh(
+        (req.body as { refresh_token?: unknown })?.refresh_token,
+        extractSignals(req),
+      );
     } catch (error) {
       if (!(error instanceof RefreshInvalid)) throw error;
       this.logger.log(JSON.stringify({ event: 'pairing.refresh_failed', reason: error.reason }));
+      if (error.reason === 'anomaly') {
+        res.status(403);
+        return { error: 'connection_revoked', message: JOIN_MESSAGES.anomaly };
+      }
       res.status(400);
       return { error: 'invalid_grant', message: connectFailureMessage('connection_stale') };
     }

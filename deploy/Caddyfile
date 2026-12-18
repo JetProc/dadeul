@@ -4,9 +4,34 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
+	# Spec 035: never log link paths, queries, reply refs or Referer for these routes, before
+	# and after the /api prefix is stripped. Public /r/* is only the SPA confirmation screen;
+	# the reply API is /api/r/* which Caddy strips to /r/* on the server.
+	@sensitive_links path /join /join/* /llms.txt /r /r/* /sign-in /sign-in/* /api/join /api/join/* /api/llms.txt /api/r /api/r/* /api/sign-in /api/sign-in/* /auth/reply-intent /api/auth/reply-intent
+	log_skip @sensitive_links
+	header @sensitive_links Referrer-Policy "no-referrer"
+
 	# Authorization codes and state appear in callback URLs.
 	@social_callbacks path /api/auth/kakao/callback /api/auth/google/callback
 	log_skip @social_callbacks
+
+	# Coarse network metadata for anomaly detection is only supplied by a trusted proxy hop;
+	# never let an arbitrary browser forge the headers the server may read behind Caddy.
+	request_header -X-Join-Asn
+	request_header -X-Join-Country
+	request_header -X-Join-Region
+	request_header -X-Asn
+	request_header -X-Forwarded-Asn
+	request_header -X-Asn-Number
+	request_header -X-Country
+	request_header -X-Country-Code
+	request_header -X-Geo-Country
+	request_header -X-Region
+	request_header -X-Coarse-Region
+	request_header -CF-ASN
+	request_header -CF-Region
+	request_header -CF-Region-Code
+	request_header -CF-IPCountry
 
 	# MCP tokens are scoped to the root resource URL. Do not expose it again under /api.
 	@prefixed_mcp path /api/mcp /api/mcp/*
@@ -25,8 +50,9 @@
 	}
 
 	# MCP endpoint, OAuth server and discovery documents stay at the origin root (spec 013), and so
-	# do one-time code connection, the agent REST tools and the install document (spec 023).
-	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md
+	# do one-time code connection, the agent REST tools, the join Markdown guide and /llms.txt
+	# (spec 023, 035). /r/* is intentionally not here: it serves the SPA confirmation screen.
+	@root_server path /mcp /mcp/* /oauth/* /.well-known/* /pair/* /agent/* /connect.md /join /join/* /llms.txt
 	handle @root_server {
 		reverse_proxy server:3000
 	}
@@ -38,7 +64,7 @@
 		reverse_proxy hello:3100
 	}
 
-	# Single-page app: unknown paths fall back to index.html.
+	# Single-page app: unknown paths (including /r/{reply_ref}) fall back to index.html.
 	handle {
 		root * /srv
 		try_files {path} /index.html
@@ -50,7 +76,6 @@
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
-		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
 }

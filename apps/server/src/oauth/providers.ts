@@ -14,8 +14,13 @@ export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   claude: 'Claude',
   chatgpt: 'ChatGPT',
   gemini: 'Gemini',
-  // Spec 023 FR-001: assistants connected with a one-time code.
+  // Spec 023 FR-001 and spec 035: assistants connected by prompt/link.
   pickle: '피클',
+  keyring: '키링',
+  dots: '닷츠',
+  muse: '뮤즈',
+  duet: '듀엣',
+  spark: '스파크',
   other: '다른 AI 비서',
 };
 

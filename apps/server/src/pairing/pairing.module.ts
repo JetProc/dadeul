@@ -2,6 +2,7 @@ import { Inject, Logger, Module, type OnModuleDestroy, type OnModuleInit } from 
 import { AuditModule } from '../audit/audit.module.js';
 import { ConnectionEventsService } from '../audit/connection-events.service.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
+import { LinkModule } from './link.module.js';
 import { PairingController } from './pairing.controller.js';
 import { PairingService } from './pairing.service.js';
 
@@ -9,7 +10,7 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** One-time connection codes for assistants without a connector (spec 023). */
 @Module({
-  imports: [OAuthModule, AuditModule],
+  imports: [OAuthModule, AuditModule, LinkModule],
   controllers: [PairingController],
   providers: [PairingService],
   exports: [PairingService],

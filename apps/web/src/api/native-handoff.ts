@@ -1,6 +1,6 @@
 import { bridge } from '../lib/bridge';
 import type { Me } from './auth';
-import { apiFetch, setSessionToken } from './http';
+import { apiFetch, setCsrfToken, setSessionToken } from './http';
 
 /**
  * The shell opens the system browser with an S256 challenge. The social callback returns
@@ -30,11 +30,15 @@ export async function signInWithSystemBrowser(signInUrl: string): Promise<Me> {
   });
   const code = new URL(callbackUrl).searchParams.get('code');
   if (!code) throw new Error('sign-in was not completed');
-  const res = await apiFetch<{ token: string; user: Me }>('/auth/native/exchange', {
-    method: 'POST',
-    body: { code, codeVerifier: verifier },
-  });
+  const res = await apiFetch<{ token: string; csrf_token?: string; user: Me }>(
+    '/auth/native/exchange',
+    {
+      method: 'POST',
+      body: { code, codeVerifier: verifier },
+    },
+  );
   await setSessionToken(res.token);
+  if (res.csrf_token) setCsrfToken(res.csrf_token);
   return res.user;
 }
 

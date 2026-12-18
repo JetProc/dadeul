@@ -66,6 +66,7 @@ export async function decideConsent(
 }
 
 export const agentConnectionsKey = ['agent-connections'] as const;
+export const currentLinkKey = ['pair', 'links', 'current'] as const;
 
 export function useConsentDetails(search: string) {
   return useQuery({
@@ -99,7 +100,10 @@ export function useDisconnectAgent() {
       apiFetch<void>(`/agent-connections/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: agentConnectionsKey }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentConnectionsKey });
+      void queryClient.invalidateQueries({ queryKey: currentLinkKey });
+    },
   });
 }
 
@@ -115,5 +119,179 @@ export function issueCode(provider: string, replaceId?: string): Promise<IssuedC
   return apiFetch<IssuedCode>('/pair/codes', {
     method: 'POST',
     body: { provider, replace_id: replaceId },
+  });
+}
+
+/** A fresh link prompt (spec 035 FR-001). */
+export interface IssuedLink {
+  request_id: string;
+  room_id: string;
+  link: string;
+  sentence: string;
+  expires_at: string;
+}
+
+/** The owner's active link, pending request, read-only approval or finished state. */
+export interface CurrentLink {
+  request_id: string;
+  room_id: string;
+  room_name: string;
+  status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved' | 'locked' | 'revoked';
+  expires_at: string;
+  user_code: string;
+  tier?: string;
+  provider?: string;
+  provider_name?: string;
+  provider_verified?: boolean;
+  confirmation?: string;
+  capabilities?: string;
+  include?: string[];
+  read_only_expires_at?: string;
+  existing_connection: {
+    id: string;
+    provider: string;
+    provider_name: string;
+  } | null;
+  warning?: string;
+  alert?: string;
+  alert_kind?: 'link_locked' | 'anomaly_disconnected';
+  // Present on some server/test responses so a reload can still show the sentence.
+  link?: string;
+  sentence?: string;
+}
+
+export interface ReadOnlyApproved {
+  status: 'approved';
+  room_name: string;
+  user_code: string;
+  summary_link: string;
+  expires_at: string;
+}
+
+export interface ReplyView {
+  room_name: string;
+  max_chars: number;
+  guide: string;
+  expires_at: string;
+}
+
+export interface ReplyPrepared {
+  preview: string;
+  display_hash: string;
+  confirm_nonce: string;
+  expires_at: string;
+}
+
+export interface ReplyConfirmResult {
+  status: 'posted' | 'held' | 'denied';
+  message_id?: string;
+  rule?: string;
+  retry_after?: string;
+  message?: string;
+}
+
+export function issueLink(roomId: string): Promise<IssuedLink> {
+  return apiFetch<IssuedLink>('/pair/links', { method: 'POST', body: { room_id: roomId } });
+}
+
+export function fetchCurrentLink(): Promise<CurrentLink | null> {
+  return apiFetch<CurrentLink | null>('/pair/links/current');
+}
+
+export function useCurrentLink({
+  refetchInterval = false,
+}: {
+  refetchInterval?:
+    | number
+    | false
+    | ((q: { state: { data?: CurrentLink | null } }) => number | false);
+} = {}) {
+  return useQuery({
+    queryKey: currentLinkKey,
+    queryFn: fetchCurrentLink,
+    refetchInterval: refetchInterval as never,
+    retry: false,
+  });
+}
+
+export function decideLink(
+  requestId: string,
+  approve: boolean,
+  userCode?: string,
+): Promise<unknown> {
+  return apiFetch(`/pair/links/${encodeURIComponent(requestId)}/decision`, {
+    method: 'POST',
+    body: { approve, ...(userCode !== undefined ? { user_code: userCode } : {}) },
+  });
+}
+
+export function cancelLink(): Promise<void> {
+  return apiFetch<void>('/pair/links/current', { method: 'DELETE' });
+}
+
+export function readOnlyDecision(
+  requestId: string,
+  approve: boolean,
+  include?: string[],
+  userCode?: string,
+): Promise<ReadOnlyApproved | { status: 'rejected' }> {
+  return apiFetch(`/pair/links/${encodeURIComponent(requestId)}/read-only`, {
+    method: 'POST',
+    body: {
+      approve,
+      ...(include !== undefined ? { include } : {}),
+      ...(userCode !== undefined ? { user_code: userCode } : {}),
+    },
+  });
+}
+
+export function revokeReadOnly(requestId: string): Promise<void> {
+  return apiFetch<void>(`/pair/links/${encodeURIComponent(requestId)}/read-only`, {
+    method: 'DELETE',
+  });
+}
+
+/** Keep a signed-out reply reference server-side behind a short-lived opaque HttpOnly cookie. */
+export function rememberReplyIntent(replyRef: string): Promise<void> {
+  return apiFetch<void>('/auth/reply-intent', {
+    method: 'POST',
+    body: { reply_ref: replyRef },
+  });
+}
+
+export function fetchReplyView(replyRef?: string): Promise<ReplyView> {
+  return apiFetch<ReplyView>(replyRef ? `/r/${encodeURIComponent(replyRef)}` : '/r');
+}
+
+export function prepareReply(replyRef: string | undefined, draft: string): Promise<ReplyPrepared> {
+  return apiFetch<ReplyPrepared>(
+    replyRef ? `/r/${encodeURIComponent(replyRef)}/prepare` : '/r/prepare',
+    {
+      method: 'POST',
+      body: { draft },
+    },
+  );
+}
+
+export function confirmReply(
+  replyRef: string | undefined,
+  draft: string,
+  displayHash: string,
+  confirmNonce: string,
+): Promise<ReplyConfirmResult> {
+  return apiFetch<ReplyConfirmResult>(
+    replyRef ? `/r/${encodeURIComponent(replyRef)}/confirm` : '/r/confirm',
+    {
+      method: 'POST',
+      body: { draft, display_hash: displayHash, confirm_nonce: confirmNonce },
+    },
+  );
+}
+
+/** The owner's rooms for picking the link room when opened from settings. */
+export function useRoomsForConnect() {
+  return useQuery({
+    queryKey: ['rooms', 'connect'],
+    queryFn: () => apiFetch<{ id: string; name: string }[]>('/rooms'),
   });
 }

@@ -36,7 +36,10 @@ export interface RoomAccess {
    * room recorded in the same transaction before anything is returned (spec 018, constitution
    * VII). Throws if the entries cannot be stored.
    */
-  listRoomsAudited(userId: string): Promise<{ id: string; name: string }[]>;
+  listRoomsAudited(
+    userId: string,
+    boundRoomId?: string | null,
+  ): Promise<{ id: string; name: string }[]>;
   isMember(userId: string, roomId: string): Promise<boolean>;
   /**
    * One scope-filtered read window for the user's agent, audited in the same transaction
@@ -240,6 +243,8 @@ export async function runAgentTool(
 ): Promise<ToolOutcome> {
   if (!allowed(principal, name)) return fail('insufficient_scope');
   const roomId = roomOf(name, args);
+  if (principal.roomId && roomId !== undefined && principal.roomId !== roomId)
+    return fail('not_found');
   if (roomId !== undefined && !(await rooms.isMember(principal.userId, roomId)))
     return fail('not_found');
   try {
@@ -249,11 +254,12 @@ export async function runAgentTool(
           display_name: await rooms.displayName(principal.userId),
           provider: principal.provider,
           provider_verified: principal.providerVerified,
+          ...(principal.roomId ? { room_id: principal.roomId, tier: principal.tier } : {}),
         };
         return done(output);
       }
       case Tools.RoomsList: {
-        const list = await rooms.listRoomsAudited(principal.userId);
+        const list = await rooms.listRoomsAudited(principal.userId, principal.roomId);
         const output: RoomsListOutput = {
           rooms: list.map((r) => ({ room_id: r.id, name: r.name })),
         };
@@ -286,8 +292,10 @@ export async function runAgentTool(
         return result.ok ? done(result.output) : fail(result.code);
       }
       case Tools.RequestList: {
+        const input = args as RequestListInput;
+        const effective = principal.roomId ? { ...input, room_id: principal.roomId } : input;
         const output: RequestListOutput = {
-          requests: await rooms.listRequests(principal.userId, args as RequestListInput),
+          requests: await rooms.listRequests(principal.userId, effective),
         };
         return done(output);
       }
