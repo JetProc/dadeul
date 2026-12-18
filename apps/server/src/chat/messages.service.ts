@@ -1,5 +1,6 @@
 import {
   evaluateUnmentioned,
+  isCardExpired,
   judgeConversationOrder,
   type OrderDecision,
   type OrderMessage,
@@ -222,6 +223,14 @@ export class MessagesService {
     // Default silence for an unmentioned proxy post: only exception ② (an active voting card
     // where this AI's owner has no vote yet) allows it (012 FR-005, 017 US3.3, 024 US4.3).
     if (bot.replyToId === undefined && bot.authorKind === 'proxy') {
+      const card = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId: bot.roomId, userId: bot.userId } },
+        select: { validUntil: true },
+      });
+      if (card && isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+        this.logDecision(bot, 'denied_card_expired', 0);
+        return { status: 'denied', reason: 'card_expired' };
+      }
       const pending = await tx.schedulingRequest.findFirst({
         where: {
           roomId: bot.roomId,
