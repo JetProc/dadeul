@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  dadeul AI response guard: AWS Bedrock Guardrails (Standard tier) in ap-northeast-2
+  dadeul AI response guard: AWS Bedrock Guardrails (Standard tier) in ap-southeast-2
   with the APAC cross-region guardrail profile and least-privilege runtime ApplyGuardrail IAM.
 
 Parameters:
@@ -26,7 +26,7 @@ Resources:
       BlockedInputMessaging: Request could not be checked.
       BlockedOutputsMessaging: Response could not be checked.
       CrossRegionConfig:
-        GuardrailProfileArn: !Sub "arn:aws:bedrock:ap-northeast-2:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0"
+        GuardrailProfileArn: !Sub "arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0"
       ContentPolicyConfig:
         ContentFiltersTierConfig:
           TierName: STANDARD
@@ -237,7 +237,7 @@ Resources:
             Action:
               - bedrock:ApplyGuardrail
             Resource:
-              - !Sub "arn:aws:bedrock:ap-northeast-2:${AWS::AccountId}:guardrail/${Guardrail.GuardrailId}"
+              - !Sub "arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail/${Guardrail.GuardrailId}"
               - !Sub "arn:aws:bedrock:ap-south-1:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0"
               - !Sub "arn:aws:bedrock:ap-northeast-3:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0"
               - !Sub "arn:aws:bedrock:ap-northeast-2:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0"

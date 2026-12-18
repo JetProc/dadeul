@@ -11,13 +11,13 @@ import {
 } from './ai-guard.types.js';
 
 export const DEFAULT_MODERATION_MODEL = 'omni-moderation-latest';
-export const DEFAULT_BEDROCK_REGION = 'ap-northeast-2';
-export const EXPECTED_BEDROCK_REGION = 'ap-northeast-2';
-export const ALLOWED_BEDROCK_ENDPOINT = 'https://bedrock-runtime.ap-northeast-2.amazonaws.com';
+export const DEFAULT_BEDROCK_REGION = 'ap-southeast-2';
+export const EXPECTED_BEDROCK_REGION = 'ap-southeast-2';
+export const ALLOWED_BEDROCK_ENDPOINT = 'https://bedrock-runtime.ap-southeast-2.amazonaws.com';
 export const MAX_GUARDRAIL_TEXT_LENGTH = 16_000;
 export const DEFAULT_BEDROCK_TEXT_UNIT_COST_USD = 0.0001;
 const GUARDRAIL_ID_PATTERN = /^[a-z0-9]{1,64}$/;
-const GUARDRAIL_ARN_PATTERN = /^arn:aws:bedrock:ap-northeast-2:\d{12}:guardrail\/[a-z0-9]{1,64}$/;
+const GUARDRAIL_ARN_PATTERN = /^arn:aws:bedrock:ap-southeast-2:\d{12}:guardrail\/[a-z0-9]{1,64}$/;
 const PUBLISHED_VERSION_PATTERN = /^[1-9][0-9]{0,7}$/;
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_TIMEOUT_MS = 10_000;

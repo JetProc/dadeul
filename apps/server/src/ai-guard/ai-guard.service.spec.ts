@@ -2,7 +2,12 @@ import type { PrivateCard } from '@dadeul/privacy-guard';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../common/clock.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { AiGuardService, GuardBudget, guardBudgetConfigFromEnv } from './ai-guard.service.js';
+import {
+  AiGuardService,
+  GuardBudget,
+  guardBudgetConfigFromEnv,
+  noticeForVerdict,
+} from './ai-guard.service.js';
 import {
   type AiGuardProvider,
   GuardProviderError,
@@ -392,7 +397,11 @@ describe('AiGuardService pipeline (spec 039)', () => {
       ['approval one', { ...valid, AI_GUARD_PROVIDER_APPROVED: '1' }],
       ['approval uppercase', { ...valid, AI_GUARD_PROVIDER_APPROVED: 'TRUE' }],
       ['approval whitespace', { ...valid, AI_GUARD_PROVIDER_APPROVED: ' true ' }],
-      ['non-Seoul region', { ...valid, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
+      ['non-Sydney region', { ...valid, AI_GUARD_BEDROCK_REGION: 'us-east-1' }],
+      ['old Seoul region', { ...valid, AI_GUARD_BEDROCK_REGION: 'ap-northeast-2' }],
+      ['missing guardrail config', { OPENAI_API_KEY: 'k', AI_GUARD_PROVIDER_APPROVED: 'true' }],
+      ['empty guardrail id', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_ID: '' }],
+      ['empty guardrail version', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '' }],
       ['custom endpoint', { ...valid, AI_GUARD_BEDROCK_ENDPOINT: 'https://evil.example' }],
       ['hyphen guardrail id', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'guard-1' }],
       ['invalid guardrail id', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_ID: 'bad id!' }],
@@ -401,7 +410,7 @@ describe('AiGuardService pipeline (spec 039)', () => {
         {
           ...valid,
           AI_GUARD_BEDROCK_GUARDRAIL_ID:
-            'arn:aws:bedrock:ap-northeast-2:123456789012:guardrail/guard-1',
+            'arn:aws:bedrock:ap-southeast-2:123456789012:guardrail/guard-1',
         },
       ],
       ['zero version', { ...valid, AI_GUARD_BEDROCK_GUARDRAIL_VERSION: '0' }],
@@ -421,11 +430,29 @@ describe('AiGuardService pipeline (spec 039)', () => {
     }
   });
 
+  it('fails closed with the fixed outage notice when guardrail config is absent', async () => {
+    const provider = guardProviderFromEnv({
+      OPENAI_API_KEY: 'k',
+      AI_GUARD_PROVIDER_APPROVED: 'true',
+    });
+    expect(provider).toBeNull();
+    const guard = new AiGuardService(prisma, clock, provider);
+    const verdict = await guard.checkInput({ path: 'proxy', fields });
+    expect(verdict).toMatchObject({
+      verdict: 'unavailable',
+      stage: 'moderation',
+      code: 'not_configured',
+    });
+    expect(noticeForVerdict(verdict)).toBe(
+      '지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
+    );
+  });
+
   it('does not call Moderation or Bedrock when credential preflight fails', async () => {
     const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as typeof fetch;
     const client = {
       config: {
-        region: 'ap-northeast-2',
+        region: 'ap-southeast-2',
         credentials: async () => {
           throw Object.assign(new Error('no credentials'), { name: 'CredentialsProviderError' });
         },

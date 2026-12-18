@@ -62,7 +62,7 @@ function statement() {
 }
 
 describe('Bedrock Guardrails infrastructure as code (spec 039 T10/T12)', () => {
-  it('parses a Standard tier guardrail in Seoul with the APAC cross-region profile', () => {
+  it('parses a Standard tier guardrail in Sydney with the APAC cross-region profile', () => {
     expect(doc.Parameters.GuardrailName?.Default).toBe('dadeul-ai-guard');
     const guardrail = doc.Resources.Guardrail;
     expect(guardrail?.Type).toBe('AWS::Bedrock::Guardrail');
@@ -74,7 +74,7 @@ describe('Bedrock Guardrails infrastructure as code (spec 039 T10/T12)', () => {
     };
     expect(properties.ContentPolicyConfig?.ContentFiltersTierConfig?.TierName).toBe('STANDARD');
     expect(properties.CrossRegionConfig?.GuardrailProfileArn).toBe(
-      'arn:aws:bedrock:ap-northeast-2:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0',
+      'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail-profile/apac.guardrail.v1:0',
     );
     expect(properties.BlockedInputMessaging).toBeTruthy();
     expect(properties.BlockedOutputsMessaging).toBeTruthy();
@@ -134,7 +134,7 @@ describe('Bedrock Guardrails infrastructure as code (spec 039 T10/T12)', () => {
     const resources = stmt.Resource as string[];
     expect(resources).toHaveLength(1 + REGIONS.length);
     expect(resources).toContain(
-      'arn:aws:bedrock:ap-northeast-2:${AWS::AccountId}:guardrail/${Guardrail.GuardrailId}',
+      'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail/${Guardrail.GuardrailId}',
     );
     for (const region of REGIONS) {
       expect(resources).toContain(
@@ -163,6 +163,7 @@ describe('Bedrock Guardrails infrastructure as code (spec 039 T10/T12)', () => {
     expect(readme).toContain('guardrail-profiles-permissions.html');
     expect(readme).toContain('HttpPutResponseHopLimit=2');
     expect(readme).toContain('보관하지 않습니다');
+    expect(readme).toContain('시드니');
     expect(readme).toContain('개인정보 처리방침');
     for (const region of REGIONS) expect(readme).toContain(region);
   });
@@ -184,7 +185,7 @@ describe('Bedrock Guardrails infrastructure as code (spec 039 T10/T12)', () => {
     expect(read('apps/server/.env.example')).not.toMatch(/Decisions/i);
     for (const path of ['deploy/.env.example', 'apps/server/.env.example']) {
       const env = read(path);
-      expect(env).toContain('AI_GUARD_BEDROCK_REGION=ap-northeast-2');
+      expect(env).toContain('AI_GUARD_BEDROCK_REGION=ap-southeast-2');
       expect(env).toContain('AI_GUARD_BEDROCK_GUARDRAIL_ID=');
       expect(env).toContain('AI_GUARD_BEDROCK_GUARDRAIL_VERSION=');
       expect(env).toContain('AI_GUARD_GUARDRAIL_COST_USD=');
