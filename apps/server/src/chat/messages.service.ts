@@ -1,4 +1,6 @@
 import {
+  evaluateUnmentioned,
+  isCardExpired,
   judgeConversationOrder,
   type OrderDecision,
   type OrderMessage,
@@ -61,7 +63,9 @@ export type PostResult =
   | { status: 'denied'; reason: 'card_expired' | 'empty' }
   /** Not posted: conversation order (spec 012, 021). Nothing was stored or checked. */
   | { status: 'denied'; reason: 'consecutive_bot' }
-  | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date };
+  | { status: 'denied'; reason: 'rate_limit'; retryAfter: Date }
+  /** Not posted: an unmentioned proxy post without exception ①/②/③ (spec 012 US3.1). */
+  | { status: 'denied'; reason: 'unmentioned_silent' };
 /** A proxy answer the output filter would hold: dropped, never stored (spec 015 P-06). */
 export type DiscardedResult = { status: 'discarded' };
 
@@ -216,6 +220,46 @@ export class MessagesService {
         bot.replyToId = undefined;
       }
     }
+    // Default silence for an unmentioned proxy post: only exception ② allows it, and only for
+    // the specific voting card it references while this AI's owner has no vote yet
+    // (012 FR-005, 017 US3.3, 024 US4.3).
+    if (bot.replyToId === undefined && bot.authorKind === 'proxy') {
+      const card = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId: bot.roomId, userId: bot.userId } },
+        select: { validUntil: true },
+      });
+      if (card && isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+        this.logDecision(bot, 'denied_card_expired', 0);
+        return { status: 'denied', reason: 'card_expired' };
+      }
+      const pending = bot.requestId
+        ? await tx.schedulingRequest.findFirst({
+            where: {
+              id: bot.requestId,
+              roomId: bot.roomId,
+              status: 'voting',
+              votes: { none: { userId: bot.userId } },
+            },
+            select: { id: true },
+          })
+        : null;
+      const unmentioned = evaluateUnmentioned(pending ? 'pending_card_answer' : undefined);
+      if (unmentioned.action !== 'allow') {
+        await this.audit.record(
+          {
+            kind: 'denied',
+            action: 'post',
+            rule: 'unmentioned_silent',
+            roomId: bot.roomId,
+            ownerId: bot.userId,
+            answerer: bot.authorKind,
+          },
+          tx,
+        );
+        this.logDecision(bot, 'denied_unmentioned_silent', 0);
+        return { status: 'denied', reason: 'unmentioned_silent' };
+      }
+    }
     const select = {
       id: true,
       authorKind: true,
@@ -302,6 +346,7 @@ export class MessagesService {
           kind: bot.kind ?? 'chat',
           mentions: bot.mentions ?? [],
           replyToId: bot.replyToId ?? null,
+          requestId: bot.requestId ?? null,
           // The candidate with phone numbers, addresses and account numbers already replaced
           // (005 US2.2); findings without spans or values, for the owner's review.
           text: decision.text,

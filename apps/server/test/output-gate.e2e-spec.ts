@@ -391,6 +391,30 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(texts.some((text) => text.includes(copied))).toBe(false);
     });
 
+    it('stores and restores a held message request reference', async () => {
+      const { a, roomId } = await setup();
+      const result = await messages.post({
+        roomId,
+        userId: a.userId,
+        authorKind: 'agent',
+        text: '저는 4만 원까지 괜찮아요',
+        requestId: 'req-synthetic',
+      });
+      expect(result).toEqual({ status: 'held' });
+      const hold = await prisma.heldMessage.findFirstOrThrow({
+        where: { roomId, ownerId: a.userId, status: 'pending' },
+      });
+      expect(hold.requestId).toBe('req-synthetic');
+      const res = await http()
+        .post(heldUrl(roomId, hold.id, 'revise'))
+        .set(auth(a.token))
+        .send({ text: '토요일 좋아요' })
+        .expect(200);
+      expect(res.body.request_id).toBe('req-synthetic');
+      const row = await prisma.message.findUniqueOrThrow({ where: { id: res.body.id } });
+      expect(row.requestId).toBe('req-synthetic');
+    });
+
     it('US2.3 refuses another member everything and shows no content', async () => {
       const { a, b, roomId } = await setup();
       const id = await holdOne(roomId, a.userId);

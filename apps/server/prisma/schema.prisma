@@ -240,6 +240,10 @@ enum AgentAuditKind {
   card_update
   /// The agent voted for its owner with request.vote (spec 024 US4.4). Request and candidate ids.
   vote
+  /// The agent listed scheduling requests with request.list (spec 017/018). Request ids only.
+  request_list
+  /// The agent recorded the owner's opinion with request.respond (spec 017/018). Request id only.
+  request_respond
 }
 
 /// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).
@@ -431,6 +435,8 @@ model HeldMessage {
   /// Original same-room question this AI answer replied to (spec 021 FR-001), preserved so the
   /// owner approval re-judges the first-answer mention exemption under the room lock.
   replyToId  String?           @map("reply_to_id")
+  /// Voting request an unmentioned proxy answer references for exception ② (spec 017 US3.3).
+  requestId  String?           @map("request_id")
   /// Held text. Null once resolved or expired.
   text       String?
   /// Output filter findings (kind, field, label, span). Null once resolved or expired.
@@ -580,6 +586,8 @@ model Approval {
   kind      String
   summary   String
   requestId String?        @map("request_id")
+  /// Confirmed candidate the calendar.add approval is bound to (spec 017 US2.5).
+  candidateId String?      @map("candidate_id")
   status    ApprovalStatus @default(pending)
   createdAt DateTime       @default(now()) @map("created_at")
   expiresAt DateTime       @map("expires_at")

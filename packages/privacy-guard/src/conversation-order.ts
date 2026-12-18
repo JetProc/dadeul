@@ -40,6 +40,50 @@ export type OrderDecision =
   | { allow: false; rule: 'consecutive_bot' }
   | { allow: false; rule: 'rate_limit'; retryAfter: Date };
 
+/** Server-verified reasons an AI may speak without a mention (spec 012 FR-005). */
+export type UnmentionedException = 'room_wide_call' | 'pending_card_answer' | 'watch_conflict';
+
+export type UnmentionedDecision =
+  | { action: 'allow' }
+  | { action: 'deny'; rule: 'unmentioned_silent' }
+  /** Exception ③: tell only the owner, never post to the room. */
+  | { action: 'notify_owner' };
+
+/**
+ * Default silence for an unmentioned AI post. Only exceptions ① room-wide call,
+ * ② pending card answer and ③ watch-room conflict are allowed; ③ is owner-only.
+ */
+export function evaluateUnmentioned(exception?: UnmentionedException): UnmentionedDecision {
+  if (exception === undefined) return { action: 'deny', rule: 'unmentioned_silent' };
+  if (exception === 'watch_conflict') return { action: 'notify_owner' };
+  return { action: 'allow' };
+}
+
+export interface RepresentativeCandidate {
+  ownerId: string;
+  /** Request order; earlier requests win only when no candidate was mentioned (D-29 a). */
+  requestedAt?: number;
+}
+
+/**
+ * Pick exactly one proxy representative for a question (012 US4.1, D-29 a): mentioned members'
+ * proxies first, otherwise the earliest requester, with owner id as the deterministic tie-break.
+ */
+export function pickRepresentative(
+  candidates: readonly RepresentativeCandidate[],
+  question: { mentions: readonly string[] },
+): string | null {
+  if (candidates.length === 0) return null;
+  const mentioned = candidates.filter((c) => question.mentions.includes(c.ownerId));
+  const pool = mentioned.length > 0 ? mentioned : candidates;
+  const sorted = [...pool].sort(
+    (a, b) =>
+      (a.requestedAt ?? 0) - (b.requestedAt ?? 0) ||
+      (a.ownerId < b.ownerId ? -1 : a.ownerId > b.ownerId ? 1 : 0),
+  );
+  return sorted[0]?.ownerId ?? null;
+}
+
 /** Server notices and vote or confirmation cards neither count nor break a run (012 D-26 a). */
 function isNeutral(m: OrderMessage): boolean {
   return (

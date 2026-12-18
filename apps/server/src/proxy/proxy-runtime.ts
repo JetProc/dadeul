@@ -1,10 +1,16 @@
-import { isCardExpired, type PrivateCard, type PublicCard } from '@dadeul/privacy-guard';
+import {
+  isCardExpired,
+  type PrivateCard,
+  type PublicCard,
+  pickRepresentative,
+} from '@dadeul/privacy-guard';
 import type { ChatMessage } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { PROXY_MODEL, type ProxyModel, ProxyModelError } from './proxy-model.js';
 
 type Progress = (
@@ -27,6 +33,13 @@ export const PROXY_NOTICE = {
 /** Words that make an answer about confirming or booking (spec 015 P-01, deterministic). */
 const CONFIRM_WORDS = /확정|예약|등록|결제|confirm|book/i;
 
+/** Map a confirmation phrase to the external action kind it actually asks to approve. */
+function approvalKindFor(text: string): 'calendar.add' | 'reservation' | 'payment' {
+  if (/결제|payment/i.test(text)) return 'payment';
+  if (/예약|book/i.test(text)) return 'reservation';
+  return 'calendar.add';
+}
+
 /**
  * Proxies answer in the room for mentioned members from their public card part only (spec 015).
  * Order: pick one proxy (012 D-29) → conversation order (012) → card → standing rules →
@@ -40,22 +53,48 @@ export class ProxyRuntime {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SchedulingService) private readonly scheduling: SchedulingService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Optional()
     @Inject(PROXY_MODEL)
     private readonly model: ProxyModel | null = null,
   ) {}
 
+  /**
+   * Pick one proxy representative (012 D-29 a): mentioned members whose card is valid first,
+   * deterministic owner id tie-break. Falls back to a mentioned member so the existing
+   * "not confirmed yet" notice is posted once when nobody has a card.
+   */
+  async chooseRepresentative(
+    roomId: string,
+    targets: readonly string[],
+    askerId: string | null,
+  ): Promise<string | null> {
+    const mentioned = [...new Set(targets)].filter((id) => id !== askerId).sort();
+    if (mentioned.length === 0) return null;
+    const cards = await this.prisma.delegationCard.findMany({
+      where: { roomId, userId: { in: mentioned }, validUntil: { gt: this.clock.now() } },
+      select: { userId: true },
+    });
+    const eligible = new Set(cards.map((card) => card.userId));
+    const pool = mentioned.filter((id) => eligible.has(id));
+    return pickRepresentative(
+      (pool.length > 0 ? pool : mentioned).map((ownerId) => ({ ownerId })),
+      { mentions: mentioned },
+    );
+  }
+
   /** Called after a person's message is stored and sent. Never throws. */
   async onHumanMessage(message: ChatMessage, progress?: Progress): Promise<void> {
-    const owner = message.mentions.filter((id) => id !== message.user_id).sort()[0];
+    let owner: string | null = null;
     let completed = false;
     const update: Progress = (id, stage) => {
       if (stage === 'done') completed = true;
       progress?.(id, stage);
     };
     try {
-      await this.answer(message, update);
+      owner = await this.chooseRepresentative(message.room_id, message.mentions, message.user_id);
+      await this.answer(message, owner, update);
     } catch {
       this.logger.error(
         JSON.stringify({
@@ -69,12 +108,13 @@ export class ProxyRuntime {
     }
   }
 
-  private async answer(trigger: ChatMessage, progress: Progress): Promise<void> {
-    if (trigger.author_kind !== 'human' || trigger.user_id === null) return;
+  private async answer(
+    trigger: ChatMessage,
+    ownerId: string | null,
+    progress: Progress,
+  ): Promise<void> {
+    if (trigger.author_kind !== 'human' || trigger.user_id === null || !ownerId) return;
     const roomId = trigger.room_id;
-    // Same question, one proxy: the lowest member id among those mentioned (012 D-29 a).
-    const [ownerId] = trigger.mentions.filter((id) => id !== trigger.user_id).sort();
-    if (!ownerId) return; // No mention: proxies stay silent (012 unmentioned_silent).
     const bot = {
       roomId,
       userId: ownerId,
@@ -114,10 +154,18 @@ export class ProxyRuntime {
     if (!card || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));
     }
-    // Standing rules are never read by the model; with any rule, confirmation talk goes to the
-    // owner instead (P-01 a). Approval requests (012) are not wired yet.
+    // Standing rules are never read by the model; with any rule, confirmation talk becomes an
+    // owner-only pending approval request (spec 015 US3.1, P-01 a, spec 012 FR-001).
     const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
+      await this.scheduling.askApprovalForAgent(ownerId, {
+        action: {
+          kind: approvalKindFor(trigger.text),
+          room_id: roomId,
+          summary: `${ownerName} 확인 필요: ${trigger.text}`.slice(0, 300),
+          ...(trigger.request_id ? { request_id: trigger.request_id } : {}),
+        },
+      });
       return this.notice(roomId, PROXY_NOTICE.askOwner(ownerName));
     }
     if (!this.model) return this.notice(roomId, PROXY_NOTICE.noModel);
