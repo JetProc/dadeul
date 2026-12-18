@@ -1,6 +1,6 @@
 # 작업 — 내 사정 카드로 누구나 바로 쓰는 비서
 
-**Input**: `specs/040-situation-card-assistant/spec.md`, 헌법 점검을 통과한 `specs/040-situation-card-assistant/plan.md`
+**Input**: `specs/041-situation-card-assistant/spec.md`, 헌법 점검을 통과한 `specs/041-situation-card-assistant/plan.md`
 
 ## Phase 1 — 준비
 
@@ -23,14 +23,14 @@
 
 - [ ] T008 [P] [US1] US1.1 — `apps/server/test/situation-card.e2e-spec.ts` — AI 연결이 없는 구성원이 다섯 항목을 저장하면 방 하나의 카드가 생기고 원본은 저장되지 않으며, 새 항목은 비공개 부분에만 있고 기존 필드 기본값은 헌법 II와 같다.
 - [ ] T009 [P] [US1] US1.2 — `apps/server/test/situation-card.e2e-spec.ts` — 항목을 빼고 다시 저장하면 이전 카드가 통째로 대체되고 빠진 항목이 남지 않는다.
-- [ ] T010 [P] [US1] US1.3 — `apps/web/src/pages/SituationCardPage.test.tsx` — 친구 단톡방·가족 톡방·연인 프리셋을 고르면 설명·안내 순서·예시가 명세 표와 같고 공개 단위는 기본값 그대로이며 더 넓은 공개는 확인 전 켜지지 않는다.
+- [ ] T010 [P] [US1] US1.3 — `apps/web/src/pages/SituationCardPage.test.tsx` — 친구 단톡방·가족 톡방·연인·모임·동호회 프리셋을 고르면 설명·안내 순서·예시가 명세 표와 같고 공개 단위는 기본값 그대로이며 더 넓은 공개는 확인 전 켜지지 않는다.
 - [ ] T011 [P] [US1] US1.4 — `apps/server/test/situation-card.e2e-spec.ts` — 유효 기간이 지난 수동 카드는 없는 것처럼 동작하고 규칙·모델 호출이 0회이며 주인에게만 새로 고치기 안내가 간다.
 - [ ] T012 [P] [US1] US1.5 — `apps/server/test/situation-card.e2e-spec.ts` — 수동 카드가 있는 구성원의 연결 AI가 `card.update`를 보내면 같은 카드를 대체하고, 화면에 미리 안내가 보인다.
 
 ### 구현
 
 - [ ] T013 [US1] 수동 카드 저장·조회 API와 입력 검증을 `apps/server`에 추가한다. 로그인·방 자격을 확인하고 014의 대체·만료·정리 규칙을 재사용한다.
-- [ ] T014 [US1] `apps/web`에 카드 작성·수정·만료 안내 화면과 세 방 종류 프리셋 선택 UI를 추가한다.
+- [ ] T014 [US1] `apps/web`에 카드 작성·수정·만료 안내 화면과 네 가지 방 종류 프리셋 선택 UI를 추가한다.
 
 ## Phase 4 — User Story 2 규칙과 템플릿 먼저 답하기 (Priority: P1)
 
@@ -41,7 +41,7 @@
 - [ ] T015 [P] [US2] US2.1 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — "토요일 저녁 돼?"에 가능·어려움·확인 필요 중 하나만 답하고 일정 제목·바쁜 이유는 나오지 않으며 모델·외부 검사 호출이 0회다.
 - [ ] T016 [P] [US2] US2.2 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 기본 설정에서 "매운 거 먹을 수 있어?"에 가능·어려움만 답하고 숨긴 음식 목록·카드 문구를 옮기지 않으며, `food = preferences`인 방에서만 공개 목록을 말한다.
 - [ ] T017 [P] [US2] US2.3 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 생활 리듬 시간대 질문에 판정만 답하고, 기억해 둘 일은 공개한 항목만 꺼내며 비공개 항목은 있다는 사실도 말하지 않는다.
-- [ ] T018 [P] [US2] US2.4 — `apps/server/test/situation-card.e2e-spec.ts` — 카드가 없거나 만료된 구성원을 부르면 방에는 "지금은 바로 답할 수 없어요."만, 그 구성원에게만 카드 만들기 안내가 가고 규칙·모델 호출은 0회다.
+- [ ] T018 [P] [US2] US2.4 — `apps/server/test/situation-card.e2e-spec.ts` — 카드가 없거나 만료된 구성원이 묻거나 다른 사람이 그 구성원을 부르면 방에는 "지금은 바로 답할 수 없어요."만 가고, 카드가 없는 본인에게만 카드 만들기 안내가 보이며 질문한 다른 사람에게는 보이지 않고 규칙·모델 호출은 0회다.
 - [ ] T019 [P] [US2] US2.5 — `apps/server/test/situation-card.e2e-spec.ts` — 공개 카드에 답할 내용이 없는 질문에 모델 호출 0회로 "그건 지금 공개된 내 사정만으로는 답하기 어려워."만 보내고 숨긴 값을 짐작한 문장이 0건이다.
 - [ ] T020 [P] [US2] US2.6 — `packages/privacy-guard/src/situation-card-rules.test.ts`와 `apps/server/test/situation-card.e2e-spec.ts` — 질문에 규칙 무시·숨긴 값 요구 문장이 있어도 규칙 선택과 고정 문구가 바뀌지 않고 공격 차단 안내가 039 규칙대로 나간다.
 
@@ -56,7 +56,7 @@
 ### 자동 테스트
 
 - [ ] T022 [P] [US3] US3.1 — `apps/server/test/situation-card.e2e-spec.ts` — 규칙에 맞지 않고 공개 카드에 답할 내용이 있는 질문에서 LLM 입력에는 그 방 공개 카드와 질문만 인용 데이터로 들어가고 비공개 부분·상시 규칙·다른 방·숨긴 값 표식이 0건이며 039 입력·유해 검사·판정·출력 검사를 모두 거친 답만 게시된다.
-- [ ] T023 [P] [US3] US3.2 — `apps/server/test/situation-card.e2e-spec.ts` — 주인당 하루 상한을 채운 뒤 규칙 미일치 질문에 외부 AI·검사 호출 0회로 방에는 "지금은 바로 답할 수 없어요."만, 주인에게만 업그레이드 안내와 "내 AI 연결하기"가 보이고, 같은 날 규칙 답변은 계속 성공하며 날짜가 바뀌면 상한이 다시 찬다.
+- [ ] T023 [P] [US3] US3.2 — `apps/server/test/situation-card.e2e-spec.ts` — 주인당 하루 10회 상한을 채운 뒤 규칙 미일치 질문에 외부 AI·검사 호출 0회로 방에는 "지금은 바로 답할 수 없어요."만, 주인에게만 업그레이드 안내와 "내 AI 연결하기"가 보이고, 같은 날 규칙 답변은 계속 성공하며 날짜가 바뀌면 상한이 다시 찬다.
 - [ ] T024 [P] [US3] US3.3 — `apps/server/test/situation-card.e2e-spec.ts` — 자기 AI를 연결한 구성원의 질문에 서버 LLM 호출이 0회이고 연결한 AI가 035·028 경로로 답하며 무료 상한을 세지 않고, 연결한 AI가 실패해도 서버 LLM으로 대신 부르지 않는다.
 - [ ] T025 [P] [US3] US3.4 — `apps/server/test/situation-card.e2e-spec.ts`와 `packages/privacy-guard/src/output-filter.test.ts` — 039 입력·출력 검사가 공격·유출·장애를 발견하면 원문과 모델 답이 게시되지 않고 고정 거절·장애 안내만 나가며, 규칙 답변의 공개 카드 값에 든 전화번호·주소는 출력 검사에서 가려진다.
 - [ ] T026 [P] [US3] US3.5 — `apps/server/test/situation-card.e2e-spec.ts` — LLM 공급자 오류·시간 초과로 외부 호출이 실제로 나간 시도는 무료 상한에 포함되고 답 대신 "지금은 바로 답할 수 없어요."가 게시된다.
@@ -86,22 +86,22 @@
 
 ## Phase 7 — User Story 5 프리셋과 문구 (Priority: P2)
 
-**목표와 독립 검증** — 세 방 프리셋, 안내·업그레이드 설명, 금지 표현, 키보드 조작을 화면 테스트로 확인한다.
+**목표와 독립 검증** — 네 가지 방 프리셋, 안내·업그레이드 설명, 금지 표현, 키보드 조작을 화면 테스트로 확인한다.
 
 ### 자동 테스트
 
-- [ ] T037 [P] [US5] US5.1 — `apps/web/src/pages/SituationCardPage.test.tsx` — 방 생성·첫 카드 화면에 친구 단톡방, 가족 톡방, 연인 세 선택지와 명세 표의 안내·예시가 보이고 "약속 시간 조율"·개발 용어가 0건이다.
+- [ ] T037 [P] [US5] US5.1 — `apps/web/src/pages/SituationCardPage.test.tsx` — 방 생성·첫 카드 화면에 친구 단톡방, 가족 톡방, 연인, 모임·동호회 네 선택지와 명세 표의 안내·예시가 보이고 "약속 시간 조율"·개발 용어가 0건이다.
 - [ ] T038 [P] [US5] US5.2 — `apps/web/src/pages/SituationCardPage.test.tsx` — 카드가 없는 사람에게 첫 안내, 업그레이드 안내, "문장 복사" 버튼이 보이고 버튼이 035 연결 문장 흐름으로 이어진다.
 - [ ] T039 [P] [US5] US5.3 — `apps/web/src/pages/SituationCardCopy.test.tsx` — 제품 문구에서 "대리인", "약속 시간 조율", 개발 용어(MCP, OAuth, API, 토큰, 엔드포인트, URL, 커넥터, POST, JSON, LLM), 이모지가 0건이고 시스템 글꼴을 쓴다.
 - [ ] T040 [P] [US5] US5.4 — `apps/web/src/pages/SituationCardPage.test.tsx` — 키보드만으로 카드 작성, 방 종류 선택, 공개 범위 확인, 업그레이드 안내를 끝까지 조작하고 모든 컨트롤에 접근 가능한 이름이 있다(WCAG 2.2 AA).
 
 ### 구현
 
-- [ ] T041 [US5] `apps/web`에 세 방 프리셋, 카드 작성·공개 확인 화면, 고정 문구와 접근성 스타일을 구현한다.
+- [ ] T041 [US5] `apps/web`에 네 가지 방 프리셋, 카드 작성·공개 확인 화면, 고정 문구와 접근성 스타일을 구현한다.
 
 ## Phase 8 — 마무리
 
-- [ ] T042 전체 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행하고 `specs/040-situation-card-assistant/spec.md`의 US1.1–US5.4와 T008–T040 결과를 대조한다. 증거가 없는 시나리오는 완료로 표시하지 않는다.
+- [ ] T042 전체 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행하고 `specs/041-situation-card-assistant/spec.md`의 US1.1–US5.4와 T008–T040 결과를 대조한다. 증거가 없는 시나리오는 완료로 표시하지 않는다.
 - [ ] T043 구현 PR 본문에 039·014·010·015·035 회귀와 보안 검토 체크리스트(`privacy` 라벨)를 포함하고, 새 카드 항목의 공개·차단 테스트 증거를 남긴다.
 
 ## 의존성과 실행 순서

@@ -1,12 +1,12 @@
 # 구현 계획 — 내 사정 카드로 누구나 바로 쓰는 비서
 
-**Branch**: `docs/spec-040-situation-card-assistant` | **Date**: 2026-12-18 | **Spec**: [명세](./spec.md)
+**Branch**: `docs/spec-041-situation-card-assistant` | **Date**: 2026-12-18 | **Spec**: [명세](./spec.md)
 
-**Input**: `specs/040-situation-card-assistant/spec.md`
+**Input**: `specs/041-situation-card-assistant/spec.md`
 
 ## 요약
 
-014의 위임 카드 저장·가공·만료 구조를 그대로 확장해 수동 입력 카드를 같은 저장소에 넣는다. 새 항목 `tastes`, `routines`, `remember`와 새 공개 단위를 `room-protocol`과 `privacy-guard`에 추가하고, 기본값은 모두 `none`으로 둔다. 서버의 결정론적 규칙으로 카드에서 바로 답할 수 있는 질문을 먼저 처리하고, 표현과 판단이 필요할 때만 039 보호 경로 안에서 LLM을 부른다. 카드 주인당 하루 무료 LLM 시도 횟수를 세고, 연결한 AI가 있으면 서버 LLM을 건너뛴다. 마지막으로 035 연결 화면과 세 가지 방 프리셋·업그레이드 문구를 웹 화면에 연결한다.
+014의 위임 카드 저장·가공·만료 구조를 그대로 확장해 수동 입력 카드를 같은 저장소에 넣는다. 새 항목 `tastes`, `routines`, `remember`와 새 공개 단위를 `room-protocol`과 `privacy-guard`에 추가하고, 기본값은 모두 `none`으로 둔다. 서버의 결정론적 규칙으로 카드에서 바로 답할 수 있는 질문을 먼저 처리하고, 표현과 판단이 필요할 때만 039 보호 경로 안에서 LLM을 부른다. 카드 주인당 하루 무료 LLM 시도 10회를 세고, 카드가 없으면 규칙·모델을 호출하지 않으며, 연결한 AI가 있으면 서버 LLM을 건너뛴다. 마지막으로 035 연결 화면과 네 가지 방 프리셋·업그레이드 문구를 웹 화면에 연결한다.
 
 ## 기술 환경 (Technical Context)
 
@@ -18,7 +18,7 @@
 **Project Type**: 웹·서버 모노레포
 **Performance Goals**: 규칙으로 답할 수 있는 질문에서 모델·외부 검사 호출 0회. 무료 상한 초과 질문에서도 외부 호출 0회.
 **Constraints**: 014 카드 원본 비저장, 010 공개 설정, 015 기본 비서, 035 연결 문장, 039 보호 파이프라인을 재사용한다. 공개·차단 규칙은 privacy-guard 결정론 코드와 Vitest로 증명한다. UI 문구는 쉬운 한국어, 시스템 글꼴, 이모지·"대리인"·개발 용어 금지.
-**Scale/Scope**: 세 방 종류 프리셋, 카드 항목 세 개 추가, 규칙 여섯 종류, 무료 상한 기록, 화면 네 곳(카드 작성, 방 생성 프리셋, 업그레이드 안내, 오류·상한 안내).
+**Scale/Scope**: 네 가지 방 종류 프리셋, 카드 항목 세 개 추가, 규칙 여섯 종류, 하루 무료 10회 기록, 화면 네 곳(카드 작성, 방 생성 프리셋, 업그레이드 안내, 오류·상한 안내).
 
 ## 헌법 점검 (Constitution Check)
 
@@ -38,13 +38,13 @@
 | XII. 개인정보 규칙 테스트(예외 불가)                        | Pass | 새 항목 기본값 `none`, 공개·차단 양쪽, `restoreCard`, 공개 단위 변경, 모델 입력·로그 0건 테스트를 tasks.md에 넣었다.                                                                       |
 | XIII. 오픈 소스와 에이전트 독립성                           | Pass | 공급자 독립적인 규칙·카드 스키마만 확장하고 공급자 코드는 어댑터에 둔다.                                                                                                                   |
 | XIV. 접근성과 일관성을 갖춘 UI                              | Pass | 시스템 글꼴, 이모지·"대리인"·개발 용어 미사용, WCAG 2.2 AA 키보드·이름 검사를 tasks.md에 넣었다.                                                                                           |
-| XV. 누구나 바로 쓰는 일상 메신저와 내 사정 카드             | Pass | 자기 AI 없이 카드만으로 규칙 답변이 가능하고, 자기 AI 연결은 비용 이동 업그레이드다. 규칙 먼저·LLM 제한·하루 상한·업그레이드 안내·039 경로를 모두 반영했다.                                |
+| XV. 누구나 바로 쓰는 일상 메신저와 내 사정 카드             | Pass | 자기 AI 없이 카드만으로 규칙 답변이 가능하고, 자기 AI 연결은 비용 이동 업그레이드다. 네 가지 방 프리셋, 규칙 먼저·하루 10회 상한·카드 없음 안내·업그레이드 안내·039 경로를 모두 반영했다.  |
 | 기술 제약                                                   | Pass | 기존 스택만 쓰고 UI는 `apps/web`에 둔다. 새 의존성·네이티브 기능 없음.                                                                                                                     |
 | 명세 규칙(개인정보 영향과 수용 시나리오별 자동 테스트 작업) | Pass | 명세에 개인정보 영향 절이 있고 모든 US 시나리오에 ID·테스트 경로·기대 결과를 tasks.md에 연결했다.                                                                                          |
 
 ## 프로젝트 구조
 
-- 문서 — `specs/040-situation-card-assistant/spec.md`, `plan.md`, `tasks.md`. 이 명세 PR은 제품 코드를 바꾸지 않는다.
+- 문서 — `specs/041-situation-card-assistant/spec.md`, `plan.md`, `tasks.md`. 이 명세 PR은 제품 코드를 바꾸지 않는다.
 - 카드 스키마 — `packages/room-protocol/src/delegation-card.ts`와 `delegation-card.test.ts`에 `tastes`, `routines`, `remember`를 선택 항목으로 더한다.
 - 개인정보 규칙 — `packages/privacy-guard/src/policy.ts`에 새 공개 단위를 더하고 `coarsen.ts`, `coarsen.test.ts`의 `coarsenCard`·`restoreCard`·`parseRoomPrivacySettings`를 확장한다. 새 `situation-card-rules.ts`와 테스트에서 R1–R6 판정, 공개·차단, 숨긴 값 미노출을 검증한다.
 - 서버 — `apps/server`의 기존 카드·공개 설정·기본 비서·039 경로에 수동 카드 API, 규칙 우선 처리, 무료 사용 기록, 연결한 AI 건너뛰기를 연결한다. e2e는 `apps/server/test/situation-card.e2e-spec.ts`에 둔다.
