@@ -1,3 +1,4 @@
+export * from './ai-guard.js';
 export * from './coarsen.js';
 export * from './conversation-order.js';
 export * from './detectors/account.js';

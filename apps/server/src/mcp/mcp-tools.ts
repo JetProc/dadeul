@@ -20,6 +20,7 @@ import {
 } from '@dadeul/room-protocol';
 import { type CallToolResult, McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { GuardRefusedError } from '../ai-guard/ai-guard.types.js';
 import { publicBaseUrl } from '../oauth/oauth.config.js';
 import { TOOL_SCOPES } from '../oauth/scopes.js';
 import type { AgentPrincipal } from '../oauth/tokens.service.js';
@@ -310,7 +311,8 @@ export async function runAgentTool(
       default:
         return fail('not_implemented');
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof GuardRefusedError) return fail(error.code);
     return fail('unavailable');
   }
 }

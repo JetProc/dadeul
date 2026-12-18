@@ -14,11 +14,18 @@ export interface ProxyModelInput {
   roomName: string;
   publicCard: PublicCard;
   trigger: { authorName: string; text: string };
+  /** Per-request random leak marker (spec 039); never shown to clients. */
+  leakMarker?: string;
+}
+
+export interface ProxyReplyOptions {
+  /** Cancel generation when the shared AI guard budget is exhausted mid-request (spec 039). */
+  signal?: AbortSignal;
 }
 
 export interface ProxyModel {
   /** The proxy's answer text. Throws on provider errors and timeouts. */
-  reply(input: ProxyModelInput): Promise<string>;
+  reply(input: ProxyModelInput, options?: ProxyReplyOptions): Promise<string>;
 }
 
 export const PROXY_MODEL = Symbol('PROXY_MODEL');
@@ -37,6 +44,7 @@ export function proxyPrompt(input: ProxyModelInput) {
   return {
     instructions: INSTRUCTIONS,
     input: JSON.stringify({
+      ...(input.leakMarker ? { leak_marker: input.leakMarker } : {}),
       member: input.ownerName,
       room_name: input.roomName,
       public_card: input.publicCard,
@@ -82,7 +90,9 @@ export class OpenAiProxyModel implements ProxyModel {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async reply(input: ProxyModelInput): Promise<string> {
+  async reply(input: ProxyModelInput, options: ProxyReplyOptions = {}): Promise<string> {
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
     const res = await this.fetchImpl(OPENAI_URL, {
       method: 'POST',
       headers: {
@@ -97,7 +107,7 @@ export class OpenAiProxyModel implements ProxyModel {
         // `minimal`), so the model default is used. Leave headroom for the answer.
         max_output_tokens: 2000,
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal,
     });
     // Status and error code only: the body may echo input.
     if (!res.ok) throw new ProxyModelError(res.status, await errorCode(res));

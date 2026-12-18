@@ -106,8 +106,18 @@ export const RoomPostOutput = z.object({
   status: z.enum(['posted', 'held', 'denied']),
   /** Present when `posted`. */
   message_id: z.string().min(1).optional(),
-  /** Present when `denied`. */
-  rule: z.enum(['consecutive_bot', 'rate_limit', 'empty']).optional(),
+  /** Present when `denied`. Guard refusals are fixed codes, never findings or content. */
+  rule: z
+    .enum([
+      'consecutive_bot',
+      'rate_limit',
+      'empty',
+      'blocked',
+      'unavailable',
+      'limit',
+      'bundle_changed',
+    ])
+    .optional(),
   /** Present when denied by `rate_limit`. */
   retry_after: z.iso.datetime().optional(),
 });

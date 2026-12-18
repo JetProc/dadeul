@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { AiGuardService } from '../ai-guard/ai-guard.service.js';
+import { AI_GUARD_PROVIDER } from '../ai-guard/ai-guard.types.js';
+import { guardProviderFromEnv } from '../ai-guard/ai-guard-provider.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { CardsController } from '../cards/cards.controller.js';
 import { CardsService } from '../cards/cards.service.js';
@@ -50,11 +53,20 @@ import { RoomsService } from './rooms.service.js';
     HoldExpiry,
     CardsService,
     ProxyRuntime,
+    AiGuardService,
+    { provide: AI_GUARD_PROVIDER, useFactory: () => guardProviderFromEnv() },
     { provide: PROXY_MODEL, useFactory: () => proxyModelFromEnv() },
     SchedulingService,
     { provide: CardLevelsChanged, useExisting: CardsService },
     { provide: CLOCK, useValue: systemClock },
   ],
-  exports: [AgentRoomReader, MessagesService, RoomsService, CardsService, SchedulingService],
+  exports: [
+    AgentRoomReader,
+    MessagesService,
+    RoomsService,
+    CardsService,
+    SchedulingService,
+    AiGuardService,
+  ],
 })
 export class ChatModule {}

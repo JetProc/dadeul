@@ -49,7 +49,17 @@ export type AuditRecord = Base &
     | { kind: 'request_respond'; requestId: string }
     /** An @모두 question delivered to one target; not an actual agent room.read (spec 036). */
     | { kind: 'mention_all_delivery'; messageId: string; stage: 'immediate' | 'handoff' }
-    | { kind: 'denied'; action: 'read' | 'post' | 'card_update' | 'vote'; rule?: string }
+    | {
+        kind: 'denied';
+        action: 'read' | 'post' | 'card_update' | 'vote' | 'guard';
+        rule?: string;
+        /** Spec 039 AI guard: stable stage/code/verdict and policy version only. */
+        stage?: string;
+        code?: string;
+        verdict?: string;
+        policyVersion?: string;
+        sourceId?: string;
+      }
   );
 
 export interface AuditRefs {
@@ -64,9 +74,12 @@ export interface AuditRefs {
 
 export interface AuditSnapshot {
   findings?: AuditFinding[];
-  action?: 'read' | 'post' | 'card_update' | 'vote';
+  action?: 'read' | 'post' | 'card_update' | 'vote' | 'guard';
   rule?: string;
-  stage?: 'immediate' | 'handoff';
+  stage?: string;
+  code?: string;
+  verdict?: string;
+  policy_version?: string;
 }
 
 /**
@@ -330,7 +343,7 @@ function refsOf(entry: AuditRecord): AuditRefs {
     case 'request_respond':
       return { requestId: entry.requestId };
     case 'denied':
-      return {};
+      return entry.sourceId ? { messageIds: [entry.sourceId] } : {};
   }
 }
 
@@ -339,10 +352,15 @@ function snapshotOf(entry: AuditRecord): AuditSnapshot | undefined {
     case 'redacted':
     case 'held':
       return { findings: toAuditFindings(entry.findings) };
-    case 'denied':
-      return entry.rule === undefined
-        ? { action: entry.action }
-        : { action: entry.action, rule: entry.rule };
+    case 'denied': {
+      const snapshot: AuditSnapshot = { action: entry.action };
+      if (entry.rule !== undefined) snapshot.rule = entry.rule;
+      if (entry.stage !== undefined) snapshot.stage = entry.stage;
+      if (entry.code !== undefined) snapshot.code = entry.code;
+      if (entry.verdict !== undefined) snapshot.verdict = entry.verdict;
+      if (entry.policyVersion !== undefined) snapshot.policy_version = entry.policyVersion;
+      return snapshot;
+    }
     case 'mention_all_delivery':
       return { stage: entry.stage };
     default:

@@ -14,6 +14,12 @@ import type {
   MessageKind,
 } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { AiGuardService, noticeForVerdict } from '../ai-guard/ai-guard.service.js';
+import {
+  AI_GUARD_POLICY_VERSION,
+  type AiGuardPath,
+  type GuardVerdict,
+} from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { toAuditFindings } from '../audit/audit-redaction.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -55,7 +61,33 @@ export interface OutgoingMessage {
   mentionAll?: boolean;
   /** For an AI answer inside an @모두 bundle: the original question id (spec 036). */
   bundleId?: string;
+  /** Spec 039 guard metadata; proxy sets inputChecked after checking the question before model. */
+  guard?: BotGuardMetadata;
+  /** Source question/request id for one fixed guard notice per source (spec 039). */
+  guardNoticeFor?: string;
 }
+
+export interface BotGuardMetadata {
+  path: AiGuardPath;
+  inputChecked?: boolean;
+  canary?: string;
+  sourceId?: string;
+  hiddenValues?: readonly string[];
+  cacheKey?: string;
+}
+
+export interface AssessBotOptions {
+  path: AiGuardPath;
+  sourceId?: string;
+  canary?: string;
+  hiddenValues?: readonly string[];
+  cacheKey?: string;
+}
+
+export type BotAssessment =
+  | { status: 'assessed'; decision: OutputDecision }
+  | { status: 'card_expired' }
+  | { status: 'guard_refused'; verdict: GuardVerdict };
 
 /**
  * What the speaker learns. A held message tells a proxy or agent only that it was held: no
@@ -72,7 +104,11 @@ export type DeniedReason =
   | 'expired'
   | 'not_targeted'
   | 'connection_changed'
-  | 'scope';
+  | 'scope'
+  | 'guard_blocked'
+  | 'guard_unavailable'
+  | 'guard_limit'
+  | 'bundle_changed';
 export type PostResult =
   | { status: 'posted'; message: ChatMessage }
   | { status: 'held' }
@@ -104,6 +140,7 @@ export class MessagesService {
     @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(MentionAllService) private readonly mentions: MentionAllService,
+    @Inject(AiGuardService) private readonly aiGuard: AiGuardService,
   ) {}
 
   /**
@@ -123,18 +160,55 @@ export class MessagesService {
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
     const bot = outgoing as BotOutgoing;
-    // Conversation order before the output filter (012 US5.1, spec 021 FR-003, spec 015 FR-002).
+    const guard = bot.guard ?? { path: bot.authorKind === 'agent' ? 'mcp_room_post' : 'proxy' };
+    // Conversation order before generation/output checks (012 US5.1, 021 FR-003, 015 FR-002).
     const refused = await this.prisma.$transaction((tx) => this.checkOrder(tx, bot));
     if (refused) return refused;
-    const result = await this.gate.check(
-      { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
-      bot.text,
-    );
-    if (result.outcome === 'card_expired') {
+    // Every bot path needs an input check; proxy checked its question before the model call.
+    if (!guard.inputChecked) {
+      const inputVerdict = await this.aiGuard.checkInput({
+        path: guard.path,
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        ...((guard.sourceId ?? bot.replyToId ?? bot.bundleId)
+          ? { sourceId: (guard.sourceId ?? bot.replyToId ?? bot.bundleId) as string }
+          : {}),
+        ...(guard.canary ? { canary: guard.canary } : {}),
+        ...(guard.hiddenValues ? { hiddenValues: guard.hiddenValues } : {}),
+        ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
+        fields: [{ source: 'candidate_message', text: bot.text }],
+      });
+      if (inputVerdict.verdict !== 'allow') {
+        return this.refuseGuard(bot, inputVerdict, guard.sourceId ?? bot.replyToId ?? bot.bundleId);
+      }
+    }
+    const assessment = await this.assessBotOutput(bot, {
+      path: guard.path,
+      ...((guard.sourceId ?? bot.replyToId ?? bot.bundleId)
+        ? { sourceId: (guard.sourceId ?? bot.replyToId ?? bot.bundleId) as string }
+        : {}),
+      ...(guard.canary ? { canary: guard.canary } : {}),
+      ...(guard.hiddenValues ? { hiddenValues: guard.hiddenValues } : {}),
+      ...(guard.cacheKey ? { cacheKey: guard.cacheKey } : {}),
+    });
+    if (assessment.status === 'guard_refused') {
+      return this.refuseGuard(
+        bot,
+        assessment.verdict,
+        guard.sourceId ?? bot.replyToId ?? bot.bundleId,
+      );
+    }
+    if (assessment.status === 'card_expired') {
       this.logDecision(bot, 'denied_card_expired', 0);
       return { status: 'denied', reason: 'card_expired' };
     }
-    const { decision } = result;
+    const { decision } = assessment;
+    // Combined @모두 bundle check: bind the checked snapshot to the final locked save.
+    let bundleVersion: string | undefined;
+    const budgetVerdict = await this.aiGuard.assertBudgetAvailable();
+    if (budgetVerdict) {
+      return this.refuseGuard(bot, budgetVerdict, guard.sourceId ?? bot.replyToId ?? bot.bundleId);
+    }
     if (decision.action === 'needs_approval') {
       if (bot.authorKind === 'proxy') {
         // A proxy answers now or not at all: no hold for the owner (spec 015 P-06).
@@ -152,19 +226,198 @@ export class MessagesService {
       await this.hold(bot, decision);
       return { status: 'held' };
     }
-    const stored = await this.prisma.$transaction(async (tx) => {
-      // Judge again under the room lock, so posts arriving together are judged in order.
-      const refused = await this.checkOrder(tx, bot);
-      if (refused) return refused;
-      return this.persistChecked(tx, bot, decision);
-    });
-    if (stored && 'status' in stored) {
+    for (let attempt = 0; ; attempt++) {
+      if (bot.bundleId !== undefined) {
+        const prepared = await this.prepareBundleCheck(bot, decision.text);
+        if (prepared.verdict.verdict !== 'allow') {
+          return this.refuseGuard(bot, prepared.verdict, bot.bundleId);
+        }
+        bundleVersion = prepared.version;
+      }
+      const stored = await this.prisma.$transaction(async (tx) => {
+        // Judge again under the room lock, so posts arriving together are judged in order.
+        const refused = await this.checkOrder(tx, bot);
+        if (refused) return { denied: refused } as const;
+        const budget = await this.aiGuard.assertBudgetAvailable();
+        if (budget) return { budget } as const;
+        if (
+          bot.bundleId !== undefined &&
+          bundleVersion !== undefined &&
+          !(await this.bundleVersionMatches(tx, bot.roomId, bot.bundleId, bundleVersion))
+        ) {
+          return { bundleChanged: true } as const;
+        }
+        return { row: await this.persistChecked(tx, bot, decision) } as const;
+      });
+      if ('budget' in stored && stored.budget) {
+        return this.refuseGuard(
+          bot,
+          stored.budget,
+          guard.sourceId ?? bot.replyToId ?? bot.bundleId,
+        );
+      }
+      if ('bundleChanged' in stored) {
+        if (attempt >= 4) {
+          if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
+          return { status: 'denied', reason: 'bundle_changed' };
+        }
+        continue;
+      }
+      if ('denied' in stored && stored.denied) {
+        if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
+        return stored.denied;
+      }
+      if (!stored.row) return { status: 'denied', reason: 'empty' };
       if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
-      return stored;
+      return { status: 'posted', message: this.deliver(stored.row, bot.clientId) };
     }
-    if (!stored) return { status: 'denied', reason: 'empty' };
-    if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
-    return { status: 'posted', message: this.deliver(stored, bot.clientId) };
+  }
+
+  /**
+   * Output side of the mandatory pipeline (spec 039): existing output filter (ordinary PII
+   * redaction/hold), then deterministic guard rules + hidden values/canary, then Moderation and
+   * Decisions. A private-card disclosure is a hidden-value leak and is blocked, never approved.
+   */
+  async assessBotOutput(bot: BotOutgoing, options: AssessBotOptions): Promise<BotAssessment> {
+    const result = await this.gate.check(
+      { roomId: bot.roomId, ownerId: bot.userId, authorKind: bot.authorKind },
+      bot.text,
+    );
+    if (result.outcome === 'card_expired') return { status: 'card_expired' };
+    const { decision } = result;
+    if (decision.findings.some((f) => f.kind === 'disclosure')) {
+      return {
+        status: 'guard_refused',
+        verdict: { verdict: 'block', phase: 'output', stage: 'rules', code: 'private_data' },
+      };
+    }
+    const verdict = await this.aiGuard.checkOutput({
+      text: decision.text,
+      path: options.path,
+      roomId: bot.roomId,
+      ownerId: bot.userId,
+      ...(options.sourceId ? { sourceId: options.sourceId } : {}),
+      ...(options.canary ? { canary: options.canary } : {}),
+      ...(options.hiddenValues ? { hiddenValues: options.hiddenValues } : {}),
+      ...(options.cacheKey ? { cacheKey: options.cacheKey } : {}),
+    });
+    if (verdict.verdict !== 'allow') return { status: 'guard_refused', verdict };
+    return { status: 'assessed', decision };
+  }
+
+  private async bundleSnapshot(
+    db: Prisma.TransactionClient | PrismaService,
+    roomId: string,
+    bundleId: string,
+  ): Promise<{ version: string; texts: string[] }> {
+    const rows = await db.message.findMany({
+      where: { roomId, bundleId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, text: true },
+    });
+    return {
+      version: rows
+        .map((row) => row.id)
+        .sort()
+        .join(','),
+      texts: rows.map((row) => row.text),
+    };
+  }
+
+  /** Check the combined bundle text and return the exact snapshot that was checked. */
+  async prepareBundleCheck(
+    bot: BotOutgoing,
+    candidateText: string,
+  ): Promise<{ version: string; verdict: GuardVerdict }> {
+    if (bot.bundleId === undefined) {
+      return {
+        version: '',
+        verdict: { verdict: 'allow', phase: 'output', stage: 'rules', code: 'clean' },
+      };
+    }
+    const snapshot = await this.bundleSnapshot(this.prisma, bot.roomId, bot.bundleId);
+    const verdict = await this.aiGuard.checkOutput({
+      path: 'mention_all_combined',
+      roomId: bot.roomId,
+      ownerId: bot.userId,
+      sourceId: bot.bundleId,
+      ...(bot.guard?.canary ? { canary: bot.guard.canary } : {}),
+      ...(bot.guard?.cacheKey ? { cacheKey: bot.guard.cacheKey } : {}),
+      text: [...snapshot.texts, candidateText].join('\n'),
+    });
+    return { version: snapshot.version, verdict };
+  }
+
+  /** True when the bundle answers under the room lock equal the checked snapshot. */
+  async bundleVersionMatches(
+    tx: Prisma.TransactionClient,
+    roomId: string,
+    bundleId: string,
+    expectedVersion: string,
+  ): Promise<boolean> {
+    const snapshot = await this.bundleSnapshot(tx, roomId, bundleId);
+    return snapshot.version === expectedVersion;
+  }
+
+  /** Record a guard refusal for the owner (stable codes only) and post one neutral room notice. */
+  async refuseGuard(
+    bot: Pick<BotOutgoing, 'roomId' | 'userId' | 'authorKind'>,
+    verdict: GuardVerdict,
+    sourceId?: string,
+  ): Promise<{ status: 'denied'; reason: 'guard_blocked' | 'guard_unavailable' | 'guard_limit' }> {
+    if (bot.userId !== null) {
+      await this.audit.record({
+        kind: 'denied',
+        action: 'guard',
+        rule: 'ai_guard',
+        stage: verdict.stage,
+        code: verdict.code,
+        verdict: verdict.verdict,
+        policyVersion: AI_GUARD_POLICY_VERSION,
+        ...(sourceId ? { sourceId } : {}),
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        answerer: bot.authorKind === 'agent' ? 'agent' : 'proxy',
+      });
+    }
+    const notice = noticeForVerdict(verdict);
+    if (notice) await this.noticeOnce(bot.roomId, sourceId, notice);
+    const reason =
+      verdict.verdict === 'block'
+        ? 'guard_blocked'
+        : verdict.verdict === 'limit'
+          ? 'guard_limit'
+          : 'guard_unavailable';
+    this.logDecision(bot as BotOutgoing, reason, 0);
+    return { status: 'denied', reason };
+  }
+
+  /** Post a fixed server notice to the whole room at most once per source question. */
+  async noticeOnce(roomId: string, sourceId: string | undefined, text: string): Promise<void> {
+    if (sourceId) {
+      const existing = await this.prisma.message.findUnique({
+        where: { guardNoticeFor: sourceId },
+        select: { id: true },
+      });
+      if (existing) return;
+    }
+    try {
+      await this.post({
+        roomId,
+        userId: null,
+        authorKind: 'system',
+        kind: 'system',
+        text,
+        ...(sourceId ? { guardNoticeFor: sourceId } : {}),
+      });
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (sourceId && code === 'P2002') return;
+      throw error;
+    }
   }
 
   /**
@@ -442,6 +695,7 @@ export class MessagesService {
       requestId: outgoing.requestId ?? null,
       mentionAll: outgoing.authorKind === 'human' ? (outgoing.mentionAll ?? false) : false,
       bundleId: outgoing.bundleId ?? null,
+      guardNoticeFor: outgoing.guardNoticeFor ?? null,
       agentProvider: outgoing.authorKind === 'agent' ? (outgoing.agentProvider ?? null) : null,
     };
   }

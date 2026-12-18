@@ -2,6 +2,7 @@ import { checkOutput } from '@dadeul/privacy-guard';
 import type { LoggerService } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { AI_GUARD_PROVIDER } from '../src/ai-guard/ai-guard.types.js';
 import { AppModule } from '../src/app.module.js';
 import {
   AUDIT_RETENTION_DAYS,
@@ -11,7 +12,7 @@ import {
 import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { hasDatabase, signIn, type TestApp } from './helpers.js';
+import { FakeGuardProvider, hasDatabase, signIn, type TestApp } from './helpers.js';
 
 /** Collects every log line so specs can check what reaches the operational log (US3.3). */
 class CaptureLogger implements LoggerService {
@@ -38,9 +39,14 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
   const http = () => request(t.app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+  let previousBudgetKey: string | undefined;
   beforeAll(async () => {
     const outbox = new DevOutboxMailer();
+    previousBudgetKey = process.env.AI_GUARD_BUDGET_KEY;
+    process.env.AI_GUARD_BUDGET_KEY = `audit-${Math.random().toString(36).slice(2)}`;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AI_GUARD_PROVIDER)
+      .useValue(new FakeGuardProvider())
       .overrideProvider(MAILER)
       .useValue(outbox)
       .overrideProvider(CLOCK)
@@ -55,6 +61,8 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
 
   afterAll(async () => {
     await t.app.close();
+    if (previousBudgetKey === undefined) delete process.env.AI_GUARD_BUDGET_KEY;
+    else process.env.AI_GUARD_BUDGET_KEY = previousBudgetKey;
   });
 
   beforeEach(() => {

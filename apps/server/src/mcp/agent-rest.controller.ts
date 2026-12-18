@@ -19,6 +19,8 @@ import type { RateLimiter } from './rate-limiter.js';
 const STATUS: Record<string, number> = {
   not_found: 404,
   insufficient_scope: 403,
+  blocked: 403,
+  limit: 429,
   invalid_arguments: 400,
   unavailable: 503,
   not_implemented: 501,

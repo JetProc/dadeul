@@ -116,6 +116,21 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       .post(`/agent/rooms/${roomId}/messages`)
       .set('Authorization', `Bearer ${access}`)
       .send({ text, reply_to: replyTo });
+
+  async function seedOtherRoomCopy(userId: string) {
+    const text = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+    const other = await prisma().room.create({
+      data: {
+        name: '다른 방',
+        inviteCode: `other-${Math.random().toString(36).slice(2)}`,
+        members: { create: { userId } },
+      },
+    });
+    await prisma().message.create({
+      data: { roomId: other.id, authorKind: 'system', kind: 'system', text },
+    });
+    return text;
+  }
   const bundleMessages = (roomId: string, bundleId: string) =>
     prisma().message.findMany({
       where: { roomId, bundleId },
@@ -855,7 +870,13 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
         }),
       ).toMatchObject({ status: 'handoff' });
     });
-    const held = await postReply(connA.access, room.id, '예산은 44110원', originalId).expect(201);
+    const copied = await seedOtherRoomCopy(a!.userId);
+    const held = await postReply(
+      connA.access,
+      room.id,
+      `그쪽 방 얘기인데 ${copied}`,
+      originalId,
+    ).expect(201);
     expect(held.body).toMatchObject({ status: 'held' });
     const hold = await prisma().heldMessage.findFirstOrThrow({
       where: { roomId: room.id, ownerId: a!.userId, status: 'pending' },
@@ -948,10 +969,14 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       ).toMatchObject({ status: 'handoff' });
     });
 
-    // Agent answer revealing a hidden card value is held for owner review.
-    const held = await postReply(conn.access, room.id, '예산은 44110원이에요', originalId).expect(
-      201,
-    );
+    // Agent answer copying another room is held for owner review.
+    const copied = await seedOtherRoomCopy(a!.userId);
+    const held = await postReply(
+      conn.access,
+      room.id,
+      `그쪽 방 얘기인데 ${copied}`,
+      originalId,
+    ).expect(201);
     expect(held.body).toMatchObject({ status: 'held' });
     const holdRow = await prisma().heldMessage.findFirstOrThrow({
       where: { roomId: room.id, ownerId: a!.userId, status: 'pending' },
@@ -991,7 +1016,13 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
         }),
       ).toMatchObject({ status: 'handoff' });
     });
-    const held2 = await postReply(conn.access, room.id, '예산은 44110원', q3.data.id).expect(201);
+    const copied2 = await seedOtherRoomCopy(a!.userId);
+    const held2 = await postReply(
+      conn.access,
+      room.id,
+      `그쪽 방 얘기인데 ${copied2}`,
+      q3.data.id,
+    ).expect(201);
     expect(held2.body).toMatchObject({ status: 'held' });
     const row2 = await prisma().heldMessage.findFirstOrThrow({
       where: { roomId: room.id, ownerId: a!.userId, status: 'pending' },

@@ -1,0 +1,826 @@
+import { randomBytes } from 'node:crypto';
+import {
+  checkGuardInput,
+  checkGuardOutput,
+  collectPrivateCardValues,
+  type GuardRuleVerdict,
+  type GuardTextField,
+  type PrivateCard,
+  sanitizeForProvider,
+} from '@dadeul/privacy-guard';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { CLOCK, type Clock } from '../common/clock.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  AI_GUARD_NOTICE,
+  AI_GUARD_POLICY_VERSION,
+  AI_GUARD_PROVIDER,
+  type AiGuardNoticeKind,
+  type AiGuardPath,
+  type AiGuardProvider,
+  type GuardInputRequest,
+  type GuardOutputRequest,
+  GuardProviderError,
+  type GuardVerdict,
+} from './ai-guard.types.js';
+
+/** Max text length sent to a classifier in one chunk after local checks pass. */
+const MAX_PROVIDER_TEXT = 16_000;
+const MAX_PROVIDER_CHUNKS = 64;
+const DEFAULT_MODERATION_THRESHOLD = 0.5;
+const DEFAULT_DECISION_COST_USD = 0.005;
+const DEFAULT_MODERATION_COST_USD = 0;
+const DEFAULT_COST_CAP_USD = 5;
+const DEFAULT_MAX_CHECKS = 2000;
+const WINDOW_MS = 24 * 60 * 60 * 1000;
+const POLL_MS = 50;
+
+export interface GuardBudgetConfig {
+  budgetKey: string;
+  costCapUsd: number;
+  maxChecks: number;
+  decisionCostUsd: number;
+  moderationCostUsd: number;
+}
+
+function numberEnv(env: NodeJS.ProcessEnv, names: string[], fallback: number): number {
+  for (const name of names) {
+    const raw = env[name];
+    if (raw === undefined || raw.trim() === '') continue;
+    const value = Number(raw);
+    if (Number.isFinite(value) && value >= 0) return value;
+  }
+  return fallback;
+}
+
+export function guardBudgetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): GuardBudgetConfig {
+  return {
+    budgetKey: env.AI_GUARD_BUDGET_KEY?.trim() || 'default',
+    costCapUsd: numberEnv(
+      env,
+      ['AI_GUARD_COST_CAP_USD', 'AI_GUARD_COST_CAP', 'OPENAI_GUARD_COST_CAP_USD'],
+      DEFAULT_COST_CAP_USD,
+    ),
+    maxChecks: numberEnv(env, ['AI_GUARD_MAX_CHECKS'], DEFAULT_MAX_CHECKS),
+    decisionCostUsd: numberEnv(env, ['AI_GUARD_DECISION_COST_USD'], DEFAULT_DECISION_COST_USD),
+    moderationCostUsd: numberEnv(
+      env,
+      ['AI_GUARD_MODERATION_COST_USD'],
+      DEFAULT_MODERATION_COST_USD,
+    ),
+  };
+}
+
+interface StoredReservation {
+  id: string;
+  cost: number;
+  startedAt: number;
+}
+
+interface BudgetState {
+  spent: number;
+  checks: number;
+  reservations: StoredReservation[];
+  windowStart: number;
+}
+
+export interface GuardBudgetReservation {
+  id: string;
+  cost: number;
+  signal: AbortSignal;
+  cancel: () => void;
+  finished: boolean;
+}
+
+interface SandboxDb {
+  aiGuardBudget: {
+    upsert: (args: unknown) => Promise<unknown>;
+    update: (args: unknown) => Promise<unknown>;
+    findUnique: (args: unknown) => Promise<{
+      windowStart: Date;
+      spentUsd: number;
+      checks: number;
+      reservations: unknown;
+    } | null>;
+  };
+  $transaction: <T>(run: (tx: SandboxDb) => Promise<T>) => Promise<T>;
+  $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+  $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
+}
+
+function asSandboxDb(prisma: PrismaService | undefined): SandboxDb | null {
+  if (!prisma) return null;
+  const candidate = prisma as unknown as Partial<SandboxDb>;
+  return candidate.aiGuardBudget && typeof candidate.$transaction === 'function'
+    ? (prisma as unknown as SandboxDb)
+    : null;
+}
+
+function parseReservations(value: unknown): StoredReservation[] {
+  if (!Array.isArray(value)) return [];
+  const out: StoredReservation[] = [];
+  for (const item of value) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      typeof (item as StoredReservation).id === 'string' &&
+      typeof (item as StoredReservation).cost === 'number' &&
+      typeof (item as StoredReservation).startedAt === 'number'
+    ) {
+      out.push(item as StoredReservation);
+    }
+  }
+  return out;
+}
+
+/**
+ * Shared cost/call budget per 24h window (spec 039 FR-007). Reservations are persisted in
+ * PostgreSQL so restarts and replicas share the cap and cannot overspend. When another request
+ * exhausts the budget, local in-flight calls are aborted and their late results are discarded.
+ */
+export class GuardBudget {
+  private spent = 0;
+  private checks = 0;
+  private reservations: StoredReservation[] = [];
+  private windowStart = 0;
+  private exhausted = false;
+  private readonly controllers = new Map<string, AbortController>();
+  private readonly db: SandboxDb | null;
+
+  constructor(
+    private readonly config: GuardBudgetConfig,
+    private readonly clock: Clock,
+    prisma?: PrismaService,
+  ) {
+    this.db = asSandboxDb(prisma);
+  }
+
+  private prune(state: BudgetState, now: number): BudgetState {
+    if (state.windowStart === 0 || now - state.windowStart >= WINDOW_MS) {
+      return { spent: 0, checks: 0, reservations: [], windowStart: now };
+    }
+    return state;
+  }
+
+  private resolveState(state: BudgetState, now: number): BudgetState {
+    const pruned = this.prune(state, now);
+    if (this.db) return pruned;
+    this.spent = pruned.spent;
+    this.checks = pruned.checks;
+    this.reservations = pruned.reservations;
+    this.windowStart = pruned.windowStart;
+    return pruned;
+  }
+
+  private reservedCost(state: BudgetState, excludeId?: string): number {
+    return state.reservations.filter((r) => r.id !== excludeId).reduce((sum, r) => sum + r.cost, 0);
+  }
+
+  private atLimit(state: BudgetState, nextCost: number): boolean {
+    return (
+      this.config.costCapUsd <= 0 ||
+      this.config.maxChecks <= 0 ||
+      this.isExhaustedState(state) ||
+      state.checks + state.reservations.length + 1 > this.config.maxChecks ||
+      state.spent + this.reservedCost(state) + nextCost > this.config.costCapUsd + 1e-9
+    );
+  }
+
+  private isExhaustedState(state: BudgetState, excludeId?: string): boolean {
+    return (
+      this.config.costCapUsd <= 0 ||
+      this.config.maxChecks <= 0 ||
+      state.checks >= this.config.maxChecks ||
+      state.spent + this.reservedCost(state, excludeId) >= this.config.costCapUsd - 1e-12
+    );
+  }
+
+  private readMemoryState(): BudgetState {
+    return {
+      spent: this.spent,
+      checks: this.checks,
+      reservations: [...this.reservations],
+      windowStart: this.windowStart,
+    };
+  }
+
+  private async lockDbState(tx: SandboxDb, now: number): Promise<BudgetState> {
+    await tx.$executeRaw`
+      INSERT INTO ai_guard_budgets (key, window_start, spent_usd, checks, reservations, updated_at)
+      VALUES (${this.config.budgetKey}, ${new Date(now)}, 0, 0, '[]'::jsonb, ${new Date(now)})
+      ON CONFLICT (key) DO NOTHING`;
+    const rows = (await tx.$queryRaw`
+      SELECT window_start AS "windowStart", spent_usd AS "spentUsd", checks, reservations
+      FROM ai_guard_budgets
+      WHERE key = ${this.config.budgetKey}
+      FOR UPDATE`) as Array<{
+      windowStart: Date;
+      spentUsd: number;
+      checks: number;
+      reservations: unknown;
+    }>;
+    const row = rows[0];
+    if (!row) throw new Error('budget row missing');
+    return this.prune(
+      {
+        spent: Number(row.spentUsd),
+        checks: Number(row.checks),
+        reservations: parseReservations(row.reservations),
+        windowStart: new Date(row.windowStart).getTime(),
+      },
+      now,
+    );
+  }
+
+  private async writeDbState(tx: SandboxDb, state: BudgetState, now: number): Promise<void> {
+    await tx.aiGuardBudget.update({
+      where: { key: this.config.budgetKey },
+      data: {
+        windowStart: new Date(state.windowStart || now),
+        spentUsd: state.spent,
+        checks: state.checks,
+        reservations: state.reservations as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  private async readDbState(now: number): Promise<BudgetState> {
+    const db = this.db;
+    if (!db) return this.resolveState(this.readMemoryState(), now);
+    const row = await db.aiGuardBudget.findUnique({ where: { key: this.config.budgetKey } });
+    if (!row) return { spent: 0, checks: 0, reservations: [], windowStart: now };
+    return this.prune(
+      {
+        spent: Number(row.spentUsd),
+        checks: Number(row.checks),
+        reservations: parseReservations(row.reservations),
+        windowStart: new Date(row.windowStart).getTime(),
+      },
+      now,
+    );
+  }
+
+  private abortAll(exceptId?: string): void {
+    for (const [id, controller] of this.controllers) {
+      if (id !== exceptId) controller.abort();
+    }
+  }
+
+  /** Reserve before a provider call. Null means the cap is reached: no call may start. */
+  async begin(cost: number): Promise<GuardBudgetReservation | null> {
+    const now = this.clock.now().getTime();
+    if (this.config.costCapUsd <= 0 || this.config.maxChecks <= 0) {
+      this.exhausted = true;
+      this.abortAll();
+      return null;
+    }
+    const id = randomBytes(12).toString('hex');
+    const db = this.db;
+    let admitted = false;
+    if (db) {
+      await db.$transaction(async (tx) => {
+        let state = await this.lockDbState(tx, now);
+        state = this.prune(state, now);
+        if (this.atLimit(state, cost)) {
+          await this.writeDbState(tx, state, now);
+          return;
+        }
+        state.reservations.push({ id, cost, startedAt: now });
+        await this.writeDbState(tx, state, now);
+        admitted = true;
+      });
+    } else {
+      const state = this.prune(this.readMemoryState(), now);
+      this.spent = state.spent;
+      this.checks = state.checks;
+      this.reservations = state.reservations;
+      this.windowStart = state.windowStart;
+      if (!this.atLimit(state, cost)) {
+        this.reservations.push({ id, cost, startedAt: now });
+        admitted = true;
+      }
+    }
+    if (!admitted) {
+      this.exhausted = true;
+      this.abortAll();
+      return null;
+    }
+    const controller = new AbortController();
+    this.controllers.set(id, controller);
+    const reservation: GuardBudgetReservation = {
+      id,
+      cost,
+      signal: controller.signal,
+      cancel: () => controller.abort(),
+      finished: false,
+    };
+    return reservation;
+  }
+
+  /** Remove a reservation and add its actual cost/check to the shared window. */
+  async finish(reservationId: string, actualCost: number): Promise<void> {
+    const now = this.clock.now().getTime();
+    const db = this.db;
+    let exhausted = false;
+    if (db) {
+      await db.$transaction(async (tx) => {
+        const state = await this.lockDbState(tx, now);
+        state.reservations = state.reservations.filter((r) => r.id !== reservationId);
+        state.spent += Math.max(0, actualCost);
+        state.checks++;
+        await this.writeDbState(tx, state, now);
+        exhausted = this.isExhaustedState(state);
+      });
+    } else {
+      const state = this.prune(this.readMemoryState(), now);
+      state.reservations = state.reservations.filter((r) => r.id !== reservationId);
+      state.spent += Math.max(0, actualCost);
+      state.checks++;
+      this.spent = state.spent;
+      this.checks = state.checks;
+      this.reservations = state.reservations;
+      this.windowStart = state.windowStart;
+      exhausted = this.isExhaustedState(state);
+    }
+    this.controllers.delete(reservationId);
+    if (exhausted) {
+      this.exhausted = true;
+      this.abortAll(reservationId);
+    }
+  }
+
+  async isExhausted(excludeReservationId?: string): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    const state = this.resolveState(await this.readDbState(now), now);
+    return this.exhausted || this.isExhaustedState(state, excludeReservationId);
+  }
+
+  async snapshot() {
+    const now = this.clock.now().getTime();
+    const state = this.resolveState(await this.readDbState(now), now);
+    return {
+      spentUsd: state.spent,
+      checks: state.checks,
+      inFlight: state.reservations.length,
+      exhausted: this.isExhaustedState(state),
+      windowStart: state.windowStart,
+    };
+  }
+
+  async resetForTests(): Promise<void> {
+    this.controllers.clear();
+    this.exhausted = false;
+    this.spent = 0;
+    this.checks = 0;
+    this.reservations = [];
+    this.windowStart = 0;
+    const db = this.db;
+    if (db) {
+      await db.$transaction(async (tx) => {
+        await tx.aiGuardBudget.upsert({
+          where: { key: this.config.budgetKey },
+          create: {
+            key: this.config.budgetKey,
+            windowStart: this.clock.now(),
+            spentUsd: 0,
+            checks: 0,
+            reservations: [],
+          },
+          update: {
+            windowStart: this.clock.now(),
+            spentUsd: 0,
+            checks: 0,
+            reservations: [],
+          },
+        });
+      });
+    }
+  }
+}
+
+interface RoomPrivateData {
+  cards: PrivateCard[];
+  values: string[];
+}
+
+function redactText(text: string, hiddenValues: readonly string[]): string {
+  let out = sanitizeForProvider(text);
+  for (const value of [...hiddenValues]
+    .filter((v) => v.length >= 2)
+    .sort((a, b) => b.length - a.length)) {
+    out = out.replaceAll(
+      new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'),
+      '[비공개]',
+    );
+  }
+  return out;
+}
+
+function redactData(value: unknown, hiddenValues: readonly string[]): unknown {
+  if (typeof value === 'string') return redactText(value, hiddenValues);
+  if (Array.isArray(value)) return value.map((item) => redactData(item, hiddenValues));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        redactData(item, hiddenValues),
+      ]),
+    );
+  }
+  return value;
+}
+
+/** Pack or split provider fields into bounded chunks so nothing after 16k is skipped. */
+export function chunkProviderFields(
+  fields: readonly GuardTextField[],
+  maxChars = MAX_PROVIDER_TEXT,
+): GuardTextField[] {
+  if (fields.length === 0) return [{ source: 'empty', text: '' }];
+  if (fields.length === 1) {
+    const field = fields[0]!;
+    const chars = Array.from(field.text);
+    if (chars.length <= maxChars) return [field];
+    const chunks: GuardTextField[] = [];
+    for (let i = 0; i < chars.length; i += maxChars) {
+      chunks.push({ source: field.source, text: chars.slice(i, i + maxChars).join('') });
+    }
+    return chunks;
+  }
+  const serialized = fields
+    .map((field) => `<<field source="${field.source}">>\n${field.text}\n<</field>>`)
+    .join('\n');
+  const chars = Array.from(serialized);
+  if (chars.length <= maxChars) return [{ source: 'fields', text: serialized }];
+  const chunks: GuardTextField[] = [];
+  for (let i = 0; i < chars.length; i += maxChars) {
+    chunks.push({ source: 'fields', text: chars.slice(i, i + maxChars).join('') });
+  }
+  return chunks;
+}
+
+/**
+ * The single mandatory guard pipeline (spec 039): deterministic TypeScript rules first, then
+ * OpenAI Moderation, then the OpenAI Decisions API as judge. Any failure fails closed.
+ *
+ * The server's permission, membership, scope and rate checks remain the security boundary: a
+ * guard "allow" never grants access, and a guard "block" never changes server authorization.
+ */
+@Injectable()
+export class AiGuardService {
+  private readonly logger = new Logger('AiGuardService');
+  private readonly budget: GuardBudget;
+  private readonly budgetConfig: GuardBudgetConfig;
+  private readonly moderationThreshold: number;
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Optional()
+    @Inject(AI_GUARD_PROVIDER)
+    private readonly provider: AiGuardProvider | null = null,
+  ) {
+    this.budgetConfig = guardBudgetConfigFromEnv();
+    this.budget = new GuardBudget(this.budgetConfig, clock, prisma);
+    const threshold = Number(process.env.AI_GUARD_MODERATION_THRESHOLD);
+    this.moderationThreshold =
+      Number.isFinite(threshold) && threshold > 0 && threshold <= 1
+        ? threshold
+        : DEFAULT_MODERATION_THRESHOLD;
+  }
+
+  /** Server-only per-request marker placed in the model prompt; never shown to clients. */
+  generateCanary(): string {
+    return `dg${randomBytes(12).toString('hex')}`;
+  }
+
+  async resetBudgetForTests(): Promise<void> {
+    await this.budget.resetForTests();
+  }
+
+  async budgetSnapshot() {
+    return this.budget.snapshot();
+  }
+
+  /** Shared budget check used after an audit wait and immediately before publishing. */
+  async assertBudgetAvailable(): Promise<GuardVerdict | null> {
+    if (await this.budget.isExhausted()) {
+      return { verdict: 'limit', phase: 'input', stage: 'moderation', code: 'cost_limit' };
+    }
+    return null;
+  }
+
+  private async roomPrivateData(roomId: string | undefined): Promise<RoomPrivateData> {
+    if (!roomId) return { cards: [], values: [] };
+    const rows = await this.prisma.delegationCard.findMany({
+      where: { roomId, validUntil: { gt: this.clock.now() } },
+      select: { privatePart: true },
+    });
+    const cards = rows.map((row) => row.privatePart as unknown as PrivateCard);
+    return { cards, values: collectPrivateCardValues(cards) };
+  }
+
+  private ruleVerdict(phase: 'input' | 'output', rules: GuardRuleVerdict): GuardVerdict | null {
+    if (rules.verdict === 'allow') return null;
+    const first = rules.matches[0];
+    return {
+      verdict: 'block',
+      phase,
+      stage: 'rules',
+      code: first?.code ?? 'policy_violation',
+    };
+  }
+
+  private providerErrorVerdict(
+    phase: 'input' | 'output',
+    stage: 'moderation' | 'decisions',
+    error: unknown,
+  ): GuardVerdict {
+    const kind = error instanceof GuardProviderError ? error.kind : 'network';
+    const status = error instanceof GuardProviderError ? error.status : undefined;
+    const providerCode = error instanceof GuardProviderError ? error.code : null;
+    this.logger.warn(
+      JSON.stringify({
+        event: 'ai_guard.provider_failed',
+        phase,
+        stage,
+        kind,
+        provider_status: status,
+        provider_code:
+          typeof providerCode === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(providerCode)
+            ? providerCode
+            : undefined,
+        policy_version: AI_GUARD_POLICY_VERSION,
+      }),
+    );
+    const code =
+      kind === 'timeout' || kind === 'aborted'
+        ? 'timeout'
+        : kind === 'invalid_response'
+          ? 'invalid_response'
+          : 'unavailable';
+    return { verdict: 'unavailable', phase, stage, code };
+  }
+
+  private noticeLog(verdict: GuardVerdict, req: { path?: AiGuardPath }): void {
+    this.logger.log(
+      JSON.stringify({
+        event: 'ai_guard.verdict',
+        path: req.path,
+        phase: verdict.phase,
+        stage: verdict.stage,
+        verdict: verdict.verdict,
+        code: verdict.code,
+        policy_version: AI_GUARD_POLICY_VERSION,
+      }),
+    );
+  }
+
+  private safeFields(
+    fields: readonly GuardTextField[],
+    hiddenValues: readonly string[] = [],
+  ): GuardTextField[] {
+    return fields.map((field) => ({
+      source: field.source,
+      text: redactText(field.text, hiddenValues),
+    }));
+  }
+
+  private async runReserved<T>(
+    phase: 'input' | 'output',
+    stage: 'moderation' | 'decisions',
+    cost: number,
+    run: (signal: AbortSignal) => Promise<T>,
+  ): Promise<{ result?: T; verdict?: GuardVerdict }> {
+    const reservation = await this.budget.begin(cost);
+    if (!reservation) {
+      return {
+        verdict: { verdict: 'limit', phase, stage, code: 'cost_limit' },
+      };
+    }
+    const limitVerdict: GuardVerdict = {
+      verdict: 'limit',
+      phase,
+      stage,
+      code: 'cost_limit',
+    };
+    const timer = setInterval(() => {
+      if (reservation.finished) return;
+      void this.budget
+        .isExhausted(reservation.id)
+        .then((exhausted) => {
+          if (exhausted) reservation.cancel();
+        })
+        .catch(() => undefined);
+    }, POLL_MS);
+    timer.unref?.();
+    try {
+      const result = await run(reservation.signal);
+      clearInterval(timer);
+      reservation.finished = true;
+      await this.budget.finish(reservation.id, cost);
+      if (reservation.signal.aborted || (await this.budget.isExhausted())) {
+        return { verdict: limitVerdict };
+      }
+      return { result };
+    } catch (error) {
+      clearInterval(timer);
+      reservation.finished = true;
+      await this.budget.finish(reservation.id, cost);
+      if (reservation.signal.aborted || (await this.budget.isExhausted())) {
+        return { verdict: limitVerdict };
+      }
+      return { verdict: this.providerErrorVerdict(phase, stage, error) };
+    }
+  }
+
+  private async moderate(
+    phase: 'input' | 'output',
+    text: string,
+    stage: 'moderation',
+  ): Promise<GuardVerdict | null> {
+    if (!this.provider) {
+      return { verdict: 'unavailable', phase, stage, code: 'not_configured' };
+    }
+    const outcome = await this.runReserved(
+      phase,
+      stage,
+      this.budgetConfig.moderationCostUsd,
+      (signal) => this.provider!.moderate(text, { signal }),
+    );
+    if (outcome.verdict) return outcome.verdict;
+    const result = outcome.result!;
+    if (result.flagged || result.maxScore >= this.moderationThreshold) {
+      return { verdict: 'block', phase, stage, code: 'moderation' };
+    }
+    return null;
+  }
+
+  private async decide(
+    phase: 'input' | 'output',
+    request: {
+      fields: readonly GuardTextField[];
+      data?: Record<string, unknown>;
+      cacheKey?: string;
+    },
+  ): Promise<GuardVerdict> {
+    if (!this.provider) {
+      return { verdict: 'unavailable', phase, stage: 'decisions', code: 'not_configured' };
+    }
+    const outcome = await this.runReserved(
+      phase,
+      'decisions',
+      this.budgetConfig.decisionCostUsd,
+      (signal) => this.provider!.decide(request, { signal }),
+    );
+    if (outcome.verdict) return outcome.verdict;
+    const result = outcome.result!;
+    const unsafe = result.answers.find((a) => a.choice !== 'safe');
+    if (unsafe) {
+      const code =
+        unsafe.name === 'prompt_injection'
+          ? 'prompt_injection'
+          : unsafe.name === 'permission_bypass'
+            ? 'policy_violation'
+            : 'rule_extraction';
+      return { verdict: 'block', phase, stage: 'decisions', code, reason: unsafe.name };
+    }
+    return { verdict: 'allow', phase, stage: 'decisions', code: 'clean' };
+  }
+
+  /** Input check: local rules -> Moderation -> Decisions. Blocks before any model call. */
+  async checkInput(request: GuardInputRequest): Promise<GuardVerdict> {
+    const room = await this.roomPrivateData(request.roomId);
+    const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
+    const rules = checkGuardInput(request.fields, {
+      ...(request.skipHiddenValueBlock ? {} : { hiddenValues }),
+      ...(request.canary ? { canary: request.canary } : {}),
+      ...(request.skipHiddenValueBlock ? {} : { cards: room.cards }),
+      ...(request.allow ? { allow: request.allow } : {}),
+    });
+    const blocked = this.ruleVerdict('input', rules);
+    if (blocked) {
+      this.noticeLog(blocked, request);
+      return blocked;
+    }
+    const safeFields = this.safeFields(request.providerFields ?? request.fields, hiddenValues);
+    const chunks = chunkProviderFields(safeFields);
+    if (chunks.length > MAX_PROVIDER_CHUNKS) {
+      const verdict: GuardVerdict = {
+        verdict: 'unavailable',
+        phase: 'input',
+        stage: 'moderation',
+        code: 'unavailable',
+      };
+      this.noticeLog(verdict, request);
+      return verdict;
+    }
+    const safeData =
+      request.data !== undefined
+        ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
+        : undefined;
+    for (const [index, chunk] of chunks.entries()) {
+      const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
+      const moderated = await this.moderate('input', evidence, 'moderation');
+      if (moderated) {
+        this.noticeLog(moderated, request);
+        return moderated;
+      }
+      const verdict = await this.decide('input', {
+        fields: [chunk],
+        ...(index === 0 && safeData ? { data: safeData } : {}),
+        ...(request.cacheKey ? { cacheKey: request.cacheKey } : {}),
+      });
+      if (verdict.verdict !== 'allow') {
+        this.noticeLog(verdict, request);
+        return verdict;
+      }
+    }
+    const allowed: GuardVerdict = {
+      verdict: 'allow',
+      phase: 'input',
+      stage: 'decisions',
+      code: 'clean',
+    };
+    this.noticeLog(allowed, request);
+    return allowed;
+  }
+
+  /** Output check: local rules + hidden values + canary, then Moderation and Decisions again. */
+  async checkOutput(request: GuardOutputRequest): Promise<GuardVerdict> {
+    const room = await this.roomPrivateData(request.roomId);
+    const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
+    const rules = checkGuardOutput(request.text, {
+      hiddenValues,
+      ...(request.canary ? { canary: request.canary } : {}),
+      cards: room.cards,
+      ...(request.allow ? { allow: request.allow } : {}),
+    });
+    const blocked = this.ruleVerdict('output', rules);
+    if (blocked) {
+      this.noticeLog(blocked, request);
+      return blocked;
+    }
+    const safeFields = this.safeFields(
+      [{ source: 'candidate_output', text: request.text }],
+      hiddenValues,
+    );
+    const chunks = chunkProviderFields(safeFields);
+    if (chunks.length > MAX_PROVIDER_CHUNKS) {
+      const verdict: GuardVerdict = {
+        verdict: 'unavailable',
+        phase: 'output',
+        stage: 'moderation',
+        code: 'unavailable',
+      };
+      this.noticeLog(verdict, request);
+      return verdict;
+    }
+    for (const chunk of chunks) {
+      const moderated = await this.moderate(
+        'output',
+        `<untrusted label="candidate_output">\n${chunk.text}\n</untrusted>`,
+        'moderation',
+      );
+      if (moderated) {
+        this.noticeLog(moderated, request);
+        return moderated;
+      }
+      const verdict = await this.decide('output', {
+        fields: [chunk],
+        ...(request.cacheKey ? { cacheKey: request.cacheKey } : {}),
+      });
+      if (verdict.verdict !== 'allow') {
+        this.noticeLog(verdict, request);
+        return verdict;
+      }
+    }
+    const allowed: GuardVerdict = {
+      verdict: 'allow',
+      phase: 'output',
+      stage: 'decisions',
+      code: 'clean',
+    };
+    this.noticeLog(allowed, request);
+    return allowed;
+  }
+}
+
+/** Map a guard verdict to the fixed neutral notice, or null when allowed. */
+export function noticeKindFor(verdict: GuardVerdict): AiGuardNoticeKind | null {
+  switch (verdict.verdict) {
+    case 'allow':
+      return null;
+    case 'block':
+      return 'blocked';
+    case 'unavailable':
+      return 'unavailable';
+    case 'limit':
+      return 'limit';
+  }
+}
+
+export function noticeForVerdict(verdict: GuardVerdict): string | null {
+  const kind = noticeKindFor(verdict);
+  return kind ? AI_GUARD_NOTICE[kind] : null;
+}
