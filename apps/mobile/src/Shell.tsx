@@ -20,6 +20,7 @@ import {
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { WEB_ORIGIN, WEB_URL } from './config';
 import { nativeHandlers } from './native-handlers';
+import { subscribeToPushSignals } from './push-notifications';
 
 /**
  * The whole native app: a full-screen WebView showing apps/web, plus the bridge.
@@ -44,7 +45,7 @@ function openExternalPage(url: string) {
 export function Shell() {
   const webView = useRef<ShellWebView>(null);
   const canGoBack = useRef(false);
-  const roomLinksReady = useRef(false);
+  const webReady = useRef(false);
   const pendingRoomLink = useRef<string | undefined>(undefined);
   const failedDocuments = useRef(new Set<string>());
   const initialIosLoad = useRef<'idle' | 'pending' | 'loaded'>('idle');
@@ -65,6 +66,10 @@ export function Shell() {
   );
 
   useEffect(() => {
+    const stopPush = subscribeToPushSignals(
+      () => webReady.current,
+      (payload) => bridge.emit('push.received', payload),
+    );
     const lifecycle = AppState.addEventListener('change', (state) => {
       if (state === 'active' || state === 'inactive' || state === 'background') {
         bridge.emit('app.lifecycle', { state });
@@ -75,7 +80,7 @@ export function Shell() {
     const receiveRoomLink = (url: string) => {
       if (!roomPathFromLink(url)) return;
       receivedRoomLink = true;
-      if (roomLinksReady.current) {
+      if (webReady.current) {
         bridge.emit('deeplink.received', { url });
       } else {
         pendingRoomLink.current = url;
@@ -100,6 +105,7 @@ export function Shell() {
       lifecycle.remove();
       links.remove();
       back?.remove();
+      stopPush?.();
     };
   }, [bridge]);
 
@@ -107,7 +113,7 @@ export function Shell() {
     const { data, url } = event.nativeEvent;
     if (data === ROOM_LINK_READY) {
       if (!isWebOrigin(url)) return;
-      roomLinksReady.current = true;
+      webReady.current = true;
       const pending = pendingRoomLink.current;
       pendingRoomLink.current = undefined;
       if (pending) bridge.emit('deeplink.received', { url: pending });
@@ -160,7 +166,7 @@ export function Shell() {
             }
             // Android also reports same-document history changes as load starts.
             if (trusted && (Platform.OS === 'ios' || nativeEvent.loading)) {
-              roomLinksReady.current = false;
+              webReady.current = false;
               failedDocuments.current.delete(nativeEvent.url);
             }
           }}

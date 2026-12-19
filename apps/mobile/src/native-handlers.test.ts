@@ -1,9 +1,25 @@
+import { isRunningInExpoGo, UnavailabilityError } from 'expo';
+import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { openAuthSessionAsync, WebBrowserResultType } from 'expo-web-browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nativeHandlers } from './native-handlers';
 
-vi.mock('react-native', () => ({ Share: {} }));
+const { platform } = vi.hoisted(() => ({ platform: { OS: 'ios' } }));
+
+vi.mock('react-native', () => ({ Share: {}, Platform: platform }));
+vi.mock('expo', () => ({
+  isRunningInExpoGo: vi.fn(() => false),
+  UnavailabilityError: class extends Error {},
+}));
+vi.mock('expo-notifications', () => ({
+  AndroidImportance: { DEFAULT: 3 },
+  getPermissionsAsync: vi.fn(),
+  requestPermissionsAsync: vi.fn(),
+  setNotificationChannelAsync: vi.fn(),
+  getDevicePushTokenAsync: vi.fn(),
+  getExpoPushTokenAsync: vi.fn(),
+}));
 vi.mock('./config', () => ({ WEB_ORIGIN: 'https://shell.example.test' }));
 vi.mock('expo-web-browser', () => ({
   openAuthSessionAsync: vi.fn(),
@@ -22,7 +38,76 @@ const signIn = {
 };
 const openBrowser = vi.mocked(openAuthSessionAsync);
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  platform.OS = 'ios';
+});
+
+describe('native push permission', () => {
+  const permissions = vi.mocked(Notifications.getPermissionsAsync);
+  const prompt = vi.mocked(Notifications.requestPermissionsAsync);
+
+  it('returns null when permission has been denied and cannot be requested again', async () => {
+    permissions.mockResolvedValue({ granted: false, canAskAgain: false } as never);
+    await expect(nativeHandlers['push.getToken']({})).resolves.toEqual({
+      token: null,
+      platform: 'ios',
+    });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it('requests permission once for concurrent calls and returns null while no provider is configured', async () => {
+    platform.OS = 'android';
+    permissions.mockResolvedValue({ granted: false, canAskAgain: true } as never);
+    prompt.mockResolvedValue({ granted: true } as never);
+    await expect(
+      Promise.all([nativeHandlers['push.getToken']({}), nativeHandlers['push.getToken']({})]),
+    ).resolves.toEqual([
+      { token: null, platform: 'android' },
+      { token: null, platform: 'android' },
+    ]);
+    expect(permissions).toHaveBeenCalledOnce();
+    expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledBefore(prompt);
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(Notifications.getDevicePushTokenAsync).not.toHaveBeenCalled();
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+  });
+
+  it('does not prompt an already authorized user and does not expose a token', async () => {
+    permissions.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    await expect(nativeHandlers['push.getToken']({})).resolves.toEqual({
+      token: null,
+      platform: 'ios',
+    });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported platforms and Expo Go without prompting', async () => {
+    platform.OS = 'web';
+    await expect(nativeHandlers['push.getToken']({})).rejects.toMatchObject({
+      code: 'unsupported',
+    });
+    platform.OS = 'android';
+    vi.mocked(isRunningInExpoGo).mockReturnValue(true);
+    await expect(nativeHandlers['push.getToken']({})).rejects.toMatchObject({
+      code: 'unsupported',
+    });
+    expect(permissions).not.toHaveBeenCalled();
+  });
+
+  it('maps unavailable modules and permission errors without exposing native diagnostics', async () => {
+    permissions
+      .mockRejectedValueOnce(new UnavailabilityError('Notifications', 'getPermissionsAsync'))
+      .mockRejectedValueOnce(new Error('synthetic-sensitive-token'));
+    await expect(nativeHandlers['push.getToken']({})).rejects.toMatchObject({
+      code: 'unsupported',
+    });
+    await expect(nativeHandlers['push.getToken']({})).rejects.toMatchObject({
+      code: 'internal',
+      message: 'Unable to check notification permission',
+    });
+  });
+});
 
 describe('native sign-in browser', () => {
   it('returns the handoff URL from the configured sign-in page', async () => {
