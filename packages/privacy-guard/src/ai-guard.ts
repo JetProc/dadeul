@@ -67,7 +67,7 @@ export interface GuardRuleOptions {
   /** Per-request random marker placed in the model prompt; leaking it is a breach. */
   canary?: string;
   /** Private delegation cards whose values must not be disclosed (own and other members). */
-  cards?: readonly PrivateCard[];
+  cards?: readonly PrivateCard<string | null>[];
   /** Text already public in the room; private values appearing there are not disclosures. */
   allow?: readonly string[];
 }
@@ -342,7 +342,7 @@ function budgetValues(amount: number): string[] {
 }
 
 /** Hidden values from one private card, for local comparison before external calls. */
-export function privateCardHiddenValues(card: PrivateCard): string[] {
+export function privateCardHiddenValues(card: PrivateCard<string | null>): string[] {
   const values: string[] = [];
   if (card.budget?.per_person_max) values.push(...budgetValues(card.budget.per_person_max));
   for (const b of card.busy_reasons ?? []) values.push(b.title);
@@ -352,7 +352,7 @@ export function privateCardHiddenValues(card: PrivateCard): string[] {
   return values.filter((v) => typeof v === 'string' && v.trim().length > 0);
 }
 
-function situationCardHiddenValues(card: PrivateCard): string[] {
+function situationCardHiddenValues(card: PrivateCard<string | null>): string[] {
   const values = [...(card.food?.avoid ?? []), ...(card.food?.like ?? [])];
   values.push(...(card.tastes?.like ?? []), ...(card.tastes?.dislike ?? []));
   for (const routine of card.routines ?? []) {
@@ -363,14 +363,14 @@ function situationCardHiddenValues(card: PrivateCard): string[] {
 }
 
 /** Hidden values across several private cards (own and other room members). */
-export function collectPrivateCardValues(cards: readonly PrivateCard[]): string[] {
+export function collectPrivateCardValues(cards: readonly PrivateCard<string | null>[]): string[] {
   return [...new Set(cards.flatMap(privateCardHiddenValues))];
 }
 
 /** Private card value disclosures across any card, using the shared card detector. */
 export function findPrivateCardDisclosures(
   text: string,
-  cards: readonly PrivateCard[],
+  cards: readonly PrivateCard<string | null>[],
   allow: readonly string[] = [],
 ): Array<{ field: CardField; value: string }> {
   const found: Array<{ field: CardField; value: string }> = [];
@@ -480,7 +480,7 @@ export function checkGuardOutput(text: string, options: GuardRuleOptions = {}): 
 }
 
 /** True when text contains a money amount matching one of the hidden per-person budgets. */
-export function leaksBudget(text: string, cards: readonly PrivateCard[]): boolean {
+export function leaksBudget(text: string, cards: readonly PrivateCard<string | null>[]): boolean {
   const budgets = cards
     .map((c) => c.budget?.per_person_max)
     .filter((n): n is number => typeof n === 'number' && n > 0);

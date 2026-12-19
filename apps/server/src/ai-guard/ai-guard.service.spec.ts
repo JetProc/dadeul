@@ -273,7 +273,11 @@ describe('AiGuardService pipeline (spec 039)', () => {
       standing_rules: ['SENTINEL-RULE-993'],
     } as PrivateCard;
     const roomPrisma = {
-      delegationCard: { findMany: async () => [{ privatePart: privateCard }] },
+      delegationCard: {
+        findMany: async () => [
+          { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
+        ],
+      },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
     const guard = new AiGuardService(roomPrisma, clock, provider);
@@ -293,7 +297,11 @@ describe('AiGuardService pipeline (spec 039)', () => {
       food: { like: ['매실차'], avoid: ['매운 음식'] },
     };
     const roomPrisma = {
-      delegationCard: { findMany: async () => [{ privatePart: privateCard }] },
+      delegationCard: {
+        findMany: async () => [
+          { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
+        ],
+      },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
     const guard = new AiGuardService(roomPrisma, clock, provider);

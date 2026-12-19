@@ -239,7 +239,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       where: { roomId_userId: { roomId, userId: ownerId } },
       select: { updatedAt: true, validUntil: true },
     });
-    if (!card) throw new ConflictException('No current card');
+    if (!card?.validUntil) throw new ConflictException('No current card');
     return {
       roomId,
       members: room.members.map(({ userId, user }) => ({ userId, displayName: user.displayName })),

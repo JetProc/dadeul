@@ -5,6 +5,9 @@ import {
   FoodDisclosure,
   LocationDisclosure,
   parseRoomPrivacySettings,
+  RememberDisclosure,
+  RoutinesDisclosure,
+  TastesDisclosure,
   TimeDisclosure,
   VisibilityScope,
 } from '@dadeul/privacy-guard';
@@ -32,6 +35,9 @@ export const UpdatePrivacy = z
         location: z.enum(LocationDisclosure),
         budget: z.enum(BudgetDisclosure),
         food: z.enum(FoodDisclosure),
+        tastes: z.enum(TastesDisclosure).optional(),
+        routines: z.enum(RoutinesDisclosure).optional(),
+        remember: z.enum(RememberDisclosure).optional(),
       })
       .optional(),
     scope: z.enum(VisibilityScope).optional(),
@@ -107,7 +113,7 @@ export class PrivacySettingsService {
           )
         : { ok: true as const, settings, notifyMembers: false };
       if (!result.ok) throw new BadRequestException(result.reason);
-      const levels = input.levels ?? settings.levels;
+      const levels = { ...settings.levels, ...input.levels };
       const data = { ...result.settings, levels: { ...levels } };
       await tx.roomPrivacySetting.upsert({
         where: { roomId_userId: { roomId, userId } },

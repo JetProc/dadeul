@@ -86,6 +86,29 @@ export const DelegationCard = SituationCardFields.extend({
   /** Instructions from the owner to their proxy, e.g. "ask me before confirming". */
   standing_rules: z.array(z.string().min(1).max(500)).max(20).optional(),
 });
+export const ManualSituationCard = DelegationCard.pick({
+  availability: true,
+  busy_reasons: true,
+  food: true,
+  tastes: true,
+  routines: true,
+  remember: true,
+})
+  .strict()
+  .refine((card) =>
+    Boolean(
+      card.availability?.length ||
+        card.busy_reasons?.length ||
+        card.food?.avoid.length ||
+        card.food?.like.length ||
+        card.tastes?.like.length ||
+        card.tastes?.dislike.length ||
+        card.routines?.length ||
+        card.remember?.length,
+    ),
+  );
+export type ManualSituationCard = z.infer<typeof ManualSituationCard>;
+
 export type DelegationCard = z.infer<typeof DelegationCard>;
 /** Input type (before defaults are applied), useful for agents building a card. */
 export type DelegationCardInput = z.input<typeof DelegationCard>;

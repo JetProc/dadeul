@@ -207,4 +207,25 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     await f.execute(id).expect(404);
     expect(await db().voteDelegation.count({ where: { id } })).toBe(0);
   });
+  it('requires a finite delegated card and preserves its confirmation when a manual card changes', async () => {
+    const f = await prepare();
+    const cards = t.app.get(CardsService);
+    const key = { roomId_userId: { roomId: f.room.id, userId: f.owner.userId } };
+    await db().delegationCard.delete({ where: key });
+    await cards.saveManual(f.owner.userId, f.room.id, { remember: [{ text: '합성 메모' }] });
+    await http().post(f.base).set(auth(f.owner.token)).send(f.input).expect(409);
+    expect(await f.voteCount()).toBe(0);
+
+    await f.card();
+    const id = await f.propose();
+    await f.decide(id).expect(204);
+    const before = await db().delegationCard.findUniqueOrThrow({ where: key });
+    await cards.saveManual(f.owner.userId, f.room.id, { remember: [{ text: '갱신 메모' }] });
+    const after = await db().delegationCard.findUniqueOrThrow({ where: key });
+    expect(after.manualVersion).not.toBe(before.manualVersion);
+    expect(after.validUntil).toEqual(before.validUntil);
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    await f.execute(id).expect(204);
+    expect(await f.voteCount()).toBe(1);
+  });
 });

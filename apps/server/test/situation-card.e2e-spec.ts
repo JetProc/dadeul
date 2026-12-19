@@ -1,9 +1,22 @@
+import type { ChatMessage } from '@dadeul/room-protocol';
+import request from 'supertest';
+import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
+import { CardsService } from '../src/cards/cards.service.js';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   purgeSituationCardAttempts,
   reserveSituationCardAttempt,
 } from '../src/situation-card/answer-quota.js';
-import { hasDatabase } from './helpers.js';
+import {
+  createTestApp,
+  FakeClock,
+  hasDatabase,
+  signIn,
+  type TestApp,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 describe.skipIf(!hasDatabase)('situation card free attempts', () => {
   const db = new PrismaService();
@@ -37,5 +50,135 @@ describe.skipIf(!hasDatabase)('situation card free attempts', () => {
     expect(await reserveSituationCardAttempt(db, owner, 'next-day', midnight)).toBe('reserved');
     await purgeSituationCardAttempts(db, midnight());
     expect(await db.situationCardAttempt.count({ where: { userId: owner } })).toBe(1);
+  });
+});
+
+describe.skipIf(!hasDatabase)('manual situation card storage', () => {
+  const clock = new FakeClock();
+  let t: TestApp;
+  let db: PrismaService;
+
+  beforeAll(async () => {
+    t = await createTestApp(undefined, { clock, proxyModel: null, guardProvider: null });
+    db = t.app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  it('stores all five card fields under the owner, and permits widening only on explicit card save', async () => {
+    const { a, b, rooms } = await twoUsersThreeRooms(t);
+    const http = request(t.app.getHttpServer());
+    const path = (room: string) => `/rooms/${room}/cards/mine`;
+    const card = {
+      availability: [{ start: '2026-12-26T14:00Z', end: '2026-12-26T15:00Z', status: 'free' }],
+      food: { avoid: ['합성 음식'], like: [] },
+      tastes: { like: ['산책'], dislike: [] },
+      routines: [{ start: '19:00', end: '21:00', label: '합성 일정' }],
+      remember: [{ text: '합성 준비물' }],
+    };
+    await http.put(path(rooms.shared)).send(card).expect(401);
+    await http.get(path(rooms.onlyA)).auth(b.token, { type: 'bearer' }).expect(403);
+    await http.put(path(rooms.onlyA)).auth(b.token, { type: 'bearer' }).send(card).expect(403);
+    const own = () => http.get(path(rooms.shared)).auth(a.token, { type: 'bearer' });
+    const save = (input: object) =>
+      http.put(path(rooms.shared)).auth(a.token, { type: 'bearer' }).send(input);
+    await save({}).expect(400);
+    await save({ ...card, valid_until: '2026-12-26T15:00Z' }).expect(400);
+    await save(card).expect(204);
+    expect((await own().expect('Cache-Control', 'no-store')).body).toMatchObject({ card });
+    expect((await own()).body.public).toEqual({
+      room_id: rooms.shared,
+      valid_until: null,
+      availability: card.availability,
+    });
+    const row = await db.delegationCard.findUniqueOrThrow({
+      where: { roomId_userId: { roomId: rooms.shared, userId: a.userId } },
+    });
+    expect(row.validUntil).toBeNull();
+    expect(row.publicPart).toEqual({});
+    expect(row.manualPrivatePart).toMatchObject({ food: card.food, remember: card.remember });
+    expect(
+      (await http.get(path(rooms.shared)).auth(b.token, { type: 'bearer' })).body.card,
+    ).toBeNull();
+
+    const defaults = { time: 'availability', location: 'station', budget: 'none', food: 'none' };
+    const levels = (remember: 'shared' | 'none') =>
+      http
+        .post(`/rooms/${rooms.shared}/privacy`)
+        .auth(a.token, { type: 'bearer' })
+        .send({ levels: { ...defaults, remember } })
+        .expect(200);
+    await levels('shared');
+    expect((await own()).body.public.remember).toBeUndefined();
+    await save(card).expect(204);
+    expect((await own()).body.public.remember).toEqual(card.remember);
+    await levels('none');
+    expect((await own()).body.public.remember).toBeUndefined();
+    await save({ food: card.food }).expect(204);
+    expect((await own()).body.card).toEqual({ food: card.food });
+  });
+
+  it('keeps manual cards out of the legacy proxy and denies unauthorized room posting', async () => {
+    const { a, b, rooms } = await twoUsersThreeRooms(t);
+    const sentinel = '합성 비공개 읽기 값';
+    await t.app.get(CardsService).saveManual(b.userId, rooms.shared, {
+      remember: [{ text: sentinel }],
+    });
+    const guard = await t.app.get(AiGuardService).checkInput({
+      path: 'proxy',
+      roomId: rooms.shared,
+      fields: [{ source: 'message', text: sentinel }],
+    });
+    expect(guard).toMatchObject({ verdict: 'block', stage: 'rules' });
+    const posted = await t.app.get(MessagesService).post({
+      roomId: rooms.shared,
+      userId: a.userId,
+      authorKind: 'human',
+      text: '기억해 둘 일이 있어?',
+      mentions: [b.userId],
+    });
+    if (posted.status !== 'posted') throw new Error('Expected human message');
+    await t.app.get(ProxyRuntime).onHumanMessage(posted.message as ChatMessage);
+    expect(await db.message.count({ where: { roomId: rooms.shared } })).toBe(1);
+    expect(await db.situationCardAttempt.count({ where: { userId: b.userId } })).toBe(0);
+  });
+
+  it('clears only delegated values on expiry and removes manual values on account deletion', async () => {
+    const { a, rooms } = await twoUsersThreeRooms(t);
+    const http = request(t.app.getHttpServer());
+    const path = `/rooms/${rooms.shared}/cards/mine`;
+    const manual = { remember: [{ text: '준비물 메모' }] };
+    const key = { roomId_userId: { roomId: rooms.shared, userId: a.userId } };
+    await http.put(path).auth(a.token, { type: 'bearer' }).send(manual).expect(204);
+    const until = new Date(clock.now().getTime() + 60_000);
+    expect(
+      await t.app.get(CardsService).update(a.userId, {
+        room_id: rooms.shared,
+        card: {
+          room_id: rooms.shared,
+          valid_until: until.toISOString(),
+          food: { like: ['단기 값'], avoid: [] },
+        },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      (await db.delegationCard.findUniqueOrThrow({ where: key })).manualPrivatePart,
+    ).toMatchObject(manual);
+    clock.advance(15 * 24 * 60 * 60 * 1000);
+    await t.app.get(CardsService).purgeExpired();
+    expect(await db.delegationCard.findUniqueOrThrow({ where: key })).toMatchObject({
+      validUntil: null,
+      publicPart: {},
+      privatePart: {},
+      manualPrivatePart: manual,
+    });
+    const refreshed = await signIn(t, a.email);
+    expect((await http.get(path).auth(refreshed.token, { type: 'bearer' })).body.card).toEqual(
+      manual,
+    );
+    await db.user.delete({ where: { id: a.userId } });
+    expect(await db.delegationCard.findUnique({ where: key })).toBeNull();
   });
 });

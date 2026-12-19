@@ -685,10 +685,11 @@ export class MentionAllService implements OnModuleDestroy {
         where: { roomId_userId: { roomId, userId: member.userId } },
         select: { publicPart: true, validUntil: true },
       });
-      const publicInfo =
-        card !== null &&
-        !isCardExpired({ valid_until: card.validUntil.toISOString() }, now) &&
-        hasPublicInfo(card.publicPart);
+      const publicInfo = Boolean(
+        card?.validUntil &&
+          !isCardExpired({ valid_until: card.validUntil.toISOString() }, now) &&
+          hasPublicInfo(card.publicPart),
+      );
       snapshot.push({
         ownerId: member.userId,
         grantId: grant.id,

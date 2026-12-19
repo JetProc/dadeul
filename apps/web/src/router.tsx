@@ -9,6 +9,7 @@ import { ConnectAgentPage } from './pages/ConnectAgentPage';
 import { PrivacyPage, SupportPage, TermsPage } from './pages/DirectoryPolicyPage';
 import { RoomLayout } from './pages/RoomLayout';
 import { RoomPrivacySettingsPage } from './pages/RoomPrivacySettingsPage';
+import { SituationCardPage } from './pages/SituationCardPage';
 
 export const chatRoutes = [
   { path: '/', element: <ChatListPage /> },
@@ -16,6 +17,7 @@ export const chatRoutes = [
 ];
 
 export const routes = [
+  { path: '/rooms/:roomId/situation-card', element: <SituationCardPage /> },
   { path: '/rooms/:roomId/privacy', element: <RoomPrivacySettingsPage /> },
   { element: <RoomLayout />, children: chatRoutes },
   { path: '/connect-agent', element: <ConnectAgentPage /> },

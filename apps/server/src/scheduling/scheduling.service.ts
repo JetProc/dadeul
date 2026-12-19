@@ -315,10 +315,10 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       return { code: 'owner_cancelled' as const };
     const row = await tx.delegationCard.findUnique({
       where: { roomId_userId: { roomId, userId } },
-      select: { publicPart: true, privatePart: true },
+      select: { publicPart: true, privatePart: true, validUntil: true },
     });
     // Server-internal: the restored card holds private times and is never output.
-    const card = row
+    const card = row?.validUntil
       ? restoreCard(
           row.publicPart as unknown as PublicCard,
           row.privatePart as unknown as PrivateCard,
