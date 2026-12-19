@@ -22,7 +22,10 @@ function overlaps(start: number, end: number, otherStart: number, otherEnd: numb
   return start < otherEnd && otherStart < end;
 }
 
-function availability({ public: pub, private: priv }: CoarsenedCard, window: Interval): string {
+function availability(
+  { public: pub, private: priv }: CoarsenedCard<string | null>,
+  window: Interval,
+): string {
   const start = Date.parse(window.start);
   const end = Date.parse(window.end);
   const busy = pub.busy_reasons ?? priv.busy_reasons ?? pub.busy ?? [];
@@ -39,7 +42,7 @@ function availability({ public: pub, private: priv }: CoarsenedCard, window: Int
 }
 
 function routineConflict(
-  card: CoarsenedCard,
+  card: CoarsenedCard<string | null>,
   question: Extract<SituationQuestion, { kind: 'routine' }>,
 ) {
   // Times are normalized HH:mm. Extend yesterday/today overnight windows into the next day.
@@ -69,7 +72,7 @@ const normalize = (value: string) => value.trim().normalize('NFC').toLowerCase()
 /** Only an already classified question reaches this function. Responses using public values return
  * selectors so callers can resolve and validate those values in the protected output path. */
 export function evaluateSituationCardRule(
-  card: CoarsenedCard,
+  card: CoarsenedCard<string | null>,
   question: SituationQuestion,
 ): RuleResult | null {
   switch (question.kind) {
@@ -102,7 +105,7 @@ export function evaluateSituationCardRule(
   }
 }
 
-function selectRemember(card: PublicCard, text: string | null): RuleResult | null {
+function selectRemember(card: PublicCard<string | null>, text: string | null): RuleResult | null {
   const query = text === null ? null : normalize(text);
   if (query === '') return null;
   const indices = (card.remember ?? []).flatMap((item, index) =>

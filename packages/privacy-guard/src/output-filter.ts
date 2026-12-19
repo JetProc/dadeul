@@ -58,7 +58,7 @@ export interface OutputDecision {
 
 export interface OutputContext {
   /** Private part of the speaker's delegation card (from `coarsenCard`). Omit for agents without one. */
-  card?: PrivateCard;
+  card?: PrivateCard<string | null>;
   /** Text from other rooms the speaker's agent can see. Copying from it needs approval. */
   otherRoomTexts?: readonly string[];
   /**
