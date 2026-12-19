@@ -129,6 +129,8 @@ export type DiscardedResult = { status: 'discarded' };
 export type ReadWindow = MessageHistoryPage & { next_before?: string; next_after?: string };
 
 /** A proxy or agent message with a known owner. */
+class DirectFoodReplyChanged extends Error {}
+
 export type BotOutgoing = OutgoingMessage & { userId: string; authorKind: 'proxy' | 'agent' };
 
 @Injectable()
@@ -633,41 +635,49 @@ export class MessagesService {
       : { status: 'denied', reason: 'consecutive_bot' };
   }
 
-  /** The local food verdict is a direct reply only. It never calls the external guard or model. */
+  /** Prepare privately, then authorize and commit the direct reply together. */
   async postDirectFoodReply(input: DirectFoodReplyInput): Promise<ChatMessage | null> {
-    const stored = await this.prisma.$transaction(async (tx) => {
+    const bot: BotOutgoing = {
+      roomId: input.roomId,
+      userId: input.ownerId,
+      authorKind: 'proxy',
+      text: '',
+      replyToId: input.sourceId,
+    };
+    const prepared = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, input.roomId);
       const now = this.clock.now();
       const context = await directFoodReplyContext(tx, input, now);
-      if (!context) return null;
-      const bot: BotOutgoing = {
-        roomId: input.roomId,
-        userId: input.ownerId,
-        authorKind: 'proxy',
-        text: '',
-        replyToId: input.sourceId,
-      };
-      if (await this.refuseByOrder(bot, tx)) return null;
+      if (!context || (await this.refuseByOrder(bot, tx))) return null;
       const text = await checkDirectFoodReply(tx, input, context, now);
-      if (!text) return null;
-      const row = await this.persistChecked(tx, bot, { action: 'allow', text, findings: [] });
-      return row ? { row, version: context.stored.manualVersion } : null;
+      return text ? { text, snapshot: context.snapshot } : null;
     });
-    if (!stored) return null;
-    return this.prisma.$transaction(async (tx) => {
-      await lockRoom(tx, input.roomId);
-      const now = this.clock.now();
-      const context = await directFoodReplyContext(tx, input, now);
-      const text =
-        context && context.stored.manualVersion === stored.version
-          ? await checkDirectFoodReply(tx, input, context, now)
-          : null;
-      if (text !== stored.row.text) {
-        await tx.message.deleteMany({ where: { id: stored.row.id, roomId: input.roomId } });
-        return null;
-      }
-      return this.deliver(stored.row);
-    });
+    if (!prepared) return null;
+
+    const stored = await this.prisma
+      .$transaction(async (tx) => {
+        await lockRoom(tx, input.roomId);
+        const now = this.clock.now();
+        const context = await directFoodReplyContext(tx, input, now);
+        if (context?.snapshot !== prepared.snapshot || (await this.refuseByOrder(bot, tx))) {
+          return null;
+        }
+        const text = await checkDirectFoodReply(tx, input, context, now);
+        if (text !== prepared.text) return null;
+        const row = await this.persistChecked(tx, bot, { action: 'allow', text, findings: [] });
+        // Any mismatch or error here rolls back both the message and its audit. No history
+        // reader can see the row before this transaction commits.
+        const final = await directFoodReplyContext(tx, input, this.clock.now());
+        if (final?.snapshot !== prepared.snapshot) throw new DirectFoodReplyChanged();
+        return row;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DirectFoodReplyChanged) return null;
+        throw error;
+      });
+
+    // The checked commit is the publication boundary. Socket delivery cannot run on rollback.
+    return stored ? this.deliver(stored) : null;
   }
 
   /** Send a stored message to the room's members. */

@@ -35,10 +35,21 @@ export async function directFoodReplyContext(
     select: { text: true, userId: true, kind: true, mentions: true },
   });
   if (!source?.userId) return null;
-  const memberCount = await tx.roomMember.count({
-    where: { roomId, userId: { in: [source.userId, ownerId] } },
+  // The room lock serializes normal membership edits. These locks also cover cascading
+  // account deletion, which can remove a membership without acquiring the room lock.
+  const members = await tx.$queryRaw<{ user_id: string; joined_at: Date }[]>`
+    SELECT user_id, joined_at
+    FROM room_members
+    WHERE room_id = ${roomId} AND user_id IN (${source.userId}, ${ownerId})
+    ORDER BY user_id
+    FOR KEY SHARE
+  `;
+  if (members.length !== 2) return null;
+  const room = await tx.room.findUnique({
+    where: { id: roomId },
+    select: { ownerId: true, delegationMembershipVersion: true },
   });
-  if (memberCount !== 2) return null;
+  if (!room) return null;
   const { settings, policy, displayName } = await memberPrivacy(tx, roomId, ownerId);
   if (
     !filterForScope([source], resolveScope(settings, policy), { userId: ownerId, agentId: ownerId })
@@ -48,7 +59,7 @@ export async function directFoodReplyContext(
   }
   const grant = await tx.agentGrant.findUnique({
     where: { userId: ownerId },
-    select: { roomId: true },
+    select: { id: true, roomId: true, version: true },
   });
   if (grant && (grant.roomId === null || grant.roomId === roomId)) return null;
   const stored = await tx.delegationCard.findUnique({
@@ -85,7 +96,17 @@ export async function directFoodReplyContext(
   );
   const name = match?.[1];
   if (!name) return null;
-  return { source, name: name === '매운 거' ? '매운 음식' : name, stored, publicPart };
+  const snapshot = JSON.stringify({
+    source,
+    members,
+    room,
+    settings,
+    policy,
+    displayName,
+    grant,
+    cardVersion: stored.manualVersion,
+  });
+  return { source, name: name === '매운 거' ? '매운 음식' : name, stored, publicPart, snapshot };
 }
 
 export async function checkDirectFoodReply(

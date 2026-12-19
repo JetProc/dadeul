@@ -1,6 +1,8 @@
 import type { ChatMessage } from '@dadeul/room-protocol';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
@@ -180,11 +182,33 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
       availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
       food: { avoid: ['매운 음식'], like: [] },
     });
-    const q = await ask(roomId, '매운 거 먹을 수 있어?');
-    await t.app.get(ProxyRuntime).onHumanMessage(q);
-    expect((await after(roomId, q.id)).map(({ text, replyToId }) => ({ text, replyToId }))).toEqual(
-      [{ text: '어려워요.', replyToId: q.id }],
-    );
+    const messages = t.app.get(MessagesService);
+    const source = await messages.post({
+      roomId,
+      userId: world.a.userId,
+      authorKind: 'human',
+      text: '매운 거 먹을 수 있어?',
+      mentions: [world.b.userId],
+    });
+    if (source.status !== 'posted') throw new Error('Expected the source to be posted');
+    const input = { roomId, ownerId: world.b.userId, sourceId: source.message.id };
+    const deliver = vi.spyOn(messages, 'deliver');
+    try {
+      const responses = await Promise.all([
+        messages.postDirectFoodReply(input),
+        messages.postDirectFoodReply(input),
+      ]);
+      expect(responses.filter(Boolean)).toHaveLength(1);
+      expect(deliver).toHaveBeenCalledOnce();
+      expect(
+        (await after(roomId, source.message.id)).map(({ text, replyToId }) => ({
+          text,
+          replyToId,
+        })),
+      ).toEqual([{ text: '어려워요.', replyToId: source.message.id }]);
+    } finally {
+      deliver.mockRestore();
+    }
     expect(model.inputs).toHaveLength(0);
     expect(await db().situationCardAttempt.count({ where: { userId: world.b.userId } })).toBe(0);
   });
@@ -218,6 +242,93 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
       spy.mockRestore();
     }
   });
+
+  it.each([
+    'card deleted',
+    'asker left',
+    'scope narrowed',
+    'check failed',
+    'commit failed',
+  ] as const)(
+    '041 FR-012 never publishes a provisional reply when %s between checks',
+    async (event) => {
+      const roomId = await freshRoom();
+      const messages = t.app.get(MessagesService);
+      await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+        availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+        food: { avoid: ['매운 음식'], like: [] },
+      });
+      const source = await messages.post({
+        roomId,
+        userId: world.a.userId,
+        authorKind: 'human',
+        text: '매운 거 먹을 수 있어?',
+        mentions: [world.b.userId],
+      });
+      if (source.status !== 'posted') throw new Error('Expected the source to be posted');
+      const prisma = db();
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, '$transaction');
+      const delivery = vi.spyOn(messages, 'deliver');
+      let during: string[] | undefined;
+      spy.mockImplementationOnce((async <T>(
+        operation: (tx: Prisma.TransactionClient) => Promise<T>,
+      ) => {
+        const result = await transaction(operation);
+        if (event === 'card deleted') {
+          await t.app.get(CardsService).deleteManual(world.b.userId, roomId);
+        } else if (event === 'asker left') {
+          await t.app.get(RoomsService).leave(world.a.userId, roomId, world.b.userId);
+        } else if (event === 'scope narrowed') {
+          await t.app
+            .get(PrivacySettingsService)
+            .change(world.b.userId, roomId, { scope: 'mentions' });
+        }
+        during = (await messages.history(roomId, 20)).messages
+          .filter((row) => row.author_kind === 'proxy')
+          .map((row) => row.text);
+        if (event === 'check failed') {
+          spy.mockRejectedValueOnce(new Error('synthetic final-check failure'));
+        } else if (event === 'commit failed') {
+          spy.mockImplementationOnce((async <T>(
+            publish: (tx: Prisma.TransactionClient) => Promise<T>,
+          ) =>
+            transaction(async (tx) => {
+              await publish(tx);
+              throw new Error('synthetic commit failure');
+            })) as typeof prisma.$transaction);
+        }
+        return result;
+      }) as typeof prisma.$transaction);
+      try {
+        const reply = messages.postDirectFoodReply({
+          roomId,
+          ownerId: world.b.userId,
+          sourceId: source.message.id,
+        });
+        if (event === 'check failed')
+          await expect(reply).rejects.toThrow('synthetic final-check failure');
+        else if (event === 'commit failed')
+          await expect(reply).rejects.toThrow('synthetic commit failure');
+        else await reply;
+        expect(during).toEqual([]);
+        expect(await after(roomId, source.message.id)).toEqual([]);
+        expect(delivery).not.toHaveBeenCalled();
+        expect(
+          await prisma.agentAuditEntry.count({
+            where: { roomId, ownerId: world.b.userId, kind: { in: ['post', 'redacted'] } },
+          }),
+        ).toBe(0);
+        expect(model.inputs).toHaveLength(0);
+        expect(await prisma.situationCardAttempt.count({ where: { userId: world.b.userId } })).toBe(
+          0,
+        );
+      } finally {
+        spy.mockRestore();
+        delivery.mockRestore();
+      }
+    },
+  );
 
   it('041 denies action requests, missing mentions and cards with no currently public field', async () => {
     const roomId = await freshRoom();
