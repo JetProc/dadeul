@@ -46,7 +46,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
               key={option.id}
               data-best={isBest || undefined}
               data-selected={isBest ? 'true' : undefined}
-              className={`felt-row mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${isBest ? 'border-brand bg-brand-soft' : 'border-line'}`}
+              className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-sm ${isBest ? 'border-brand bg-brand-soft' : 'border-line bg-surface'}`}
             >
               <span>
                 {isBest ? <b className="font-semibold">{option.label}</b> : option.label}
