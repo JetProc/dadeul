@@ -37,12 +37,14 @@
 ### User Story 2 - 투표와 확정 (Priority: P1)
 
 1. **US2.1** 구성원이 `POST /requests/:id/votes`로 후보에 투표하면 서버는 방에 Socket.IO `request.updated` 이벤트를 보낸다. 다른 구성원 화면은 이벤트를 받아 요청을 다시 조회해 집계를 갱신한다. 비구성원 투표는 거부한다.
-2. **US2.2** 요청자 또는 방장이 투표 수와 관계없이 재량으로 후보 하나를 확정하면 `confirmed`가 되고 `request.updated`가 발송되며 확정 카드(`kind = confirmation`)가 보인다.
+2. **US2.2** 요청자 또는 방장이 투표 수와 관계없이 `POST /requests/:id/confirm`으로 후보 하나를 확정하면 요청은 `confirmed`가 된다. 서버는 확정 카드(`kind = confirmation`)를 게시하고 방에 Socket.IO `request.updated`를 보낸다. 다른 구성원은 `GET /requests/:id`로 확정 상태와 후보를 다시 읽는다.
 3. **US2.3** 확정 뒤 구성원마다 `calendar.add` 승인 요청이 하나씩 생긴다(멱등 키에 request_id). 승인 전에는 어떤 캘린더 등록도 실행되지 않는다.
 4. **US2.4** 승인 요청은 1시간 뒤 `expired`가 되고 등록은 실행되지 않는다. 만료·거절된 요청으로는 ICS를 받을 수 없다.
 5. **US2.5** 확정한 시간의 ICS 파일은 본인이 승인한 현 구성원만 내려받을 수 있다. 파일에는 제목과 시작·끝 시각, 방 이름만 있다.
 6. **US2.6** 시간 공개가 허용된 A와 비공개인 B가 있으면 카드에는 A의 허용된 상태와 B의 “비공개” 표시가 보인다. B가 직접 투표하면 B의 선택과 집계는 보이고 계산된 가능 여부는 계속 비공개다. 응답 데이터에도 숨긴 상태가 없어야 한다.
 7. **US2.7** 일반 구성원이 요청자가 아니면 확정을 거부한다. 최다 득표만으로 자동 확정하지 않는다.
+
+**구현 근거와 남은 범위** — [#59](https://github.com/JetProc/dadeul/pull/59)의 S-01·S-02는 확정 권한과 재량을 정한다. 서버 [#75](https://github.com/JetProc/dadeul/pull/75)와 웹 [#76](https://github.com/JetProc/dadeul/pull/76)은 HTTP로 투표·확정을 처리하고 Socket.IO로 결과를 알리는 구현을 병합했다. 원문 [#7](https://github.com/JetProc/dadeul/issues/7)이 요구한 Socket.IO 투표·확정 명령은 구현되지 않았고, 그 요구를 HTTP로 대체한다는 별도 주인 결정도 확인되지 않았다. 확정 시 서버가 구성원별 `calendar.add` 승인 요청을 생성하며, ICS 제공 조건은 US2.5를 따른다.
 
 ### User Story 3 - 에이전트 도구와 대화 질서 (Priority: P2)
 
