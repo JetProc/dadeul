@@ -178,12 +178,10 @@ export function Shell() {
             if (
               Platform.OS === 'ios' &&
               nativeEvent.url === '' &&
-              'didFailProvisionalNavigation' in nativeEvent &&
-              nativeEvent.didFailProvisionalNavigation === true &&
               initialIosLoad.current === 'pending' &&
               WEB_URL
             ) {
-              // WKWebView has no committed URL when its first provisional request fails.
+              // Fabric forwards an empty URL without the provisional-navigation flag.
               showLoadFailure(WEB_URL);
               return;
             }

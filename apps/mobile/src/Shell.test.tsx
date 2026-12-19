@@ -98,8 +98,8 @@ function simulateNavigation(webView: WebViewProps, url: string) {
     start: (loading = true) => emit('onLoadStart', { loading }),
     finish: () => emit('onLoad'),
     fail: (statusCode: number) => emit('onHttpError', { statusCode }),
-    error: (didFailProvisionalNavigation = false) =>
-      emit('onError', { didFailProvisionalNavigation }),
+    error: () =>
+      emit('onError', { code: -1009, domain: 'NSURLErrorDomain', description: 'Offline' }),
   };
 }
 
@@ -297,18 +297,18 @@ describe('native shell', () => {
     const initial = simulateNavigation(webView, shellUrl);
     const urlLess = simulateNavigation(webView, '');
     initial.start(false);
-    urlLess.error(true);
+    urlLess.error();
     expect(native.page).toBe('error');
     retry();
     expect(native.reload).toHaveBeenCalledOnce();
     expect(native.page).toBe('loading');
-    urlLess.error(true);
+    urlLess.error();
     initial.finish();
     expect(native.page).toBe('loading');
     initial.start(false);
     initial.finish();
     expect(native.page).toBe('ready');
-    urlLess.error(true);
+    urlLess.error();
     expect(native.page).toBe('ready');
     expect(native.preventError).toHaveBeenCalledTimes(3);
   });
@@ -317,15 +317,15 @@ describe('native shell', () => {
     native.platform.OS = 'ios';
     const { webView } = renderShell();
     const urlLess = simulateNavigation(webView, '');
-    urlLess.error(true);
-    expect(native.page).toBe('loading');
-    simulateNavigation(webView, shellUrl).start(false);
     urlLess.error();
     expect(native.page).toBe('loading');
+    simulateNavigation(webView, shellUrl).start(false);
     const external = simulateNavigation(webView, externalUrl);
+    external.error();
+    expect(native.page).toBe('loading');
     external.start(false);
-    external.error(true);
-    urlLess.error(true);
+    external.error();
+    urlLess.error();
     expect(native.page).toBe('loading');
   });
 
