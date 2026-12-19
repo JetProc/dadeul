@@ -87,10 +87,13 @@ export class RoomsService {
     const room = await this.prisma.room.findUnique({ where: { inviteCode } });
     if (!room || reviewAccounts().some((account) => account.roomId === room.id))
       throw new NotFoundException('Invite code not found');
-    await this.prisma.roomMember.upsert({
-      where: { roomId_userId: { roomId: room.id, userId } },
-      create: { roomId: room.id, userId },
-      update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, room.id);
+      await tx.roomMember.upsert({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        create: { roomId: room.id, userId },
+        update: {},
+      });
     });
     this.realtime.addMember(userId, room.id);
     return this.detail(userId, room.id);

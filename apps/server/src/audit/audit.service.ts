@@ -44,6 +44,14 @@ export type AuditRecord = Base &
     /** The agent voted for its owner with request.vote (spec 024 US4.4). Ids only. */
     | { kind: 'vote'; requestId: string; candidateId: string; provider: string }
     /** The agent listed scheduling requests (spec 017/018); ids only, never titles or answers. */
+    | {
+        kind: 'delegation_vote';
+        delegationId: string;
+        requestId: string;
+        cardVersion: string;
+        membershipVersion: number;
+        result: 'proposed' | 'confirmed' | 'executed' | 'revoked' | 'rejected';
+      }
     | { kind: 'request_list'; requestIds: readonly string[] }
     /** The agent recorded the owner's opinion with request.respond (spec 017/018). */
     | { kind: 'request_respond'; requestId: string }
@@ -63,6 +71,8 @@ export type AuditRecord = Base &
   );
 
 export interface AuditRefs {
+  delegationId?: string;
+  membershipVersion?: number;
   messageIds?: string[];
   cardVersion?: string;
   holdId?: string;
@@ -218,6 +228,9 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
             : { id, deleted: true };
         }),
         card_version: refs.cardVersion ?? null,
+        ...(refs.delegationId
+          ? { delegation_id: refs.delegationId, membership_version: refs.membershipVersion }
+          : {}),
         hold_id: refs.holdId ?? null,
         ...(refs.requestId
           ? {
@@ -338,6 +351,13 @@ function refsOf(entry: AuditRecord): AuditRefs {
         candidateId: entry.candidateId,
         provider: entry.provider,
       };
+    case 'delegation_vote':
+      return {
+        delegationId: entry.delegationId,
+        requestId: entry.requestId,
+        cardVersion: entry.cardVersion,
+        membershipVersion: entry.membershipVersion,
+      };
     case 'request_list':
       return { requestIds: [...entry.requestIds] };
     case 'request_respond':
@@ -363,6 +383,8 @@ function snapshotOf(entry: AuditRecord): AuditSnapshot | undefined {
     }
     case 'mention_all_delivery':
       return { stage: entry.stage };
+    case 'delegation_vote':
+      return { stage: entry.result };
     default:
       return undefined;
   }

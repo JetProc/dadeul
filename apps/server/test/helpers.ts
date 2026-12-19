@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
@@ -95,6 +95,7 @@ export async function createTestApp(
     guardProvider?: AiGuardProvider | null;
     guard?: AiGuardProvider | null;
     guardBudgetKey?: string;
+    extraModules?: Type<unknown>[];
   } = {},
 ): Promise<TestApp> {
   const outbox = new DevOutboxMailer();
@@ -104,7 +105,7 @@ export async function createTestApp(
     (previousBudgetKey ? undefined : `test-app-${randomBytes(8).toString('hex')}`);
   if (options.guardBudgetKey) process.env.AI_GUARD_BUDGET_KEY = options.guardBudgetKey;
   else if (isolatedBudgetKey) process.env.AI_GUARD_BUDGET_KEY = isolatedBudgetKey;
-  let builder = Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({ imports: [AppModule, ...(options.extraModules ?? [])] })
     .overrideProvider(MAILER)
     .useValue(mailer ?? outbox);
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);

@@ -277,22 +277,27 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     };
     const first = await client.callTool({ name: 'approval.ask', arguments: args });
     expect(first.isError).toBeFalsy();
-    expect(first.structuredContent).toMatchObject({
-      room_id: roomId,
-      kind: 'calendar.add',
-      summary: '12/26 저녁 등록',
-      status: 'pending',
-    });
+    expect(first.structuredContent).toEqual({ id: expect.any(String), status: 'pending' });
+    expect(JSON.stringify(first.content)).not.toContain('12/26 저녁 등록');
     const id = (first.structuredContent as { id?: string } | undefined)?.id;
     expect(typeof id).toBe('string');
-    const again = await client.callTool({ name: 'approval.ask', arguments: args });
-    expect((again.structuredContent as { id?: string } | undefined)?.id).toBe(id);
+    const again = await client.callTool({
+      name: 'approval.ask',
+      arguments: { action: { ...args.action, summary: '같은 행동 재요청' } },
+    });
+    expect(again.structuredContent).toEqual({ id, status: 'pending' });
+    expect(JSON.stringify(again.content)).not.toContain('12/26 저녁 등록');
 
     const mine = await http()
       .get('/approvals')
       .set('Authorization', `Bearer ${world.a.token}`)
       .expect(200);
-    expect(mine.body.find((a: { id: string }) => a.id === id)).toBeDefined();
+    expect(mine.body.find((a: { id: string }) => a.id === id)).toMatchObject({
+      room_id: roomId,
+      kind: 'calendar.add',
+      summary: '12/26 저녁 등록',
+      status: 'pending',
+    });
     const theirs = await http()
       .get('/approvals')
       .set('Authorization', `Bearer ${world.b.token}`)
