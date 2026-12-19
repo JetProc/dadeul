@@ -830,6 +830,8 @@ model VoteDelegation {
   roomId            String            @map("room_id")
   ownerId           String            @map("owner_id")
   requestId         String            @map("request_id")
+  /// Immutable id of the active permission shown when this proposal was made.
+  previousPermissionId String?       @map("previous_permission_id")
   sessionId         String            @map("session_id")
   candidateId       String            @map("candidate_id")
   membershipVersion Int               @map("membership_version")

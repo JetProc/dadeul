@@ -50,7 +50,7 @@ export type AuditRecord = Base &
         requestId: string;
         cardVersion: string;
         membershipVersion: number;
-        result: 'proposed' | 'confirmed' | 'executed' | 'revoked' | 'rejected';
+        result: 'proposed' | 'confirmed' | 'executed' | 'revoked' | 'rejected' | 'invalidated';
       }
     | { kind: 'request_list'; requestIds: readonly string[] }
     /** The agent recorded the owner's opinion with request.respond (spec 017/018). */
