@@ -80,11 +80,29 @@ function receive(webView: WebViewProps, data: string, url = shellUrl) {
   handler({ nativeEvent: { data, url } } as Parameters<typeof handler>[0]);
 }
 
+function simulateNavigation(webView: WebViewProps, url: string) {
+  function emit<K extends 'onLoadStart' | 'onLoad' | 'onHttpError'>(name: K, statusCode?: number) {
+    const handler = webView[name];
+    if (!handler) throw new Error(`Expected ${name}`);
+    handler({
+      nativeEvent: { url, loading: name === 'onLoadStart', statusCode, canGoBack: true },
+    } as never);
+  }
+  return {
+    start: () => emit('onLoadStart'),
+    finish: () => emit('onLoad'),
+    fail: (statusCode: number) => emit('onHttpError', statusCode),
+  };
+}
+
 describe('native shell', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     native.effects.length = 0;
     native.page = 'loading';
+    native.setPage.mockImplementation((update) => {
+      native.page = typeof update === 'function' ? update(native.page) : update;
+    });
     native.lifecycle.mockReturnValue({ remove: native.removeLifecycle });
     native.links.mockReturnValue({ remove: native.removeLinks });
     native.initialUrl.mockResolvedValue(null);
@@ -212,6 +230,48 @@ describe('native shell', () => {
     expect(back()).toBe(false);
   });
 
+  it.each([404, 503])('recovers after Android history returns from an HTTP %i', (statusCode) => {
+    const { webView } = renderShell();
+    native.effects[0]?.();
+    const failed = simulateNavigation(webView, `${shellUrl}/failed`);
+    const previous = simulateNavigation(webView, shellUrl);
+    failed.start();
+    failed.fail(statusCode);
+    failed.finish();
+    expect(native.page).toBe('error');
+    simulateNavigation(webView, externalUrl).finish();
+    expect(native.page).toBe('error');
+
+    webView.onNavigationStateChange?.({ canGoBack: true } as never);
+    expect(native.back.mock.calls[0]?.[1]()).toBe(true);
+    expect(native.goBack).toHaveBeenCalledOnce();
+    previous.start();
+    failed.finish();
+    expect(native.page).toBe('error');
+    previous.finish();
+    expect(native.page).toBe('ready');
+    expect(Children.toArray(renderShell().root.props.children)).toEqual([
+      expect.objectContaining({ type: 'StatusBar' }),
+      expect.objectContaining({ type: 'WebView' }),
+    ]);
+  });
+
+  it('keeps the error visible when the history destination also fails', () => {
+    const { webView } = renderShell();
+    native.effects[0]?.();
+    const failed = simulateNavigation(webView, `${shellUrl}/failed`);
+    const previous = simulateNavigation(webView, shellUrl);
+    failed.start();
+    failed.fail(404);
+    webView.onNavigationStateChange?.({ canGoBack: true } as never);
+    expect(native.back.mock.calls[0]?.[1]()).toBe(true);
+    previous.start();
+    previous.fail(503);
+    failed.finish();
+    previous.finish();
+    expect(native.page).toBe('error');
+  });
+
   it('shows loading on startup and lets people retry a load failure', () => {
     const { root, webView } = renderShell();
     expect(Children.toArray(root.props.children)).toEqual(
@@ -227,7 +287,7 @@ describe('native shell', () => {
     );
     const onError = webView.onError;
     if (!onError) throw new Error('Expected a load failure handler');
-    onError({} as Parameters<typeof onError>[0]);
+    onError({ nativeEvent: { url: shellUrl } } as Parameters<typeof onError>[0]);
     expect(native.setPage).toHaveBeenLastCalledWith('error');
     native.page = 'error';
     const status = Children.toArray(renderShell().root.props.children).at(-1);
@@ -239,11 +299,11 @@ describe('native shell', () => {
     retry.props.onPress();
     expect(native.setPage).toHaveBeenLastCalledWith('loading');
     expect(native.reload).toHaveBeenCalledOnce();
-    const onLoad = webView.onLoad;
-    if (!onLoad) throw new Error('Expected a load success handler');
-    onLoad({} as Parameters<typeof onLoad>[0]);
-    const resolve = native.setPage.mock.lastCall?.[0];
-    expect(resolve('loading')).toBe('ready');
-    expect(resolve('error')).toBe('error');
+    const attempt = simulateNavigation(webView, shellUrl);
+    attempt.finish();
+    expect(native.page).toBe('loading');
+    attempt.start();
+    attempt.finish();
+    expect(native.page).toBe('ready');
   });
 });

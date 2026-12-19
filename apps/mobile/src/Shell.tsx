@@ -46,6 +46,7 @@ export function Shell() {
   const canGoBack = useRef(false);
   const roomLinksReady = useRef(false);
   const pendingRoomLink = useRef<string | undefined>(undefined);
+  const failedDocuments = useRef(new Set<string>());
   const [page, setPage] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const bridge = useMemo(
@@ -114,6 +115,12 @@ export function Shell() {
     void bridge.handleMessage(data, url);
   };
 
+  const showLoadFailure = (url: string) => {
+    if (!isWebOrigin(url)) return;
+    failedDocuments.current.add(url);
+    setPage('error');
+  };
+
   return (
     <View style={styles.root}>
       <StatusBar style="dark" />
@@ -145,12 +152,20 @@ export function Shell() {
           }}
           onLoadStart={({ nativeEvent }) => {
             // Android also reports same-document history changes as load starts.
-            if (nativeEvent.loading) roomLinksReady.current = false;
+            if (nativeEvent.loading && isWebOrigin(nativeEvent.url)) {
+              roomLinksReady.current = false;
+              failedDocuments.current.delete(nativeEvent.url);
+            }
           }}
-          onLoad={() => setPage((current) => (current === 'error' ? current : 'ready'))}
-          onError={() => setPage('error')}
+          onLoad={({ nativeEvent: { url } }) => {
+            // Android may report completion for an HTTP error document, even during back navigation.
+            if (!isWebOrigin(url) || failedDocuments.current.has(url)) return;
+            failedDocuments.current.clear();
+            setPage('ready');
+          }}
+          onError={({ nativeEvent: { url } }) => showLoadFailure(url)}
           onHttpError={({ nativeEvent }) => {
-            if (isWebOrigin(nativeEvent.url) && nativeEvent.statusCode >= 400) setPage('error');
+            if (nativeEvent.statusCode >= 400) showLoadFailure(nativeEvent.url);
           }}
           style={styles.root}
         />
