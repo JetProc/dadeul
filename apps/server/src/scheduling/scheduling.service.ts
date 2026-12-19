@@ -580,13 +580,21 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         });
         return null;
       }
+      const scope = {
+        ownerId: userId,
+        roomId: row.roomId,
+        requestId: row.requestId,
+        kind: row.kind,
+      };
+      const latest = await this.latestApproval(tx, scope);
+      if (latest?.id !== row.id) {
+        await this.supersedeApprovals(tx, { id: approvalId }, now);
+        return null;
+      }
       if (row.kind === 'calendar.add' && row.requestId !== null) {
         const target = await this.confirmedCalendarTarget(tx, row.roomId, row.requestId);
         if (target?.candidate.id !== row.candidateId || target?.summary !== row.summary) {
-          await tx.approval.updateMany({
-            where: { id: approvalId, status: 'pending' },
-            data: { status: 'expired', supersededAt: now },
-          });
+          await this.supersedeApprovals(tx, { id: approvalId }, now);
           return null;
         }
       }
@@ -611,17 +619,17 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       if (!target) throw new NotFoundException();
       const scope = { ownerId: userId, roomId, requestId, kind: 'calendar.add' };
       await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
-      const approval = await tx.approval.findFirst({
-        where: {
-          ...scope,
-          summary: target.summary,
-          candidateId: target.candidate.id,
-          supersededAt: null,
-          OR: [{ status: 'approved', expiresAt: { gt: now } }, { status: 'consumed' }],
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      });
-      if (!approval) return null;
+      const approval = await this.latestApproval(tx, scope);
+      if (
+        !approval ||
+        approval.supersededAt ||
+        approval.summary !== target.summary ||
+        approval.candidateId !== target.candidate.id ||
+        (approval.status !== 'consumed' &&
+          (approval.status !== 'approved' || approval.expiresAt <= now))
+      ) {
+        return null;
+      }
       if (approval.status === 'approved') {
         const { count } = await tx.approval.updateMany({
           where: { id: approval.id, status: 'approved', supersededAt: null },
@@ -671,32 +679,28 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
 
       if (official && candidateId !== null) {
         await this.supersedeCalendarApprovals(tx, scope, effectiveSummary, candidateId, now);
-        const pending = await tx.approval.findFirst({
-          where: {
-            ...scope,
-            summary: effectiveSummary,
-            candidateId,
-            supersededAt: null,
-            expiresAt: { gt: now },
-            status: 'pending',
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        });
+        const latest = await this.latestApproval(tx, scope);
         // Only confirmation and the owner's dedicated re-request issue official calendar approvals.
-        return pending ? toApprovalView(pending) : null;
+        if (
+          latest?.status !== 'pending' ||
+          latest.supersededAt ||
+          latest.expiresAt <= now ||
+          latest.summary !== effectiveSummary ||
+          latest.candidateId !== candidateId
+        ) {
+          return null;
+        }
+        return toApprovalView(latest);
       }
 
-      const current = await tx.approval.findFirst({
-        where: {
-          ...scope,
-          candidateId: null,
-          supersededAt: null,
-          expiresAt: { gt: now },
-          status: { in: ['pending', 'approved'] },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      });
-      const same = current?.summary === effectiveSummary ? current : null;
+      const latest = await this.latestApproval(tx, scope);
+      const same =
+        latest?.summary === effectiveSummary &&
+        !latest.supersededAt &&
+        latest.expiresAt > now &&
+        (latest.status === 'pending' || latest.status === 'approved')
+          ? latest
+          : null;
       await this.supersedeApprovals(
         tx,
         { ...scope, ...(same ? { id: { not: same.id } } : {}) },
@@ -712,6 +716,16 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         },
       });
       return toApprovalView(created);
+    });
+  }
+
+  private latestApproval(tx: Db, scope: ApprovalScope) {
+    const official = scope.kind === 'calendar.add' && scope.requestId !== null;
+    // A newer rejected, expired or superseded row still prevents falling back to an earlier ID.
+    // Unbound calendar requests are never evidence of a server-confirmed slot.
+    return tx.approval.findFirst({
+      where: { ...scope, candidateId: official ? { not: null } : null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
 

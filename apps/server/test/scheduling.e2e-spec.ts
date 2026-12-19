@@ -596,6 +596,144 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     },
   );
 
+  it.each(['rejected', 'expired'] as const)(
+    '045 never reuses an older pre-migration approval after the newer request was %s',
+    async (terminalStatus) => {
+      const roomId = await room();
+      const prisma = t.app.get(PrismaService);
+      const scheduling = t.app.get(SchedulingService);
+      const scope = { ownerId: a.userId, roomId, kind: 'reservation' };
+      const now = clock.now().getTime();
+      const oldA = await prisma.approval.create({
+        data: {
+          ...scope,
+          summary: '이관 전 합성 A',
+          status: 'approved',
+          createdAt: new Date(now - 2_000),
+          decidedAt: new Date(now - 1_500),
+          expiresAt: new Date(now + 30 * 60_000),
+        },
+      });
+      const newB = await prisma.approval.create({
+        data: {
+          ...scope,
+          summary: '이관 전 합성 B',
+          createdAt: new Date(now - 1_000),
+          expiresAt: new Date(now + (terminalStatus === 'rejected' ? 60_000 : -1)),
+        },
+      });
+      if (terminalStatus === 'rejected') {
+        await http().post(`/approvals/${newB.id}/reject`).set(auth(a)).expect(200);
+      } else {
+        await http().get('/approvals').set(auth(a)).expect(200);
+      }
+
+      const input = {
+        action: { kind: 'reservation' as const, room_id: roomId, summary: oldA.summary },
+      };
+      const updated = await scheduling.askApprovalForAgent(a.userId, input);
+      expect(updated).toMatchObject({
+        id: expect.any(String),
+        status: 'pending',
+        summary: oldA.summary,
+      });
+      expect(updated?.id).not.toBe(oldA.id);
+      expect((await scheduling.askApprovalForAgent(a.userId, input))?.id).toBe(updated?.id);
+      expect(await prisma.approval.findUniqueOrThrow({ where: { id: oldA.id } })).toMatchObject({
+        status: 'expired',
+        summary: oldA.summary,
+        decidedAt: oldA.decidedAt,
+        supersededAt: expect.any(Date),
+      });
+      expect(await prisma.approval.findUniqueOrThrow({ where: { id: newB.id } })).toMatchObject({
+        status: terminalStatus,
+        summary: newB.summary,
+      });
+    },
+  );
+
+  it('045 refuses an older pending decision behind a rejected legacy request', async () => {
+    const roomId = await room();
+    const prisma = t.app.get(PrismaService);
+    const now = clock.now().getTime();
+    const scope = {
+      ownerId: a.userId,
+      roomId,
+      kind: 'reservation',
+      expiresAt: new Date(now + 60_000),
+    };
+    const oldA = await prisma.approval.create({
+      data: { ...scope, summary: '이관 전 합성 A', createdAt: new Date(now - 2_000) },
+    });
+    const newB = await prisma.approval.create({
+      data: { ...scope, summary: '이관 전 합성 B', createdAt: new Date(now - 1_000) },
+    });
+    await http().post(`/approvals/${newB.id}/reject`).set(auth(a)).expect(200);
+    await http().post(`/approvals/${oldA.id}/approve`).set(auth(a)).expect(409);
+    expect(await prisma.approval.findUniqueOrThrow({ where: { id: oldA.id } })).toMatchObject({
+      status: 'expired',
+      supersededAt: expect.any(Date),
+    });
+  });
+
+  it.each(['approved', 'consumed'] as const)(
+    '045 never issues ICS from a legacy %s row behind a rejected official request',
+    async (status) => {
+      const roomId = await room();
+      const prisma = t.app.get(PrismaService);
+      await card(b, roomId, day(4));
+      const created = await http()
+        .post(`/rooms/${roomId}/requests`)
+        .set(auth(a))
+        .send(form())
+        .expect(201);
+      const requestId: string = created.body.id;
+      const pick = created.body.candidates[0];
+      await http()
+        .post(`/requests/${requestId}/confirm`)
+        .set(auth(a))
+        .send({ candidate_id: pick.id })
+        .expect(200);
+      const scope = {
+        ownerId: b.userId,
+        roomId,
+        requestId,
+        kind: 'calendar.add',
+        candidateId: pick.id,
+      };
+      const oldA = await prisma.approval.findFirstOrThrow({ where: scope });
+      const now = clock.now();
+      await prisma.approval.update({ where: { id: oldA.id }, data: { status, decidedAt: now } });
+      await prisma.schedulingRequest.update({
+        where: { id: requestId },
+        data: { title: '다른 합성 제목' },
+      });
+      const newB = await prisma.approval.create({
+        data: {
+          ...scope,
+          summary: calendarApprovalSummary('다른 합성 제목', pick.start, pick.end),
+          createdAt: new Date(oldA.createdAt.getTime() + 1),
+          expiresAt: new Date(now.getTime() + 60_000),
+        },
+      });
+      await http().post(`/approvals/${newB.id}/reject`).set(auth(b)).expect(200);
+      await prisma.schedulingRequest.update({
+        where: { id: requestId },
+        data: { title: '송년회' },
+      });
+      await http().get(`/requests/${requestId}/ics`).set(auth(b)).expect(403);
+      expect(await prisma.approval.findUniqueOrThrow({ where: { id: oldA.id } })).toMatchObject({
+        status,
+        summary: oldA.summary,
+        decidedAt: now,
+      });
+      expect(await prisma.approval.findUniqueOrThrow({ where: { id: newB.id } })).toMatchObject({
+        status: 'rejected',
+        summary: newB.summary,
+      });
+    },
+  );
+
   it('045 serializes simultaneous summaries and keeps only the current approval when approval races a change', async () => {
     const roomId = await room();
     const scheduling = t.app.get(SchedulingService);
