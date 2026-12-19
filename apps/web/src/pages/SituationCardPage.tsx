@@ -2,6 +2,7 @@ import { ManualSituationCard } from '@dadeul/room-protocol';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
@@ -23,11 +24,13 @@ interface CardView {
 function SituationCardForm({
   card,
   pending,
+  markDirty,
   save,
   remove,
 }: {
   card: ManualSituationCard | null;
   pending: boolean;
+  markDirty: () => void;
   save: (card: ManualSituationCard) => void;
   remove: () => void;
 }) {
@@ -101,7 +104,7 @@ function SituationCardForm({
   ] as const;
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} onChange={markDirty} className="flex flex-col gap-4">
       <fieldset disabled={pending} className="flex flex-col gap-4">
         <fieldset className="flex flex-col gap-2">
           <legend className="font-bold">일정</legend>
@@ -115,7 +118,10 @@ function SituationCardForm({
                 className={buttonClass}
                 type="button"
                 aria-label={`일정 ${index + 1} 지우기`}
-                onClick={() => setAvailability((slots) => slots.filter((entry) => entry.id !== id))}
+                onClick={() => {
+                  markDirty();
+                  setAvailability((slots) => slots.filter((entry) => entry.id !== id));
+                }}
               >
                 지우기
               </button>
@@ -152,7 +158,10 @@ function SituationCardForm({
                 className={buttonClass}
                 type="button"
                 aria-label={`생활 리듬 ${index + 1} 지우기`}
-                onClick={() => setRoutines((items) => items.filter((entry) => entry.id !== id))}
+                onClick={() => {
+                  markDirty();
+                  setRoutines((items) => items.filter((entry) => entry.id !== id));
+                }}
               >
                 지우기
               </button>
@@ -188,15 +197,35 @@ function SituationCardForm({
 
 export function SituationCardPage() {
   const { roomId } = useParams();
-  const room = `/rooms/${encodeURIComponent(roomId ?? '')}`;
+  const { data: owner } = useMe();
+  if (!roomId || !owner) return null;
+  return (
+    <SituationCardWorkspace
+      key={JSON.stringify([owner.id, roomId])}
+      ownerId={owner.id}
+      roomId={roomId}
+    />
+  );
+}
+
+function SituationCardWorkspace({ ownerId, roomId }: { ownerId: string; roomId: string }) {
+  const room = `/rooms/${encodeURIComponent(roomId)}`;
   const path = `${room}/cards/mine`;
   const client = useQueryClient();
-  const queryKey = ['situation-card', path];
+  const queryKey = ['situation-card', ownerId, path];
   const query = useQuery({ queryKey, queryFn: () => apiFetch<CardView>(path), gcTime: 0 });
+  const [draftBase, setDraftBase] = useState<{
+    card: ManualSituationCard | null;
+    loadedAt: number;
+  } | null>(null);
   const update = useMutation({
     mutationFn: (card: ManualSituationCard | null) =>
       apiFetch<void>(path, card ? { method: 'PUT', body: card } : { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onSuccess: async (_, card) => {
+      client.setQueryData<CardView>(queryKey, { card });
+      await client.invalidateQueries({ queryKey });
+      setDraftBase(null);
+    },
   });
 
   return (
@@ -217,9 +246,16 @@ export function SituationCardPage() {
         </Link>
         {query.data ? (
           <SituationCardForm
-            key={query.dataUpdatedAt}
-            card={query.data.card}
+            key={draftBase?.loadedAt ?? query.dataUpdatedAt}
+            card={draftBase ? draftBase.card : query.data.card}
             pending={update.isPending}
+            markDirty={() => {
+              const data = query.data;
+              if (data)
+                setDraftBase(
+                  (current) => current ?? { card: data.card, loadedAt: query.dataUpdatedAt },
+                );
+            }}
             save={(card) => update.mutate(card)}
             remove={() => update.mutate(null)}
           />

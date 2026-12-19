@@ -22,6 +22,19 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardLevelsChanged, lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 
+/** 041 FR-003: an existing projection can only lose new-field visibility. */
+function limitSituationDisclosure(
+  stored: Pick<PublicCard, 'tastes' | 'routines' | 'remember'>,
+  levels: DisclosureLevels,
+): DisclosureLevels {
+  return {
+    ...levels,
+    tastes: stored.tastes ? levels.tastes : 'none',
+    routines: stored.routines ? levels.routines : 'none',
+    remember: stored.remember ? levels.remember : 'none',
+  };
+}
+
 /** Longest validity a card may ask for (spec 014 E1). */
 export const MAX_CARD_VALIDITY_MS = 14 * 24 * 60 * 60 * 1000;
 /** How often expired cards are deleted (spec 014 E1). */
@@ -131,7 +144,7 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
       const publicPart = row.manualPublicPart as unknown as PublicCard<null>;
       const privatePart = row.manualPrivatePart as unknown as PrivateCard<null>;
       const narrowed = coarsenCard(restoreCard(publicPart, privatePart), {
-        ...levels,
+        ...limitSituationDisclosure(publicPart, levels),
         time:
           levels.time === 'none' ||
           !(publicPart.availability || publicPart.busy || publicPart.busy_reasons)
@@ -140,9 +153,6 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
               ? 'availability'
               : levels.time,
         food: publicPart.food ? levels.food : 'none',
-        tastes: publicPart.tastes ? levels.tastes : 'none',
-        routines: publicPart.routines ? levels.routines : 'none',
-        remember: publicPart.remember ? levels.remember : 'none',
       });
       await tx.delegationCard.update({
         where: { roomId_userId: { roomId, userId } },
@@ -154,11 +164,10 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
       });
     }
     if (!row.validUntil) return;
-    const card = restoreCard(
-      row.publicPart as unknown as PublicCard,
-      row.privatePart as unknown as PrivateCard,
-    );
-    await this.store(tx, roomId, userId, coarsenCard(card, levels), row.validUntil);
+    const publicPart = row.publicPart as unknown as PublicCard;
+    const card = restoreCard(publicPart, row.privatePart as unknown as PrivateCard);
+    const parts = coarsenCard(card, limitSituationDisclosure(publicPart, levels));
+    await this.store(tx, roomId, userId, parts, row.validUntil);
   }
 
   /** Unexpired public parts of a room's cards, for members (US4, FR-007). */

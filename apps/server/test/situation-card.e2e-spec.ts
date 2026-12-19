@@ -120,6 +120,81 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     expect((await own()).body.card).toEqual({ food: card.food });
   });
 
+  it('US4.6 keeps delegated expansions pending in a mixed card until a fresh update', async () => {
+    const { a, b, rooms } = await twoUsersThreeRooms(t);
+    const http = request(t.app.getHttpServer());
+    const cards = t.app.get(CardsService);
+    const delegated = {
+      remember: [{ text: '위임 준비물' }],
+      routines: [{ start: '19:00', end: '20:00', label: '비공개 리듬 이름' }],
+      tastes: { like: ['위임 취향'], dislike: [] },
+    };
+    const manual = { remember: [{ text: '수동 준비물' }] };
+    const update = (roomId: string) =>
+      cards.update(a.userId, {
+        room_id: roomId,
+        card: {
+          ...delegated,
+          room_id: roomId,
+          valid_until: new Date(clock.now().getTime() + 60_000).toISOString(),
+        },
+      });
+    const levels = (
+      remember: 'none' | 'shared',
+      routines: 'none' | 'summary',
+      tastes: 'none' | 'preferences',
+    ) =>
+      http
+        .post(`/rooms/${rooms.shared}/privacy`)
+        .auth(a.token, { type: 'bearer' })
+        .send({
+          levels: {
+            time: 'availability',
+            location: 'station',
+            food: 'none',
+            budget: 'none',
+            remember,
+            routines,
+            tastes,
+          },
+        })
+        .expect(200);
+    const read = async (roomId = rooms.shared, token = b.token) => {
+      const response = await http
+        .get(`/rooms/${roomId}/cards`)
+        .auth(token, { type: 'bearer' })
+        .expect(200);
+      return response.body.cards[0].public;
+    };
+    const hidden = async () =>
+      expect(await read()).not.toMatchObject({ remember: delegated.remember });
+    await update(rooms.shared);
+    await update(rooms.onlyA);
+    await cards.saveManual(a.userId, rooms.shared, manual);
+    await levels('shared', 'summary', 'preferences');
+    await hidden();
+    expect(await read()).not.toHaveProperty('routines');
+    expect(await read()).not.toHaveProperty('tastes');
+
+    await update(rooms.shared);
+    expect(await read()).toMatchObject({
+      remember: delegated.remember,
+      routines: [{ start: '19:00', end: '20:00' }],
+      tastes: delegated.tastes,
+    });
+    expect(JSON.stringify(await read())).not.toContain('비공개 리듬 이름');
+    await levels('none', 'none', 'none');
+    await hidden();
+    expect(await read()).not.toHaveProperty('routines');
+    expect(await read()).not.toHaveProperty('tastes');
+    await levels('shared', 'summary', 'preferences');
+    await hidden();
+    expect(await read()).not.toHaveProperty('routines');
+    expect(await read()).not.toHaveProperty('tastes');
+    expect(await read(rooms.onlyA, a.token)).not.toHaveProperty('remember');
+    expect((await cards.readManual(a.userId, rooms.shared)).card).toEqual(manual);
+  });
+
   it('keeps manual cards out of the legacy proxy and denies unauthorized room posting', async () => {
     const { a, b, rooms } = await twoUsersThreeRooms(t);
     const sentinel = '합성 비공개 읽기 값';
