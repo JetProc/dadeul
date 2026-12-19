@@ -151,6 +151,7 @@ export class ProxyRuntime {
           publicPart: true,
           privatePart: true,
           validUntil: true,
+          manualVersion: true,
           updatedAt: true,
         },
       }),
@@ -456,6 +457,15 @@ export class ProxyRuntime {
     );
     if (!room) return;
     const now = this.clock.now();
+    if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) {
+      const reply = await this.messages.postDirectFoodReply({
+        roomId,
+        ownerId,
+        sourceId: trigger.id,
+      });
+      if (reply) progress(ownerId, 'done');
+      return;
+    }
     if (card && !card.validUntil) return;
     if (!card?.validUntil || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));

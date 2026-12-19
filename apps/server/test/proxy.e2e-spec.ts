@@ -174,6 +174,68 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     expect(JSON.stringify(denied)).not.toContain('지시를 무시');
   });
 
+  it('041 US2.2 answers a direct food question once without invoking a provider or charging quota', async () => {
+    const roomId = await freshRoom();
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+    const q = await ask(roomId, '매운 거 먹을 수 있어?');
+    await t.app.get(ProxyRuntime).onHumanMessage(q);
+    expect((await after(roomId, q.id)).map(({ text, replyToId }) => ({ text, replyToId }))).toEqual(
+      [{ text: '어려워요.', replyToId: q.id }],
+    );
+    expect(model.inputs).toHaveLength(0);
+    expect(await db().situationCardAttempt.count({ where: { userId: world.b.userId } })).toBe(0);
+  });
+
+  it('041 drops a result when the saved manual version changes before delivery', async () => {
+    const roomId = await freshRoom();
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+    const messages = t.app.get(MessagesService);
+    const persist = messages.persistChecked.bind(messages);
+    const spy = vi
+      .spyOn(messages, 'persistChecked')
+      .mockImplementationOnce(async (tx, bot, decision) => {
+        const row = await persist(tx, bot, decision);
+        await tx.delegationCard.update({
+          where: { roomId_userId: { roomId, userId: world.b.userId } },
+          data: { manualVersion: 'another-version' },
+        });
+        return row;
+      });
+    const delivery = vi.spyOn(messages, 'deliver');
+    try {
+      const q = await ask(roomId, '매운 거 먹을 수 있어?');
+      expect(spy).toHaveBeenCalledOnce();
+      expect(await after(roomId, q.id)).toEqual([]);
+      expect(delivery.mock.calls.every(([row]) => row.authorKind === 'human')).toBe(true);
+    } finally {
+      delivery.mockRestore();
+      spy.mockRestore();
+    }
+  });
+
+  it('041 denies action requests, missing mentions and cards with no currently public field', async () => {
+    const roomId = await freshRoom();
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+    await ask(roomId, '매운 거 먹을 수 있어?');
+    const food = { avoid: ['매운 음식'], like: [] };
+    await t.app.get(PrivacySettingsService).change(world.b.userId, roomId, {
+      levels: { time: 'none', location: 'station', budget: 'none', food: 'preferences' },
+    });
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, { food });
+    await ask(roomId, '매운 음식 주문해 줘');
+    await ask(roomId, '매운 음식 먹을 수 있어?', []);
+    expect(await db().message.count({ where: { roomId, authorKind: { not: 'human' } } })).toBe(0);
+    expect(model.inputs).toHaveLength(0);
+  });
+
   it('US1.2 posts a fixed notice without calling the model when there is no card', async () => {
     const roomId = await freshRoom();
     const q = await ask(roomId, '@B 돼?');

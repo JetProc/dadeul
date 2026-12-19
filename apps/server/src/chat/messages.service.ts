@@ -28,6 +28,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import {
+  checkDirectFoodReply,
+  type DirectFoodReplyInput,
+  directFoodReplyContext,
+} from '../situation-card/direct-food-reply.js';
 import { toChatMessage } from './chat-room.js';
 import { MentionAllService } from './mention-all.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -626,6 +631,43 @@ export class MessagesService {
     return decision.rule === 'rate_limit'
       ? { status: 'denied', reason: 'rate_limit', retryAfter: decision.retryAfter }
       : { status: 'denied', reason: 'consecutive_bot' };
+  }
+
+  /** The local food verdict is a direct reply only. It never calls the external guard or model. */
+  async postDirectFoodReply(input: DirectFoodReplyInput): Promise<ChatMessage | null> {
+    const stored = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const now = this.clock.now();
+      const context = await directFoodReplyContext(tx, input, now);
+      if (!context) return null;
+      const bot: BotOutgoing = {
+        roomId: input.roomId,
+        userId: input.ownerId,
+        authorKind: 'proxy',
+        text: '',
+        replyToId: input.sourceId,
+      };
+      if (await this.refuseByOrder(bot, tx)) return null;
+      const text = await checkDirectFoodReply(tx, input, context, now);
+      if (!text) return null;
+      const row = await this.persistChecked(tx, bot, { action: 'allow', text, findings: [] });
+      return row ? { row, version: context.stored.manualVersion } : null;
+    });
+    if (!stored) return null;
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const now = this.clock.now();
+      const context = await directFoodReplyContext(tx, input, now);
+      const text =
+        context && context.stored.manualVersion === stored.version
+          ? await checkDirectFoodReply(tx, input, context, now)
+          : null;
+      if (text !== stored.row.text) {
+        await tx.message.deleteMany({ where: { id: stored.row.id, roomId: input.roomId } });
+        return null;
+      }
+      return this.deliver(stored.row);
+    });
   }
 
   /** Send a stored message to the room's members. */
