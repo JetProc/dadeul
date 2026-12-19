@@ -1,0 +1,210 @@
+import request from 'supertest';
+import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
+import { SessionService } from '../src/auth/session.service.js';
+import { CardsService } from '../src/cards/cards.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
+import { VoteDelegationModule } from '../src/delegation/vote-delegation.module.js';
+import { VoteDelegationService } from '../src/delegation/vote-delegation.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import {
+  createTestApp,
+  FakeClock,
+  hasDatabase,
+  signIn,
+  type TestApp,
+  uniqueEmail,
+} from './helpers.js';
+
+describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
+  let t: TestApp;
+  let clock: FakeClock;
+  const http = () => request(t.app.getHttpServer());
+  const db = () => t.app.get(PrismaService);
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  beforeEach(async () => {
+    clock = new FakeClock();
+    t = await createTestApp(undefined, { clock, extraModules: [VoteDelegationModule] });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await t.app.close();
+  });
+
+  async function prepare() {
+    const owner = await signIn(t, uniqueEmail('vote-delegation'), '소유자');
+    const other = await signIn(t, uniqueEmail('vote-delegation'), '다른 참가자');
+    const { body: room } = await http()
+      .post('/rooms')
+      .set(auth(owner.token))
+      .send({ name: '테스트방' })
+      .expect(201);
+    const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
+    const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
+    const validUntil = new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString();
+    const card = () =>
+      t.app.get(CardsService).update(owner.userId, {
+        room_id: room.id,
+        card: {
+          room_id: room.id,
+          valid_until: validUntil,
+          availability: [{ start, end, status: 'free' }],
+          busy_reasons: [],
+          food: { like: [], avoid: [] },
+          standing_rules: [],
+        },
+      });
+    await card();
+    const voting = await db().schedulingRequest.create({
+      data: {
+        roomId: room.id,
+        requesterId: owner.userId,
+        title: '합성 일정 표식',
+        status: 'voting',
+        dateFrom: start.slice(0, 10),
+        dateTo: end.slice(0, 10),
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+      },
+    });
+    const candidate = await db().requestCandidate.create({
+      data: {
+        requestId: voting.id,
+        rank: 1,
+        start,
+        end,
+        free: [owner.userId],
+        tentative: [],
+        unavailable: [],
+        unknown: [],
+      },
+    });
+    const base = `/vote-delegations/rooms/${room.id}`;
+    const input = {
+      requestId: voting.id,
+      candidateId: candidate.id,
+      expiresAt: new Date(clock.now().getTime() + 30 * 60_000).toISOString(),
+    };
+    const propose = async () => {
+      const response = await http().post(base).set(auth(owner.token)).send(input).expect(201);
+      return response.body.id as string;
+    };
+    const decide = (id: string, token = owner.token, approve = true) =>
+      http().post(`${base}/${id}/decision`).set(auth(token)).send({ approve });
+    const execute = (id: string, token = owner.token) =>
+      http().post(`${base}/${id}/execute`).set(auth(token)).send({});
+    const revoke = () => http().post('/vote-delegations/revoke').set(auth(owner.token)).send({});
+    const join = () =>
+      http()
+        .post('/rooms/join')
+        .set(auth(other.token))
+        .send({ invite_code: room.invite_code })
+        .expect(200);
+    const voteCount = () => db().requestVote.count({ where: { requestId: voting.id } });
+    return {
+      owner,
+      other,
+      room,
+      voting,
+      base,
+      input,
+      propose,
+      decide,
+      execute,
+      revoke,
+      join,
+      voteCount,
+      card,
+    };
+  }
+
+  it('uses the owner session and serializes competing confirmations and real votes', async () => {
+    const f = await prepare();
+    await f.join();
+    await http().post(f.base).send(f.input).expect(401);
+    await http()
+      .post(f.base)
+      .set(auth(f.owner.token))
+      .send({ ...f.input, actions: ['payment'] })
+      .expect(400);
+    const id = await f.propose();
+    await f.execute(id).expect(404);
+    await f.decide(id, f.other.token).expect(404);
+    const secondSession = await t.app.get(SessionService).create(f.owner.userId);
+    await f.decide(id, secondSession.token).expect(404);
+    const confirmed = await Promise.all([f.decide(id), f.decide(id)]);
+    expect(confirmed.map(({ status }) => status).sort()).toEqual([204, 404]);
+    const executed = await Promise.all([f.execute(id), f.execute(id)]);
+    expect(executed.map(({ status }) => status).sort()).toEqual([204, 404]);
+    expect(await f.voteCount()).toBe(1);
+    expect(await db().voteDelegation.count({ where: { id } })).toBe(0);
+
+    const audits = `/audit/rooms/${f.room.id}/entries`;
+    const ownerAudit = await http().get(audits).set(auth(f.owner.token)).expect(200);
+    expect(
+      ownerAudit.body.filter((entry: { kind: string }) => entry.kind === 'delegation_vote'),
+    ).toHaveLength(3);
+    expect(JSON.stringify(ownerAudit.body)).not.toContain('합성 일정 표식');
+    const otherAudit = await http().get(audits).set(auth(f.other.token)).expect(200);
+    expect(otherAudit.body).toEqual([]);
+  });
+
+  it('invalidates a confirmation after a join and again after the roster returns to its former state', async () => {
+    const f = await prepare();
+    const id = await f.propose();
+    await f.join();
+    await f.decide(id).expect(409);
+    await t.app.get(RoomsService).leave(f.other.userId, f.room.id);
+    await f.decide(id).expect(409);
+    expect(await f.voteCount()).toBe(0);
+  });
+
+  it('rejects expired proposals and a reviewed card that changes before execution', async () => {
+    const f = await prepare();
+    const stale = await f.propose();
+    clock.advance(10 * 60_000);
+    await f.decide(stale).expect(409);
+    await t.app.get(VoteDelegationService).purge();
+    expect(await db().voteDelegation.count({ where: { id: stale } })).toBe(0);
+    const id = await f.propose();
+    await f.decide(id).expect(204);
+    await db().delegationCard.update({
+      where: { roomId_userId: { roomId: f.room.id, userId: f.owner.userId } },
+      data: { updatedAt: new Date(clock.now().getTime() + 1) },
+    });
+    await f.execute(id).expect(409);
+    expect(await f.voteCount()).toBe(0);
+  });
+
+  it('rolls back a real vote, notice and one-time consumption if the delegation audit fails', async () => {
+    const f = await prepare();
+    const id = await f.propose();
+    await f.decide(id).expect(204);
+    const audit = t.app.get(AuditService);
+    const record = audit.record.bind(audit);
+    vi.spyOn(audit, 'record').mockImplementation((entry, tx) => {
+      if (entry.kind === 'delegation_vote' && entry.result === 'executed')
+        return Promise.reject(new AuditWriteFailedError());
+      return record(entry, tx);
+    });
+    await f.execute(id).expect(500);
+    expect(await f.voteCount()).toBe(0);
+    expect(await db().agentVoteNotice.count({ where: { requestId: f.voting.id } })).toBe(0);
+    expect(await db().voteDelegation.count({ where: { id } })).toBe(1);
+    vi.restoreAllMocks();
+    await f.execute(id).expect(204);
+  });
+
+  it('serializes ambiguous revocation with an in-flight vote and blocks every later call', async () => {
+    const f = await prepare();
+    const id = await f.propose();
+    await f.decide(id).expect(204);
+    const [revocation, execution] = await Promise.all([f.revoke(), f.execute(id)]);
+    expect(revocation.status).toBe(204);
+    expect([204, 404]).toContain(execution.status);
+    expect(await f.voteCount()).toBe(execution.status === 204 ? 1 : 0);
+    await f.execute(id).expect(404);
+    expect(await db().voteDelegation.count({ where: { id } })).toBe(0);
+  });
+});
