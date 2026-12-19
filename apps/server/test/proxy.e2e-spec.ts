@@ -206,8 +206,8 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     const deliver = vi.spyOn(messages, 'deliver');
     try {
       const responses = await Promise.all([
-        messages.postDirectFoodReply(input),
-        messages.postDirectFoodReply(input),
+        messages.postDirectSituationReply(input),
+        messages.postDirectSituationReply(input),
       ]);
       expect(responses.filter(Boolean)).toHaveLength(1);
       expect(deliver).toHaveBeenCalledOnce();
@@ -318,7 +318,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
         return result;
       }) as typeof prisma.$transaction);
       try {
-        const reply = messages.postDirectFoodReply({
+        const reply = messages.postDirectSituationReply({
           roomId,
           ownerId: world.b.userId,
           sourceId: source.message.id,
@@ -390,7 +390,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
         return result;
       }) as typeof prisma.$transaction);
       try {
-        const reply = messages.postDirectFoodReply({
+        const reply = messages.postDirectSituationReply({
           roomId,
           ownerId: world.b.userId,
           sourceId: source.message.id,

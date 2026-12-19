@@ -220,6 +220,54 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     expect(await db.situationCardAttempt.count({ where: { userId: b.userId } })).toBe(0);
   });
 
+  it('041 publishes fixed R1 and R3 verdicts only for explicit dates or weekday windows', async () => {
+    const { a, b, rooms } = await twoUsersThreeRooms(t);
+    const roomId = rooms.shared;
+    await t.app.get(CardsService).saveManual(b.userId, roomId, {
+      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+      busy_reasons: [
+        { start: '2026-12-26T10:00Z', end: '2026-12-26T11:00Z', title: '합성 일정 제목' },
+      ],
+      routines: [{ days: [5], start: '23:00', end: '01:00', label: '합성 리듬 이름' }],
+    });
+    const messages = t.app.get(MessagesService);
+    const ask = async (text: string) => {
+      const q = await messages.post({
+        roomId,
+        userId: a.userId,
+        text,
+        mentions: [b.userId],
+        authorKind: 'human',
+      });
+      if (q.status !== 'posted') throw new Error('Expected a posted question');
+      await t.app.get(ProxyRuntime).onHumanMessage(q.message);
+      return db.message.findFirst({
+        where: { roomId, replyToId: q.message.id },
+        select: { text: true },
+      });
+    };
+    expect(await ask('한국 시간 2026-12-26 18:00부터 19:00까지 돼?')).toEqual({
+      text: '가능해요.',
+    });
+    expect(await ask('한국 시간 2026-12-26 19:00부터 20:00까지 돼?')).toEqual({
+      text: '어려워요.',
+    });
+    expect(await ask('한국 시간 2026-12-26 20:00부터 21:00까지 돼?')).toEqual({
+      text: '확인이 필요해요.',
+    });
+    expect(await ask('토요일 00:00부터 00:30까지 생활 리듬 괜찮아?')).toEqual({
+      text: '어려워요.',
+    });
+    expect(await ask('토요일 01:00부터 01:30까지 생활 리듬 괜찮아?')).toEqual({
+      text: '가능해요.',
+    });
+    expect(await ask('토요일 01:30부터 01:30까지 생활 리듬 괜찮아?')).toBeNull();
+    expect(await ask('한국 시간 2026-02-30 18:00부터 19:00까지 돼?')).toBeNull();
+    expect(await ask('토요일 저녁 돼?')).toBeNull();
+    expect(await ask('한국 시간 2026-12-26 18:00부터 19:00까지 예약해 줘')).toBeNull();
+    expect(await db.situationCardAttempt.count({ where: { userId: b.userId } })).toBe(0);
+  });
+
   it('clears only delegated values on expiry and removes manual values on account deletion', async () => {
     const { a, rooms } = await twoUsersThreeRooms(t);
     const http = request(t.app.getHttpServer());
