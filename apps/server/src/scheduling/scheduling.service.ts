@@ -278,48 +278,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     const now = this.clock.now();
     const outcome = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
-      const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
-      if (current.status !== 'voting') return { code: 'not_voting' as const };
-      const key = { requestId_userId: { requestId, userId } };
-      const existing = await tx.requestVote.findUnique({ where: key });
-      if (existing?.votedBy === 'member') return { code: 'owner_voted' as const };
-      if (await tx.requestVoteOptOut.findUnique({ where: key }))
-        return { code: 'owner_cancelled' as const };
-      const row = await tx.delegationCard.findUnique({
-        where: { roomId_userId: { roomId: request.roomId, userId } },
-        select: { publicPart: true, privatePart: true },
-      });
-      // Server-internal: the restored card holds private times and is never output.
-      const card = row
-        ? restoreCard(
-            row.publicPart as unknown as PublicCard,
-            row.privatePart as unknown as PrivateCard,
-          )
-        : null;
-      const scope = judgeProxyVote(card, candidate, now);
-      if (scope !== 'within') return { code: scope };
-      if (existing?.candidateId === candidateId) return { code: null, changed: false };
-      await tx.requestVote.upsert({
-        where: key,
-        create: { requestId, userId, candidateId, votedBy: 'agent', agentProvider: provider },
-        update: { candidateId, votedBy: 'agent', agentProvider: provider },
-      });
-      await tx.agentVoteNotice.create({
-        data: { requestId, ownerId: userId, candidateId, provider },
-      });
-      await this.audit.record(
-        {
-          kind: 'vote',
-          roomId: request.roomId,
-          ownerId: userId,
-          answerer: 'agent',
-          requestId,
-          candidateId,
-          provider,
-        },
-        tx,
-      );
-      return { code: null, changed: true };
+      return this.agentVoteIn(tx, userId, request.roomId, requestId, candidate, provider, now);
     });
     if (outcome.code !== null) {
       await this.audit.record({
@@ -332,8 +291,67 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       });
       return { ok: false, code: outcome.code };
     }
-    if (outcome.changed) this.event(request.roomId, requestId, 'voting');
+    if (outcome.changed) this.notifyAgentVote(request.roomId, requestId);
     return { ok: true, request: await this.view(userId, requestId) };
+  }
+
+  /** Spec 024 write path. The caller holds the room lock and emits any event after commit. */
+  async agentVoteIn(
+    tx: Db,
+    userId: string,
+    roomId: string,
+    requestId: string,
+    candidate: { id: string; start: string; end: string },
+    provider: string,
+    now: Date,
+  ) {
+    const candidateId = candidate.id;
+    const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
+    if (current.status !== 'voting') return { code: 'not_voting' as const };
+    const key = { requestId_userId: { requestId, userId } };
+    const existing = await tx.requestVote.findUnique({ where: key });
+    if (existing?.votedBy === 'member') return { code: 'owner_voted' as const };
+    if (await tx.requestVoteOptOut.findUnique({ where: key }))
+      return { code: 'owner_cancelled' as const };
+    const row = await tx.delegationCard.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+      select: { publicPart: true, privatePart: true },
+    });
+    // Server-internal: the restored card holds private times and is never output.
+    const card = row
+      ? restoreCard(
+          row.publicPart as unknown as PublicCard,
+          row.privatePart as unknown as PrivateCard,
+        )
+      : null;
+    const scope = judgeProxyVote(card, candidate, now);
+    if (scope !== 'within') return { code: scope };
+    if (existing?.candidateId === candidateId) return { code: null, changed: false };
+    await tx.requestVote.upsert({
+      where: key,
+      create: { requestId, userId, candidateId, votedBy: 'agent', agentProvider: provider },
+      update: { candidateId, votedBy: 'agent', agentProvider: provider },
+    });
+    await tx.agentVoteNotice.create({
+      data: { requestId, ownerId: userId, candidateId, provider },
+    });
+    await this.audit.record(
+      {
+        kind: 'vote',
+        roomId,
+        ownerId: userId,
+        answerer: 'agent',
+        requestId,
+        candidateId,
+        provider,
+      },
+      tx,
+    );
+    return { code: null, changed: true };
+  }
+
+  notifyAgentVote(roomId: string, requestId: string) {
+    this.event(roomId, requestId, 'voting');
   }
 
   /** The caller's own notices of votes their AI cast, newest first (spec 024 FR-008). */

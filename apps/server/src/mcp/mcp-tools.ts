@@ -314,7 +314,7 @@ export async function runAgentTool(
       }
       case Tools.ApprovalAsk: {
         const output = await rooms.askApproval(principal.userId, args as ApprovalAskInput);
-        return output === null ? fail('not_found') : done(output);
+        return output === null ? fail('not_found') : done({ id: output.id, status: output.status });
       }
       default:
         return fail('not_implemented');
@@ -333,7 +333,7 @@ const OUTPUT_SCHEMAS: Partial<Record<ToolName, z.ZodType>> = {
   [Tools.CardUpdate]: CardUpdateOutput,
   [Tools.RequestList]: RequestListOutput,
   [Tools.RequestVote]: RequestView,
-  [Tools.ApprovalAsk]: ApprovalView,
+  [Tools.ApprovalAsk]: ApprovalView.pick({ id: true, status: true }),
 };
 
 /**
