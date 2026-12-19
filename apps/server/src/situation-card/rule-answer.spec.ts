@@ -70,9 +70,9 @@ describe('local situation card rule answer checks', () => {
   });
 
   it.each([
-    [{ kind: 'remember', text: '준비물' }, 'R4'],
-    [question, 'R6'],
-  ] as const)('blocks a hidden liked food repeated in public memory (%s, %s)', (classified) => {
+    { classified: { kind: 'remember', text: '준비물' }, rule: 'R4' },
+    { classified: question, rule: 'R6' },
+  ] as const)('blocks a hidden liked food repeated in public memory ($rule)', ({ classified }) => {
     const privateCard = coarsenCard({ ...input, food: { like: ['매실차'], avoid: [] } }).private;
     expect(
       localSituationRuleAnswer(select('준비물은 매실차예요'), classified, '기억할 일이 있어?', [
