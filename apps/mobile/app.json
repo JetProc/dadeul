@@ -11,6 +11,9 @@
       "favicon": "./assets/favicon.png"
     },
     "userInterfaceStyle": "light",
+    "extra": {
+      "webUrl": ""
+    },
     "ios": {
       "supportsTablet": false
     },
