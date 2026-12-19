@@ -290,13 +290,13 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
         if (event === 'check failed') {
           spy.mockRejectedValueOnce(new Error('synthetic final-check failure'));
         } else if (event === 'commit failed') {
-          spy.mockImplementationOnce((async <T>(
-            publish: (tx: Prisma.TransactionClient) => Promise<T>,
-          ) =>
-            transaction(async (tx) => {
-              await publish(tx);
-              throw new Error('synthetic commit failure');
-            })) as typeof prisma.$transaction);
+          spy.mockImplementationOnce(
+            (async <T>(publish: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+              transaction(async (tx) => {
+                await publish(tx);
+                throw new Error('synthetic commit failure');
+              })) as typeof prisma.$transaction,
+          );
         }
         return result;
       }) as typeof prisma.$transaction);
