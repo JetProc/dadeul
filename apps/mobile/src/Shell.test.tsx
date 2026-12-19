@@ -6,6 +6,7 @@ import { Shell } from './Shell';
 
 const native = vi.hoisted(() => ({
   platform: { OS: 'android' },
+  appState: { currentState: 'active' },
   effects: [] as EffectCallback[],
   lifecycle: vi.fn(),
   links: vi.fn(),
@@ -22,6 +23,11 @@ const native = vi.hoisted(() => ({
   openUrl: vi.fn(),
   inject: vi.fn(),
   share: vi.fn(),
+  notification: vi.fn(),
+  response: vi.fn(),
+  removeNotification: vi.fn(),
+  removeResponse: vi.fn(),
+  permission: vi.fn(),
 }));
 
 // Render the shell's element tree in Node and exercise the callbacks it gives native components.
@@ -39,7 +45,12 @@ vi.mock('react', async (importOriginal) => ({
 }));
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
-  AppState: { addEventListener: native.lifecycle },
+  AppState: {
+    get currentState() {
+      return native.appState.currentState;
+    },
+    addEventListener: native.lifecycle,
+  },
   BackHandler: { addEventListener: native.back },
   Linking: {
     addEventListener: native.links,
@@ -54,6 +65,13 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+vi.mock('expo', () => ({ isRunningInExpoGo: () => false }));
+vi.mock('expo-notifications', () => ({
+  addNotificationReceivedListener: native.notification,
+  addNotificationResponseReceivedListener: native.response,
+  getPermissionsAsync: native.permission,
+  DEFAULT_ACTION_IDENTIFIER: 'default-action',
+}));
 vi.mock('react-native-webview', () => ({ WebView: 'WebView' }));
 vi.mock('expo-web-browser', () => ({}));
 vi.mock('expo-secure-store', () => ({}));
@@ -119,6 +137,7 @@ describe('native shell', () => {
     native.effects.length = 0;
     native.page = 'loading';
     native.platform.OS = 'android';
+    native.appState.currentState = 'active';
     native.setPage.mockImplementation((update) => {
       native.page = typeof update === 'function' ? update(native.page) : update;
     });
@@ -127,6 +146,96 @@ describe('native shell', () => {
     native.initialUrl.mockResolvedValue(null);
     native.openUrl.mockResolvedValue(undefined);
     native.back.mockReturnValue({ remove: native.removeBack });
+    native.notification.mockReturnValue({ remove: native.removeNotification });
+    native.response.mockReturnValue({ remove: native.removeResponse });
+  });
+
+  it('only forwards distinct notification signals to the ready trusted WebView and removes listeners', () => {
+    const { webView } = renderShell();
+    const stop = native.effects[0]?.();
+    const notify = native.notification.mock.calls[0]?.[0];
+    const open = native.response.mock.calls[0]?.[0];
+    const fixture = {
+      date: 1,
+      request: {
+        identifier: 'synthetic-notification',
+        content: {
+          title: 'synthetic-private-title',
+          data: { token: 'synthetic-token', url: 'dadeul://rooms/private' },
+        },
+      },
+    };
+    const tap = { actionIdentifier: 'default-action', notification: fixture };
+    receive(webView, ROOM_LINK_READY, externalUrl);
+    notify(fixture);
+    open(tap);
+    expect(native.inject).not.toHaveBeenCalled();
+    receive(webView, ROOM_LINK_READY);
+    native.appState.currentState = 'background';
+    notify(fixture);
+    expect(native.inject).not.toHaveBeenCalled();
+    native.appState.currentState = 'active';
+    notify(fixture);
+    notify(fixture);
+    open({ ...tap, actionIdentifier: 'other-action' });
+    open(tap);
+    open(tap);
+
+    expect(native.inject.mock.calls).toEqual(
+      [false, true].map((opened) => [
+        trustedScript({
+          v: BRIDGE_PROTOCOL_VERSION,
+          kind: 'event',
+          event: 'push.received',
+          payload: { data: {}, opened },
+        }),
+      ]),
+    );
+    expect(native.openUrl).not.toHaveBeenCalled();
+    stop?.();
+    notify({ ...fixture, date: 2 });
+    expect(native.inject).toHaveBeenCalledTimes(2);
+    expect(native.removeNotification).toHaveBeenCalledOnce();
+    expect(native.removeResponse).toHaveBeenCalledOnce();
+  });
+
+  it('removes the receive subscription when registering the tap listener fails', () => {
+    native.response.mockImplementationOnce(() => {
+      throw new Error('synthetic native listener failure');
+    });
+    renderShell();
+    const stop = native.effects[0]?.();
+    expect(native.removeNotification).toHaveBeenCalledOnce();
+    stop?.();
+    expect(native.removeNotification).toHaveBeenCalledOnce();
+    expect(native.removeLinks).toHaveBeenCalledOnce();
+  });
+
+  it('never starts native permission checks for a push request from an external origin', async () => {
+    const { webView } = renderShell();
+    const request = JSON.stringify({
+      v: BRIDGE_PROTOCOL_VERSION,
+      kind: 'request',
+      id: 'push',
+      method: 'push.getToken',
+      params: {},
+    });
+    receive(webView, request, externalUrl);
+    expect(native.permission).not.toHaveBeenCalled();
+    expect(native.inject).not.toHaveBeenCalled();
+    native.permission.mockResolvedValue({ granted: true });
+    receive(webView, request);
+    await vi.waitFor(() => expect(native.inject).toHaveBeenCalledOnce());
+    expect(native.permission).toHaveBeenCalledOnce();
+    expect(native.inject).toHaveBeenCalledWith(
+      trustedScript({
+        v: BRIDGE_PROTOCOL_VERSION,
+        kind: 'response',
+        id: 'push',
+        ok: true,
+        result: { token: null, platform: 'android' },
+      }),
+    );
   });
 
   it('fills the root with the configured WebView and hands external navigation to the OS', () => {

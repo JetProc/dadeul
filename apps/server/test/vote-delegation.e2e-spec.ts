@@ -275,6 +275,68 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     expect(await f.voteCount()).toBe(0);
   });
 
+  it.each(['cancel', 'confirm'] as const)(
+    'discards both grant and pending change when scheduling closes by %s',
+    async (action) => {
+      const f = await prepare();
+      const active = await f.propose();
+      await f.decide(active).expect(204);
+      const pending = await f.propose();
+      const unrelated = await prepare();
+      const unrelatedId = await unrelated.propose();
+
+      await http()
+        .post(`/requests/${f.voting.id}/${action}`)
+        .set(auth(f.owner.token))
+        .send(action === 'confirm' ? { candidate_id: f.input.candidateId } : {})
+        .expect(200);
+      await f.decide(pending).expect(404);
+      await f.execute(active).expect(404);
+      expect(await db().voteDelegation.count({ where: { id: unrelatedId } })).toBe(1);
+      expect(
+        await db().agentAuditEntry.count({
+          where: {
+            ownerId: f.owner.userId,
+            roomId: f.room.id,
+            kind: 'delegation_vote',
+            snapshot: { path: ['stage'], equals: 'invalidated' },
+          },
+        }),
+      ).toBe(2);
+      expect(
+        await db().approval.count({
+          where: { ownerId: f.owner.userId, requestId: f.voting.id, status: 'pending' },
+        }),
+      ).toBe(action === 'confirm' ? 1 : 0);
+      expect(await f.voteCount()).toBe(0);
+    },
+  );
+
+  it('serializes closing a request with execution and preserves any vote that already committed', async () => {
+    const f = await prepare();
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    const [closed, executed] = await Promise.all([
+      http().post(`/requests/${f.voting.id}/cancel`).set(auth(f.owner.token)).send({}),
+      f.execute(active),
+    ]);
+    expect(closed.status).toBe(200);
+    expect([204, 404]).toContain(executed.status);
+    expect(await f.voteCount()).toBe(executed.status === 204 ? 1 : 0);
+    await f.execute(active).expect(404);
+  });
+
+  it('blocks execution after the current card is removed', async () => {
+    const f = await prepare();
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    await db().delegationCard.delete({
+      where: { roomId_userId: { roomId: f.room.id, userId: f.owner.userId } },
+    });
+    await f.execute(active).expect(409);
+    expect(await f.voteCount()).toBe(0);
+  });
+
   it('serializes ambiguous revocation with an in-flight vote and blocks every later call', async () => {
     const f = await prepare();
     const id = await f.propose();

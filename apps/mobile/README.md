@@ -12,15 +12,15 @@ pnpm --filter @dadeul/web dev # in another terminal
 pnpm --filter @dadeul/mobile dev
 ```
 
-| Capability                   | Status                                      |
-| ---------------------------- | ------------------------------------------- |
-| Share sheet                  | React Native `Share`                        |
-| App lifecycle events         | React Native `AppState`                     |
-| Deep links                   | React Native `Linking` (scheme `dadeul://`) |
-| Push token and notifications | TODO stub                                   |
-| OAuth in the system browser  | Expo WebBrowser                             |
-| Secure storage               | Expo SecureStore                            |
-| Haptics                      | no-op stub                                  |
+| Capability                  | Status                                      |
+| --------------------------- | ------------------------------------------- |
+| Share sheet                 | React Native `Share`                        |
+| App lifecycle events        | React Native `AppState`                     |
+| Deep links                  | React Native `Linking` (scheme `dadeul://`) |
+| Push permission and events  | Expo Notifications, token provider pending  |
+| OAuth in the system browser | Expo WebBrowser                             |
+| Secure storage              | Expo SecureStore                            |
+| Haptics                     | no-op stub                                  |
 
 For Kakao and Google sign-in, use a native development or release build with the configured
 `dadeul://` scheme and an HTTPS `EXPO_PUBLIC_WEB_URL`. Expo Go cannot register this app scheme.
@@ -43,6 +43,17 @@ when preparing actual builds.
 Room links such as `dadeul://rooms/r_example` open the matching route after the trusted
 web app subscribes. Room membership and authentication continue to be checked by the web app
 and server.
+
+## Native notifications
+
+`push.getToken` checks or requests notification permission in a native build and returns
+`token: null` while a token provider is pending. The shell forwards foreground receipt
+and default-tap signals to the ready, trusted WebView as `push.received`. Signals contain
+an `opened` flag and empty `data`. Notification content, links and tokens stay out of
+the bridge events and logs. The shell does not replay cold-start taps.
+
+Use synthetic notification fixtures to verify the adapter before approving token
+registration, payload contents, signing or live delivery.
 
 ## Local verification
 
@@ -68,12 +79,11 @@ across app restarts.
       Check WebView history and the system back fallback on Android.
 - [ ] In a native build, verify OAuth completion and cancellation. Verify secure
       storage reads after restart and deletion on sign-out.
-- [ ] Approve the Expo push and haptic dependencies before adding them. Decide the
-      push provider, token registration, retention and revocation, permitted notification
+- [ ] Decide the push provider, token registration, retention and revocation, permitted notification
       content, and delivery timing after a push tap starts a stopped app.
-- [ ] Once the modules are approved and implemented, verify permission denial, token
-      failure, foreground and tap events, and all six haptic styles on supported devices.
-      Use synthetic data for push adapter regressions.
+- [ ] Verify notification permissions and receipt and tap signals on native builds.
+      Verify token acquisition and failures once the token provider is approved.
+- [ ] Approve the haptic dependency and verify all six haptic styles on supported devices.
 - [ ] Confirm iOS and Android app identifiers, credential owners, and the preview and
       production EAS environments. Perform registration, signing, live sends and
       deployment only in an explicitly approved release task.

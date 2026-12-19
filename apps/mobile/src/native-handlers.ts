@@ -3,18 +3,10 @@ import * as SecureStore from 'expo-secure-store';
 import { openAuthSessionAsync } from 'expo-web-browser';
 import { Share } from 'react-native';
 import { WEB_ORIGIN } from './config';
+import { requestPushToken } from './push-notifications';
 
-const notYet = (what: string): never => {
-  throw new BridgeError('not_implemented', `${what} is not implemented in the native shell yet`);
-};
-
-/**
- * Native implementations of every bridge method.
- * Stubs throw `not_implemented`; they are tracked in the "native bridge" M1 issue.
- */
 export const nativeHandlers: NativeHandlers = {
-  // TODO(bridge): expo-notifications — request permission, return the Expo/FCM/APNs token.
-  'push.getToken': async () => notYet('push.getToken'),
+  'push.getToken': requestPushToken,
 
   'auth.openBrowser': async ({ url, callbackUrlPrefix }) => {
     const page = new URL(url);

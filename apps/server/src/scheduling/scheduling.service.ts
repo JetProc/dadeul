@@ -393,6 +393,15 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     return request?.status === 'voting' && request.votes.length === 0;
   }
 
+  /** A closed poll can no longer use pending or approved 037 vote permissions. */
+  private async discardVoteDelegations(tx: Db, roomId: string, requestId: string) {
+    const rows = await tx.voteDelegation.findMany({ where: { roomId, requestId } });
+    for (const row of rows) {
+      const removed = await tx.voteDelegation.deleteMany({ where: { id: row.id } });
+      if (removed.count === 1) await this.audit.recordVoteDelegation(tx, row, 'invalidated');
+    }
+  }
+
   private async assertVoting(tx: Db, requestId: string) {
     const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
     if (current.status !== 'voting') throw new ConflictException('not_voting');
@@ -422,6 +431,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         where: { id: requestId },
         data: { status: 'confirmed', confirmedId: candidateId, closedAt: now },
       });
+      await this.discardVoteDelegations(tx, request.roomId, requestId);
       const members = await tx.roomMember.findMany({
         where: { roomId: request.roomId },
         select: { userId: true },
@@ -467,6 +477,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         where: { id: requestId },
         data: { status: 'cancelled', closedAt: this.clock.now() },
       });
+      await this.discardVoteDelegations(tx, request.roomId, requestId);
     });
     this.event(request.roomId, requestId, 'cancelled');
     return this.view(userId, requestId);

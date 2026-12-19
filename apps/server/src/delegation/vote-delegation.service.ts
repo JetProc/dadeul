@@ -20,7 +20,6 @@ import { confirmDelegation, judgeDelegatedExecution } from './permissions.js';
 
 const PROPOSAL_MS = 10 * 60_000;
 type Db = Prisma.TransactionClient;
-type Result = 'proposed' | 'confirmed' | 'executed' | 'revoked' | 'rejected' | 'invalidated';
 
 @Injectable()
 export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
@@ -90,7 +89,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
           expiresAt: input.expiresAt,
         },
       });
-      await this.record(tx, row, 'proposed');
+      await this.audit.recordVoteDelegation(tx, row, 'proposed');
       return {
         id: row.id,
         roomId,
@@ -158,7 +157,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       } else {
         await tx.voteDelegation.delete({ where: { id } });
       }
-      await this.record(tx, row, approve ? 'confirmed' : 'rejected');
+      await this.audit.recordVoteDelegation(tx, row, approve ? 'confirmed' : 'rejected');
     });
   }
 
@@ -215,9 +214,10 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       });
       if (pending?.previousPermissionId === id) {
         const invalidated = await tx.voteDelegation.deleteMany({ where: { id: pending.id } });
-        if (invalidated.count === 1) await this.record(tx, pending, 'invalidated');
+        if (invalidated.count === 1)
+          await this.audit.recordVoteDelegation(tx, pending, 'invalidated');
       }
-      await this.record(tx, row, 'executed');
+      await this.audit.recordVoteDelegation(tx, row, 'executed');
       return row.requestId;
     });
     this.scheduling.notifyAgentVote(roomId, requestId);
@@ -240,7 +240,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       const rows = await tx.voteDelegation.findMany({ where });
       for (const row of rows) {
         const removed = await tx.voteDelegation.deleteMany({ where: { id: row.id } });
-        if (removed.count === 1) await this.record(tx, row, 'revoked');
+        if (removed.count === 1) await this.audit.recordVoteDelegation(tx, row, 'revoked');
       }
     });
   }
@@ -315,22 +315,5 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
         card: row.cardVersion.toISOString(),
       },
     };
-  }
-
-  private record(tx: Db, row: VoteDelegation, result: Result) {
-    return this.audit.record(
-      {
-        kind: 'delegation_vote',
-        ownerId: row.ownerId,
-        roomId: row.roomId,
-        answerer: 'proxy',
-        delegationId: row.id,
-        requestId: row.requestId,
-        cardVersion: row.cardVersion.toISOString(),
-        membershipVersion: row.membershipVersion,
-        result,
-      },
-      tx,
-    );
   }
 }
