@@ -85,11 +85,16 @@ services:
       CHATGPT_REVIEW_ROOM_ID: ${CHATGPT_REVIEW_ROOM_ID:-}
       CHATGPT_REVIEW_PASSWORD_HASH: ${CHATGPT_REVIEW_PASSWORD_HASH:-}
       REVIEW_LOGIN_ENABLED: ${REVIEW_LOGIN_ENABLED:-0}
+      REVIEW_VIDEO_ENABLED: ${REVIEW_VIDEO_ENABLED:-0}
+      REVIEW_VIDEO_PORTAL: ${REVIEW_VIDEO_PORTAL:-}
+      REVIEW_VIDEO_FILE: /run/dadeul-review/video.mp4
       REVIEW_USER_ID: ${REVIEW_USER_ID:-}
       REVIEW_ROOM_ID: ${REVIEW_ROOM_ID:-}
       REVIEW_PASSWORD_HASH: ${REVIEW_PASSWORD_HASH:-}
       DEV_AUTH: "0"
       NODE_OPTIONS: --max-old-space-size=256
+    volumes:
+      - ${REVIEW_VIDEO_SOURCE:-review-video}:/run/dadeul-review:ro
     mem_limit: 384m
 
   # dadeul.app/hello intro page and pre-signup (spec 025). Signups stay in hello-data, separate
@@ -128,6 +133,7 @@ services:
       - server
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in deploy/.env}
+      REVIEW_VIDEO_PATH: ${REVIEW_VIDEO_PATH:-}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -137,6 +143,7 @@ services:
     mem_limit: 128m
 
 volumes:
+  review-video:
   postgres-data:
   hello-data:
   caddy-data:
