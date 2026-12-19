@@ -196,12 +196,30 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
       .set(auth(c))
       .send({ candidate_id: first?.id })
       .expect(403);
-    const confirmed = await http()
-      .post(`/requests/${id}/confirm`)
-      .set(auth(a))
-      .send({ candidate_id: pick?.id })
-      .expect(200);
-    expect(confirmed.body).toMatchObject({ status: 'confirmed', confirmed_candidate_id: pick?.id });
+    const confirmObserver = await connectChat(t.url, c.token);
+    try {
+      const [event, confirmed] = await Promise.all([
+        nextEvent(confirmObserver, 'request.updated'),
+        http()
+          .post(`/requests/${id}/confirm`)
+          .set(auth(a))
+          .send({ candidate_id: pick?.id })
+          .expect(200),
+      ]);
+      expect(event).toEqual({
+        type: 'request.updated',
+        request_id: id,
+        room_id: roomId,
+        status: 'confirmed',
+        occurred_at: expect.any(String),
+      });
+      const expected = { status: 'confirmed', confirmed_candidate_id: pick?.id };
+      expect(confirmed.body).toMatchObject(expected);
+      const reloaded = await http().get(`/requests/${id}`).set(auth(c)).expect(200);
+      expect(reloaded.body).toMatchObject(expected);
+    } finally {
+      confirmObserver.close();
+    }
     const msgs = await t.app.get(PrismaService).message.findMany({ where: { roomId } });
     expect(msgs.map((m) => m.kind)).toContain('confirmation');
 
