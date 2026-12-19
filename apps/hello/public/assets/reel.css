@@ -170,6 +170,12 @@ body:has(#guide[open]) {
 .reel .faces img:nth-child(even) {
   margin-top: -12px;
 }
+.reel .faces-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .reel h1 {
   margin: 10px 0 12px;
   font-size: clamp(50px, min(5.4vw, 7.5svh), 90px);
@@ -447,6 +453,14 @@ body:has(#guide[open]) {
   font-size: 13px;
   margin-top: 4px;
 }
+@media (min-width: 821px) and (max-height: 1000px) {
+  .reel .faces img {
+    width: 52px;
+  }
+  .reel h1 {
+    margin: 6px 0 8px;
+  }
+}
 @media (min-width: 821px) and (max-height: 855px) {
   .reel nav {
     margin-top: -20px;
@@ -611,6 +625,12 @@ body:has(#guide[open]) {
   }
 }
 @media (max-width: 820px) and (max-height: 680px) {
+  .reel {
+    padding-top: 2px;
+  }
+  .reel .faces-note {
+    margin-top: 1px;
+  }
   .reel .faces img {
     width: clamp(32px, 10vw, 40px);
     border-width: 2px;

@@ -424,6 +424,15 @@ function mountReel(reducedMotion = true) {
 }
 
 describe('043 Reelmark', () => {
+  test('US1.1 labels the portraits as examples before the headline', () => {
+    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    const intro = html.slice(html.indexOf('class="faces"'), html.indexOf('<h1'));
+    assert.match(
+      intro,
+      /카나나[\s\S]*<small class="faces-note">비서 예시예요. 연결 가능 여부는 비서마다 달라요.<\/small>/,
+    );
+  });
+
   test('US1.1 and US3.1 keep the default assistant, both links and one consent form', () => {
     const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
     assert.match(html, /AI 없이도 대화할 수 있어요.*내 사정 카드를 만들면 기본 비서/);
