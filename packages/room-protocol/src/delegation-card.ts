@@ -38,6 +38,34 @@ export const Budget = z.object({
 });
 export type Budget = z.infer<typeof Budget>;
 
+const TasteEntries = z.array(z.string().trim().min(1).max(100)).max(20);
+const LocalTime = z.iso.time({ precision: -1 });
+
+export const SituationCardFields = z.object({
+  tastes: z.object({ like: TasteEntries, dislike: TasteEntries }).optional(),
+  routines: z
+    .array(
+      z.object({
+        days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+        start: LocalTime,
+        end: LocalTime,
+        label: z.string().trim().min(1).max(100).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
+  remember: z
+    .array(
+      z.object({
+        text: z.string().trim().min(1).max(200),
+        due: Timestamp.optional(),
+      }),
+    )
+    .max(30)
+    .optional(),
+});
+export type SituationCardFields = z.infer<typeof SituationCardFields>;
+
 /**
  * Delegation card: what an owner's real agent (Dots, Duet, ...) tells the room
  * server about its owner for one room. See docs/product-spec.md §3.
@@ -46,7 +74,7 @@ export type Budget = z.infer<typeof Budget>;
  * levels into a public part (what the proxy may say) and a private part (used
  * only for server-side computation, never output). See `@dadeul/privacy-guard`.
  */
-export const DelegationCard = z.object({
+export const DelegationCard = SituationCardFields.extend({
   room_id: z.string().min(1),
   /** The card is discarded after this time so the proxy never answers from stale data. */
   valid_until: Timestamp,

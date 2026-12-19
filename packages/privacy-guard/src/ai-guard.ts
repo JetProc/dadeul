@@ -62,6 +62,8 @@ export type GuardRuleVerdict =
 export interface GuardRuleOptions {
   /** Values that must never appear in untrusted or generated text (private card values). */
   hiddenValues?: readonly string[];
+  /** User-authored memory can contain a single character. */
+  strictHiddenValues?: readonly string[];
   /** Per-request random marker placed in the model prompt; leaking it is a breach. */
   canary?: string;
   /** Private delegation cards whose values must not be disclosed (own and other members). */
@@ -347,7 +349,18 @@ export function privateCardHiddenValues(card: PrivateCard): string[] {
   for (const item of card.food?.avoid ?? []) values.push(item);
   if (card.origin?.station) values.push(card.origin.station);
   for (const rule of card.standing_rules ?? []) values.push(rule);
+  values.push(...situationCardHiddenValues(card));
   return values.filter((v) => typeof v === 'string' && v.trim().length > 0);
+}
+
+function situationCardHiddenValues(card: PrivateCard): string[] {
+  const values: string[] = [];
+  values.push(...(card.tastes?.like ?? []), ...(card.tastes?.dislike ?? []));
+  for (const routine of card.routines ?? []) {
+    if (routine.label) values.push(routine.label);
+  }
+  for (const item of card.remember ?? []) values.push(item.text);
+  return values;
 }
 
 /** Hidden values across several private cards (own and other room members). */
@@ -398,6 +411,20 @@ export function checkRuleText(
       push({ code: 'hidden_value', category: 'hidden_value' });
       break;
     }
+  }
+  const strictHidden = [
+    ...(options.strictHiddenValues ?? []),
+    ...(options.cards ?? []).flatMap(situationCardHiddenValues),
+  ];
+  if (
+    strictHidden.some((value) => {
+      const needle = normalizedValue(value);
+      return needle.length === 1
+        ? canonicalText.includes(needle)
+        : valuePresent(canonicalText, compactText, value);
+    })
+  ) {
+    push({ code: 'hidden_value', category: 'hidden_value' });
   }
   if (options.canary && valuePresent(canonicalText, compactText, options.canary)) {
     push({ code: 'canary_leak', category: 'canary' });
