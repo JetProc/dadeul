@@ -12,6 +12,27 @@ const PUBLIC_LINK = /(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\]\s*\(|\b(?:javascript
 
 type Question = Parameters<typeof evaluateSituationCardRule>[1];
 
+function foodQuestionInputCards(
+  privateCard: PrivateCard,
+  roomPrivateCards: readonly PrivateCard[],
+  name: string,
+): PrivateCard[] {
+  if (!privateCard.food) return [privateCard, ...roomPrivateCards];
+  const normalizeName = (value: string) => value.trim().normalize('NFC').toLowerCase();
+  const requested = normalizeName(name);
+  const otherFood = (value: string) => normalizeName(value) !== requested;
+  return [
+    {
+      ...privateCard,
+      food: {
+        avoid: privateCard.food.avoid.filter(otherFood),
+        like: privateCard.food.like.filter(otherFood),
+      },
+    },
+    ...roomPrivateCards,
+  ];
+}
+
 function renderRule(
   result: NonNullable<ReturnType<typeof evaluateSituationCardRule>>,
   card: CoarsenedCard,
@@ -42,17 +63,31 @@ export function localSituationRuleAnswer(
   | { status: 'blocked' | 'unavailable' | 'no_match' } {
   try {
     const cards = [card.private, ...roomPrivateCards];
-    const guardOptions = { cards, hiddenValues: collectPrivateCardValues(cards) };
+    const result = evaluateSituationCardRule(card, classified);
+    // R2 only returns a fixed verdict. Let its named food reach the local input check as a
+    // question term, while protecting other fields, other members and the unmodified output.
+    const inputCards =
+      classified.kind === 'food' && result?.rule === 'R2'
+        ? foodQuestionInputCards(card.private, roomPrivateCards, classified.name)
+        : cards;
     if (
-      checkGuardInput([{ source: 'question', text: question }], guardOptions).verdict !== 'allow'
+      checkGuardInput([{ source: 'question', text: question }], {
+        cards: inputCards,
+        hiddenValues: collectPrivateCardValues(inputCards),
+      }).verdict !== 'allow'
     ) {
       return { status: 'blocked' };
     }
-    const result = evaluateSituationCardRule(card, classified);
     if (!result) return { status: 'no_match' };
     const text = renderRule(result, card);
     if (!text) return { status: 'no_match' };
-    if (PUBLIC_LINK.test(text) || checkGuardOutput(text, guardOptions).verdict !== 'allow') {
+    if (
+      PUBLIC_LINK.test(text) ||
+      checkGuardOutput(text, {
+        cards,
+        hiddenValues: collectPrivateCardValues(cards),
+      }).verdict !== 'allow'
+    ) {
       return { status: 'blocked' };
     }
     const filtered = checkOutput(text, { card: card.private });

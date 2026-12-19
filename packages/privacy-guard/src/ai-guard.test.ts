@@ -4,6 +4,7 @@ import {
   checkGuardInput,
   checkGuardOutput,
   collectPrivateCardValues,
+  findPrivateCardDisclosures,
   privateCardHiddenValues,
 } from './ai-guard.js';
 import { coarsenCard } from './coarsen.js';
@@ -103,6 +104,31 @@ describe('deterministic AI guard input rules (spec 039)', () => {
       });
     }
   });
+
+  it.each(['like', 'avoid'] as const)(
+    'detects private food.%s but permits the same value when only public',
+    (key) => {
+      const card = DelegationCard.parse({
+        room_id: 'r',
+        valid_until: '2026-12-22T00:00:00+09:00',
+        food: { [key]: ['매실차'] },
+      });
+      const hidden = coarsenCard(card).private;
+      const shared = coarsenCard(card, {
+        time: 'availability',
+        location: 'station',
+        budget: 'none',
+        food: 'preferences',
+      }).private;
+      expect(findPrivateCardDisclosures('매실차', [hidden])).toEqual([
+        { field: 'food', value: '매실차' },
+      ]);
+      expect(checkGuardOutput('매실차', { cards: [hidden], allow: ['매실차'] }).verdict).toBe(
+        'block',
+      );
+      expect(checkGuardOutput('매실차', { cards: [shared] }).verdict).toBe('allow');
+    },
+  );
 
   it('blocks a hidden value or canary appearing in untrusted input', () => {
     const card = coarsenCard(

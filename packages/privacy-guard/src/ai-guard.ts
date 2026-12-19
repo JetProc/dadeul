@@ -346,7 +346,6 @@ export function privateCardHiddenValues(card: PrivateCard): string[] {
   const values: string[] = [];
   if (card.budget?.per_person_max) values.push(...budgetValues(card.budget.per_person_max));
   for (const b of card.busy_reasons ?? []) values.push(b.title);
-  for (const item of card.food?.avoid ?? []) values.push(item);
   if (card.origin?.station) values.push(card.origin.station);
   for (const rule of card.standing_rules ?? []) values.push(rule);
   values.push(...situationCardHiddenValues(card));
@@ -354,7 +353,7 @@ export function privateCardHiddenValues(card: PrivateCard): string[] {
 }
 
 function situationCardHiddenValues(card: PrivateCard): string[] {
-  const values: string[] = [];
+  const values = [...(card.food?.avoid ?? []), ...(card.food?.like ?? [])];
   values.push(...(card.tastes?.like ?? []), ...(card.tastes?.dislike ?? []));
   for (const routine of card.routines ?? []) {
     if (routine.label) values.push(routine.label);
