@@ -678,6 +678,8 @@ model Approval {
   decidedAt DateTime?      @map("decided_at")
   /// An approval displaced by changed content cannot authorize an action again.
   supersededAt DateTime?   @map("superseded_at")
+  /// Server insertion order. Null for rows created before ordering was recorded.
+  requestOrder BigInt? @default(autoincrement()) @map("request_order")
   room      Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, status])

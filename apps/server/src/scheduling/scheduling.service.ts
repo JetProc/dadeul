@@ -508,6 +508,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       if (!target) throw new ConflictException('not_confirmed');
       const scope = { ownerId: userId, roomId: request.roomId, requestId, kind: 'calendar.add' };
       await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
+      await this.latestApproval(tx, scope, now);
       const check = await this.rerequestCheck(tx, userId, request.roomId, requestId, now);
       if (check !== 'ok') return { check } as const;
       return tx.approval.create({
@@ -586,7 +587,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         requestId: row.requestId,
         kind: row.kind,
       };
-      const latest = await this.latestApproval(tx, scope);
+      const latest = await this.latestApproval(tx, scope, now);
       if (latest?.id !== row.id) {
         await this.supersedeApprovals(tx, { id: approvalId }, now);
         return null;
@@ -619,7 +620,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       if (!target) throw new NotFoundException();
       const scope = { ownerId: userId, roomId, requestId, kind: 'calendar.add' };
       await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
-      const approval = await this.latestApproval(tx, scope);
+      const approval = await this.latestApproval(tx, scope, now);
       if (
         !approval ||
         approval.supersededAt ||
@@ -679,7 +680,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
 
       if (official && candidateId !== null) {
         await this.supersedeCalendarApprovals(tx, scope, effectiveSummary, candidateId, now);
-        const latest = await this.latestApproval(tx, scope);
+        const latest = await this.latestApproval(tx, scope, now);
         // Only confirmation and the owner's dedicated re-request issue official calendar approvals.
         if (
           latest?.status !== 'pending' ||
@@ -693,7 +694,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         return toApprovalView(latest);
       }
 
-      const latest = await this.latestApproval(tx, scope);
+      const latest = await this.latestApproval(tx, scope, now);
       const same =
         latest?.summary === effectiveSummary &&
         !latest.supersededAt &&
@@ -719,14 +720,29 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private latestApproval(tx: Db, scope: ApprovalScope) {
+  private async latestApproval(tx: Db, scope: ApprovalScope, now: Date) {
     const official = scope.kind === 'calendar.add' && scope.requestId !== null;
-    // A newer rejected, expired or superseded row still prevents falling back to an earlier ID.
-    // Unbound calendar requests are never evidence of a server-confirmed slot.
-    return tx.approval.findFirst({
-      where: { ...scope, candidateId: official ? { not: null } : null },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    const where = { ...scope, candidateId: official ? { not: null } : null };
+
+    // Inserted under the room lock, so sequence order reflects serialized requests in this scope.
+    // Terminal rows still count as evidence that an earlier request is no longer current.
+    const ordered = await tx.approval.findFirst({
+      where: { ...where, requestOrder: { not: null } },
+      orderBy: { requestOrder: 'desc' },
     });
+    if (ordered) return ordered;
+
+    const [newest, next] = await tx.approval.findMany({
+      where: { ...where, requestOrder: null },
+      orderBy: { createdAt: 'desc' },
+      take: 2,
+    });
+    if (!newest || !next || newest.createdAt.getTime() !== next.createdAt.getTime()) {
+      return newest ?? null;
+    }
+    // Legacy IDs cannot break a timestamp tie. Keep the history, but require fresh approval.
+    await this.supersedeApprovals(tx, where, now);
+    return null;
   }
 
   private async confirmedCalendarTarget(tx: Db, roomId: string, requestId: string) {
