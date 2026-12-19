@@ -16,6 +16,7 @@ const native = vi.hoisted(() => ({
   reload: vi.fn(),
   page: 'loading',
   setPage: vi.fn(),
+  preventError: vi.fn(),
   removeLifecycle: vi.fn(),
   removeLinks: vi.fn(),
   openUrl: vi.fn(),
@@ -90,6 +91,7 @@ function simulateNavigation(webView: WebViewProps, url: string) {
     if (!handler) throw new Error(`Expected ${name}`);
     handler({
       nativeEvent: { url, loading: name === 'onLoadStart', canGoBack: true, ...overrides },
+      preventDefault: native.preventError,
     } as never);
   }
   return {
@@ -308,6 +310,7 @@ describe('native shell', () => {
     expect(native.page).toBe('ready');
     urlLess.error(true);
     expect(native.page).toBe('ready');
+    expect(native.preventError).toHaveBeenCalledTimes(3);
   });
 
   it('rejects URL-less iOS errors without an active trusted initial document request', () => {
@@ -339,9 +342,7 @@ describe('native shell', () => {
         }),
       ]),
     );
-    const onError = webView.onError;
-    if (!onError) throw new Error('Expected a load failure handler');
-    onError({ nativeEvent: { url: shellUrl } } as Parameters<typeof onError>[0]);
+    simulateNavigation(webView, shellUrl).error();
     expect(native.setPage).toHaveBeenLastCalledWith('error');
     native.page = 'error';
     retry();

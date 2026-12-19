@@ -171,7 +171,10 @@ export function Shell() {
             failedDocuments.current.clear();
             setPage('ready');
           }}
-          onError={({ nativeEvent }) => {
+          onError={(event) => {
+            // The shell owns the error view, including errors it intentionally ignores.
+            event.preventDefault();
+            const { nativeEvent } = event;
             if (
               Platform.OS === 'ios' &&
               nativeEvent.url === '' &&
