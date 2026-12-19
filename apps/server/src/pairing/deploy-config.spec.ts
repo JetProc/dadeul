@@ -94,11 +94,27 @@ describe('staging deploy script resilience', () => {
     expect(check).not.toContain('${ref,,}');
   });
 
-  it('matches the /hello intro marker to the current landing headline', () => {
-    const marker = '각자의 AI 비서를 데려오세요';
-    expect(hello).toContain(marker);
-    expect(check).toContain(`[[ "$hello" == *"${marker}"* ]]`);
+  it('identifies the /hello document by its own script and signup form, not its headline', () => {
+    const probe = lineStarting(check, '[[ "$hello"');
+    const inspect = (html: string) =>
+      execFileSync('bash', ['-c', `ok() { echo ok; }; bad() { echo bad; }; ${probe}`], {
+        env: { ...process.env, hello: html },
+        encoding: 'utf8',
+      }).trim();
+
+    expect(inspect(hello)).toBe('ok');
+    expect(inspect(hello.replace(/<h1[^>]*>[\s\S]*?<\/h1>/, '<h1>새 제목</h1>'))).toBe('ok');
+    expect(inspect(readFileSync(join(ROOT, 'apps/web/index.html'), 'utf8'))).toBe('bad');
+    expect(inspect('')).toBe('bad');
+    expect(inspect('<script src="/hello/assets/hello.js"></script><div id="root"></div>')).toBe(
+      'bad',
+    );
+    expect(inspect(hello.replace('/hello/assets/hello.js', '/assets/app.js'))).toBe('bad');
+    expect(inspect(hello.replace(/<form[^>]*>[\s\S]*?<\/form>/, '<form id="signup"></form>'))).toBe(
+      'bad',
+    );
     expect(check).not.toContain('각자 쓰던 AI와');
+    expect(check).not.toContain('각자의 AI 비서를 데려오세요');
   });
 
   it('starts or verifies the journald socket before recreating containers', () => {

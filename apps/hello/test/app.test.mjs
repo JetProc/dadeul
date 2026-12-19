@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import {
   createHandler,
   createLimiter,
@@ -73,8 +74,8 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.match(html, /친구·가족과 쓰는 단톡방에/);
-    assert.match(html, /각자의 AI 비서를 데려오세요/);
+    assert.match(html, /쓰던 AI 비서를/);
+    assert.match(html, /단톡방에 연결해요/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /연결 문장 하나를/);
     assert.match(html, /친구 단톡방/);
@@ -84,7 +85,7 @@ describe('page (US1)', () => {
     assert.match(html, /비공개로 둔 정보는/);
     assert.match(html, /자주 묻는 질문/);
     assert.match(html, /다들 출시 알림 받기/);
-    assert.match(html, /class="btn secondary" href="#how"/);
+    assert.match(html, /id="connect" aria-haspopup="dialog"/);
     assert.match(html, /세 단계면 충분해요/);
     assert.match(html, /이런 대화를 나눠요/);
     for (const room of ['여행 친구들', '가족 톡방', '친구 단톡방', '연인']) {
@@ -104,7 +105,7 @@ describe('page (US1)', () => {
 
   test('US7.1–US7.2 follows the Stitch design system with self-hosted fonts and hand-drawn marks', async () => {
     const html = await (await fetch(`${app.base}/hello`)).text();
-    assert.match(html, /각자의 AI 비서를 데려오세요/);
+    assert.match(html, /단톡방에 연결해요/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /세 단계면 충분해요/);
     assert.match(html, /이런 대화를 나눠요/);
@@ -373,5 +374,121 @@ describe('retention and withdrawal (US5)', () => {
     assert.equal(store.removeAll(), 1);
     assert.equal(store.count(), 0);
     store.close();
+  });
+});
+
+// Exercise the production event handlers without a network, clipboard or browser dependency.
+function mountReel(reducedMotion = true) {
+  const elements = new Map();
+  const select = (name) => {
+    if (!elements.has(name)) elements.set(name, element());
+    return elements.get(name);
+  };
+  const controls = ['prev', 'play', 'next'];
+  function element() {
+    return {
+      style: { removeProperty() {}, setProperty() {} },
+      classList: { add() {}, remove() {} },
+      setAttribute(key, value) {
+        this[key] = value;
+      },
+      querySelector: select,
+      querySelectorAll: (selector) => (selector === 'nav button' ? controls.map(select) : []),
+      append() {},
+      focus() {},
+      scrollIntoView() {},
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+      },
+      offsetWidth: 300,
+      offsetHeight: 300,
+      clientWidth: 390,
+      clientHeight: 360,
+    };
+  }
+  const script = readFileSync(new URL('../public/assets/reel.js', import.meta.url), 'utf8');
+  runInNewContext(script, {
+    document: { querySelector: select, createElement: element },
+    window: { addEventListener() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => '12px' }),
+    matchMedia: () => ({ matches: reducedMotion }),
+    performance,
+    cancelAnimationFrame() {},
+    setTimeout() {},
+    clearTimeout() {},
+  });
+  return select;
+}
+
+describe('043 Reelmark', () => {
+  test('US1.1 labels the portraits as examples before the headline', () => {
+    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    const intro = html.slice(html.indexOf('class="faces"'), html.indexOf('<h1'));
+    assert.match(
+      intro,
+      /카나나[\s\S]*<small class="faces-note">비서 예시예요. 연결 가능 여부는 비서마다 달라요.<\/small>/,
+    );
+  });
+
+  test('US1.1 and US3.1 keep the default assistant, both links and one consent form', () => {
+    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    assert.match(html, /AI 없이도 대화할 수 있어요.*내 사정 카드를 만들면 기본 비서/);
+    assert.deepEqual(
+      Array.from(html.matchAll(/href="#signup">([^<]+)/g), (m) => m[1]),
+      ['미리 신청하기', '출시 알림 받기'],
+    );
+    assert.equal(html.match(/<form id="signup"/g)?.length, 1);
+    for (const id of ['consent', 'notice'])
+      assert.ok(html.includes('id="' + id + '" type="checkbox" required'));
+    assert.match(html, /id="faq"/);
+    assert.match(html, /id="privacy"/);
+    assert.match(html, /대화는 이해를 돕기 위한 예시/);
+  });
+
+  test('US1.2 starts paused with reduced motion and wraps both ways', () => {
+    const get = mountReel();
+    assert.equal(get('play')['aria-label'], '재생');
+    get('prev').onclick();
+    assert.match(get('#position').textContent, /동네 친구들/);
+    get('next').onclick();
+    assert.match(get('#position').textContent, /우리 가족/);
+    get('play').onclick();
+    assert.equal(get('play')['aria-label'], '일시정지');
+  });
+
+  test('US2.1 compare both codes before returning to the family conversation', () => {
+    const get = mountReel();
+    get('next').onclick();
+    get('#connect').onclick();
+    const advance = get('#advance').onclick;
+    assert.match(get('#guideTitle').textContent, /복사/);
+    advance();
+    assert.match(get('#example').innerHTML, /요청을 보냈어요.*4826/);
+    advance();
+    assert.match(get('#example').innerHTML, /피클<b>4826.*다들<b>4826/);
+    assert.match(get('#explain').textContent, /다르면 승인하지/);
+    advance();
+    assert.match(get('#explain').textContent, /따로 확인/);
+    advance();
+    assert.equal(get('#guide').open, false);
+    assert.match(get('#position').textContent, /우리 가족/);
+  });
+
+  test('US2.2 opening pauses playback and reopening resets the guide', () => {
+    const get = mountReel(false);
+    assert.equal(get('play')['aria-label'], '일시정지');
+    get('#connect').onclick();
+    assert.equal(get('play')['aria-label'], '재생');
+    get('#advance').onclick();
+    get('#back').onclick();
+    assert.match(get('#guideTitle').textContent, /복사/);
+    get('#advance').onclick();
+    get('#close').onclick();
+    assert.equal(get('#guide').open, false);
+    get('#connect').onclick();
+    assert.match(get('#guideTitle').textContent, /복사/);
   });
 });
