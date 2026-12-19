@@ -196,6 +196,85 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     await f.execute(id).expect(204);
   });
 
+  it('rejects a replacement without changing the current grant and replaces it only after fresh confirmation', async () => {
+    const f = await prepare();
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    const { body: replacement } = await http()
+      .post(f.base)
+      .set(auth(f.owner.token))
+      .send(f.input)
+      .expect(201);
+    expect(replacement.previous).toMatchObject({ id: active, candidateId: f.input.candidateId });
+    await f.decide(replacement.id, f.owner.token, false).expect(204);
+    expect(await db().voteDelegation.count({ where: { id: active, approved: true } })).toBe(1);
+    const fresh = await f.propose();
+    await f.decide(fresh).expect(204);
+    await f.execute(active).expect(404);
+    await f.execute(fresh).expect(204);
+    expect(await f.voteCount()).toBe(1);
+  });
+
+  it('cancels a pending replacement when its previous permission is consumed', async () => {
+    const f = await prepare();
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    const pending = await f.propose();
+    await f.execute(active).expect(204);
+    await f.decide(pending).expect(404);
+    expect(await db().voteDelegation.count({ where: { id: pending } })).toBe(0);
+    expect(
+      await db().agentAuditEntry.findFirst({
+        where: {
+          kind: 'delegation_vote',
+          ownerId: f.owner.userId,
+          snapshot: { path: ['stage'], equals: 'invalidated' },
+        },
+      }),
+    ).not.toBeNull();
+  });
+
+  it('allows only one winner when replacement confirmation races the previous execution', async () => {
+    const f = await prepare();
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    const pending = await f.propose();
+    const [confirmed, executed] = await Promise.all([f.decide(pending), f.execute(active)]);
+    expect([confirmed.status, executed.status].sort()).toEqual([204, 404]);
+    if (confirmed.status === 204) await f.execute(pending).expect(204);
+    expect(await f.voteCount()).toBe(1);
+    expect(await db().voteDelegation.count({ where: { requestId: f.voting.id } })).toBe(0);
+  });
+
+  it('denies a stale preview when its previous permission expires before confirmation', async () => {
+    const f = await prepare();
+    const { body: first } = await http()
+      .post(f.base)
+      .set(auth(f.owner.token))
+      .send({
+        ...f.input,
+        expiresAt: new Date(clock.now().getTime() + 60_000).toISOString(),
+      })
+      .expect(201);
+    await f.decide(first.id).expect(204);
+    const replacement = await f.propose();
+    clock.advance(60_000);
+    await f.decide(replacement).expect(409);
+    await f.execute(first.id).expect(409);
+    expect(await f.voteCount()).toBe(0);
+  });
+
+  it('revokes the current permission and its pending change without approving or executing either', async () => {
+    const f = await prepare();
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    const pending = await f.propose();
+    await f.revoke().expect(204);
+    await f.decide(pending).expect(404);
+    await f.execute(active).expect(404);
+    expect(await f.voteCount()).toBe(0);
+  });
+
   it('serializes ambiguous revocation with an in-flight vote and blocks every later call', async () => {
     const f = await prepare();
     const id = await f.propose();
