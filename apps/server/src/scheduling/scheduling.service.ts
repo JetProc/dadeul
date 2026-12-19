@@ -56,12 +56,8 @@ export function calendarApprovalSummary(title: string, start: string, end: strin
   return `${title} 캘린더에 추가 (${start} ~ ${end})`.slice(0, 300);
 }
 
-/** Summary used before approvals were bound to a confirmed candidate (migrated on deploy). */
-export function legacyCalendarApprovalSummary(title: string): string {
-  return `${title} 캘린더에 추가`;
-}
-
 type Db = Prisma.TransactionClient;
+type ApprovalScope = { ownerId: string; roomId: string; requestId: string | null; kind: string };
 
 /**
  * Scheduling requests (spec 017): request → candidates from public time fields only (016) →
@@ -184,7 +180,13 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     const mine = request.votes.find((v) => v.userId === userId);
     const rerequest =
       request.status === 'confirmed'
-        ? await this.rerequestCheck(this.prisma, userId, requestId, this.clock.now())
+        ? await this.rerequestCheck(
+            this.prisma,
+            userId,
+            request.roomId,
+            requestId,
+            this.clock.now(),
+          )
         : 'not_confirmed';
     // Same rule as the confirm and cancel permission checks (S-01, FR-008).
     const mayClose = request.requesterId === userId || request.room.ownerId === userId;
@@ -422,9 +424,9 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    */
   async confirm(userId: string, requestId: string, candidateId: string): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
-    const now = this.clock.now();
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      const now = this.clock.now();
       const current = await tx.schedulingRequest.findUniqueOrThrow({
         where: { id: requestId },
         include: { room: { select: { ownerId: true, name: true } } },
@@ -498,32 +500,27 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    */
   async rerequestApproval(userId: string, requestId: string): Promise<ApprovalView> {
     const request = await this.memberRequest(userId, requestId);
-    const now = this.clock.now();
     const created = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
-      const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
-      if (current.status !== 'confirmed') throw new ConflictException('not_confirmed');
-      const check = await this.rerequestCheck(tx, userId, requestId, now);
-      if (check !== 'ok') throw new ConflictException(check);
-      const candidate = current.confirmedId
-        ? await tx.requestCandidate.findFirst({
-            where: { id: current.confirmedId, requestId },
-            select: { start: true, end: true },
-          })
-        : null;
-      if (!candidate) throw new ConflictException('not_confirmed');
+      if (!(await this.isMember(userId, request.roomId, tx))) throw new NotFoundException();
+      const now = this.clock.now();
+      const target = await this.confirmedCalendarTarget(tx, request.roomId, requestId);
+      if (!target) throw new ConflictException('not_confirmed');
+      const scope = { ownerId: userId, roomId: request.roomId, requestId, kind: 'calendar.add' };
+      await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
+      const check = await this.rerequestCheck(tx, userId, request.roomId, requestId, now);
+      if (check !== 'ok') return { check } as const;
       return tx.approval.create({
         data: {
-          ownerId: userId,
-          roomId: request.roomId,
-          kind: 'calendar.add',
-          summary: calendarApprovalSummary(current.title, candidate.start, candidate.end),
-          requestId,
-          candidateId: current.confirmedId,
+          ...scope,
+          summary: target.summary,
+          candidateId: target.candidate.id,
+          createdAt: now,
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
         },
       });
     });
+    if ('check' in created) throw new ConflictException(created.check);
     await this.expireApprovals(userId);
     this.event(request.roomId, requestId, 'confirmed');
     return toApprovalView(created);
@@ -533,15 +530,17 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   private async rerequestCheck(
     db: Db,
     userId: string,
+    roomId: string,
     requestId: string,
     now: Date,
   ): Promise<'ok' | 'not_expired' | 'limit'> {
     const rows = await db.approval.findMany({
-      where: { ownerId: userId, requestId, kind: 'calendar.add' },
+      where: { ownerId: userId, roomId, requestId, kind: 'calendar.add' },
       select: { status: true, expiresAt: true },
     });
     const expired = (r: (typeof rows)[number]) =>
-      r.status === 'expired' || (r.status === 'pending' && r.expiresAt <= now);
+      r.status === 'expired' ||
+      ((r.status === 'pending' || r.status === 'approved') && r.expiresAt <= now);
     if (rows.length === 0 || !rows.every(expired)) return 'not_expired';
     if (rows.length > MAX_APPROVAL_REREQUESTS) return 'limit';
     return 'ok';
@@ -562,145 +561,208 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    * The owner's explicit decision from their own session (012 FR-002). Expiry wins a tie.
    */
   async decide(userId: string, approvalId: string, approve: boolean): Promise<ApprovalView> {
-    const now = this.clock.now();
-    const row = await this.prisma.approval.findUnique({ where: { id: approvalId } });
-    if (!row || row.ownerId !== userId) throw new NotFoundException();
-    if (row.status !== 'pending' || row.expiresAt <= now) {
-      await this.expireApprovals(userId);
-      throw new ConflictException('not_pending');
-    }
-    const updated = await this.prisma.approval.update({
-      where: { id: approvalId },
-      data: { status: approve ? 'approved' : 'rejected', decidedAt: now },
+    const approval = await this.prisma.approval.findFirst({
+      where: { id: approvalId, ownerId: userId },
+      select: { roomId: true },
     });
+    if (!approval) throw new NotFoundException();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, approval.roomId);
+      if (!(await this.isMember(userId, approval.roomId, tx))) throw new NotFoundException();
+      const now = this.clock.now();
+      const row = await tx.approval.findUnique({ where: { id: approvalId } });
+      if (!row) throw new NotFoundException();
+      if (row.status !== 'pending' || row.supersededAt) return null;
+      if (row.expiresAt <= now) {
+        await tx.approval.updateMany({
+          where: { id: approvalId, status: 'pending' },
+          data: { status: 'expired' },
+        });
+        return null;
+      }
+      if (row.kind === 'calendar.add' && row.requestId !== null) {
+        const target = await this.confirmedCalendarTarget(tx, row.roomId, row.requestId);
+        if (target?.candidate.id !== row.candidateId || target?.summary !== row.summary) {
+          await tx.approval.updateMany({
+            where: { id: approvalId, status: 'pending' },
+            data: { status: 'expired', supersededAt: now },
+          });
+          return null;
+        }
+      }
+      const { count } = await tx.approval.updateMany({
+        where: { id: approvalId, status: 'pending' },
+        data: { status: approve ? 'approved' : 'rejected', decidedAt: now },
+      });
+      return count === 1 ? tx.approval.findUnique({ where: { id: approvalId } }) : null;
+    });
+    if (!updated) throw new ConflictException('not_pending');
     return toApprovalView(updated);
   }
 
-  /**
-   * The confirmed time as an ICS file, for a current member who approved adding it (US2.5,
-   * FR-005). The approval is used for this one action (012 FR-003); downloading the same file
-   * again is the same action.
-   */
+  /** Only the currently confirmed content can issue or re-download an ICS file. */
   async ics(userId: string, requestId: string): Promise<string> {
-    const request = await this.memberRequest(userId, requestId);
-    if (request.status !== 'confirmed' || !request.confirmedId) throw new NotFoundException();
-    const [candidate, room] = await Promise.all([
-      this.prisma.requestCandidate.findUniqueOrThrow({ where: { id: request.confirmedId } }),
-      this.prisma.room.findUniqueOrThrow({ where: { id: request.roomId } }),
-    ]);
-    const summary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
-    const confirmed = { ownerId: userId, requestId, kind: 'calendar.add' };
-    let approval = await this.prisma.approval.findFirst({
-      where: {
-        ...confirmed,
-        // Bind to the server-owned summary and confirmed candidate, so a pre-approval with
-        // another target or agent-written summary can never issue an ICS file (012, 017 US2.5).
-        summary,
-        candidateId: request.confirmedId,
-        status: { in: ['approved', 'consumed'] },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (!approval) {
-      // Safely migrate an approval issued by the previous version (no slot summary/candidate).
-      // New-style pre-approvals with the same summary but no server candidate still fail here.
-      const legacy = await this.prisma.approval.findFirst({
+    const { roomId } = await this.memberRequest(userId, requestId);
+    const file = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      if (!(await this.isMember(userId, roomId, tx))) throw new NotFoundException();
+      const now = this.clock.now();
+      const target = await this.confirmedCalendarTarget(tx, roomId, requestId);
+      if (!target) throw new NotFoundException();
+      const scope = { ownerId: userId, roomId, requestId, kind: 'calendar.add' };
+      await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
+      const approval = await tx.approval.findFirst({
         where: {
-          ...confirmed,
-          summary: legacyCalendarApprovalSummary(request.title),
-          candidateId: null,
-          status: { in: ['approved', 'consumed'] },
+          ...scope,
+          summary: target.summary,
+          candidateId: target.candidate.id,
+          supersededAt: null,
+          OR: [{ status: 'approved', expiresAt: { gt: now } }, { status: 'consumed' }],
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
-      if (legacy) {
-        approval = await this.prisma.approval.update({
-          where: { id: legacy.id },
-          data: { summary, candidateId: request.confirmedId },
+      if (!approval) return null;
+      if (approval.status === 'approved') {
+        const { count } = await tx.approval.updateMany({
+          where: { id: approval.id, status: 'approved', supersededAt: null },
+          data: { status: 'consumed' },
         });
+        if (count !== 1) return null;
       }
-    }
-    if (!approval) throw new ForbiddenException();
-    if (approval.status === 'approved')
-      await this.prisma.approval.update({
-        where: { id: approval.id },
-        data: { status: 'consumed' },
+      const room = await tx.room.findUniqueOrThrow({ where: { id: roomId } });
+      return toIcs({
+        uid: `${requestId}@dadeul`,
+        title: target.request.title,
+        start: new Date(target.candidate.start),
+        end: new Date(target.candidate.end),
+        roomName: room.name,
+        now,
       });
-    return toIcs({
-      uid: `${request.id}@dadeul`,
-      title: request.title,
-      start: new Date(candidate.start),
-      end: new Date(candidate.end),
-      roomName: room.name,
-      now: this.clock.now(),
     });
+    if (file === null) throw new ForbiddenException();
+    return file;
   }
 
-  /**
-   * `approval.ask` for an owner's agent (spec 012 FR-001, D-23): create one pending approval bound
-   * to the owner, room, action kind and optional request. Repeating the same key returns the same
-   * pending row. Null when the room membership or optional request is not visible to the owner.
-   */
+  /** Reuse a valid request for identical content and invalidate earlier content under the room lock. */
   async askApprovalForAgent(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null> {
     const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
-    await this.expireApprovals(userId);
-    const now = this.clock.now();
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
-      const member = await tx.roomMember.findUnique({
-        where: { roomId_userId: { roomId, userId } },
-        select: { roomId: true },
-      });
-      if (!member) return null;
+      if (!(await this.isMember(userId, roomId, tx))) return null;
+      const now = this.clock.now();
+      const scope = { ownerId: userId, roomId, kind, requestId: requestId ?? null };
+      const official = requestId !== undefined && kind === 'calendar.add';
       let effectiveSummary = summary;
-      let confirmedCandidateId: string | null = null;
-      if (requestId !== undefined) {
-        const request = await tx.schedulingRequest.findFirst({
+      let candidateId: string | null = null;
+      if (official) {
+        const target = await this.confirmedCalendarTarget(tx, roomId, requestId);
+        if (!target) return null;
+        effectiveSummary = target.summary;
+        candidateId = target.candidate.id;
+      } else if (
+        requestId !== undefined &&
+        !(await tx.schedulingRequest.findFirst({
           where: { id: requestId, roomId },
-          select: { id: true, title: true, status: true, confirmedId: true },
-        });
-        if (!request) return null;
-        if (kind === 'calendar.add') {
-          // Only the confirmed slot can be approved for calendar.add; voting or cancelled
-          // requests must not create an approval that could be reused for ICS later.
-          if (request.status !== 'confirmed' || !request.confirmedId) return null;
-          const candidate = await tx.requestCandidate.findFirst({
-            where: { id: request.confirmedId, requestId },
-            select: { start: true, end: true },
-          });
-          if (!candidate) return null;
-          effectiveSummary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
-          confirmedCandidateId = request.confirmedId;
-        }
+          select: { id: true },
+        }))
+      ) {
+        return null;
       }
-      const existing = await tx.approval.findFirst({
+
+      if (official && candidateId !== null) {
+        await this.supersedeCalendarApprovals(tx, scope, effectiveSummary, candidateId, now);
+        const pending = await tx.approval.findFirst({
+          where: {
+            ...scope,
+            summary: effectiveSummary,
+            candidateId,
+            supersededAt: null,
+            expiresAt: { gt: now },
+            status: 'pending',
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        });
+        // Only confirmation and the owner's dedicated re-request issue official calendar approvals.
+        return pending ? toApprovalView(pending) : null;
+      }
+
+      const current = await tx.approval.findFirst({
         where: {
-          ownerId: userId,
-          roomId,
-          kind,
-          requestId: requestId ?? null,
-          status: 'pending',
-          ...(confirmedCandidateId
-            ? { summary: effectiveSummary, candidateId: confirmedCandidateId }
-            : {}),
+          ...scope,
+          candidateId: null,
+          supersededAt: null,
+          expiresAt: { gt: now },
+          status: { in: ['pending', 'approved'] },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
-      if (existing) return toApprovalView(existing);
-      // Confirmed calendar approvals are created by confirmation or the owner's rerequest path
-      // only (017 S-08); agents may not recreate them after terminal states or bypass its limit.
-      if (confirmedCandidateId) return null;
+      const same = current?.summary === effectiveSummary ? current : null;
+      await this.supersedeApprovals(
+        tx,
+        { ...scope, ...(same ? { id: { not: same.id } } : {}) },
+        now,
+      );
+      if (same) return toApprovalView(same);
       const created = await tx.approval.create({
         data: {
-          ownerId: userId,
-          roomId,
-          kind,
+          ...scope,
           summary: effectiveSummary,
-          requestId: requestId ?? null,
+          createdAt: now,
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
         },
       });
       return toApprovalView(created);
+    });
+  }
+
+  private async confirmedCalendarTarget(tx: Db, roomId: string, requestId: string) {
+    const request = await tx.schedulingRequest.findFirst({
+      where: { id: requestId, roomId, status: 'confirmed' },
+    });
+    if (!request?.confirmedId) return null;
+    const candidate = await tx.requestCandidate.findFirst({
+      where: { id: request.confirmedId, requestId },
+      select: { id: true, start: true, end: true },
+    });
+    if (!candidate) return null;
+    return {
+      request,
+      candidate,
+      summary: calendarApprovalSummary(request.title, candidate.start, candidate.end),
+    };
+  }
+
+  private supersedeCalendarApprovals(
+    tx: Db,
+    scope: ApprovalScope,
+    summary: string,
+    candidateId: string,
+    now: Date,
+  ) {
+    return this.supersedeApprovals(
+      tx,
+      {
+        ...scope,
+        OR: [
+          { summary: { not: summary } },
+          { candidateId: { not: candidateId } },
+          { candidateId: null },
+        ],
+      },
+      now,
+    );
+  }
+
+  private async supersedeApprovals(tx: Db, where: Prisma.ApprovalWhereInput, now: Date) {
+    const changed = { ...where, supersededAt: null };
+    await tx.approval.updateMany({
+      where: { ...changed, status: { in: ['pending', 'approved'] } },
+      data: { status: 'expired', supersededAt: now },
+    });
+    // Keep evidence of consumption while preventing an obsolete ICS from being re-issued.
+    await tx.approval.updateMany({
+      where: { ...changed, status: 'consumed' },
+      data: { supersededAt: now },
     });
   }
 
@@ -799,12 +861,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     summary: string,
     now: Date,
   ) {
-    // Confirmation is serialized by the room lock and runs once. Expire any pending row created
-    // before confirmation (rogue or legacy) and always create the official server-summary row.
-    await tx.approval.updateMany({
-      where: { ownerId, roomId, kind: 'calendar.add', requestId, status: 'pending' },
-      data: { status: 'expired' },
-    });
+    const scope = { ownerId, roomId, requestId, kind: 'calendar.add' };
+    await this.supersedeApprovals(tx, scope, now);
     await tx.approval.create({
       data: {
         ownerId,
@@ -813,6 +871,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         summary,
         requestId,
         candidateId,
+        createdAt: now,
         expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
       },
     });
@@ -821,7 +880,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   private async expireApprovals(ownerId?: string) {
     await this.prisma.approval.updateMany({
       where: {
-        status: 'pending',
+        status: { in: ['pending', 'approved'] },
         expiresAt: { lte: this.clock.now() },
         ...(ownerId ? { ownerId } : {}),
       },
@@ -904,8 +963,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     if (!c) throw new NotFoundException();
   }
 
-  private async isMember(userId: string, roomId: string) {
-    const row = await this.prisma.roomMember.findUnique({
+  private async isMember(userId: string, roomId: string, db: Db = this.prisma) {
+    const row = await db.roomMember.findUnique({
       where: { roomId_userId: { roomId, userId } },
       select: { roomId: true },
     });
