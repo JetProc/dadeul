@@ -5,7 +5,7 @@ import {
   withKoreanParticle,
 } from '@dadeul/room-protocol';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { type Member, useRoomApi } from '../api';
 
 const STATUS_LABEL: Record<MemberSlotStatus, string> = {
@@ -45,6 +45,7 @@ export function RequestCard({
 }) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
+  const titleId = useId();
   const key = [...api.scope, 'request', requestId];
   const {
     data: request,
@@ -104,7 +105,6 @@ export function RequestCard({
       </div>
     );
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? '나간 구성원';
-  const titleId = `${requestId}-title`;
   const confirmed =
     card === 'confirmation'
       ? request.candidates.find((c) => c.id === request.confirmed_candidate_id)
@@ -125,7 +125,11 @@ export function RequestCard({
       {confirmed ? (
         <>
           <p className="text-sm">{when.format(new Date(confirmed.start))}</p>
-          <CalendarApproval requestId={requestId} canRerequest={request.can_rerequest_approval} />
+          <CalendarApproval
+            requestId={requestId}
+            canRerequest={request.can_rerequest_approval}
+            onExpired={() => void refetch()}
+          />
         </>
       ) : (
         <ul>
@@ -252,9 +256,11 @@ function AgentVoteNotice({
 function CalendarApproval({
   requestId,
   canRerequest,
+  onExpired,
 }: {
   requestId: string;
   canRerequest: boolean;
+  onExpired: () => void;
 }) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
@@ -276,6 +282,7 @@ function CalendarApproval({
           .fetchQuery({ queryKey: key, queryFn: () => api.listApprovals(), staleTime: 0 })
           .catch(() => undefined);
         const fresh = list?.find((a) => a.id === mine.id);
+        if (fresh?.status === 'expired') onExpired();
         setError(
           fresh?.status === 'expired'
             ? '승인 요청이 만료됐어요.'

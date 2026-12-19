@@ -150,6 +150,29 @@ describe('RequestCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '거절' }));
     expect(await screen.findByText('승인 요청이 만료됐어요.')).toBeInTheDocument();
   });
+
+  it('refreshes re-request permission when an approval expires before the decision', async () => {
+    let expired = false;
+    await setup(
+      (base) => ({
+        getRequest: async (id) => ({
+          ...(await base.getRequest(id)),
+          can_rerequest_approval: expired,
+        }),
+        decideApproval: async () => {
+          expired = true;
+          throw new Error('409');
+        },
+        listApprovals: async () =>
+          (await base.listApprovals()).map(
+            (a): ApprovalView => (expired ? { ...a, status: 'expired' } : a),
+          ),
+      }),
+      true,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '승인' }));
+    expect(await screen.findByRole('button', { name: '다시 요청' })).toBeEnabled();
+  });
 });
 
 describe('RequestCard AI proxy vote (spec 024)', () => {
@@ -212,7 +235,14 @@ describe('RequestCard vote and confirmation messages', () => {
     );
     expect(await screen.findByText('내 캘린더에 추가할까요?')).toBeInTheDocument();
     expect(screen.getAllByText('내 캘린더에 추가할까요?')).toHaveLength(1);
-    expect(screen.getAllByRole('region')).toHaveLength(2);
+    const cards = screen.getAllByRole('region');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      const labelId = card.getAttribute('aria-labelledby');
+      const heading = document.getElementById(labelId ?? '');
+      expect(heading).toBeInTheDocument();
+      expect(card).toContainElement(heading);
+    }
     expect(screen.queryByRole('button', { name: '투표' })).not.toBeInTheDocument();
   });
 });
