@@ -400,6 +400,59 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     expect(readAudit).toHaveLength(0);
   });
 
+  it.each([false, true])(
+    '045 leaves standing-rule confirmation in private handoff (mixed mentions: %s)',
+    async (mixed) => {
+      const { users, room } = await roomWith(['나', '대상']);
+      const [sender, owner] = users;
+      if (!sender || !owner) throw new Error('Expected both room members');
+      await connect(owner.token);
+      await giveCard(owner.userId, room.id, { standing_rules: ['합성 상시 규칙 표식'] });
+      const socket = await chat(sender.token);
+      const recipient = await chat(owner.token);
+      const senderHandoffs = collect<MentionAllHandoff>(socket, MentionAllHandoffEvent);
+      const ownerHandoffs = collect<MentionAllHandoff>(recipient, MentionAllHandoffEvent);
+      const ack = await sendAll(
+        socket,
+        room.id,
+        '토요일로 확정할까?',
+        mixed ? { mentions: [owner.userId] } : {},
+      );
+      if (!ack.ok) throw new Error('expected posted');
+      await vi.waitFor(
+        async () => {
+          expect(
+            await prisma().mentionAllTarget.findFirst({
+              where: { ownerId: owner.userId, request: { messageId: ack.data.id } },
+            }),
+          ).toMatchObject({ status: 'handoff' });
+        },
+        { timeout: 2_500 },
+      );
+      await vi.waitFor(
+        () => {
+          expect(
+            ownerHandoffs.some((item) => item.message_id === ack.data.id && item.available),
+          ).toBe(true);
+        },
+        { timeout: 2_500 },
+      );
+      expect(senderHandoffs).toEqual([]);
+      const path = `/rooms/${room.id}/mention-all/handoffs`;
+      expect((await as(owner.token).get(path).expect(200)).body.handoffs).toEqual(
+        expect.arrayContaining([expect.objectContaining({ message_id: ack.data.id })]),
+      );
+      expect((await as(sender.token).get(path).expect(200)).body.handoffs).toEqual([]);
+      expect(await prisma().approval.count({ where: { roomId: room.id } })).toBe(0);
+      expect(
+        await prisma().message.findMany({
+          where: { roomId: room.id, id: { not: ack.data.id } },
+        }),
+      ).toEqual([]);
+      expect(model.inputs).toHaveLength(0);
+    },
+  );
+
   it('T002 FR-005 drops a late immediate result at 10s, opens handoff, ends at 300s and notifies late owners/senders', async () => {
     const { users, room } = await roomWith(['나', '가', '다']);
     const [sender, a, b] = users;

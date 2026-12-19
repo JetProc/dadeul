@@ -281,10 +281,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     expect(JSON.stringify(first.content)).not.toContain('12/26 저녁 등록');
     const id = (first.structuredContent as { id?: string } | undefined)?.id;
     expect(typeof id).toBe('string');
-    const again = await client.callTool({
-      name: 'approval.ask',
-      arguments: { action: { ...args.action, summary: '같은 행동 재요청' } },
-    });
+    const initial = await t.app.get(PrismaService).approval.findUniqueOrThrow({ where: { id } });
+    const again = await client.callTool({ name: 'approval.ask', arguments: args });
     expect(again.structuredContent).toEqual({ id, status: 'pending' });
     expect(JSON.stringify(again.content)).not.toContain('12/26 저녁 등록');
 
@@ -298,6 +296,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       summary: '12/26 저녁 등록',
       status: 'pending',
     });
+    expect(mine.body.find((a: { id: string }) => a.id === id).expires_at).toBe(
+      initial.expiresAt.toISOString(),
+    );
     const theirs = await http()
       .get('/approvals')
       .set('Authorization', `Bearer ${world.b.token}`)
@@ -348,6 +349,41 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .get(PrismaService)
         .approval.count({ where: { ownerId: world.a.userId, requestId: voting.id } }),
     ).toBe(0);
+  });
+
+  it('045 replaces a pending MCP approval when its summary changes without exposing either summary', async () => {
+    const client = await sdkClient(tokenA);
+    const roomId = world.rooms.shared;
+    const ask = (summary: string) =>
+      client.callTool({
+        name: 'approval.ask',
+        arguments: { action: { kind: 'reservation', room_id: roomId, summary } },
+      });
+    const first = await ask('합성 예약 원문 A');
+    const updated = await ask('합성 예약 원문 B');
+    const firstId = (first.structuredContent as { id?: string } | undefined)?.id;
+    const updatedId = (updated.structuredContent as { id?: string } | undefined)?.id;
+    expect(first.structuredContent).toEqual({ id: expect.any(String), status: 'pending' });
+    expect(updated.structuredContent).toEqual({ id: expect.any(String), status: 'pending' });
+    expect(updatedId).not.toBe(firstId);
+    expect(JSON.stringify([first, updated])).not.toContain('합성 예약 원문');
+    await http()
+      .post(`/approvals/${firstId}/approve`)
+      .set('Authorization', `Bearer ${world.a.token}`)
+      .expect(409);
+    const mine = await http()
+      .get('/approvals')
+      .set('Authorization', `Bearer ${world.a.token}`)
+      .expect(200);
+    expect(mine.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: updatedId,
+          summary: '합성 예약 원문 B',
+          status: 'pending',
+        }),
+      ]),
+    );
   });
 
   describe('spec 022 whoami and write-tool guidance', () => {

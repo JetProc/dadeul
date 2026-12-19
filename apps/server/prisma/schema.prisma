@@ -676,6 +676,8 @@ model Approval {
   createdAt DateTime       @default(now()) @map("created_at")
   expiresAt DateTime       @map("expires_at")
   decidedAt DateTime?      @map("decided_at")
+  /// An approval displaced by changed content cannot authorize an action again.
+  supersededAt DateTime?   @map("superseded_at")
   room      Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, status])

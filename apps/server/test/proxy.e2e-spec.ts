@@ -1,4 +1,5 @@
 import type { ChatMessage } from '@dadeul/room-protocol';
+import { Logger } from '@nestjs/common';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
@@ -494,6 +495,37 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     });
     expect(approval).toMatchObject({ status: 'pending' });
     expect(approval?.summary).toContain('금요일로 확정할까');
+  });
+
+  it('045 keeps direct mention confirmation private and replaces a changed summary', async () => {
+    const roomId = await freshRoom();
+    await cardFor(roomId, { standing_rules: ['합성 상시 규칙 표식'] });
+    await ask(roomId, '@B 금요일로 예약할까?');
+    const first = await db().approval.findFirstOrThrow({ where: { roomId, status: 'pending' } });
+    await ask(roomId, '@B 금요일로 예약할까?');
+    expect(await db().approval.count({ where: { roomId } })).toBe(1);
+    const logs = vi.spyOn(Logger.prototype, 'log');
+    try {
+      await ask(roomId, '@B 토요일로 예약할까?');
+      expect(JSON.stringify(logs.mock.calls)).not.toContain('토요일로 예약할까');
+      expect(JSON.stringify(logs.mock.calls)).not.toContain('합성 상시 규칙 표식');
+    } finally {
+      logs.mockRestore();
+    }
+    const changed = await db().approval.findFirstOrThrow({ where: { roomId, status: 'pending' } });
+    expect(changed.id).not.toBe(first.id);
+    expect(changed.summary).toContain('토요일로 예약할까');
+    expect(await db().approval.findUnique({ where: { id: first.id } })).toMatchObject({
+      status: 'expired',
+      supersededAt: expect.any(Date),
+    });
+    const notices = await db().message.findMany({ where: { roomId, authorKind: 'system' } });
+    expect(notices.map((notice) => notice.text)).toEqual(
+      Array.from({ length: 3 }, () => PROXY_NOTICE.askOwner('다라')),
+    );
+    expect(JSON.stringify(notices)).not.toContain(changed.summary);
+    expect(JSON.stringify(notices)).not.toContain('합성 상시 규칙 표식');
+    expect(model.inputs).toHaveLength(0);
   });
 
   it.each([
