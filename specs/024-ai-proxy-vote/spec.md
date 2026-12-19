@@ -3,7 +3,7 @@
 **Feature Branch**: `JetProc/024-ai-proxy-vote`
 **Created**: 2026-12-16
 **Status**: 구현(2026-12-17)
-**Input**: M1 실제 확인에서 Claude가 `request.respond`를 호출했지만 의견만 기록되고 투표 카드에는 반영되지 않았다. [017](../017-scheduling-flow/spec.md)은 투표를 구성원의 socket.io 행동(US2.1)으로만 정의하고 `request.respond`는 의견만 기록한다(S-05). 주인 결정: AI는 주인의 위임 카드 범위 안이면 주인 대신 후보에 바로 투표하고 주인에게 알린다. 범위 밖이면 투표하지 않고 주인 답을 기다린다(012 예외 ② 발언 규칙).
+**Input**: M1 실제 확인에서 Claude가 `request.respond`를 호출했지만 의견만 기록되고 투표 카드에는 반영되지 않았다. [017](../017-scheduling-flow/spec.md)은 구성원 투표와 결과 알림(US2.1)을 정의하고 `request.respond`는 의견만 기록한다(S-05). 주인 결정: AI는 주인의 위임 카드 범위 안이면 주인 대신 후보에 바로 투표하고 주인에게 알린다. 범위 밖이면 투표하지 않고 주인 답을 기다린다(012 예외 ② 발언 규칙).
 
 ## 기존 결정과 근거
 
@@ -69,7 +69,7 @@
 - **FR-002**: 범위 판정은 privacy-guard 또는 scheduling의 순수 함수 `isWithinCard(card, candidate, now)`가 한다. 허용 조건: 카드가 유효(`valid_until > now`), 후보 구간 전체가 가능 시간 하나에 들어감, 바쁜 구간과 겹치지 않음. 경계는 시작 포함·끝 제외. 공개 단계와 무관하게 저장된 카드 시간을 쓰되 결과는 불리언만 낸다.
 - **FR-003**: `RequestVote`에 `voted_by`(`member | agent`), `agent_provider`(agent일 때만)를 추가한다. 이전 행은 `member`다. (요청, 사용자) 고유 제약은 그대로다.
 - **FR-004**: 대리 투표 취소 기록 `RequestVoteOptOut(요청, 사용자)`을 둔다(US3.4). 요청이 삭제될 때 함께 삭제된다(017 S-07).
-- **FR-005**: 사람 투표(socket.io·웹)는 항상 이긴다: `voted_by = member`로 덮어쓴다. AI 투표는 기존 표가 `member`면 거부한다. 동시 호출은 한 트랜잭션에서 판정·쓰기를 해 사람 표가 AI 표에 덮이지 않는다.
+- **FR-005**: 사람이 `POST /requests/:id/votes`로 투표하면 `voted_by = member`로 덮어쓴다. 서버는 017 US2.1과 같이 Socket.IO로 변경 사항을 알린다. AI 투표는 기존 표가 `member`면 거부한다. 동시 호출은 한 트랜잭션에서 판정·쓰기를 해 사람 표가 AI 표에 덮이지 않는다.
 - **FR-006**: 주인 취소 경로(socket.io `vote.clear` 또는 HTTP)를 추가한다. 본인 표만 지울 수 있다.
 - **FR-007**: `RequestView`의 후보별 투표자에 `by: member | agent`와 provider 표시 이름을 넣는다. 웹 카드는 agent 표에 "A의 AI(Claude)가 대신 투표"를 표시한다. 시간 공개 `none` 구성원의 계산된 가능 여부는 계속 비공개다(017 US2.6).
 - **FR-008**: 대리 투표 성공 시 주인 알림을 만든다. 012 승인 알림과 같은 주인 전용 채널을 쓰고 방 메시지로 게시하지 않는다. 알림에서 바꾸기(카드로 이동)·취소를 할 수 있다.

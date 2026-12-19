@@ -12,9 +12,11 @@ import {
 } from '../src/scheduling/scheduling.service.js';
 import {
   connectAgent,
+  connectChat,
   createTestApp,
   FakeClock,
   hasDatabase,
+  nextEvent,
   signIn,
   type TestApp,
   uniqueEmail,
@@ -161,7 +163,26 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
     const [first, second] = created.body.candidates as { id: string }[];
     expect(first).toBeDefined();
     const pick = second ?? first;
-    await http().post(`/requests/${id}/votes`).set(auth(b)).send({ candidate_id: first?.id });
+    const observer = await connectChat(t.url, c.token);
+    try {
+      const [event] = await Promise.all([
+        nextEvent(observer, 'request.updated'),
+        http()
+          .post(`/requests/${id}/votes`)
+          .set(auth(b))
+          .send({ candidate_id: first?.id })
+          .expect(200),
+      ]);
+      expect(event).toEqual({
+        type: 'request.updated',
+        request_id: id,
+        room_id: roomId,
+        status: 'voting',
+        occurred_at: expect.any(String),
+      });
+    } finally {
+      observer.close();
+    }
     const viewed = await http().get(`/requests/${id}`).set(auth(c)).expect(200);
     expect(viewed.body.candidates[0].voters).toEqual([b.userId]);
     await http()
