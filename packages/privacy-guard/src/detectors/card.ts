@@ -26,8 +26,7 @@ const MIN_STANDING_RULE_LENGTH = 6;
  *
  * - `budget`: the exact per-person maximum, in any common form (40,000원, 4만 원, 40000).
  * - `busy_title`: the title of a busy window (e.g. 야근), when titles are private.
- * - `food`: foods the owner avoids, when food preferences are private. Liked foods are not
- *   matched, since suggesting a cuisine is a normal part of planning.
+ * - `food`: liked and avoided foods, when food preferences are private.
  * - `origin`: the departure station, when location is private.
  * - `standing_rule`: owner instructions to the proxy, matched as copied runs.
  *
@@ -62,6 +61,7 @@ export function findCardDisclosures(
   }
   for (const b of card.busy_reasons ?? []) findTerm(b.title, 'busy_title');
   for (const item of card.food?.avoid ?? []) findTerm(item, 'food');
+  for (const item of card.food?.like ?? []) findTerm(item, 'food');
   if (card.origin) findTerm(card.origin.station, 'origin');
 
   for (const rule of card.standing_rules ?? []) {

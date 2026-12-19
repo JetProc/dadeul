@@ -158,3 +158,45 @@ describe('restoreCard (spec 014 US3, A5)', () => {
     expect(JSON.stringify(names)).not.toContain('야근');
   });
 });
+
+describe('situation card disclosure', () => {
+  const situation = DelegationCard.parse({
+    ...card,
+    tastes: { like: ['taste sentinel'], dislike: [] },
+    routines: [{ days: [6], start: '19:00', end: '22:00', label: 'routine sentinel' }],
+    remember: [{ text: 'memory sentinel' }],
+  });
+
+  it('stores new fields privately under the default and under legacy settings', () => {
+    const legacy = {
+      time: 'availability',
+      location: 'station',
+      budget: 'none',
+      food: 'none',
+    } as const;
+    for (const settings of [DEFAULT_DISCLOSURE_LEVELS, legacy]) {
+      const parts = coarsenCard(situation, settings);
+      expect(JSON.stringify(parts.public)).not.toContain('sentinel');
+      expect(parts.private).toMatchObject({
+        tastes: situation.tastes,
+        routines: situation.routines,
+        remember: situation.remember,
+      });
+      expect(restoreCard(parts.public, parts.private)).toEqual(situation);
+    }
+  });
+
+  it('shares selected fields and only a derived routine summary, then restores the original', () => {
+    const parts = coarsenCard(
+      situation,
+      levels({ tastes: 'preferences', routines: 'summary', remember: 'shared' }),
+    );
+    expect(parts.public.tastes).toEqual(situation.tastes);
+    expect(parts.public.remember).toEqual(situation.remember);
+    expect(parts.public.routines).toEqual([{ days: [6], start: '19:00', end: '22:00' }]);
+    expect(parts.private.tastes).toBeUndefined();
+    expect(parts.private.remember).toBeUndefined();
+    expect(restoreCard(parts.public, parts.private)).toEqual(situation);
+    expect(coarsenCard(restoreCard(parts.public, parts.private)).public.routines).toBeUndefined();
+  });
+});

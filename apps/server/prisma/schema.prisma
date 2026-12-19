@@ -33,6 +33,7 @@ model User {
   voteNotices      AgentVoteNotice[]
   mentionAllTargets MentionAllTarget[]
   connectionLinks  ConnectionLink[]
+  situationCardAttempts SituationCardAttempt[]
 
   @@map("users")
 }
@@ -822,6 +823,18 @@ model ReplyConsumption {
 
   @@index([consumedAt])
   @@map("reply_consumptions")
+}
+
+/// A free situation-card answer attempt. No message text or provider result is stored.
+model SituationCardAttempt {
+  userId    String   @map("user_id")
+  requestId String   @map("request_id")
+  day       DateTime @db.Date
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, requestId])
+  @@index([day, userId])
+  @@map("situation_card_attempts")
 }
 
 /// Spec 037: an owner-reviewed proposal or a one-use permission for one existing vote.

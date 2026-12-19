@@ -5,6 +5,7 @@ import type {
   DelegationCard,
   FoodPreferences,
   Origin,
+  SituationCardFields,
 } from '@dadeul/room-protocol';
 import { DEFAULT_DISCLOSURE_LEVELS, type DisclosureLevels } from './policy.js';
 
@@ -18,7 +19,10 @@ export interface BusyWindow {
  * The part of a delegation card the proxy may say in the room.
  * Only fields the owner's disclosure levels allow are present.
  */
-export interface PublicCard {
+type Routine = NonNullable<SituationCardFields['routines']>[number];
+
+export interface PublicCard extends Omit<SituationCardFields, 'routines'> {
+  routines?: Omit<Routine, 'label'>[];
   room_id: string;
   valid_until: string;
   availability?: AvailabilitySlot[];
@@ -35,7 +39,7 @@ export interface PublicCard {
  * The part of a delegation card used only for server-side computation (candidate times,
  * in-budget checks, food filtering, proxy behaviour). It must never be output to the room.
  */
-export interface PrivateCard {
+export interface PrivateCard extends SituationCardFields {
   room_id: string;
   valid_until: string;
   availability?: AvailabilitySlot[];
@@ -102,9 +106,26 @@ export function coarsenCard(
     else priv.budget = { ...card.budget };
   }
 
+  if (card.tastes) {
+    const target = levels.tastes === 'preferences' ? pub : priv;
+    target.tastes = { like: [...card.tastes.like], dislike: [...card.tastes.dislike] };
+  }
+  if (card.routines) {
+    priv.routines = card.routines.map((routine) => ({ ...routine, ...routineSummary(routine) }));
+    if (levels.routines === 'summary') pub.routines = card.routines.map(routineSummary);
+  }
+  if (card.remember) {
+    const target = levels.remember === 'shared' ? pub : priv;
+    target.remember = card.remember.map((item) => ({ ...item }));
+  }
+
   if (card.standing_rules) priv.standing_rules = [...card.standing_rules];
 
   return { public: pub, private: priv };
+}
+
+function routineSummary({ days, start, end }: Routine): Omit<Routine, 'label'> {
+  return { start, end, ...(days ? { days: [...days] } : {}) };
 }
 
 /** True once the card's `valid_until` has passed. Expired cards must be discarded. */
@@ -130,6 +151,13 @@ export function restoreCard(pub: PublicCard, priv: PrivateCard): DelegationCard 
   if (food) card.food = { avoid: [...food.avoid], like: [...food.like] };
   const budget = pub.budget ?? priv.budget;
   if (budget) card.budget = { ...budget };
+  const tastes = pub.tastes ?? priv.tastes;
+  if (tastes) card.tastes = { like: [...tastes.like], dislike: [...tastes.dislike] };
+  if (priv.routines) {
+    card.routines = priv.routines.map((routine) => ({ ...routine, ...routineSummary(routine) }));
+  }
+  const remember = pub.remember ?? priv.remember;
+  if (remember) card.remember = remember.map((item) => ({ ...item }));
   if (priv.standing_rules) card.standing_rules = [...priv.standing_rules];
   return card;
 }

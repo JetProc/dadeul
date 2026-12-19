@@ -286,6 +286,44 @@ describe('AiGuardService pipeline (spec 039)', () => {
     expect(JSON.stringify(verdict)).not.toContain('SENTINEL');
   });
 
+  it('keeps liked and avoided food in the current room away from external checks', async () => {
+    const privateCard: PrivateCard = {
+      room_id: 'r',
+      valid_until: '2026-12-22T00:00:00+09:00',
+      food: { like: ['매실차'], avoid: ['매운 음식'] },
+    };
+    const roomPrisma = {
+      delegationCard: { findMany: async () => [{ privatePart: privateCard }] },
+    } as unknown as PrismaService;
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(roomPrisma, clock, provider);
+    const text = '매실차나 매운 음식 먹을 수 있어요?';
+    expect(
+      await guard.checkInput({
+        path: 'proxy',
+        roomId: 'r',
+        fields: [{ source: 'question', text }],
+      }),
+    ).toMatchObject({ verdict: 'block', stage: 'rules' });
+    expect(await guard.checkOutput({ path: 'proxy', roomId: 'r', text })).toMatchObject({
+      verdict: 'block',
+      stage: 'rules',
+    });
+    expect(provider.moderateCalls).toHaveLength(0);
+    expect(provider.guardrailCalls).toHaveLength(0);
+    await guard.checkInput({
+      path: 'card_update',
+      roomId: 'r',
+      skipHiddenValueBlock: true,
+      fields: [{ source: 'card', text }],
+      providerFields: [{ source: 'public_card', text }],
+    });
+    const sent = JSON.stringify([provider.moderateCalls, provider.guardrailCalls]);
+    expect(sent).toContain('[비공개]');
+    expect(sent).not.toContain('매실차');
+    expect(sent).not.toContain('매운 음식');
+  });
+
   it('splits large text into provider chunks and catches a blocked later chunk', async () => {
     const provider = new FakeProvider();
     const guard = new AiGuardService(prisma, clock, provider);
