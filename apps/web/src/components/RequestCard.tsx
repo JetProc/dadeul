@@ -139,7 +139,7 @@ export function RequestCard({
               <li
                 key={c.id}
                 data-selected={mine ? 'true' : undefined}
-                className={`felt-row mt-2 rounded-xl border px-3 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line'}`}
+                className={`mt-2 rounded-2xl border px-3 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line bg-surface'}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <b className="font-semibold">{when.format(new Date(c.start))}</b>
