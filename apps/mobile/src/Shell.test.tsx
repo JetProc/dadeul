@@ -1,4 +1,4 @@
-import { BRIDGE_PROTOCOL_VERSION, toInjectedScript } from '@dadeul/native-bridge';
+import { BRIDGE_PROTOCOL_VERSION, ROOM_LINK_READY, toInjectedScript } from '@dadeul/native-bridge';
 import { Children, type EffectCallback, isValidElement } from 'react';
 import type { WebViewProps } from 'react-native-webview';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,13 @@ const native = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
   lifecycle: vi.fn(),
   links: vi.fn(),
+  initialUrl: vi.fn(),
+  back: vi.fn(),
+  removeBack: vi.fn(),
+  goBack: vi.fn(),
+  reload: vi.fn(),
+  page: 'loading',
+  setPage: vi.fn(),
   removeLifecycle: vi.fn(),
   removeLinks: vi.fn(),
   openUrl: vi.fn(),
@@ -20,13 +27,28 @@ vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   useEffect: (effect: EffectCallback) => native.effects.push(effect),
   useMemo: <T,>(create: () => T) => create(),
-  useRef: () => ({ current: { injectJavaScript: native.inject } }),
+  useRef: (current: unknown) => ({
+    current:
+      current === null
+        ? { injectJavaScript: native.inject, goBack: native.goBack, reload: native.reload }
+        : current,
+  }),
+  useState: () => [native.page, native.setPage],
 }));
 vi.mock('react-native', () => ({
+  ActivityIndicator: 'ActivityIndicator',
   AppState: { addEventListener: native.lifecycle },
-  Linking: { addEventListener: native.links, openURL: native.openUrl },
+  BackHandler: { addEventListener: native.back },
+  Linking: {
+    addEventListener: native.links,
+    getInitialURL: native.initialUrl,
+    openURL: native.openUrl,
+  },
+  Platform: { OS: 'android' },
+  Pressable: 'Pressable',
   Share: { share: native.share, sharedAction: 'sharedAction' },
   StyleSheet: { create: (styles: unknown) => styles },
+  Text: 'Text',
   View: 'View',
 }));
 vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
@@ -40,6 +62,8 @@ vi.mock('./config', () => ({
 
 const shellUrl = 'https://shell.example.test/start';
 const externalUrl = 'https://shell.example.test.other.test/rooms/r1';
+const trustedScript = (payload: object) =>
+  `if (window.location.origin === "https://shell.example.test") { ${toInjectedScript(JSON.stringify(payload))} } true;`;
 
 function renderShell() {
   const root = Shell();
@@ -50,12 +74,22 @@ function renderShell() {
   return { root, webView: webView.props };
 }
 
+function receive(webView: WebViewProps, data: string, url = shellUrl) {
+  const handler = webView.onMessage;
+  if (!handler) throw new Error('Expected a bridge message handler');
+  handler({ nativeEvent: { data, url } } as Parameters<typeof handler>[0]);
+}
+
 describe('native shell', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     native.effects.length = 0;
+    native.page = 'loading';
     native.lifecycle.mockReturnValue({ remove: native.removeLifecycle });
     native.links.mockReturnValue({ remove: native.removeLinks });
+    native.initialUrl.mockResolvedValue(null);
+    native.openUrl.mockResolvedValue(undefined);
+    native.back.mockReturnValue({ remove: native.removeBack });
   });
 
   it('fills the root with the configured WebView and hands external navigation to the OS', () => {
@@ -63,7 +97,8 @@ describe('native shell', () => {
     expect(root.props.style).toMatchObject({ flex: 1 });
     expect(webView.style).toMatchObject({ flex: 1 });
     expect(webView.source).toEqual({ uri: shellUrl });
-    expect(webView.originWhitelist).toEqual(['https://shell.example.test']);
+    expect(webView.automaticallyAdjustContentInsets).toBe(false);
+    expect(webView.contentInsetAdjustmentBehavior).toBe('never');
     const navigate = webView.onShouldStartLoadWithRequest;
     if (!navigate) throw new Error('Expected a navigation guard');
     type Request = Parameters<typeof navigate>[0];
@@ -71,6 +106,9 @@ describe('native shell', () => {
     expect(native.openUrl).not.toHaveBeenCalled();
     expect(navigate({ url: externalUrl } as Request)).toBe(false);
     expect(native.openUrl).toHaveBeenCalledExactlyOnceWith(externalUrl);
+    expect(navigate({ url: externalUrl, isTopFrame: false } as Request)).toBe(false);
+    expect(navigate({ url: 'dadeul://auth?code=fixture' } as Request)).toBe(false);
+    expect(native.openUrl).toHaveBeenCalledOnce();
   });
 
   it('only invokes native sharing for messages from the configured origin', async () => {
@@ -97,30 +135,27 @@ describe('native shell', () => {
     });
     await vi.waitFor(() => expect(native.inject).toHaveBeenCalledOnce());
     expect(native.inject).toHaveBeenCalledWith(
-      toInjectedScript(
-        JSON.stringify({
-          v: BRIDGE_PROTOCOL_VERSION,
-          kind: 'response',
-          id: 'share',
-          ok: true,
-          result: { shared: true },
-        }),
-      ),
+      trustedScript({
+        v: BRIDGE_PROTOCOL_VERSION,
+        kind: 'response',
+        id: 'share',
+        ok: true,
+        result: { shared: true },
+      }),
     );
   });
 
   it('forwards lifecycle and incoming room links, filters OAuth returns and removes listeners', () => {
-    renderShell();
+    const { webView } = renderShell();
     const [subscribe] = native.effects;
     const cleanup = subscribe?.();
     const roomUrl = 'dadeul://rooms/r1';
     native.lifecycle.mock.calls[0]?.[1]('background');
     native.links.mock.calls[0]?.[1]({ url: 'dadeul://auth?code=fixture' });
+    receive(webView, ROOM_LINK_READY);
     native.links.mock.calls[0]?.[1]({ url: roomUrl });
     const event = (name: string, payload: object) =>
-      toInjectedScript(
-        JSON.stringify({ v: BRIDGE_PROTOCOL_VERSION, kind: 'event', event: name, payload }),
-      );
+      trustedScript({ v: BRIDGE_PROTOCOL_VERSION, kind: 'event', event: name, payload });
     expect(native.inject.mock.calls).toEqual([
       [event('app.lifecycle', { state: 'background' })],
       [event('deeplink.received', { url: roomUrl })],
@@ -128,5 +163,87 @@ describe('native shell', () => {
     cleanup?.();
     expect(native.removeLifecycle).toHaveBeenCalledOnce();
     expect(native.removeLinks).toHaveBeenCalledOnce();
+    expect(native.removeBack).toHaveBeenCalledOnce();
+  });
+
+  it('delivers a launch link once the trusted web document subscribes', async () => {
+    const url = 'dadeul://rooms/launch_room';
+    native.initialUrl.mockResolvedValue(url);
+    const { webView } = renderShell();
+    native.effects[0]?.();
+    await Promise.resolve();
+    receive(webView, ROOM_LINK_READY, externalUrl);
+    expect(native.inject).not.toHaveBeenCalled();
+    receive(webView, ROOM_LINK_READY);
+    receive(webView, ROOM_LINK_READY);
+    expect(native.inject).toHaveBeenCalledExactlyOnceWith(
+      trustedScript({
+        v: BRIDGE_PROTOCOL_VERSION,
+        kind: 'event',
+        event: 'deeplink.received',
+        payload: { url },
+      }),
+    );
+  });
+
+  it('keeps the room subscriber ready across same-document Android navigation', () => {
+    const { webView } = renderShell();
+    native.effects[0]?.();
+    receive(webView, ROOM_LINK_READY);
+    const start = webView.onLoadStart;
+    if (!start) throw new Error('Expected a load start handler');
+    start({ nativeEvent: { loading: false } } as Parameters<typeof start>[0]);
+    native.links.mock.calls[0]?.[1]({ url: 'dadeul://rooms/r_next' });
+    expect(native.inject).toHaveBeenCalledOnce();
+  });
+
+  it('uses WebView history before the Android system back action', () => {
+    const { webView } = renderShell();
+    native.effects[0]?.();
+    const back = native.back.mock.calls[0]?.[1];
+    expect(back()).toBe(false);
+    const navigate = webView.onNavigationStateChange;
+    if (!navigate) throw new Error('Expected a navigation state handler');
+    type Navigation = Parameters<typeof navigate>[0];
+    navigate({ canGoBack: true } as Navigation);
+    expect(back()).toBe(true);
+    expect(native.goBack).toHaveBeenCalledOnce();
+    navigate({ canGoBack: false } as Navigation);
+    expect(back()).toBe(false);
+  });
+
+  it('shows loading on startup and lets people retry a load failure', () => {
+    const { root, webView } = renderShell();
+    expect(Children.toArray(root.props.children)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          props: expect.objectContaining({
+            children: expect.objectContaining({
+              props: expect.objectContaining({ accessibilityLabel: '다들을 불러오는 중' }),
+            }),
+          }),
+        }),
+      ]),
+    );
+    const onError = webView.onError;
+    if (!onError) throw new Error('Expected a load failure handler');
+    onError({} as Parameters<typeof onError>[0]);
+    expect(native.setPage).toHaveBeenLastCalledWith('error');
+    native.page = 'error';
+    const status = Children.toArray(renderShell().root.props.children).at(-1);
+    if (!isValidElement<{ children: React.ReactNode }>(status)) throw new Error('Expected status');
+    const error = status.props.children;
+    if (!isValidElement<{ children: React.ReactNode }>(error)) throw new Error('Expected error');
+    const retry = Children.toArray(error.props.children).at(-1);
+    if (!isValidElement<{ onPress: () => void }>(retry)) throw new Error('Expected retry');
+    retry.props.onPress();
+    expect(native.setPage).toHaveBeenLastCalledWith('loading');
+    expect(native.reload).toHaveBeenCalledOnce();
+    const onLoad = webView.onLoad;
+    if (!onLoad) throw new Error('Expected a load success handler');
+    onLoad({} as Parameters<typeof onLoad>[0]);
+    const resolve = native.setPage.mock.lastCall?.[0];
+    expect(resolve('loading')).toBe('ready');
+    expect(resolve('error')).toBe('error');
   });
 });
