@@ -20,7 +20,7 @@ import { confirmDelegation, judgeDelegatedExecution } from './permissions.js';
 
 const PROPOSAL_MS = 10 * 60_000;
 type Db = Prisma.TransactionClient;
-type Result = 'proposed' | 'confirmed' | 'executed' | 'revoked' | 'rejected';
+type Result = 'proposed' | 'confirmed' | 'executed' | 'revoked' | 'rejected' | 'invalidated';
 
 @Injectable()
 export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
@@ -76,12 +76,12 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
 
       const key = { roomId, ownerId: auth.userId, requestId: input.requestId };
       await tx.voteDelegation.deleteMany({ where: { ...key, expiresAt: { lte: now } } });
-      if (await tx.voteDelegation.findFirst({ where: { ...key, approved: true } }))
-        throw new ConflictException('A vote permission already exists');
+      const previous = await tx.voteDelegation.findFirst({ where: { ...key, approved: true } });
       await tx.voteDelegation.deleteMany({ where: { ...key, approved: false } });
       const row = await tx.voteDelegation.create({
         data: {
           ...key,
+          previousPermissionId: previous?.id,
           sessionId: auth.sessionId,
           membershipVersion: Number(context.versions.membership),
           cardVersion: new Date(context.versions.card),
@@ -100,6 +100,9 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
         start: candidate.start,
         end: candidate.end,
         expiresAt: row.expiresAt,
+        previous: previous
+          ? { id: previous.id, candidateId: previous.candidateId, expiresAt: previous.expiresAt }
+          : null,
         actions: ['vote'],
         publicFields: [],
       };
@@ -118,7 +121,16 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       if (approve) {
         const context = await this.context(tx, roomId, auth.userId);
         await this.target(tx, roomId, row.requestId, row.candidateId);
-        const candidate = this.policyGrant(row);
+        const previous = await tx.voteDelegation.findFirst({
+          where: {
+            roomId,
+            ownerId: auth.userId,
+            requestId: row.requestId,
+            approved: true,
+            expiresAt: { gt: now },
+          },
+        });
+        const candidate = this.policyGrant(row, row.previousPermissionId);
         const confirmed = confirmDelegation(
           { ...candidate, createdAt: row.createdAt.getTime() },
           {
@@ -127,13 +139,20 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
             source: 'owner_confirmation',
             previousDelegationConfirmed: false,
           },
-          { ...context, cardExpiresAt: context.cardExpiresAt.getTime() },
+          {
+            ...context,
+            versions: { ...context.versions, permission: previous?.id ?? 'none' },
+            cardExpiresAt: context.cardExpiresAt.getTime(),
+          },
           now.getTime(),
         );
         if (!confirmed) throw new ConflictException('Proposal no longer valid');
+        await tx.voteDelegation.deleteMany({
+          where: { roomId, ownerId: auth.userId, requestId: row.requestId, approved: true },
+        });
         const updated = await tx.voteDelegation.updateMany({
           where: { id, approved: false },
-          data: { approved: true },
+          data: { approved: true, previousPermissionId: null },
         });
         if (updated.count !== 1) throw new ConflictException('Proposal no longer valid');
       } else {
@@ -155,7 +174,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       const context = await this.context(tx, roomId, auth.userId);
       const candidate = await this.target(tx, roomId, row.requestId, row.candidateId);
       const permission = judgeDelegatedExecution(
-        this.policyGrant(row),
+        this.policyGrant(row, row.id),
         {
           ownerId: auth.userId,
           topic: row.requestId,
@@ -163,7 +182,11 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
           fields: [],
           externalAction: false,
         },
-        { ...context, cardExpiresAt: context.cardExpiresAt.getTime() },
+        {
+          ...context,
+          versions: { ...context.versions, permission: id },
+          cardExpiresAt: context.cardExpiresAt.getTime(),
+        },
         now.getTime(),
       );
       if (permission !== 'consume_once') throw new ConflictException('Permission no longer valid');
@@ -180,6 +203,20 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       );
       if (outcome.code !== null || !outcome.changed)
         throw new ConflictException('Vote cannot be delegated');
+      const pending = await tx.voteDelegation.findUnique({
+        where: {
+          roomId_ownerId_requestId_approved: {
+            roomId,
+            ownerId: auth.userId,
+            requestId: row.requestId,
+            approved: false,
+          },
+        },
+      });
+      if (pending?.previousPermissionId === id) {
+        const invalidated = await tx.voteDelegation.deleteMany({ where: { id: pending.id } });
+        if (invalidated.count === 1) await this.record(tx, pending, 'invalidated');
+      }
       await this.record(tx, row, 'executed');
       return row.requestId;
     });
@@ -246,7 +283,6 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       publicFields: [],
       cardExpiresAt: card.validUntil,
       versions: {
-        permission: 'vote_once',
         membership: String(room.delegationMembershipVersion),
         card: card.updatedAt.toISOString(),
       },
@@ -261,7 +297,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
     return candidate;
   }
 
-  private policyGrant(row: VoteDelegation) {
+  private policyGrant(row: VoteDelegation, permissionId: string | null) {
     return {
       id: row.id,
       ownerId: row.ownerId,
@@ -274,7 +310,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
         expiresAt: row.expiresAt.getTime(),
       },
       versions: {
-        permission: 'vote_once',
+        permission: permissionId ?? 'none',
         membership: String(row.membershipVersion),
         card: row.cardVersion.toISOString(),
       },
