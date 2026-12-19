@@ -246,12 +246,14 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       });
       if (!vote) return;
       await tx.requestVote.delete({ where: { requestId_userId: { requestId, userId } } });
-      if (vote.votedBy === 'agent')
+      if (vote.votedBy === 'agent') {
         await tx.requestVoteOptOut.upsert({
           where: { requestId_userId: { requestId, userId } },
           create: { requestId, userId },
           update: {},
         });
+        await this.discardVoteDelegations(tx, request.roomId, requestId, userId);
+      }
     });
     this.event(request.roomId, requestId, 'voting');
     return this.view(userId, requestId);
@@ -393,9 +395,16 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     return request?.status === 'voting' && request.votes.length === 0;
   }
 
-  /** A closed poll can no longer use pending or approved 037 vote permissions. */
-  private async discardVoteDelegations(tx: Db, roomId: string, requestId: string) {
-    const rows = await tx.voteDelegation.findMany({ where: { roomId, requestId } });
+  /** Remove stale 037 permissions for a closed poll or one owner who stopped their AI vote. */
+  private async discardVoteDelegations(
+    tx: Db,
+    roomId: string,
+    requestId: string,
+    ownerId?: string,
+  ) {
+    const rows = await tx.voteDelegation.findMany({
+      where: { roomId, requestId, ...(ownerId === undefined ? {} : { ownerId }) },
+    });
     for (const row of rows) {
       const removed = await tx.voteDelegation.deleteMany({ where: { id: row.id } });
       if (removed.count === 1) await this.audit.recordVoteDelegation(tx, row, 'invalidated');

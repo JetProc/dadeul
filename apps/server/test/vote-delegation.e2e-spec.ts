@@ -2,10 +2,12 @@ import request from 'supertest';
 import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
 import { SessionService } from '../src/auth/session.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import { VoteDelegationModule } from '../src/delegation/vote-delegation.module.js';
 import { VoteDelegationService } from '../src/delegation/vote-delegation.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { SchedulingService } from '../src/scheduling/scheduling.service.js';
 import {
   createTestApp,
   FakeClock,
@@ -43,8 +45,8 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
     const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
     const validUntil = new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString();
-    const card = () =>
-      t.app.get(CardsService).update(owner.userId, {
+    const card = (userId = owner.userId) =>
+      t.app.get(CardsService).update(userId, {
         room_id: room.id,
         card: {
           room_id: room.id,
@@ -335,6 +337,81 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     });
     await f.execute(active).expect(409);
     expect(await f.voteCount()).toBe(0);
+  });
+
+  it('clears the cancelling owner’s vote permissions without touching other owners or independent approvals', async () => {
+    const f = await prepare();
+    await f.join();
+    await f.card(f.other.userId);
+    const active = await f.propose();
+    await f.decide(active).expect(204);
+    const pending = await f.propose();
+    const { body: other } = await http()
+      .post(f.base)
+      .set(auth(f.other.token))
+      .send(f.input)
+      .expect(201);
+
+    const scheduling = t.app.get(SchedulingService);
+    expect(
+      await scheduling.agentVote(f.owner.userId, f.voting.id, f.input.candidateId, 'claude'),
+    ).toMatchObject({ ok: true });
+    const approval = await scheduling.askApprovalForAgent(f.owner.userId, {
+      action: {
+        kind: 'reservation',
+        room_id: f.room.id,
+        request_id: f.voting.id,
+        summary: '합성 예약',
+      },
+    });
+    if (approval === null) throw new Error('Expected an independent owner approval');
+
+    const { body: source } = await http()
+      .post('/rooms')
+      .set(auth(f.owner.token))
+      .send({ name: '별도 합성 방' })
+      .expect(201);
+    const copied = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+    await db().message.create({
+      data: { roomId: source.id, authorKind: 'system', kind: 'system', text: copied },
+    });
+    expect(
+      await t.app.get(MessagesService).post({
+        roomId: f.room.id,
+        userId: f.owner.userId,
+        authorKind: 'agent',
+        requestId: f.voting.id,
+        text: `다른 방 내용입니다. ${copied}`,
+      }),
+    ).toEqual({ status: 'held' });
+    const hold = await db().heldMessage.findFirstOrThrow({
+      where: {
+        roomId: f.room.id,
+        ownerId: f.owner.userId,
+        requestId: f.voting.id,
+        status: 'pending',
+      },
+    });
+
+    await http().delete(`/requests/${f.voting.id}/votes`).set(auth(f.owner.token)).expect(200);
+    await f.decide(pending).expect(404);
+    await f.execute(active).expect(404);
+    expect(await f.voteCount()).toBe(0);
+    expect(
+      await scheduling.agentVote(f.owner.userId, f.voting.id, f.input.candidateId, 'claude'),
+    ).toEqual({ ok: false, code: 'owner_cancelled' });
+    expect(await db().voteDelegation.count({ where: { id: other.id } })).toBe(1);
+    expect(
+      await db().approval.findUnique({ where: { id: approval.id }, select: { status: true } }),
+    ).toEqual({ status: 'pending' });
+    await http()
+      .post(`/rooms/${f.room.id}/held/${hold.id}/approve`)
+      .set(auth(f.other.token))
+      .expect(404);
+    await http()
+      .post(`/rooms/${f.room.id}/held/${hold.id}/approve`)
+      .set(auth(f.owner.token))
+      .expect(200);
   });
 
   it('serializes ambiguous revocation with an in-flight vote and blocks every later call', async () => {
