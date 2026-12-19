@@ -676,8 +676,22 @@ export class MessagesService {
         throw error;
       });
 
-    // The checked commit is the publication boundary. Socket delivery cannot run on rollback.
-    return stored ? this.deliver(stored) : null;
+    if (!stored) return null;
+
+    // History is authorized at commit. Delivery has its own fence: permissions may have
+    // changed while the committed result was being returned to this process.
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const row = await tx.message.findUnique({ where: { id: stored.id } });
+      if (!row || row.text !== prepared.text) return null;
+      const now = this.clock.now();
+      const context = await directFoodReplyContext(tx, input, now);
+      if (context?.snapshot !== prepared.snapshot) return null;
+      if ((await checkDirectFoodReply(tx, input, context, now)) !== row.text) return null;
+      // The message is already committed. Hold the room lock through the synchronous emit.
+      const final = await directFoodReplyContext(tx, input, this.clock.now());
+      return final?.snapshot === prepared.snapshot ? this.deliver(row) : null;
+    });
   }
 
   /** Send a stored message to the room's members. */

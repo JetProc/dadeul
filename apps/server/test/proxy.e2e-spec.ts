@@ -1,13 +1,21 @@
 import type { ChatMessage } from '@dadeul/room-protocol';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { PROXY_NOTICE, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
-import { createTestApp, hasDatabase, signIn, type TestApp, twoUsersThreeRooms } from './helpers.js';
+import {
+  connectChat,
+  createTestApp,
+  hasDatabase,
+  signIn,
+  type TestApp,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 const SECRET = 'SENTINEL-PRIVATE-4411';
 
@@ -192,6 +200,9 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     });
     if (source.status !== 'posted') throw new Error('Expected the source to be posted');
     const input = { roomId, ownerId: world.b.userId, sourceId: source.message.id };
+    const observer = await connectChat(t.url, world.b.token);
+    const received: ChatMessage[] = [];
+    observer.on('message.new', (row: ChatMessage) => received.push(row));
     const deliver = vi.spyOn(messages, 'deliver');
     try {
       const responses = await Promise.all([
@@ -200,6 +211,11 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
       ]);
       expect(responses.filter(Boolean)).toHaveLength(1);
       expect(deliver).toHaveBeenCalledOnce();
+      t.app.get(RealtimeService).broadcast({ ...source.message, text: '수신 확인' });
+      await vi.waitFor(() => expect(received.some((row) => row.text === '수신 확인')).toBe(true));
+      expect(received.filter((row) => row.author_kind === 'proxy').map((row) => row.text)).toEqual([
+        '어려워요.',
+      ]);
       expect(
         (await after(roomId, source.message.id)).map(({ text, replyToId }) => ({
           text,
@@ -208,6 +224,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
       ).toEqual([{ text: '어려워요.', replyToId: source.message.id }]);
     } finally {
       deliver.mockRestore();
+      observer.close();
     }
     expect(model.inputs).toHaveLength(0);
     expect(await db().situationCardAttempt.count({ where: { userId: world.b.userId } })).toBe(0);
@@ -326,6 +343,76 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
       } finally {
         spy.mockRestore();
         delivery.mockRestore();
+      }
+    },
+  );
+
+  it.each(['card deleted', 'asker left', 'scope narrowed', 'socket check failed'] as const)(
+    '041 FR-012 withholds socket delivery when %s after the authorized commit',
+    async (event) => {
+      const roomId = await freshRoom();
+      const cards = t.app.get(CardsService);
+      await cards.saveManual(world.b.userId, roomId, {
+        availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+        food: { avoid: ['매운 음식'], like: [] },
+      });
+      const messages = t.app.get(MessagesService);
+      const source = await messages.post({
+        roomId,
+        userId: world.a.userId,
+        authorKind: 'human',
+        text: '매운 거 먹을 수 있어?',
+        mentions: [world.b.userId],
+      });
+      if (source.status !== 'posted') throw new Error('Expected the source to be posted');
+      const observer = await connectChat(t.url, world.b.token);
+      const received: ChatMessage[] = [];
+      observer.on('message.new', (row: ChatMessage) => received.push(row));
+      const prisma = db();
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, '$transaction');
+      spy.mockImplementationOnce(transaction);
+      spy.mockImplementationOnce((async <T>(
+        operation: (tx: Prisma.TransactionClient) => Promise<T>,
+      ): Promise<T> => {
+        const result = await transaction(operation);
+        expect((await after(roomId, source.message.id)).map((row) => row.text)).toEqual([
+          '어려워요.',
+        ]);
+        if (event === 'card deleted') await cards.deleteManual(world.b.userId, roomId);
+        else if (event === 'asker left')
+          await t.app.get(RoomsService).leave(world.a.userId, roomId, world.b.userId);
+        else if (event === 'scope narrowed')
+          await t.app
+            .get(PrivacySettingsService)
+            .change(world.b.userId, roomId, { scope: 'mentions' });
+        else spy.mockRejectedValueOnce(new Error('synthetic socket-check failure'));
+        return result;
+      }) as typeof prisma.$transaction);
+      try {
+        const reply = messages.postDirectFoodReply({
+          roomId,
+          ownerId: world.b.userId,
+          sourceId: source.message.id,
+        });
+        if (event === 'socket check failed')
+          await expect(reply).rejects.toThrow('synthetic socket-check failure');
+        else await expect(reply).resolves.toBeNull();
+        // Ordered socket fence: the observer processes any earlier room message before this one.
+        t.app.get(RealtimeService).broadcast({ ...source.message, text: '수신 확인' });
+        await vi.waitFor(() => expect(received.some((row) => row.text === '수신 확인')).toBe(true));
+        expect(received.filter((row) => row.author_kind === 'proxy')).toEqual([]);
+        // The previously authorized commit is ordinary history; do not delete it to gate delivery.
+        const history = await messages.history(roomId, 20);
+        expect(history.messages.filter((row) => row.author_kind === 'proxy')).toHaveLength(1);
+        expect(
+          await prisma.agentAuditEntry.count({
+            where: { roomId, ownerId: world.b.userId, kind: 'post' },
+          }),
+        ).toBe(1);
+      } finally {
+        spy.mockRestore();
+        observer.close();
       }
     },
   );
