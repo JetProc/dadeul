@@ -1,5 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import {
+  protectReviewVideoResponse,
+  REVIEW_VIDEO_INTERNAL_ROUTE,
+} from './auth/review-video.controller.js';
 import { installPrivacyLogging } from './common/privacy-logging.js';
 
 /**
@@ -17,4 +21,5 @@ export function configureHttp(app: INestApplication): void {
   const hops = trustProxyHops();
   if (hops > 0) (app as NestExpressApplication).set('trust proxy', hops);
   app.use(installPrivacyLogging);
+  app.use(REVIEW_VIDEO_INTERNAL_ROUTE, protectReviewVideoResponse);
 }

@@ -13,10 +13,10 @@ const PUBLIC_LINK = /(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\]\s*\(|\b(?:javascript
 type Question = Parameters<typeof evaluateSituationCardRule>[1];
 
 function foodQuestionInputCards(
-  privateCard: PrivateCard,
-  roomPrivateCards: readonly PrivateCard[],
+  privateCard: PrivateCard<string | null>,
+  roomPrivateCards: readonly PrivateCard<string | null>[],
   name: string,
-): PrivateCard[] {
+): PrivateCard<string | null>[] {
   if (!privateCard.food) return [privateCard, ...roomPrivateCards];
   const normalizeName = (value: string) => value.trim().normalize('NFC').toLowerCase();
   const requested = normalizeName(name);
@@ -35,7 +35,7 @@ function foodQuestionInputCards(
 
 function renderRule(
   result: NonNullable<ReturnType<typeof evaluateSituationCardRule>>,
-  card: CoarsenedCard,
+  card: CoarsenedCard<string | null>,
 ): string | undefined {
   if ('text' in result) return result.text;
   switch (result.field) {
@@ -54,10 +54,10 @@ function renderRule(
 /** Local rendering and checks only. The sender must still enforce speech permissions and
  * verify that the card and the room membership are current at publication. */
 export function localSituationRuleAnswer(
-  card: CoarsenedCard,
+  card: CoarsenedCard<string | null>,
   classified: Question,
   question: string,
-  roomPrivateCards: readonly PrivateCard[],
+  roomPrivateCards: readonly PrivateCard<string | null>[],
 ):
   | { status: 'checked'; text: string; rule: string }
   | { status: 'blocked' | 'unavailable' | 'no_match' } {

@@ -1,3 +1,21 @@
+{
+	# Access log skipping alone does not redact Caddy's proxy error logs or HTTP redirects.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers>Referer delete
+				request>headers>Referrer delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+				resp_headers>Location delete
+			}
+		}
+	}
+}
+
 # One origin for web, API and WebSocket, so the session cookie stays first-party and no CORS is
 # needed in the browser. SITE_ADDRESS comes from deploy/.env, e.g. dadeul.3-35-10-20.sslip.io;
 # Caddy gets a Let's Encrypt certificate for it automatically. Use ":80" for a local HTTP check.
@@ -37,6 +55,38 @@
 	@prefixed_mcp path /api/mcp /api/mcp/*
 	handle @prefixed_mcp {
 		respond 404
+	}
+
+	# Only the exact configured request target is eligible. Never pass its private URL upstream.
+	request_header -X-Dadeul-Review-Video
+	@review_video expression {http.request.uri} == {env.REVIEW_VIDEO_PATH} && {env.REVIEW_VIDEO_PATH} != ""
+	log_skip @review_video
+	handle @review_video {
+		vars review_video yes
+		header {
+			>Cache-Control "private, no-store"
+			>Referrer-Policy "no-referrer"
+		}
+		rewrite * /internal/review-video
+		reverse_proxy server:3000 {
+			header_up X-Dadeul-Review-Video 1
+			header_up -Referer
+			header_up -Referrer
+			header_down -ETag
+		}
+	}
+
+	handle_errors {
+		@review_video_error vars review_video yes
+		handle @review_video_error {
+			header Cache-Control "private, no-store"
+			header Referrer-Policy "no-referrer"
+			respond {http.error.status_code}
+		}
+		handle {
+			# Preserve Caddy's default error response and error-level logging for other routes.
+			error {http.error.status_code}
+		}
 	}
 
 	# REST API and socket.io (served under /api/socket.io by the web build).

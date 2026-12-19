@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { DirectoryReviewPortal } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { ResolvedSession } from './auth.types.js';
 import { randomSecret, sha256 } from './crypto.js';
@@ -18,11 +19,14 @@ export class SessionService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   /** Start a session and return the raw token. It is not recoverable afterwards. */
-  async create(userId: string): Promise<{ token: string; sessionId: string; expiresAt: Date }> {
+  async create(
+    userId: string,
+    reviewPortal?: DirectoryReviewPortal,
+  ): Promise<{ token: string; sessionId: string; expiresAt: Date }> {
     const token = randomSecret();
     const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
     const session = await this.prisma.session.create({
-      data: { userId, tokenHash: sha256(token), expiresAt },
+      data: { userId, tokenHash: sha256(token), expiresAt, reviewPortal },
     });
     return { token, sessionId: session.id, expiresAt };
   }
@@ -32,7 +36,12 @@ export class SessionService {
     if (!token || token.length > 256) return null;
     const session = await this.prisma.session.findUnique({ where: { tokenHash: sha256(token) } });
     if (!session || session.expiresAt <= new Date()) return null;
-    return { userId: session.userId, sessionId: session.id, expiresAt: session.expiresAt };
+    return {
+      userId: session.userId,
+      sessionId: session.id,
+      expiresAt: session.expiresAt,
+      ...(session.reviewPortal ? { reviewPortal: session.reviewPortal } : {}),
+    };
   }
 
   async revoke(sessionId: string): Promise<void> {

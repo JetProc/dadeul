@@ -28,6 +28,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import {
+  checkDirectFoodReply,
+  type DirectFoodReplyInput,
+  directFoodReplyContext,
+} from '../situation-card/direct-food-reply.js';
 import { toChatMessage } from './chat-room.js';
 import { MentionAllService } from './mention-all.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -124,6 +129,8 @@ export type DiscardedResult = { status: 'discarded' };
 export type ReadWindow = MessageHistoryPage & { next_before?: string; next_after?: string };
 
 /** A proxy or agent message with a known owner. */
+class DirectFoodReplyChanged extends Error {}
+
 export type BotOutgoing = OutgoingMessage & { userId: string; authorKind: 'proxy' | 'agent' };
 
 @Injectable()
@@ -626,6 +633,65 @@ export class MessagesService {
     return decision.rule === 'rate_limit'
       ? { status: 'denied', reason: 'rate_limit', retryAfter: decision.retryAfter }
       : { status: 'denied', reason: 'consecutive_bot' };
+  }
+
+  /** Prepare privately, then authorize and commit the direct reply together. */
+  async postDirectFoodReply(input: DirectFoodReplyInput): Promise<ChatMessage | null> {
+    const bot: BotOutgoing = {
+      roomId: input.roomId,
+      userId: input.ownerId,
+      authorKind: 'proxy',
+      text: '',
+      replyToId: input.sourceId,
+    };
+    const prepared = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const now = this.clock.now();
+      const context = await directFoodReplyContext(tx, input, now);
+      if (!context || (await this.refuseByOrder(bot, tx))) return null;
+      const text = await checkDirectFoodReply(tx, input, context, now);
+      return text ? { text, snapshot: context.snapshot } : null;
+    });
+    if (!prepared) return null;
+
+    const stored = await this.prisma
+      .$transaction(async (tx) => {
+        await lockRoom(tx, input.roomId);
+        const now = this.clock.now();
+        const context = await directFoodReplyContext(tx, input, now);
+        if (context?.snapshot !== prepared.snapshot || (await this.refuseByOrder(bot, tx))) {
+          return null;
+        }
+        const text = await checkDirectFoodReply(tx, input, context, now);
+        if (text !== prepared.text) return null;
+        const row = await this.persistChecked(tx, bot, { action: 'allow', text, findings: [] });
+        // Any mismatch or error here rolls back both the message and its audit. No history
+        // reader can see the row before this transaction commits.
+        const final = await directFoodReplyContext(tx, input, this.clock.now());
+        if (final?.snapshot !== prepared.snapshot) throw new DirectFoodReplyChanged();
+        return row;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DirectFoodReplyChanged) return null;
+        throw error;
+      });
+
+    if (!stored) return null;
+
+    // History is authorized at commit. Delivery has its own fence: permissions may have
+    // changed while the committed result was being returned to this process.
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const row = await tx.message.findUnique({ where: { id: stored.id } });
+      if (!row || row.text !== prepared.text) return null;
+      const now = this.clock.now();
+      const context = await directFoodReplyContext(tx, input, now);
+      if (context?.snapshot !== prepared.snapshot) return null;
+      if ((await checkDirectFoodReply(tx, input, context, now)) !== row.text) return null;
+      // The message is already committed. Hold the room lock through the synchronous emit.
+      const final = await directFoodReplyContext(tx, input, this.clock.now());
+      return final?.snapshot === prepared.snapshot ? this.deliver(row) : null;
+    });
   }
 
   /** Send a stored message to the room's members. */
