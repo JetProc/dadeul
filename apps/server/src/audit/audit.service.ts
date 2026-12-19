@@ -8,7 +8,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, type VoteDelegation } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { type AuditFinding, toAuditFindings } from './audit-redaction.js';
 
@@ -144,6 +144,27 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
       this.logFailure('audit.record_failed', error, { kind: entry.kind });
       throw new AuditWriteFailedError();
     }
+  }
+
+  recordVoteDelegation(
+    tx: Prisma.TransactionClient,
+    row: VoteDelegation,
+    result: Extract<AuditRecord, { kind: 'delegation_vote' }>['result'],
+  ) {
+    return this.record(
+      {
+        kind: 'delegation_vote',
+        ownerId: row.ownerId,
+        roomId: row.roomId,
+        answerer: 'proxy',
+        delegationId: row.id,
+        requestId: row.requestId,
+        cardVersion: row.cardVersion.toISOString(),
+        membershipVersion: row.membershipVersion,
+        result,
+      },
+      tx,
+    );
   }
 
   private async recordIn(db: Prisma.TransactionClient, entry: AuditRecord): Promise<string> {
