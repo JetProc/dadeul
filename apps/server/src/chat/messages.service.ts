@@ -526,7 +526,7 @@ export class MessagesService {
         where: { roomId_userId: { roomId: bot.roomId, userId: bot.userId } },
         select: { validUntil: true },
       });
-      if (card && isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+      if (card?.validUntil && isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
         this.logDecision(bot, 'denied_card_expired', 0);
         return { status: 'denied', reason: 'card_expired' };
       }

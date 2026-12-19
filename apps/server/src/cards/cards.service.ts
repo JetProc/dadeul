@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   cardFieldNames,
   coarsenCard,
@@ -6,7 +7,7 @@ import {
   type PublicCard,
   restoreCard,
 } from '@dadeul/privacy-guard';
-import type { CardUpdateInput, CardUpdateOutput } from '@dadeul/room-protocol';
+import type { CardUpdateInput, CardUpdateOutput, ManualSituationCard } from '@dadeul/room-protocol';
 import {
   Inject,
   Injectable,
@@ -17,9 +18,22 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardLevelsChanged, lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
+
+/** 041 FR-003: an existing projection can only lose new-field visibility. */
+function limitSituationDisclosure(
+  stored: Pick<PublicCard, 'tastes' | 'routines' | 'remember'>,
+  levels: DisclosureLevels,
+): DisclosureLevels {
+  return {
+    ...levels,
+    tastes: stored.tastes ? levels.tastes : 'none',
+    routines: stored.routines ? levels.routines : 'none',
+    remember: stored.remember ? levels.remember : 'none',
+  };
+}
 
 /** Longest validity a card may ask for (spec 014 E1). */
 export const MAX_CARD_VALIDITY_MS = 14 * 24 * 60 * 60 * 1000;
@@ -126,11 +140,34 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
       where: { roomId_userId: { roomId, userId } },
     });
     if (!row) return;
-    const card = restoreCard(
-      row.publicPart as unknown as PublicCard,
-      row.privatePart as unknown as PrivateCard,
-    );
-    await this.store(tx, roomId, userId, coarsenCard(card, levels), row.validUntil);
+    if (row.manualOwnerId && row.manualPublicPart && row.manualPrivatePart) {
+      const publicPart = row.manualPublicPart as unknown as PublicCard<null>;
+      const privatePart = row.manualPrivatePart as unknown as PrivateCard<null>;
+      const narrowed = coarsenCard(restoreCard(publicPart, privatePart), {
+        ...limitSituationDisclosure(publicPart, levels),
+        time:
+          levels.time === 'none' ||
+          !(publicPart.availability || publicPart.busy || publicPart.busy_reasons)
+            ? 'none'
+            : levels.time === 'details' && !publicPart.busy_reasons
+              ? 'availability'
+              : levels.time,
+        food: publicPart.food ? levels.food : 'none',
+      });
+      await tx.delegationCard.update({
+        where: { roomId_userId: { roomId, userId } },
+        data: {
+          ...this.manualParts(narrowed),
+          manualVersion: randomUUID(),
+          updatedAt: row.updatedAt,
+        },
+      });
+    }
+    if (!row.validUntil) return;
+    const publicPart = row.publicPart as unknown as PublicCard;
+    const card = restoreCard(publicPart, row.privatePart as unknown as PrivateCard);
+    const parts = coarsenCard(card, limitSituationDisclosure(publicPart, levels));
+    await this.store(tx, roomId, userId, parts, row.validUntil);
   }
 
   /** Unexpired public parts of a room's cards, for members (US4, FR-007). */
@@ -146,21 +183,105 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
       orderBy: { userId: 'asc' },
     });
     return {
-      cards: rows.map((r) => ({
-        user_id: r.userId,
-        valid_until: r.validUntil.toISOString(),
-        public: r.publicPart as unknown as PublicCard,
-      })),
+      cards: rows.flatMap((r) =>
+        r.validUntil
+          ? [
+              {
+                user_id: r.userId,
+                valid_until: r.validUntil.toISOString(),
+                public: r.publicPart as unknown as PublicCard,
+              },
+            ]
+          : [],
+      ),
+    };
+  }
+
+  async readManual(userId: string, roomId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const { settings } = await memberPrivacy(tx, roomId, userId);
+      const row = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+        select: { manualPublicPart: true, manualPrivatePart: true, manualVersion: true },
+      });
+      if (!row?.manualPublicPart || !row.manualPrivatePart) {
+        return { card: null, public: null, version: null, levels: settings.levels };
+      }
+      const pub = row.manualPublicPart as unknown as PublicCard<null>;
+      const priv = row.manualPrivatePart as unknown as PrivateCard<null>;
+      const { room_id: _room, valid_until: _expiry, ...card } = restoreCard(pub, priv);
+      return { card, public: pub, version: row.manualVersion, levels: settings.levels };
+    });
+  }
+
+  async saveManual(userId: string, roomId: string, card: ManualSituationCard) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const { settings } = await memberPrivacy(tx, roomId, userId);
+      const parts = coarsenCard({ ...card, room_id: roomId, valid_until: null }, settings.levels);
+      const existing = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+        select: { updatedAt: true },
+      });
+      const data = {
+        ...this.manualParts(parts),
+        manualOwnerId: userId,
+        manualVersion: randomUUID(),
+      };
+      await tx.delegationCard.upsert({
+        where: { roomId_userId: { roomId, userId } },
+        create: { roomId, userId, publicPart: {}, privatePart: {}, ...data },
+        update: { ...data, updatedAt: existing?.updatedAt },
+      });
+    });
+  }
+
+  async deleteManual(userId: string, roomId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      await memberPrivacy(tx, roomId, userId);
+      const row = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+      });
+      if (!row?.manualOwnerId) return;
+      if (row.validUntil) {
+        await tx.delegationCard.update({
+          where: { roomId_userId: { roomId, userId } },
+          data: {
+            manualOwnerId: null,
+            manualVersion: null,
+            manualPublicPart: Prisma.DbNull,
+            manualPrivatePart: Prisma.DbNull,
+            updatedAt: row.updatedAt,
+          },
+        });
+      } else {
+        await tx.delegationCard.delete({ where: { roomId_userId: { roomId, userId } } });
+      }
+    });
+  }
+
+  private manualParts(parts: { public: PublicCard<null>; private: PrivateCard<null> }) {
+    return {
+      manualPublicPart: parts.public as unknown as Prisma.InputJsonValue,
+      manualPrivatePart: parts.private as unknown as Prisma.InputJsonValue,
     };
   }
 
   /** Delete expired cards (FR-005). Returns how many were deleted. */
   async purgeExpired(): Promise<number> {
     try {
-      const { count } = await this.prisma.delegationCard.deleteMany({
-        where: { validUntil: { lte: this.clock.now() } },
-      });
-      return count;
+      const now = this.clock.now();
+      const where = { validUntil: { lte: now } };
+      const [deleted, cleared] = await this.prisma.$transaction([
+        this.prisma.delegationCard.deleteMany({ where: { ...where, manualOwnerId: null } }),
+        this.prisma.delegationCard.updateMany({
+          where: { ...where, manualOwnerId: { not: null } },
+          data: { validUntil: null, publicPart: {}, privatePart: {} },
+        }),
+      ]);
+      return deleted.count + cleared.count;
     } catch {
       this.logger.error(JSON.stringify({ event: 'cards.purge_failed' }));
       return 0;

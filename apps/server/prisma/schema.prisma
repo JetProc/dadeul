@@ -34,6 +34,7 @@ model User {
   mentionAllTargets MentionAllTarget[]
   connectionLinks  ConnectionLink[]
   situationCardAttempts SituationCardAttempt[]
+  manualSituationCards DelegationCard[]
 
   @@map("users")
 }
@@ -236,12 +237,18 @@ model DelegationCard {
   publicPart  Json     @map("public_part")
   /// Server-side computation only. Must never be output.
   privatePart Json     @map("private_part")
-  validUntil  DateTime @map("valid_until")
+  validUntil  DateTime? @map("valid_until")
+  manualPublicPart Json? @map("manual_public_part")
+  manualPrivatePart Json? @map("manual_private_part")
+  manualOwnerId String? @map("manual_owner_id")
+  manualVersion String? @map("manual_version")
+  manualOwner User? @relation(fields: [manualOwnerId], references: [id], onDelete: Cascade)
   updatedAt   DateTime @updatedAt @map("updated_at")
   room        Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@id([roomId, userId])
   @@index([validUntil])
+  @@index([manualOwnerId])
   @@map("delegation_cards")
 }
 

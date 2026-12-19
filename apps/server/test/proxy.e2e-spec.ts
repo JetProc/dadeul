@@ -2,6 +2,7 @@ import type { ChatMessage } from '@dadeul/room-protocol';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { PROXY_NOTICE, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import { createTestApp, hasDatabase, signIn, type TestApp, twoUsersThreeRooms } from './helpers.js';
@@ -111,6 +112,46 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
       where: { roomId, ownerId: world.b.userId, kind: 'proxy_input' },
     });
     expect(entry?.refs).toMatchObject({ messageIds: [q.id] });
+  });
+
+  it('does not send newly enabled, narrowed or re-enabled 041 fields before a fresh card update', async () => {
+    const roomId = await freshRoom();
+    const extra = {
+      remember: [{ text: '합성 공개 회귀 표식' }],
+      routines: [{ start: '09:00', end: '11:00', label: '숨긴 리듬 표식' }],
+    };
+    const settings = t.app.get(PrivacySettingsService);
+    const setLevels = (enabled: boolean) =>
+      settings.change(world.b.userId, roomId, {
+        levels: {
+          time: 'availability',
+          location: 'station',
+          food: 'none',
+          budget: 'none',
+          remember: enabled ? 'shared' : 'none',
+          routines: enabled ? 'summary' : 'none',
+        },
+      });
+
+    await cardFor(roomId, extra);
+    await setLevels(true);
+    await ask(roomId, '@B 내일 저녁 돼?');
+    expect(model.inputs).toHaveLength(1);
+    expect(model.inputs[0]?.publicCard).not.toHaveProperty('remember');
+    expect(model.inputs[0]?.publicCard).not.toHaveProperty('routines');
+
+    await cardFor(roomId, extra);
+    await ask(roomId, '@B 다음 주에는 어때?');
+    expect(model.inputs).toHaveLength(2);
+    expect(model.inputs[1]?.publicCard.remember).toEqual(extra.remember);
+    expect(model.inputs[1]?.publicCard.routines).toEqual([{ start: '09:00', end: '11:00' }]);
+    await setLevels(false);
+    await setLevels(true);
+    await ask(roomId, '@B 주말도 괜찮아?');
+    expect(model.inputs).toHaveLength(3);
+    expect(model.inputs[2]?.publicCard).not.toHaveProperty('remember');
+    expect(model.inputs[2]?.publicCard).not.toHaveProperty('routines');
+    expect(JSON.stringify(model.inputs)).not.toContain('숨긴 리듬 표식');
   });
 
   it('spec 039 blocks an injected question before the model and replies once to the room', async () => {

@@ -21,8 +21,8 @@
 
 ### 자동 테스트
 
-- [ ] T008 [P] [US1] US1.1 — `apps/server/test/situation-card.e2e-spec.ts` — AI 연결이 없는 구성원이 다섯 항목을 저장하면 방 하나의 카드가 생기고 원본은 저장되지 않으며, 새 항목은 비공개 부분에만 있고 기존 필드 기본값은 헌법 II와 같다.
-- [ ] T009 [P] [US1] US1.2 — `apps/server/test/situation-card.e2e-spec.ts` — 항목을 빼고 다시 저장하면 이전 카드가 통째로 대체되고 빠진 항목이 남지 않는다.
+- [x] T008 [P] [US1] US1.1 — `apps/server/test/situation-card.e2e-spec.ts` — AI 연결이 없는 구성원이 다섯 항목을 저장하면 방 하나의 카드가 생기고 원본은 저장되지 않으며, 새 항목은 비공개 부분에만 있고 기존 필드 기본값은 헌법 II와 같다.
+- [x] T009 [P] [US1] US1.2 — `apps/server/test/situation-card.e2e-spec.ts` — 항목을 빼고 다시 저장하면 이전 카드가 통째로 대체되고 빠진 항목이 남지 않는다.
 - [ ] T010 [P] [US1] US1.3 — `apps/web/src/pages/SituationCardPage.test.tsx` — 친구 단톡방·가족 톡방·연인·모임·동호회 프리셋을 고르면 설명·안내 순서·예시가 명세 표와 같고 공개 단위는 기본값 그대로이며 더 넓은 공개는 확인 전 켜지지 않는다.
 - [ ] T011 [P] [US1] US1.4 — `apps/server/test/situation-card.e2e-spec.ts` — 시계를 고정해 14일과 그 이후에도 수동으로 적은 사정 카드 항목이 남아 있고 기본 비서가 계속 답하며 만료 안내가 없음을 검증한다. 같은 시험에서 연결한 AI의 `card.update` 항목은 014의 최대 14일·만료 정리 규칙대로 만료되고 #199 학습 항목은 #199 만료 규칙을 따르며, 방 삭제·퇴장·계정 삭제 시 삭제된다.
 - [ ] T012 [P] [US1] US1.5 — `apps/server/test/situation-card.e2e-spec.ts` — 수동 카드 항목이 있는 구성원의 연결 AI가 `card.update`를 보내면 연결한 AI의 위임 항목만 014 E7대로 대체·만료되고 수동 항목은 유지되며, 같은 원천 키의 다른 값은 #199 카드 충돌 후보로 남고 주인 수정이 우선한다.

@@ -35,7 +35,7 @@ const MIN_STANDING_RULE_LENGTH = 6;
  */
 export function findCardDisclosures(
   text: string,
-  card: PrivateCard,
+  card: PrivateCard<string | null>,
   allow: readonly string[] = [],
 ): CardDisclosure[] {
   const found: CardDisclosure[] = [];

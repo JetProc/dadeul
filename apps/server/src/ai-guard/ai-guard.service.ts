@@ -6,6 +6,8 @@ import {
   type GuardRuleVerdict,
   type GuardTextField,
   type PrivateCard,
+  type PublicCard,
+  restoreCard,
   sanitizeForProvider,
 } from '@dadeul/privacy-guard';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
@@ -417,7 +419,7 @@ export class GuardBudget {
 }
 
 interface RoomPrivateData {
-  cards: PrivateCard[];
+  cards: PrivateCard<string | null>[];
   values: string[];
 }
 
@@ -549,11 +551,31 @@ export class AiGuardService {
 
   private async roomPrivateData(roomId: string | undefined): Promise<RoomPrivateData> {
     if (!roomId) return { cards: [], values: [] };
+    const now = this.clock.now();
     const rows = await this.prisma.delegationCard.findMany({
-      where: { roomId, validUntil: { gt: this.clock.now() } },
-      select: { privatePart: true },
+      where: { roomId, OR: [{ validUntil: { gt: now } }, { manualOwnerId: { not: null } }] },
+      select: {
+        privatePart: true,
+        validUntil: true,
+        manualPublicPart: true,
+        manualPrivatePart: true,
+      },
     });
-    const cards = rows.map((row) => row.privatePart as unknown as PrivateCard);
+    const cards: PrivateCard<string | null>[] = [];
+    for (const row of rows) {
+      if (row.validUntil && row.validUntil > now)
+        cards.push(row.privatePart as unknown as PrivateCard);
+      // Manual values stay out of existing AI paths until the memory intersection and
+      // separate 037 publication checks have been connected.
+      if (row.manualPublicPart && row.manualPrivatePart) {
+        cards.push(
+          restoreCard(
+            row.manualPublicPart as unknown as PublicCard<null>,
+            row.manualPrivatePart as unknown as PrivateCard<null>,
+          ),
+        );
+      }
+    }
     return { cards, values: collectPrivateCardValues(cards) };
   }
 

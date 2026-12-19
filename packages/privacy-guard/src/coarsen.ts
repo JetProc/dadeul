@@ -21,10 +21,11 @@ export interface BusyWindow {
  */
 type Routine = NonNullable<SituationCardFields['routines']>[number];
 
-export interface PublicCard extends Omit<SituationCardFields, 'routines'> {
+export interface PublicCard<Expiry extends string | null = string>
+  extends Omit<SituationCardFields, 'routines'> {
   routines?: Omit<Routine, 'label'>[];
   room_id: string;
-  valid_until: string;
+  valid_until: Expiry;
   availability?: AvailabilitySlot[];
   /** Busy windows without titles (time level `availability`). */
   busy?: BusyWindow[];
@@ -39,9 +40,9 @@ export interface PublicCard extends Omit<SituationCardFields, 'routines'> {
  * The part of a delegation card used only for server-side computation (candidate times,
  * in-budget checks, food filtering, proxy behaviour). It must never be output to the room.
  */
-export interface PrivateCard extends SituationCardFields {
+export interface PrivateCard<Expiry extends string | null = string> extends SituationCardFields {
   room_id: string;
-  valid_until: string;
+  valid_until: Expiry;
   availability?: AvailabilitySlot[];
   busy_reasons?: BusyReason[];
   origin?: Origin;
@@ -50,10 +51,14 @@ export interface PrivateCard extends SituationCardFields {
   standing_rules?: string[];
 }
 
-export interface CoarsenedCard {
-  public: PublicCard;
-  private: PrivateCard;
+export interface CoarsenedCard<Expiry extends string | null = string> {
+  public: PublicCard<Expiry>;
+  private: PrivateCard<Expiry>;
 }
+
+type CardWithExpiry<Expiry extends string | null> = Omit<DelegationCard, 'valid_until'> & {
+  valid_until: Expiry;
+};
 
 /**
  * Split a delegation card into a public part and a private part according to the owner's
@@ -65,12 +70,12 @@ export interface CoarsenedCard {
  *
  * The input card is not mutated; returned objects do not share arrays with it.
  */
-export function coarsenCard(
-  card: DelegationCard,
+export function coarsenCard<Expiry extends string | null>(
+  card: CardWithExpiry<Expiry>,
   levels: DisclosureLevels = DEFAULT_DISCLOSURE_LEVELS,
-): CoarsenedCard {
-  const pub: PublicCard = { room_id: card.room_id, valid_until: card.valid_until };
-  const priv: PrivateCard = { room_id: card.room_id, valid_until: card.valid_until };
+): CoarsenedCard<Expiry> {
+  const pub: PublicCard<Expiry> = { room_id: card.room_id, valid_until: card.valid_until };
+  const priv: PrivateCard<Expiry> = { room_id: card.room_id, valid_until: card.valid_until };
 
   if (card.availability) {
     const slots = card.availability.map((s) => ({ ...s }));
@@ -139,8 +144,11 @@ export function isCardExpired(card: Pick<DelegationCard, 'valid_until'>, now: Da
  * their titled source is always in one of the parts. Server-internal only; the result holds
  * private values and must never be output.
  */
-export function restoreCard(pub: PublicCard, priv: PrivateCard): DelegationCard {
-  const card: DelegationCard = { room_id: pub.room_id, valid_until: pub.valid_until };
+export function restoreCard<Expiry extends string | null>(
+  pub: PublicCard<Expiry>,
+  priv: PrivateCard<Expiry>,
+): CardWithExpiry<Expiry> {
+  const card: CardWithExpiry<Expiry> = { room_id: pub.room_id, valid_until: pub.valid_until };
   const availability = pub.availability ?? priv.availability;
   if (availability) card.availability = availability.map((s) => ({ ...s }));
   const reasons = pub.busy_reasons ?? priv.busy_reasons;

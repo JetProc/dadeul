@@ -17,9 +17,12 @@ const fields = [
   ['location', '출발지', { none: '비공개', station: '출발역 이름' }],
   ['budget', '예산', { none: '비공개', amount: '정확한 금액' }],
   ['food', '음식 취향', { none: '비공개', preferences: '좋아·피하는 음식' }],
+  ['tastes', '취향', { none: '비공개', preferences: '좋아·피하는 것' }],
+  ['routines', '생활 리듬', { none: '비공개', summary: '요일·시간대' }],
+  ['remember', '기억해 둘 일', { none: '비공개', shared: '이 방 사람들' }],
 ] as const;
 interface Privacy {
-  levels: Record<(typeof fields)[number][0], string>;
+  levels: Partial<Record<(typeof fields)[number][0], string>>;
   scope: string;
   fullRoomForbidden: boolean;
   canChangePolicy: boolean;
@@ -56,6 +59,12 @@ export function RoomPrivacySettingsPage() {
         </h1>
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <Link
+          className="inline-flex min-h-11 items-center px-4 underline"
+          to={`${room}/situation-card`}
+        >
+          내 사정 카드
+        </Link>
         {query.data ? (
           <PrivacyForm
             key={room + query.dataUpdatedAt}
@@ -137,7 +146,7 @@ function PrivacyForm({
               <div className="flex items-baseline justify-between gap-2 border-b border-line px-4 py-2">
                 <span className="text-base font-semibold text-ink">{label}</span>
                 <span className="text-meta text-brand-ink">
-                  {options[levels[key] as keyof typeof options] ?? ''}
+                  {options[(levels[key] ?? 'none') as keyof typeof options] ?? ''}
                 </span>
               </div>
               <div className="felt-segmented mx-2 mt-2 mb-2">

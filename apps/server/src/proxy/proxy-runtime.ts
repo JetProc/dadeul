@@ -308,7 +308,7 @@ export class ProxyRuntime {
       return;
     }
     const now = this.clock.now();
-    if (!card) {
+    if (!card?.validUntil) {
       await this.denyMentionAll(roomId, ownerId, 'no_card');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
       finish('handoff');
@@ -456,7 +456,8 @@ export class ProxyRuntime {
     );
     if (!room) return;
     const now = this.clock.now();
-    if (!card || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+    if (card && !card.validUntil) return;
+    if (!card?.validUntil || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));
     }
     // Standing rules are never read by the model; with any rule, confirmation talk becomes an
