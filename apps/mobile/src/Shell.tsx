@@ -47,6 +47,7 @@ export function Shell() {
   const roomLinksReady = useRef(false);
   const pendingRoomLink = useRef<string | undefined>(undefined);
   const failedDocuments = useRef(new Set<string>());
+  const initialIosLoad = useRef<'idle' | 'pending' | 'loaded'>('idle');
   const [page, setPage] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const bridge = useMemo(
@@ -117,6 +118,7 @@ export function Shell() {
 
   const showLoadFailure = (url: string) => {
     if (!isWebOrigin(url)) return;
+    if (initialIosLoad.current === 'pending') initialIosLoad.current = 'idle';
     failedDocuments.current.add(url);
     setPage('error');
   };
@@ -151,8 +153,13 @@ export function Shell() {
             canGoBack.current = navigation.canGoBack;
           }}
           onLoadStart={({ nativeEvent }) => {
+            const trusted = isWebOrigin(nativeEvent.url);
+            // iOS calls onLoadStart after allowing a top-frame request but before WKWebView loads it.
+            if (Platform.OS === 'ios' && initialIosLoad.current !== 'loaded') {
+              initialIosLoad.current = trusted && nativeEvent.url === WEB_URL ? 'pending' : 'idle';
+            }
             // Android also reports same-document history changes as load starts.
-            if (nativeEvent.loading && isWebOrigin(nativeEvent.url)) {
+            if (trusted && (Platform.OS === 'ios' || nativeEvent.loading)) {
               roomLinksReady.current = false;
               failedDocuments.current.delete(nativeEvent.url);
             }
@@ -160,10 +167,25 @@ export function Shell() {
           onLoad={({ nativeEvent: { url } }) => {
             // Android may report completion for an HTTP error document, even during back navigation.
             if (!isWebOrigin(url) || failedDocuments.current.has(url)) return;
+            if (Platform.OS === 'ios') initialIosLoad.current = 'loaded';
             failedDocuments.current.clear();
             setPage('ready');
           }}
-          onError={({ nativeEvent: { url } }) => showLoadFailure(url)}
+          onError={({ nativeEvent }) => {
+            if (
+              Platform.OS === 'ios' &&
+              nativeEvent.url === '' &&
+              'didFailProvisionalNavigation' in nativeEvent &&
+              nativeEvent.didFailProvisionalNavigation === true &&
+              initialIosLoad.current === 'pending' &&
+              WEB_URL
+            ) {
+              // WKWebView has no committed URL when its first provisional request fails.
+              showLoadFailure(WEB_URL);
+              return;
+            }
+            showLoadFailure(nativeEvent.url);
+          }}
           onHttpError={({ nativeEvent }) => {
             if (nativeEvent.statusCode >= 400) showLoadFailure(nativeEvent.url);
           }}

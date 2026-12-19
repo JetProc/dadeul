@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from './Shell';
 
 const native = vi.hoisted(() => ({
+  platform: { OS: 'android' },
   effects: [] as EffectCallback[],
   lifecycle: vi.fn(),
   links: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('react-native', () => ({
     getInitialURL: native.initialUrl,
     openURL: native.openUrl,
   },
-  Platform: { OS: 'android' },
+  Platform: native.platform,
   Pressable: 'Pressable',
   Share: { share: native.share, sharedAction: 'sharedAction' },
   StyleSheet: { create: (styles: unknown) => styles },
@@ -81,18 +82,33 @@ function receive(webView: WebViewProps, data: string, url = shellUrl) {
 }
 
 function simulateNavigation(webView: WebViewProps, url: string) {
-  function emit<K extends 'onLoadStart' | 'onLoad' | 'onHttpError'>(name: K, statusCode?: number) {
+  function emit<K extends 'onLoadStart' | 'onLoad' | 'onHttpError' | 'onError'>(
+    name: K,
+    overrides: object = {},
+  ) {
     const handler = webView[name];
     if (!handler) throw new Error(`Expected ${name}`);
     handler({
-      nativeEvent: { url, loading: name === 'onLoadStart', statusCode, canGoBack: true },
+      nativeEvent: { url, loading: name === 'onLoadStart', canGoBack: true, ...overrides },
     } as never);
   }
   return {
-    start: () => emit('onLoadStart'),
+    start: (loading = true) => emit('onLoadStart', { loading }),
     finish: () => emit('onLoad'),
-    fail: (statusCode: number) => emit('onHttpError', statusCode),
+    fail: (statusCode: number) => emit('onHttpError', { statusCode }),
+    error: (didFailProvisionalNavigation = false) =>
+      emit('onError', { didFailProvisionalNavigation }),
   };
+}
+
+function retry() {
+  const status = Children.toArray(renderShell().root.props.children).at(-1);
+  if (!isValidElement<{ children: React.ReactNode }>(status)) throw new Error('Expected status');
+  const error = status.props.children;
+  if (!isValidElement<{ children: React.ReactNode }>(error)) throw new Error('Expected error');
+  const button = Children.toArray(error.props.children).at(-1);
+  if (!isValidElement<{ onPress: () => void }>(button)) throw new Error('Expected retry');
+  button.props.onPress();
 }
 
 describe('native shell', () => {
@@ -100,6 +116,7 @@ describe('native shell', () => {
     vi.resetAllMocks();
     native.effects.length = 0;
     native.page = 'loading';
+    native.platform.OS = 'android';
     native.setPage.mockImplementation((update) => {
       native.page = typeof update === 'function' ? update(native.page) : update;
     });
@@ -272,6 +289,43 @@ describe('native shell', () => {
     expect(native.page).toBe('error');
   });
 
+  it('offers a retry for a URL-less iOS provisional failure of the initial document', () => {
+    native.platform.OS = 'ios';
+    const { webView } = renderShell();
+    const initial = simulateNavigation(webView, shellUrl);
+    const urlLess = simulateNavigation(webView, '');
+    initial.start(false);
+    urlLess.error(true);
+    expect(native.page).toBe('error');
+    retry();
+    expect(native.reload).toHaveBeenCalledOnce();
+    expect(native.page).toBe('loading');
+    urlLess.error(true);
+    initial.finish();
+    expect(native.page).toBe('loading');
+    initial.start(false);
+    initial.finish();
+    expect(native.page).toBe('ready');
+    urlLess.error(true);
+    expect(native.page).toBe('ready');
+  });
+
+  it('rejects URL-less iOS errors without an active trusted initial document request', () => {
+    native.platform.OS = 'ios';
+    const { webView } = renderShell();
+    const urlLess = simulateNavigation(webView, '');
+    urlLess.error(true);
+    expect(native.page).toBe('loading');
+    simulateNavigation(webView, shellUrl).start(false);
+    urlLess.error();
+    expect(native.page).toBe('loading');
+    const external = simulateNavigation(webView, externalUrl);
+    external.start(false);
+    external.error(true);
+    urlLess.error(true);
+    expect(native.page).toBe('loading');
+  });
+
   it('shows loading on startup and lets people retry a load failure', () => {
     const { root, webView } = renderShell();
     expect(Children.toArray(root.props.children)).toEqual(
@@ -290,13 +344,7 @@ describe('native shell', () => {
     onError({ nativeEvent: { url: shellUrl } } as Parameters<typeof onError>[0]);
     expect(native.setPage).toHaveBeenLastCalledWith('error');
     native.page = 'error';
-    const status = Children.toArray(renderShell().root.props.children).at(-1);
-    if (!isValidElement<{ children: React.ReactNode }>(status)) throw new Error('Expected status');
-    const error = status.props.children;
-    if (!isValidElement<{ children: React.ReactNode }>(error)) throw new Error('Expected error');
-    const retry = Children.toArray(error.props.children).at(-1);
-    if (!isValidElement<{ onPress: () => void }>(retry)) throw new Error('Expected retry');
-    retry.props.onPress();
+    retry();
     expect(native.setPage).toHaveBeenLastCalledWith('loading');
     expect(native.reload).toHaveBeenCalledOnce();
     const attempt = simulateNavigation(webView, shellUrl);
