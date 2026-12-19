@@ -27,3 +27,18 @@ For Kakao and Google sign-in, use a native development or release build with the
 
 The WebView only loads pages from the configured web origin, and the bridge ignores messages
 from any other origin.
+
+## Local verification
+
+From the repository root, after building `@dadeul/native-bridge` as shown above:
+
+```sh
+pnpm --filter @dadeul/mobile test
+pnpm --filter @dadeul/mobile typecheck
+EXPO_OFFLINE=1 pnpm --filter @dadeul/mobile exec expo install --check
+EXPO_OFFLINE=1 pnpm --filter @dadeul/mobile exec expo export --platform ios --platform android
+```
+
+The Vitest tests exercise the shell and handlers in Node with native modules mocked.
+Use a native build to verify actual WebView navigation, OAuth returns and secure storage
+across app restarts.
