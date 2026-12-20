@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render';
 
@@ -22,6 +22,14 @@ describe('AccountSettingsPage (내 정보)', () => {
       screen.queryByRole('button', { name: /카카오로 연결하기|Google로 연결하기/ }),
     ).not.toBeInTheDocument();
 
+    const main = screen.getByRole('main');
+    expect(main.querySelector('a[href="/hello"]')).toBeNull();
+    expect(screen.queryByText('다들 소개 · 오픈소스 안내')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /다들 소개|오픈소스 안내/ })).not.toBeInTheDocument();
+    expect([...main.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+      '/sign-out',
+    ]);
+
     const logout = screen.getByRole('link', { name: '로그아웃' });
     const withdraw = screen.getByRole('button', { name: '계정 탈퇴' });
     expect(logout).toHaveAttribute('href', '/sign-out');
@@ -29,7 +37,7 @@ describe('AccountSettingsPage (내 정보)', () => {
     expect(
       withdraw.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    const interactive = [...screen.getByRole('main').querySelectorAll('a, button')];
+    const interactive = [...main.querySelectorAll('a, button')];
     expect(interactive.at(-1)).toBe(logout);
     expect(screen.queryByText(/안읽음/)).not.toBeInTheDocument();
   });
@@ -84,7 +92,14 @@ describe('AccountSettingsPage Stitch design (spec 034 US6)', () => {
     expect(summary).toHaveTextContent('AI');
     expect(summary).toHaveTextContent('연결됨');
     expect(summary).toHaveTextContent('피클와 연동 중 · 내 AI 연결에서 꾸미기');
-    expect(screen.getByRole('link', { name: /다들 소개/ })).toHaveAttribute('href', '/hello');
+    const main = screen.getByRole('main');
+    expect(main.querySelector('a[href="/hello"]')).toBeNull();
+    expect(screen.queryByText('다들 소개 · 오픈소스 안내')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /다들 소개|오픈소스 안내/ })).not.toBeInTheDocument();
+    expect([...main.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+      '/settings/agents/connect',
+      '/sign-out',
+    ]);
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     expect(screen.queryByText('새 방 일정 공개')).not.toBeInTheDocument();
   });
@@ -118,5 +133,26 @@ describe('AccountSettingsPage Stitch design (spec 034 US6)', () => {
     fireEvent.submit(input.closest('form') as HTMLFormElement);
     await screen.findByText('가온이');
     expect(patch).toHaveBeenCalledWith({ displayName: '가온이' });
+  });
+});
+
+describe('AccountSettingsPage remaining public links (spec 034 US6.6)', () => {
+  it('keeps privacy, terms and support routes and links unchanged', async () => {
+    renderAt('/privacy');
+    expect(await screen.findByRole('heading', { name: '개인정보 처리방침' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '개인정보 처리방침' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    expect(screen.getByRole('link', { name: '이용약관' })).toHaveAttribute('href', '/terms');
+    expect(screen.getByRole('link', { name: '고객지원' })).toHaveAttribute('href', '/support');
+    cleanup();
+
+    renderAt('/terms');
+    expect(await screen.findByRole('heading', { name: '이용약관' })).toBeInTheDocument();
+    cleanup();
+
+    renderAt('/support');
+    expect(await screen.findByRole('heading', { name: '고객지원' })).toBeInTheDocument();
   });
 });

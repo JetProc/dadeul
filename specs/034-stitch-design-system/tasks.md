@@ -47,8 +47,8 @@
 
 ## Phase 7 — 내 정보 (US6)
 
-- [ ] T021 [P] [US6] `apps/web/src/pages/AccountSettingsPage.test.tsx` — US6.1–US6.6 제목·프로필 카드·연결 AI 요약(있을 때만)·계정 동작 순서·`다들 소개 · 오픈소스 안내`(`/hello`) 링크 미표시·공개 `/hello`와 정책·지원·로그아웃·계정 탈퇴 링크 유지·탭·미구현 항목 미표시 검증.
-- [ ] T022 [US6] `apps/web/src/pages/AccountSettingsPage.tsx`, `apps/web/src/components/ProfileEditor.tsx` — 시안 내 정보 배치·스케치 카드·연결 AI 요약 카드·계정 동작 스타일 적용, 기존 표시 이름 편집·계정 연결·로그아웃·탈퇴 흐름 유지 및 내 정보의 `/hello` 링크 제거(T021).
+- [x] T021 [P] [US6] `apps/web/src/pages/AccountSettingsPage.test.tsx` — US6.1–US6.6 제목·프로필 카드·연결 AI 요약(있을 때만)·계정 동작 순서·`다들 소개 · 오픈소스 안내`(`/hello`) 링크 미표시·공개 `/hello`와 정책·지원·로그아웃·계정 탈퇴 링크 유지·탭·미구현 항목 미표시 검증.
+- [x] T022 [US6] `apps/web/src/pages/AccountSettingsPage.tsx`, `apps/web/src/components/ProfileEditor.tsx` — 시안 내 정보 배치·스케치 카드·연결 AI 요약 카드·계정 동작 스타일 적용, 기존 표시 이름 편집·계정 연결·로그아웃·탈퇴 흐름 유지 및 내 정보의 `/hello` 링크 제거(T021).
 
 ## Phase 8 — 소개 페이지와 나의 AI (US7)
 
