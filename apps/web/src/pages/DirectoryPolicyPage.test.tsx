@@ -23,7 +23,12 @@ it.each([
 ] as const)('%s has no developer terms or banned words (FR-008)', (title, Page) => {
   const { container } = render(<Page />);
   expect(screen.getByRole('heading', { name: title })).toBeVisible();
-  const text = (container.textContent ?? '').replace('OpenAI OpCo, LLC', '');
+  // Only the privacy notice names the legal recipient and mail service.
+  const content = container.textContent ?? '';
+  const text =
+    Page === PrivacyPage
+      ? content.replace('OpenAI OpCo, LLC', '').replace('Amazon SES', '')
+      : content;
   for (const term of forbidden) expect(text, term).not.toContain(term);
 });
 
@@ -51,6 +56,9 @@ it.each([PrivacyPage, TermsPage])('publishes the effective date on %s', (Page) =
 it('distinguishes reply retention from safety checks and explains refusal', () => {
   render(<PrivacyPage />);
   expect(screen.getByRole('heading', { name: 'OpenAI OpCo, LLC' })).toBeVisible();
+  expect(screen.getByText(/호주 시드니의 Amazon SES/)).toHaveTextContent(
+    '이메일 주소와 인증 메일 내용',
+  );
   expect(screen.getByText(/오남용 감시 기록은 기본적으로 최대 30일/)).toHaveTextContent(
     '유해성 검사 요청과 결과는 보관하지 않습니다',
   );
