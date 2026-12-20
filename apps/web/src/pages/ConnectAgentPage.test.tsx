@@ -212,7 +212,7 @@ describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
         return { status: 204 };
       },
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     expect(await screen.findByRole('heading', { name: 'Claude' })).toBeInTheDocument();
     expect(screen.getByText('연결')).toBeInTheDocument();
     expect(screen.getByText('사용 기록 없음')).toBeInTheDocument();
@@ -239,7 +239,7 @@ describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
         ],
       }),
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     expect(await screen.findByText('마지막 사용')).toBeInTheDocument();
     expect(screen.queryByText('사용 기록 없음')).not.toBeInTheDocument();
   });

@@ -35,6 +35,10 @@ model User {
   connectionLinks  ConnectionLink[]
   situationCardAttempts SituationCardAttempt[]
   manualSituationCards DelegationCard[]
+  memoryItems MemoryItem[]
+  memoryCandidates MemoryCandidate[]
+  memorySuppressions MemoryCandidateSuppression[]
+  memoryAuditEntries MemoryAuditEntry[]
 
   @@map("users")
 }
@@ -151,6 +155,8 @@ model Room {
   mentionAllRequests MentionAllRequest[]
   delegationMembershipVersion Int @default(0) @map("delegation_membership_version")
 
+  memoryCandidates MemoryCandidate[]
+  memorySuppressions MemoryCandidateSuppression[]
   @@map("rooms")
 }
 
@@ -169,6 +175,7 @@ model RoomPrivacySetting {
 model RoomMember {
   privacy  RoomPrivacySetting?
   voteDelegations VoteDelegation[]
+  memoryCandidates MemoryCandidate[]
   roomId   String              @map("room_id")
   userId   String              @map("user_id")
   joinedAt DateTime            @default(now()) @map("joined_at")
@@ -203,6 +210,9 @@ model Message {
   /// Who actually spoke: the person, their proxy, their real agent, or the server.
   authorKind       MessageAuthorKind @map("author_kind")
   kind             MessageKind       @default(chat)
+  version          Int               @default(1)
+  memoryCandidates MemoryCandidate[]
+  memorySuppressions MemoryCandidateSuppression[]
   text             String
   /// User (and later agent) ids this message mentions.
   mentions         String[]          @default([])
@@ -871,4 +881,78 @@ model VoteDelegation {
   @@unique([roomId, ownerId, requestId, approved])
   @@index([expiresAt])
   @@map("vote_delegations")
+}
+
+model MemoryItem {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  category String
+  publicField String @map("public_field")
+  fieldLevel String @map("field_level")
+  content String
+  source String
+  sourceRef Json? @map("source_ref")
+  visibility String @default("owner_only")
+  ownerEdited Boolean @default(false) @map("owner_edited")
+  version Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, category, updatedAt])
+  @@map("memory_items")
+}
+
+model MemoryCandidate {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  roomId String @map("room_id")
+  category String
+  sourceMessageId String @map("source_message_id")
+  sourceMessageVersion Int @map("source_message_version")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  member RoomMember @relation(fields: [roomId, ownerId], references: [roomId, userId], onDelete: Cascade)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sourceMessage Message @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, sourceMessageId, sourceMessageVersion])
+  @@index([sourceMessageId])
+  @@index([ownerId, expiresAt])
+  @@index([expiresAt])
+  @@map("memory_candidates")
+}
+
+model MemoryCandidateSuppression {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  roomId String @map("room_id")
+  sourceMessageId String @map("source_message_id")
+  sourceMessageVersion Int @map("source_message_version")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sourceMessage Message @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, sourceMessageId, sourceMessageVersion])
+  @@index([expiresAt])
+  @@map("memory_candidate_suppressions")
+}
+
+model MemoryAuditEntry {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  roomId String? @map("room_id")
+  entityType String @map("entity_type")
+  entityId String @map("entity_id")
+  action String
+  result String
+  createdAt DateTime @default(now()) @map("created_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@index([createdAt])
+  @@map("memory_audit_entries")
 }

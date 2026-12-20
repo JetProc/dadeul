@@ -77,7 +77,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
       'POST /pair/links': () => ({ status: 201, body: linkA }),
       'DELETE /pair/links/current': () => ({ status: 204 }),
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     expect(
       await screen.findByRole('heading', {
         name: JOIN_MESSAGES.header,
@@ -106,7 +106,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
 
   it('aligns the connect screen with the felt system: six neutral name chips and one felt copy action', async () => {
     setup({ 'POST /pair/links': () => ({ status: 201, body: linkA }) });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     const heading = await screen.findByRole('heading', { name: JOIN_MESSAGES.header });
     expect(heading.closest('.felt-surface')).toBeTruthy();
     const chips = screen.getByRole('list', { name: '연결할 수 있는 AI 비서' });
@@ -130,7 +130,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
 
   it('US1.3 copies the whole sentence and shows the long-press message on refusal', async () => {
     setup({ 'POST /pair/links': () => ({ status: 201, body: linkA }) });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
     fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.copy_sentence }));
     await waitFor(() => expect(clipboard).toHaveBeenCalledWith(linkA.sentence));
@@ -146,7 +146,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
       'POST /pair/links': () => ({ status: 201, body: issued }),
       'DELETE /pair/links/current': () => ({ status: 204 }),
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
     await screen.findByText(linkA.sentence);
     issued = linkB;
@@ -169,7 +169,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
         return { status: 200, body: { status: 'approved' } };
       },
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     expect(await screen.findByText(pending.confirmation)).toBeVisible();
     expect(screen.getByText(JOIN_MESSAGES.number_guide)).toBeVisible();
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
@@ -192,7 +192,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
         return { status: 200, body: { status: 'rejected' } };
       },
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.reject }));
     await waitFor(() => expect(decisions).toEqual([{ approve: false }]));
     expect(await screen.findByText(JOIN_MESSAGES.link_invalid)).toBeVisible();
@@ -218,7 +218,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
       },
       'DELETE /pair/links/req-a/read-only': () => ({ status: 204 }),
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     expect(await screen.findByText(JOIN_MESSAGES.approve_prompt_b)).toBeVisible();
     expect(screen.getAllByText('대상 방: 가족 모임').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
@@ -242,7 +242,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     setup({
       'POST /pair/links': () => ({ status: 201, body: linkA }),
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     const title = await screen.findByText(JOIN_MESSAGES.advanced_title);
     const details = title.closest('details');
     expect(details?.open).toBe(false);
@@ -297,6 +297,6 @@ it('US3.3/US3.9 shows the lock/anomaly owner alert even after the link is no lon
       },
     }),
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   expect(await screen.findByText(JOIN_MESSAGES.link_locked)).toBeVisible();
 });

@@ -24,6 +24,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { toAuditFindings } from '../audit/audit-redaction.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { foodUtterance, stageFoodUtterance } from '../memory/utterance-candidate.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
@@ -158,9 +159,17 @@ export class MessagesService {
    */
   async post(outgoing: OutgoingMessage): Promise<PostResult | DiscardedResult> {
     if (outgoing.authorKind === 'human' || outgoing.authorKind === 'system') {
-      const stored = await this.prisma.message.create({
-        data: this.rowOf(outgoing, outgoing.text),
-      });
+      const data = this.rowOf(outgoing, outgoing.text);
+      const stored = await this.prisma.message.create({ data });
+      if (stored.authorKind === 'human' && foodUtterance(stored.text)) {
+        await this.prisma
+          .$transaction((tx) => stageFoodUtterance(tx, stored))
+          .catch(() =>
+            this.logger.warn(
+              JSON.stringify({ event: 'memory.candidate_unavailable', message_id: stored.id }),
+            ),
+          );
+      }
       return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
