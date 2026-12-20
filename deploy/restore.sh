@@ -3,38 +3,140 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 backup=${1:?usage: restore.sh backups/dadeul-TIMESTAMP.sql.gz}
-gzip -t -- "$backup"
+fail() { echo "restore: $1" >&2; exit 1; }
+
+to_epoch() {
+  local iso=$1 value
+  if value=$(date -u -d "$iso" +%s 2>/dev/null); then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  if value=$(date -u -j -f "%Y-%m-%d %H:%M:%S" "$iso" +%s 2>/dev/null); then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  return 1
+}
+
+format_compact() {
+  local epoch=$1
+  date -u -d "@$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -r "$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null
+}
+
+# Check the file name format before taking the lock, then validate a private snapshot.
+backup_name=${backup##*/}
+if [[ ! $backup_name =~ ^dadeul-([0-9]{8}T[0-9]{6}Z)\.sql\.gz$ ]]; then
+  fail "cannot verify backup creation time"
+fi
+stamp=${BASH_REMATCH[1]}
+iso="${stamp:0:4}-${stamp:4:2}-${stamp:6:2} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}"
+if ! created=$(to_epoch "$iso"); then
+  fail "cannot verify backup creation time"
+fi
+if ! compact=$(format_compact "$created") || [[ $compact != "$stamp" ]]; then
+  fail "cannot verify backup creation time"
+fi
+expected_created_at="${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
+
 exec 9>backups/.maintenance.lock
 flock -x 9
 umask 077
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dadeul-restore.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-sql() { docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U dadeul "$@"; }
+snapshot="$work/backup.sql.gz"
+if ! cp -- "$backup" "$snapshot" > /dev/null 2>&1; then
+  fail "could not read backup archive"
+fi
+
+if ! gzip -t -- "$snapshot" > /dev/null 2>&1; then
+  fail "invalid backup archive"
+fi
+if ! gzip -dc -- "$snapshot" 2> "$work/gzip.err" | sed -n '1,20p' > "$work/header"; then
+  fail "invalid backup archive"
+fi
+header=$(awk '
+  /^-- dadeul-backup-created-at: / {
+    count++
+    value = substr($0, length("-- dadeul-backup-created-at: ") + 1)
+  }
+  END {
+    if (count == 1) print value
+  }
+' "$work/header")
+if [[ ! $header =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+  fail "cannot verify backup creation time"
+fi
+if [[ $header != "$expected_created_at" ]]; then
+  fail "backup creation time does not match file name"
+fi
+age=$(( $(date -u +%s) - created ))
+if (( age < 0 )); then
+  fail "backup creation time is in the future"
+fi
+if (( age > 7 * 24 * 60 * 60 )); then
+  fail "backup is older than 7 days"
+fi
+
+sql() { docker compose exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U dadeul "$@"; }
 candidate="dadeul_restore_$$"
 previous="dadeul_previous_$$"
-docker compose stop web server
+if ! docker compose stop web server > /dev/null 2> "$work/docker.err"; then
+  fail "could not stop services"
+fi
 # An unavailable original ledger is a hard failure; never substitute one from an older dump.
-sql -d dadeul -c "COPY account_deletions TO STDOUT" > "$work/ledger"
-sql -d postgres -c "CREATE DATABASE $candidate"
-gzip -dc -- "$backup" | sql -d "$candidate" > /dev/null
-docker compose run --rm --no-deps -e RESTORE_DB="$candidate" server sh -ec '
-  export DATABASE_URL="${DATABASE_URL%/*}/$RESTORE_DB"
-  ./node_modules/.bin/prisma migrate deploy'
-{
-  cat <<'SQL'
+if ! sql -d dadeul -c "COPY account_deletions TO STDOUT" > "$work/ledger" 2> "$work/psql.err"; then
+  fail "could not preserve the deletion ledger"
+fi
+if [[ ! -r "$work/ledger" ]]; then
+  fail "could not read preserved deletion ledger"
+fi
+reconcile="$work/reconcile.sql"
+if ! cat > "$reconcile" <<'SQL'
 BEGIN;
 CREATE TEMP TABLE latest_deletions (LIKE account_deletions);
 COPY latest_deletions FROM STDIN;
 SQL
-  cat "$work/ledger"
-  cat <<'SQL'
+then
+  fail "could not build deletion ledger restore"
+fi
+if ! cat "$work/ledger" >> "$reconcile"; then
+  fail "could not read preserved deletion ledger"
+fi
+if ! cat >> "$reconcile" <<'SQL'
 \.
-INSERT INTO account_deletions SELECT * FROM latest_deletions ON CONFLICT DO NOTHING;
+DELETE FROM account_deletions
+ WHERE deleted_at <= now() - interval '30 days';
+INSERT INTO account_deletions (account_hash, deleted_at)
+ SELECT account_hash, deleted_at FROM latest_deletions
+  WHERE deleted_at > now() - interval '30 days'
+ ON CONFLICT (account_hash) DO NOTHING;
 DELETE FROM users u USING account_deletions d
  WHERE encode(sha256(convert_to(u.id, 'UTF8')), 'hex') = d.account_hash;
 COMMIT;
 SQL
-} | sql -d "$candidate"
-sql -d postgres -c "BEGIN; ALTER DATABASE dadeul RENAME TO $previous; ALTER DATABASE $candidate RENAME TO dadeul; COMMIT;"
-sql -d postgres -c "DROP DATABASE $previous"
-docker compose up -d server web
+then
+  fail "could not build deletion ledger restore"
+fi
+if ! sql -d postgres -c "CREATE DATABASE $candidate" > /dev/null 2> "$work/psql.err"; then
+  fail "could not create restore database"
+fi
+if ! gzip -dc -- "$snapshot" 2> "$work/gzip.err" | sql -d "$candidate" > /dev/null 2> "$work/psql.err"; then
+  fail "could not load backup"
+fi
+if ! docker compose run --rm --no-deps -e RESTORE_DB="$candidate" server sh -ec '
+  export DATABASE_URL="${DATABASE_URL%/*}/$RESTORE_DB"
+  ./node_modules/.bin/prisma migrate deploy' > /dev/null 2> "$work/migrate.err"; then
+  fail "could not migrate restore database"
+fi
+if ! sql -d "$candidate" -f - < "$reconcile" > /dev/null 2> "$work/psql.err"; then
+  fail "could not reconcile the deletion ledger"
+fi
+if ! sql -d postgres -c "BEGIN; ALTER DATABASE dadeul RENAME TO $previous; ALTER DATABASE $candidate RENAME TO dadeul; COMMIT;" > /dev/null 2> "$work/psql.err"; then
+  fail "could not swap restore database"
+fi
+if ! sql -d postgres -c "DROP DATABASE $previous" > /dev/null 2> "$work/psql.err"; then
+  fail "could not drop previous database"
+fi
+if ! docker compose up -d server web > /dev/null 2> "$work/docker.err"; then
+  fail "could not start services"
+fi
