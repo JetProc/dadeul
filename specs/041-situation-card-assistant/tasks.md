@@ -2,6 +2,8 @@
 
 **Input**: `specs/041-situation-card-assistant/spec.md`, 헌법 점검을 통과한 `specs/041-situation-card-assistant/plan.md`
 
+<!-- 046 대체: 헌법 v3.0.0 및 specs/046-personal-ai-gate/spec.md에 따라 미연결 자동 사정 카드 대리 답변·기본 비서 즉시 답변을 전제한 테스트(T011·T018·T021·T023·T028·구현 전략 등)는 046의 게이트·읽기 전용·연결된 개인 AI 전제로 대체한다. -->
+
 ## Phase 1 — 준비
 
 - [x] T001 [P] [US1] 새 카드 항목의 zod 스키마(`tastes`, `routines`, `remember`)와 길이·개수 상한 테스트를 `packages/room-protocol/src/delegation-card.test.ts`에 추가한다 — 상한 안 값은 통과하고 초과·알 수 없는 항목은 버려진다.
