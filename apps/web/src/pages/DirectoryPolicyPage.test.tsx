@@ -35,9 +35,15 @@ it('keeps the privacy disclosure about external AI processing', () => {
 
 it('discloses cross-border AI guard processing with no retention', () => {
   render(<PrivacyPage />);
-  expect(screen.getByText(/시드니를 포함한 아시아태평양 지역/)).toBeVisible();
+  const guard = screen.getByText(/시드니를 포함한 아시아태평양 지역/);
+  expect(guard).toBeVisible();
   expect(screen.getByText(/검사 요청과 응답은 보관하지 않습니다/)).toBeVisible();
   for (const city of ['시드니', '서울', '도쿄', '오사카', '뭄바이', '싱가포르']) {
-    expect(screen.getByText(new RegExp(city))).toBeVisible();
+    expect(guard).toHaveTextContent(city);
   }
+});
+
+it.each([PrivacyPage, TermsPage])('publishes the effective date on %s', (Page) => {
+  render(<Page />);
+  expect(screen.getByText(/2026년 12월 28일/)).toBeVisible();
 });
