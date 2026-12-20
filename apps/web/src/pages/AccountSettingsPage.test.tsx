@@ -80,7 +80,7 @@ describe('AccountSettingsPage Stitch design (spec 034 US6)', () => {
       screen.queryByRole('button', { name: /카카오로 연결하기|Google로 연결하기/ }),
     ).not.toBeInTheDocument();
     const summary = await screen.findByRole('link', { name: /피클/ });
-    expect(summary).toHaveAttribute('href', '/settings/agents');
+    expect(summary).toHaveAttribute('href', '/settings/agents/connect');
     expect(summary).toHaveTextContent('AI');
     expect(summary).toHaveTextContent('연결됨');
     expect(summary).toHaveTextContent('피클와 연동 중 · 내 AI 연결에서 꾸미기');

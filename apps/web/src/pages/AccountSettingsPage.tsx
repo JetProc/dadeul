@@ -109,7 +109,7 @@ export function AccountSettingsPage() {
 
         {current ? (
           <Link
-            to="/settings/agents"
+            to="/settings/agents/connect"
             className="felt-surface felt-ai flex items-center justify-between gap-3 rounded-card border border-ai-line p-4 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
           >
             <span className="flex min-w-0 items-center gap-3">

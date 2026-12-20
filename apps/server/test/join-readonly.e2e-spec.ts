@@ -1,5 +1,6 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   createTestApp,
@@ -225,6 +226,33 @@ describe.skipIf(!hasDatabase)(
           text: '토요일에 만나요',
         },
       });
+      const pending = '나 요즘 커피 끊었어';
+      const privateValue = '합성 기억 전용 값';
+      await http()
+        .post('/memory/items')
+        .set('Authorization', `Bearer ${other.token}`)
+        .send({
+          category: 'food',
+          source: 'manual',
+          public_field: 'none',
+          field_level: 'none',
+          content: privateValue,
+        })
+        .expect(201);
+      const speaker = t.app.get(MessagesService);
+      await speaker.post({
+        roomId: s.room.id,
+        userId: s.userId,
+        authorKind: 'human',
+        text: pending,
+      });
+      expect(await prisma().memoryCandidate.count({ where: { roomId: s.room.id } })).toBe(1);
+      await speaker.post({
+        roomId: s.room.id,
+        userId: other.userId,
+        authorKind: 'human',
+        text: privateValue,
+      });
       // Secret card values are private; other-room content never appears.
       const otherRoom = await http()
         .post('/rooms')
@@ -253,6 +281,8 @@ describe.skipIf(!hasDatabase)(
       const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
       const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
       expect(Object.keys(summary.body.summary).sort()).toEqual(['messages', 'new_message_count']);
+      expect.soft(JSON.stringify(summary.body)).not.toContain(pending);
+      expect.soft(JSON.stringify(summary.body)).not.toContain(privateValue);
       expect(summary.body.summary.new_message_count).toBe(1);
       expect(summary.body.summary.messages[0]).toMatchObject({
         author: '다라',

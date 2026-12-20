@@ -60,7 +60,13 @@ function Category({ category }: { category: MemoryCategorySummary }) {
   );
 }
 
-export function MemoryHome({ summary }: { summary: MemoryHomeSummary }) {
+export function MemoryHome({
+  summary,
+  showPreview = true,
+}: {
+  summary: MemoryHomeSummary;
+  showPreview?: boolean;
+}) {
   const filled = summary.categories.filter((category) => category.filled);
   const empty = summary.categories.filter((category) => !category.filled);
 
@@ -99,9 +105,11 @@ export function MemoryHome({ summary }: { summary: MemoryHomeSummary }) {
           </details>
         )}
         <footer className="mt-auto flex flex-col items-start gap-2">
-          <Link className={actionClass} to="/settings/agents/preview">
-            이 방에서 보이는 나
-          </Link>
+          {showPreview && (
+            <Link className={actionClass} to="/settings/agents/preview">
+              이 방에서 보이는 나
+            </Link>
+          )}
           {summary.pending_count > 0 && (
             <Link className={`${actionClass} w-full bg-surface`} to="/settings/agents/queue">
               새로 알게 된 것 {summary.pending_count}개, 맞는지 봐 주세요

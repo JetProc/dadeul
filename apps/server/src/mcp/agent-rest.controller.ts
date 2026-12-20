@@ -12,6 +12,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { Public } from '../auth/auth.decorators.js';
 import { sha256 } from '../auth/crypto.js';
 import { toChatMessage } from '../chat/chat-room.js';
+import { filterMemoryMessages } from '../memory/filter-memory-messages.js';
 import { mcpResource } from '../oauth/oauth.config.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
@@ -227,11 +228,12 @@ export class AgentRestController {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 100,
     });
-    const filtered = filterForScope(
+    const scoped = filterForScope(
       rows.map((m) => ({ ...m, kind: m.kind as import('@dadeul/privacy-guard').MessageKind })),
       scope,
       { userId: ownerId, agentId: ownerId },
     );
+    const filtered = await filterMemoryMessages(this.prisma, roomId, scoped);
     const events = filtered.map((m) => {
       const type = m.mentions.includes(ownerId)
         ? 'mention'

@@ -3,7 +3,9 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { z } from 'zod';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import {
   connectAgent,
   createTestApp,
@@ -540,6 +542,39 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect(texts(res.structuredContent)).toEqual(['m1', 'm2', 'm3', 'm4']);
       expect(res.structuredContent?.has_more).toBe(false);
       expect(res.content).toEqual([{ type: 'text', text: JSON.stringify(res.structuredContent) }]);
+    });
+
+    it('040 excludes pending candidates and private memories from connected MCP reads', async () => {
+      const roomId = await freshRoom([]);
+      const text = '나 요즘 라테 끊었어';
+      const memory = '합성 MCP 비공개 기억';
+      await t.app
+        .get(PrivacySettingsService)
+        .change(world.a.userId, roomId, { scope: 'full_room', consent: true });
+      await http()
+        .post('/memory/items')
+        .set('Authorization', `Bearer ${world.a.token}`)
+        .send({
+          category: 'food',
+          source: 'manual',
+          public_field: 'none',
+          field_level: 'none',
+          content: memory,
+        })
+        .expect(201);
+      for (const sentence of [text, memory, '합성 MCP 공개 문장']) {
+        await t.app
+          .get(MessagesService)
+          .post({ roomId, userId: world.a.userId, authorKind: 'human', text: sentence });
+      }
+      expect(await t.app.get(PrismaService).memoryCandidate.count({ where: { roomId } })).toBe(1);
+      const result = await read({ room_id: roomId });
+      expect(result.isError).toBeFalsy();
+      expect(
+        result.structuredContent?.messages
+          .filter((message) => message.kind === 'chat')
+          .map(({ text }) => text),
+      ).toEqual(['합성 MCP 공개 문장']);
     });
 
     it('US1.4 records exactly the delivered ids in one read entry', async () => {

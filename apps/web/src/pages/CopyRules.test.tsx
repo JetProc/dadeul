@@ -123,7 +123,7 @@ describe('screen copy rules across the seven screens (spec 034 FR-008)', () => {
       'GET /pair/links/current': () => ({ status: 200, body: null }),
       'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
     });
-    renderAt('/settings/agents');
+    renderAt('/settings/agents/connect');
     await screen.findByRole('heading', { name: JOIN_MESSAGES.header });
     expectCleanCopy();
   });

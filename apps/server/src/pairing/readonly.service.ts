@@ -7,6 +7,7 @@ import { randomSecret, safeEqual, sha256 } from '../auth/crypto.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { ConnectionLink } from '../generated/prisma/client.js';
+import { filterMemoryMessages } from '../memory/filter-memory-messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
@@ -406,7 +407,9 @@ export class ReadonlyService {
           scope,
           { userId: row.userId, agentId: row.userId },
         );
-        const visible = filtered.reverse().slice(-MAX_SUMMARY_MESSAGES);
+        const visible = (await filterMemoryMessages(tx, row.roomId, filtered))
+          .reverse()
+          .slice(-MAX_SUMMARY_MESSAGES);
         const messages = visible.map((m) => ({
           id: m.id,
           author: m.user?.displayName ?? '알 수 없음',

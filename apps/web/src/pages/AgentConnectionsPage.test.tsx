@@ -29,7 +29,7 @@ it('shows the existing connection above the link prompt and disconnects it', asy
     'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
     'DELETE /agent-connections/g1': () => ({ status: 204 }),
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   expect(await screen.findByRole('heading', { name: 'Claude와 연동됨' })).toBeVisible();
   expect(screen.getByText('사용 기록 없음')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Claude 연결 해제' }));
@@ -52,7 +52,7 @@ it('saves a three-step profile on the existing connection only', async () => {
     'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
     'PUT /agent-connections/g1/profile': save,
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   fireEvent.click(await screen.findByRole('button', { name: '민트' }));
   fireEvent.click(screen.getByRole('button', { name: '윙크' }));
   fireEvent.click(screen.getByRole('button', { name: '이름 정하기' }));
@@ -90,7 +90,7 @@ it('T-18 keeps the connection-code title and detailed guide on the single-prompt
     'GET /pair/links/current': () => ({ status: 200, body: null }),
     'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   expect(await screen.findByRole('heading', { name: '피클 · 연결 코드로 연결됨' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '닷츠' })).toBeVisible();
   const notes = screen.getAllByText('다들이 비서 종류를 직접 확인하지는 못해요.');
@@ -130,7 +130,7 @@ it('T-16 single-prompt screen has no developer words or typing fields and copies
     }),
     'DELETE /pair/links/current': () => ({ status: 204 }),
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   await screen.findByRole('heading', { name: '피클 · 연결 코드로 연결됨' });
   expect(document.querySelectorAll('input, textarea, select, [contenteditable]')).toHaveLength(0);
   fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));

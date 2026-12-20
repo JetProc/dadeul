@@ -7,6 +7,7 @@ import { ChatListPage } from './pages/ChatListPage';
 import { ChatRoomPage } from './pages/ChatRoomPage';
 import { ConnectAgentPage } from './pages/ConnectAgentPage';
 import { PrivacyPage, SupportPage, TermsPage } from './pages/DirectoryPolicyPage';
+import { MemoryBookPage, MemoryCategoryPage, MemoryQueuePage } from './pages/MemoryBookPage';
 import { RoomLayout } from './pages/RoomLayout';
 import { RoomPrivacySettingsPage } from './pages/RoomPrivacySettingsPage';
 import { SituationCardPage } from './pages/SituationCardPage';
@@ -22,7 +23,10 @@ export const routes = [
   { element: <RoomLayout />, children: chatRoutes },
   { path: '/connect-agent', element: <ConnectAgentPage /> },
   { path: '/settings/account', element: <AccountSettingsPage /> },
-  { path: '/settings/agents', element: <AgentConnectionsPage /> },
+  { path: '/settings/agents', element: <MemoryBookPage /> },
+  { path: '/settings/agents/connect', element: <AgentConnectionsPage /> },
+  { path: '/settings/agents/memory/:category', element: <MemoryCategoryPage /> },
+  { path: '/settings/agents/queue', element: <MemoryQueuePage /> },
 ];
 
 export const appRoutes = [

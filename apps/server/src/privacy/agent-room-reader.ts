@@ -2,6 +2,7 @@ import { filterForScope, resolveScope } from '@dadeul/privacy-guard';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { MessagesService, type ReadWindow } from '../chat/messages.service.js';
+import { filterMemoryMessages } from '../memory/filter-memory-messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from './privacy-settings.service.js';
 @Injectable()
@@ -39,10 +40,11 @@ export class AgentRoomReader {
         mentions: message.mentions,
         mentionAll: message.mention_all === true,
       }));
-      const messages = filterForScope(scoped, resolveScope(settings, policy), {
+      const visible = filterForScope(scoped, resolveScope(settings, policy), {
         userId: ownerId,
         agentId,
       }).map((entry) => entry.message);
+      const messages = await filterMemoryMessages(tx, roomId, visible);
       await this.audit.record(
         { roomId, ownerId, kind: 'read', answerer: 'agent', messageIds: messages.map((m) => m.id) },
         tx,
