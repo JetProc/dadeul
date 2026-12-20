@@ -13,6 +13,7 @@ import { CardsService } from '../cards/cards.service.js';
 import { ChatModule } from '../chat/chat.module.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { hideMemoryText, memoryHiddenValues } from '../memory/filter-memory-messages.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { LinkModule } from '../pairing/link.module.js';
 import { PairingModule } from '../pairing/pairing.module.js';
@@ -44,6 +45,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         CardsService,
         SchedulingService,
         AiGuardService,
+        CLOCK,
       ],
       useFactory: (
         prisma: PrismaService,
@@ -53,6 +55,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         cards: CardsService,
         scheduling: SchedulingService,
         guard: AiGuardService,
+        clock: Clock,
       ): RoomAccess => {
         const names = async (userId: string, roomId: string) => {
           const [room, user] = await Promise.all([
@@ -137,7 +140,10 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               select: { room: { select: { id: true, name: true } } },
               orderBy: { joinedAt: 'asc' },
             });
+            const rooms: { id: string; name: string }[] = [];
             for (const { room } of rows) {
+              const hiddenValues = await memoryHiddenValues(prisma, room.id, clock.now());
+              const name = hideMemoryText(room.name, hiddenValues);
               const pv = await permissionVersion(userId, room.id);
               const verdict = await guard.checkOutput({
                 path: 'rooms_list',
@@ -145,13 +151,14 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 ownerId: userId,
                 requesterId: userId,
                 permissionVersion: pv,
-                text: JSON.stringify({ room_id: room.id, name: room.name }),
+                text: JSON.stringify({ room_id: room.id, name }),
               });
               if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
+              rooms.push({ id: room.id, name });
             }
             return prisma.$transaction(async (tx) => {
               // One read entry per room handed to the agent; `record` re-checks membership.
-              for (const { room } of rows)
+              for (const room of rooms)
                 await audit.record(
                   {
                     kind: 'read',
@@ -162,7 +169,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                   },
                   tx,
                 );
-              return rows.map((r) => r.room);
+              return rooms;
             });
           },
           async isMember(userId, roomId) {

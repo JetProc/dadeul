@@ -26,6 +26,8 @@ const now = new Date('2026-12-18T00:00:00Z');
 const clock: Clock = { now: () => now };
 const prisma = {
   delegationCard: { findMany: async () => [] },
+  memoryCandidate: { findMany: async () => [] },
+  memoryItem: { findMany: async () => [] },
 } as unknown as PrismaService;
 
 class FakeProvider implements AiGuardProvider {
@@ -278,6 +280,8 @@ describe('AiGuardService pipeline (spec 039)', () => {
           { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
         ],
       },
+      memoryCandidate: { findMany: async () => [] },
+      memoryItem: { findMany: async () => [] },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
     const guard = new AiGuardService(roomPrisma, clock, provider);
@@ -302,6 +306,8 @@ describe('AiGuardService pipeline (spec 039)', () => {
           { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
         ],
       },
+      memoryCandidate: { findMany: async () => [] },
+      memoryItem: { findMany: async () => [] },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
     const guard = new AiGuardService(roomPrisma, clock, provider);

@@ -13,6 +13,7 @@ import {
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { memoryHiddenValues } from '../memory/filter-memory-messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   AI_GUARD_NOTICE,
@@ -552,15 +553,18 @@ export class AiGuardService {
   private async roomPrivateData(roomId: string | undefined): Promise<RoomPrivateData> {
     if (!roomId) return { cards: [], values: [] };
     const now = this.clock.now();
-    const rows = await this.prisma.delegationCard.findMany({
-      where: { roomId, OR: [{ validUntil: { gt: now } }, { manualOwnerId: { not: null } }] },
-      select: {
-        privatePart: true,
-        validUntil: true,
-        manualPublicPart: true,
-        manualPrivatePart: true,
-      },
-    });
+    const [rows, memoryValues] = await Promise.all([
+      this.prisma.delegationCard.findMany({
+        where: { roomId, OR: [{ validUntil: { gt: now } }, { manualOwnerId: { not: null } }] },
+        select: {
+          privatePart: true,
+          validUntil: true,
+          manualPublicPart: true,
+          manualPrivatePart: true,
+        },
+      }),
+      memoryHiddenValues(this.prisma, roomId, now),
+    ]);
     const cards: PrivateCard<string | null>[] = [];
     for (const row of rows) {
       if (row.validUntil && row.validUntil > now)
@@ -576,7 +580,7 @@ export class AiGuardService {
         );
       }
     }
-    return { cards, values: collectPrivateCardValues(cards) };
+    return { cards, values: [...collectPrivateCardValues(cards), ...memoryValues] };
   }
 
   private ruleVerdict(phase: 'input' | 'output', rules: GuardRuleVerdict): GuardVerdict | null {

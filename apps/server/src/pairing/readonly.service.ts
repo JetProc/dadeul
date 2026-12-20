@@ -7,7 +7,11 @@ import { randomSecret, safeEqual, sha256 } from '../auth/crypto.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { ConnectionLink } from '../generated/prisma/client.js';
-import { filterMemoryMessages } from '../memory/filter-memory-messages.js';
+import {
+  filterMemoryMessages,
+  hideMemoryText,
+  memoryHiddenValues,
+} from '../memory/filter-memory-messages.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
@@ -378,6 +382,8 @@ export class ReadonlyService {
         where: { id: row.roomId },
         select: { id: true, name: true },
       });
+      const hiddenValues = await memoryHiddenValues(tx, row.roomId, this.clock.now());
+      const roomName = hideMemoryText(room.name, hiddenValues);
       const summary: Record<string, unknown> = {};
       let auditMessageIds: string[] = [];
       if (row.include.includes('plan')) {
@@ -431,7 +437,7 @@ export class ReadonlyService {
           tx,
         );
       }
-      return { room, summary, auditMessageIds };
+      return { room: { id: room.id, name: roomName }, summary, auditMessageIds };
     });
     await this.events.record({
       ownerId: row.userId,
