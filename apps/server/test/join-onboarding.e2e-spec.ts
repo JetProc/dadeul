@@ -107,6 +107,16 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(doc).not.toContain('민지');
     expect(doc).not.toContain('가족 모임');
     expect(doc).not.toMatch(/!\[|<script|<img/i);
+    expect(doc).toContain('GET /agent/events?wait=25&cursor=<cursor>');
+    expect(doc).toContain('{ cursor, idle, events }');
+    expect(doc).toContain('401 token_expired');
+    expect(doc).toContain('400 invalid_grant');
+    expect(doc).toContain('Retry-After');
+    expect(doc).toContain('백그라운드');
+    expect(doc).toContain('방별 권한');
+    expect(doc).toContain('기억·사정 카드 분리');
+    expect(doc).toContain('명시적 행동 승인');
+    expect(doc).not.toContain('약속을 정하는');
 
     const head = await http().head(`/join?token=${token}`).expect(200);
     expect(head.text).toBeFalsy();
@@ -126,6 +136,12 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(llms.text).toContain('다들');
     expect(llms.text).toContain(JOIN_MESSAGES.host_mismatch);
     expect(llms.text).not.toContain(token);
+    expect(llms.text).toContain('GET /agent/events?wait=25&cursor=<cursor>');
+    expect(llms.text).toContain('401 token_expired');
+    expect(llms.text).toContain('Retry-After');
+    expect(llms.text).toContain('일상 대화');
+    expect(llms.text).toContain('기억·사정 카드 분리');
+    expect(llms.text).not.toContain('약속을 정하는');
   }, 20_000);
 
   it('US2.3 self-reported service hints only change tip emphasis, never the token or permissions', async () => {
