@@ -133,14 +133,6 @@ export function AccountSettingsPage() {
           </Link>
         ) : null}
 
-        <Link
-          to="/hello"
-          className="felt-control felt-card felt-press flex min-h-11 w-full items-center justify-between gap-3 rounded-card border border-line px-4 text-base text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
-        >
-          <span>다들 소개 · 오픈소스 안내</span>
-          <Icon name="chevron-right" size={18} className="text-sub-chip" />
-        </Link>
-
         <section
           aria-labelledby="withdrawal-title"
           className="felt-surface flex flex-col gap-2 rounded-card p-4"
