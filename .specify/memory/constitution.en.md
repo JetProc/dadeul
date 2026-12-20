@@ -214,10 +214,11 @@ household chores, never as a tool for scheduling appointments.
 
 - **Personal-AI-gated service**: General room creation and joining, and write operations inside
   rooms (sending new messages, requests, votes, delegation and similar), require a valid personal
-  AI connection. A valid connection means an OAuth MCP grant holding a non-revoked, unexpired
-  valid access token or a normally refreshable refresh token, a pairing code grant, or an
-  account-level link-copy connection grant. Unexchanged links and temporary read-only links are
-  not valid connections. Without a personal AI connection, the room sends only the fixed notice
+  AI connection. A valid connection means an OAuth MCP grant, a pairing code grant, or an
+  account-level link-copy connection grant. In all three cases, the grant must hold either a
+  non-revoked, unexpired access token or a refresh token that can be refreshed normally.
+  Unexchanged links and temporary read-only links are not valid connections. Without a personal
+  AI connection, the room sends only the fixed notice
   and connection guidance is shown only to that person. Connecting an AI the member already uses
   is the default path through one copied sentence and moves that owner's AI answer cost to the
   connected AI.
