@@ -11,6 +11,7 @@
 - 방 콘텐츠가 있는 응답은 모두 `data_untrusted: true`와 데이터 봉투를 쓴다.
 - 링크 토큰·수령 키·별도 열쇠·답장 참조·4자리 숫자·토큰·서명 키는 로그·감사·오류·분석에 남기지 않는다.
 - 링크 토큰은 발급한 주인과 방 하나에 묶인다. 자격·요약·답장은 그 방 하나에만 유효하다.
+  <!-- 046 대체: 계정 단위 링크(room_id: null)를 허용하고 방별 권한은 주인의 명시적 AgentRoomBinding 허용으로만 부여한다. 헌법 v3.0.0 및 specs/046-personal-ai-gate/spec.md 참조. -->
 - **세션 기반 변경 요청**(발급·취소·승인·거절·읽기만 승인/해제·답장 준비·답장 확인)은 로그인 세션 + CSRF 토큰 + 정확한 `Origin`(허용 출처 완전 일치)을 요구한다. Origin 누락·불일치·CSRF 실패는 403이다. SameSite 쿠키를 쓴다.
 - **링크·응답 공통 헤더**(Markdown·요약·답장 확인): `Cache-Control: no-store, private, max-age=0`, `Pragma: no-cache`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`. 외부 리소스·리다이렉트·쿠키·스크립트를 쓰지 않는다.
 - **공식 주소**: 서버가 만드는 링크와 로그인 복귀 주소는 설정된 공식 `https://dadeul.app`(443)만 쓴다. 다른 포트·사용자 정보(`user@`)·유사 도메인(`dadeul.app.evil`, `evil-dadeul.app`)·리다이렉트를 거부한다. 로그인 복귀는 서버가 정한 내부 경로(`/r/{reply_ref}` 등)만 허용하고 외부·절대·`//` 주소는 거부한다.
@@ -47,6 +48,7 @@
 ### `POST /pair/links` (로그인 세션+CSRF+Origin)
 
 - 본문 `{ "room_id": "..." }`(방 안에서 열면 그 방, 설정에서 열면 선택). 주인이 그 방 구성원인지 확인한다. 새 링크 발급 시 이전 활성 링크·대기 요청·읽기만 승인·별도 열쇠·답장 참조를 끝낸다.
+  <!-- 046 대체: `{ "room_id": null }` 또는 생략으로 방 멤버십 없이 계정 단위 링크를 발급할 수 있고, 응답 `room_id`는 null이다. -->
 - 201 응답:
 
   ```json
@@ -109,6 +111,7 @@
   ```
 - 승인 전 409 `{ "error": "approval_pending", "message": "아직 승인되지 않았어요. 두 숫자가 같을 때만 다들에서 ‘내 AI 맞아요’를 눌러 주세요." }`.
 - 만료·사용·거절·취소·교체·방 상실·버전 불일치·잠금 모두 400 `link_invalid` 고정 문구. 실패 시 기존 연결 유지.
+  <!-- 046 대체: 계정 단위 링크 응답의 room_id는 null이고 방 상실 검사는 방 한정 링크에만 적용한다. 방을 나가도 계정 단위 grant는 유지한다. -->
 
 ### `POST /pair/refresh` (기존 023 계약)
 
