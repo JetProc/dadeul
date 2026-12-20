@@ -30,7 +30,7 @@
 | II. 공개 기본값, 숨긴 값, 만료(일부 예외 불가)              | Pass | 새 공개 필드·기본값을 추가하지 않는다. 사정 카드·기억·카드 경로의 기존 기본값과 `coarsenCard`·`checkOutput`·`filterForScope`를 유지하고 숨긴 값은 게이트·초대 응답에도 넣지 않는다. |
 | III. 외부 행동 승인(예외 불가)                              | Pass | 046은 외부 행동을 추가하지 않는다. 기존 037·012의 주인 단일 행동 승인 흐름을 그대로 두고 연결만으로 자동 실행 권한을 만들지 않는다.                                                 |
 | IV. 카드 범위와 답변자 표시                                 | Pass | 사정 카드·기억장은 연결된 개인 AI 맥락 저장소로만 쓰고 연결 없는 자동 대리 답변을 중지한다. 기존 답변자 기록·표시와 공개 범위는 유지한다.                                           |
-| V. 방 메시지를 데이터로 구분하고 방별 도구 권한 적용        | Pass | 방별 `AgentRoomBinding`과 현재 멤버십으로만 AI 도구 접근을 허용하고, 계정 단위 연결·레거시 `roomId`가 다른 방 권한으로 확대되지 않는다.                                             |
+| V. 방 메시지를 데이터로 구분하고 방별 도구 권한 적용        | Pass | 방별 `AgentRoomBinding`과 현재 멤버십만으로 AI 도구 접근을 허용하고 `grant.roomId` 폴백을 금지하며, 계정 단위 연결·레거시 `roomId`가 다른 방 권한으로 확대되지 않는다.              |
 | VI. 대화 질서                                               | Pass | 기존 012·036 발화 상한·대표 규칙을 변경하지 않는다. 게이트는 쓰기 상한과 별개로 연결 없음만 차단한다.                                                                               |
 | VII. 주인의 에이전트 입출력 열람·삭제                       | Pass | 기존 018 감사 기록을 유지하고 게이트 거부 로그에는 사유 코드·ID만 남긴다. 사용자 데이터 임의 삭제 없음.                                                                             |
 | VIII. 데이터 최소화와 보관                                  | Pass | `AgentRoomBinding`·`InviteIntent`는 최소 참조·시각만 저장하고 공백·만료·소비·삭제 시점을 명세 FR-010–FR-014·FR-020–FR-025와 개인정보 영향 표에 적었다.                              |
@@ -42,7 +42,7 @@
 | XIV. 접근성과 일관성을 갖춘 UI                              | Pass | 읽기 전용 배너·재연결 버튼·비활성 컨트롤·초대 참여 확인은 펠트 디자인 시스템과 WCAG 2.2 AA(44px, 16px, 4.5:1, 키보드·이름·색 외 상태)를 따른다.                                     |
 | XV. 개인 AI 연결 전용 서비스와 사정 카드·기억장             | Pass | 활성 연결 정본·온보딩 게이트·방 없는 계정 단위 선연결·읽기 전용 예외·초대 의도 보존·044 예외 한정·카드/기억장 역할 한정을 명세 FR-001–FR-042로 직접 구현한다.                       |
 | 기술 제약                                                   | Pass | NestJS·Prisma·PostgreSQL·React·Vite·TanStack Query·socket.io·Vitest만 사용한다.                                                                                                     |
-| 명세 규칙(개인정보 영향과 수용 시나리오별 자동 테스트 작업) | Pass | `spec.md`에 Privacy Impact와 36개 수용 시나리오, 각 시나리오의 테스트 작업을 tasks.md에 연결했다. 구현은 명세 PR 병합 뒤 3A·3B 별도 PR로 진행한다.                                  |
+| 명세 규칙(개인정보 영향과 수용 시나리오별 자동 테스트 작업) | Pass | `spec.md`에 Privacy Impact와 37개 수용 시나리오, 각 시나리오의 테스트 작업을 tasks.md에 연결했다. 구현은 명세 PR 병합 뒤 3A·3B 별도 PR로 진행한다.                                  |
 
 ## 프로젝트 구조
 
@@ -69,21 +69,21 @@
 ### 2. Prisma 마이그레이션과 방별 바인딩
 
 - `ConnectionLink.roomId`를 nullable로 바꾼다(기존 방 한정 링크는 값 유지, 계정 단위 링크는 null). `Room` 관계가 필요하면 nullable relation을 추가하되 기존 삭제 규칙(`Room` 삭제 시 링크·바인딩 정리)을 유지한다.
-- 새 `AgentRoomBinding`(구현 모델명은 3A에서 확정) 모델을 추가한다. 필드: `id`, `grantId`(FK `AgentGrant` cascade), `userId`(FK `User` cascade), `roomId`(FK `Room` cascade), `createdAt`(허용 시각), `revokedAt?`(선택적 소프트 해제; 단순 삭제와 동일한 유효성 판정). `@@unique([grantId, roomId])`, `@@index([userId, roomId])`, `@@index([roomId])`. 활성 바인딩은 `revokedAt IS NULL`이고, 방 나가기·방 삭제·명시적 연결 해제/철회·grant 교체/삭제·계정 삭제 시 정리하며 자연 토큰 만료 시에는 보존한다.
+- 새 `AgentRoomBinding`(구현 모델명은 3A에서 확정) 모델을 추가한다. 필드: `id`, `grantId`(FK `AgentGrant` cascade), `userId`(FK `User` cascade), `roomId`(FK `Room` cascade), `createdAt`(허용 시각), `revokedAt?`(선택적 소프트 해제; 단순 삭제와 동일한 유효성 판정). `@@unique([grantId, roomId])`, `@@index([userId, roomId])`, `@@index([roomId])`. 활성 바인딩은 `revokedAt IS NULL`이고 AI/에이전트 방 접근의 단일 권한 근거다. 방 나가기·방 삭제·명시적 연결 해제/철회·grant 교체/삭제·계정 삭제 시 정리하며 자연 토큰 만료 시에는 보존한다. `AgentGrant.roomId` 폴백은 허용하지 않는다.
 - 새 `InviteIntent` 모델: `id`, `tokenHash @unique`, `inviteCodeHash`, `userId?`(로그인 뒤 연결, FK `User` cascade), `createdAt`, `expiresAt`(생성+30분), `consumedAt?`. 생성 시 방 조회·방 FK를 두지 않고 초대 코드 해시만 저장하며 `@@index([userId, expiresAt])`, `@@index([expiresAt])`. 원래 초대 코드·토큰 원문은 저장하지 않는다.
-- 마이그레이션 백필: 방별 명시 동의 근거가 증명된 경우만 이관한다. 기존 레거시 `AgentGrant.roomId != null`은 바로 그 `roomId` 1개 방 바인딩만 생성한다. `roomId = null` grant(기존 `mcp_oauth`·`pairing_code` 포함)은 방별 명시 동의 근거가 없으므로 참여 중인 모든 방을 일괄 백필하지 않고 0개 바인딩으로 시작하며, 앞으로 주인이 방마다 `PUT /api/rooms/:roomId/ai-access`로 명시 허용해야 AI가 접근한다. 계정 게이트(사람 이용)는 기존 활성 토큰으로 유지된다. 백필 뒤에도 `AgentGrant.roomId`는 레거시 참조로 남기되 권한 확대에 쓰지 않는다. 나가기 시 해당 방 바인딩을 지우고 `roomId == R`인 레거시 grant의 `roomId`만 정리하되 grant·토큰은 삭제하지 않는다.
+- 마이그레이션 백필: 방별 명시 동의 근거가 증명된 경우만 이관한다. 기존 레거시 `AgentGrant.roomId != null`은 바로 그 `roomId` 1개 `AgentRoomBinding`을 생성하고 **같은 마이그레이션 트랜잭션에서 해당 `AgentGrant.roomId`를 null로 정리**한다. 이후 AI 방 접근은 `AgentRoomBinding` 테이블만으로 판정하며 `grant.roomId` 폴백을 허용하지 않는다. `roomId = null` grant(기존 `mcp_oauth`·`pairing_code` 포함)은 방별 명시 동의 근거가 없으므로 참여 중인 모든 방을 일괄 백필하지 않고 0개 바인딩으로 시작하며, 앞으로 주인이 방마다 `PUT /api/rooms/:roomId/ai-access`로 명시 허용해야 AI가 접근한다. 계정 게이트(사람 이용)는 기존 활성 토큰으로 유지된다. 나가기·방별 해제 시에도 해당 방 바인딩 삭제와 일치하는 레거시 `grant.roomId` null 정리를 같은 트랜잭션에서 원자적으로 수행하고 grant·토큰은 삭제하지 않는다.
 - `ConnectionLink` 발급·승인·claim: `roomId = null`이면 멤버십 검사 없이 진행하고 claim 시 grant `roomId = null`, 바인딩 0개로 만든다. `roomId = R`이면 기존처럼 R 멤버십을 확인하고 claim 시 grant `roomId = null`과 R 바인딩 1개를 만든다(기존 응답의 `room_id`는 R 유지). grant 교체 시 기존 grant의 바인딩은 cascade로 정리되어 새 claim의 명시 승인만 남는다. `PairingTokenBody`·`/pair/claim`의 `room_id`를 nullable로 확장한다.
-- `GET`/`PUT /api/rooms/:roomId/ai-access` 계약은 명세 FR-012를 따른다. `GET`·`PUT` 모두 `{ "room_id", "allowed" }`만 반환하고 다른 구성원 정보를 노출하지 않는다. 방 멤버 본인 grant에만 적용하며 `allowed: true`는 계정 게이트+멤버십만, `allowed: false`는 비활성 상태에서도 항상 허용한다. 방별 AI 허용 UI는 이 API를 사용한다.
+- `GET`/`PUT /api/rooms/:roomId/ai-access` 계약은 명세 FR-012를 따른다. `GET`·`PUT` 모두 `{ "room_id", "allowed" }`만 반환하고 다른 구성원 정보를 노출하지 않는다. 방 멤버 본인 grant에만 적용하며 `allowed: true`는 계정 게이트+멤버십만, `allowed: false`는 비활성 상태에서도 항상 허용하고 같은 트랜잭션에서 그 방 바인딩 삭제와 일치하는 레거시 `AgentGrant.roomId` null 정리를 함께 커밋한다. 방별 AI 허용 UI는 이 API를 사용한다.
 
 ### 3. 서버 쓰기 가드와 읽기 전용
 
-- `PersonalAiGateGuard` 또는 공통 서비스를 두 갈래로 나눈다. **사람 쓰기 가드** `assertAccountGate(tx, userId, now)`는 FR-001 계정 게이트(`connected === true`)와 해당하는 경우 기존 멤버십·역할 권한만 확인하고 방별 `AgentRoomBinding`을 요구하지 않는다. **AI/에이전트 접근 가드** `assertAgentRoomAccess(tx, userId, roomId, now)`는 활성 grant + 해당 방의 활성 `AgentRoomBinding`(또는 레거시 `grant.roomId === roomId`) + 현재 `RoomMember`를 함께 확인한다. HTTP 필터는 `HttpException(403, { error: 'ai_connection_required', message, reconnect_url: '/settings/agents/connect' })`로 변환하고, 소켓은 `ChatAck` error `{ code: 'ai_connection_required', message, reconnect_url }`로 반환한다.
+- `PersonalAiGateGuard` 또는 공통 서비스를 두 갈래로 나눈다. **사람 쓰기 가드** `assertAccountGate(tx, userId, now)`는 FR-001 계정 게이트(`connected === true`)와 해당하는 경우 기존 멤버십·역할 권한만 확인하고 방별 `AgentRoomBinding`을 요구하지 않는다. **AI/에이전트 접근 가드** `assertAgentRoomAccess(tx, userId, roomId, now)`는 활성 grant + 해당 방의 활성 `AgentRoomBinding` + 현재 `RoomMember`만 확인하고 `grant.roomId` 폴백을 허용하지 않는다. HTTP 필터는 `HttpException(403, { error: 'ai_connection_required', message, reconnect_url: '/settings/agents/connect' })`로 변환하고, 소켓은 `ChatAck` error `{ code: 'ai_connection_required', message, reconnect_url }`로 반환한다.
 - 각 쓰기 서비스의 기존 트랜잭션/잠금 안에서 사람 쓰기 가드를 호출해 경합을 막는다. 컨트롤러 decorator만으로 끝내지 않고 서비스 내부에서 재검증한다. `/agent/*`·`/mcp`·AI 도구·방 이벤트·자동 대리 답변은 `assertAgentRoomAccess`를 추가로 호출한다. 차단 목록은 명세 FR-029와 아래 매트릭스로 고정하고, 새 쓰기 라우트가 생기면 같은 테스트 매트릭스를 갱신한다.
 - 읽기 전용 허용: 방 목록·상세·메시지 history, 메모리·감사·보류 목록·카드 목록 조회. 안전 동작: 나가기, 축소 방향 privacy/policy(`isNarrowingOnly` 헬퍼로 검증; 축소·동일만 허용, 확대는 차단), 보류 reject, 본인 후보 거절/삭제·기억 삭제·감사 삭제·카드 삭제, 승인 reject, 방별 AI 허용 해제(`allowed:false`), 연결·위임 철회/삭제, 로그아웃, 계정 탈퇴, 재연결 경로.
 - 차단 HTTP: `POST /api/rooms`, 비구성원 `POST /api/rooms/join`, 요청 생성/투표/투표 삭제/확정/취소/승인 재요청, 승인 approve, 위임 propose/decision/execute, 카드 저장, `ai-access` allowed:true, 보류 approve/revise, 공개 확대 privacy/policy. 소켓 `message.send`·`mention.retry` 차단, `ping`/`ready`/`message.history` 허용. 사람 쓰기 가드는 방별 AI 바인딩을 확인하지 않고, `message.send` 같은 사람 소켓 쓰기도 계정 게이트만 확인한다.
-- 연결 상태 처리: 방 나가기는 그 방의 대기 `ConnectionLink`만 취소하고 그 방 바인딩만 삭제하며 계정 단위 `AgentGrant`는 유지한다(레거시 `grant.roomId === 퇴장 방`은 그 바인딩만 해제하고 grant·토큰 유지). 명시적 연결 해제(`DELETE /api/agent-connections/:id`)·OAuth revoke(`POST /oauth/revoke`)는 `AgentGrant` 삭제(cascade로 토큰·방 바인딩 삭제)와 대기 링크 취소로 기존 방을 읽기 전용 전환한다. 자연 토큰 만료는 `AgentGrant`·토큰·방 바인딩 행을 보존하고 정본 평가만 `connected:false`로 전환해 refresh/재연결 시 명시 동의 상태를 복구한다. 연결 해제 시 기존 방을 강제 퇴장시키지 않으므로 `rooms.leave` 외의 멤버십 삭제 경로를 추가하지 않는다.
-- `direct-situation-reply.ts`의 컨텍스트 생성과 `MessagesService`의 자동 사정 답변 트리거에서 대상 주인의 활성 연결 AND 그 방의 `AgentRoomBinding`(또는 레거시 `grant.roomId === roomId`)을 확인한다. 없으면 규칙·모델·게시·감사 0건으로 null을 반환한다. 기존 039·037·공개 범위 검사는 유지한다.
-- `GET /agent/events`는 계정 단위 grant에서 방 바인딩을 명시한 `room_id`가 있으면 그 방만, 없으면 기존처럼 방 한정 principal만 허용하는 하위 호환 규칙을 둔다. 어느 경우에도 활성 바인딩(또는 레거시 `grant.roomId === roomId`) 밖 방은 404로 거부한다.
+- 연결 상태 처리: 방 나가기는 그 방의 대기 `ConnectionLink`만 취소하고 그 방 바인딩만 삭제하며 같은 트랜잭션에서 일치하는 레거시 `grant.roomId`도 null로 정리하고 계정 단위 `AgentGrant`는 유지한다. 명시적 연결 해제(`DELETE /api/agent-connections/:id`)·OAuth revoke(`POST /oauth/revoke`)는 `AgentGrant` 삭제(cascade로 토큰·방 바인딩 삭제)와 대기 링크 취소로 기존 방을 읽기 전용 전환한다. 자연 토큰 만료는 `AgentGrant`·토큰·방 바인딩 행을 보존하고 정본 평가만 `connected:false`로 전환해 refresh/재연결 시 명시 동의 상태를 복구한다. 연결 해제 시 기존 방을 강제 퇴장시키지 않으므로 `rooms.leave` 외의 멤버십 삭제 경로를 추가하지 않는다.
+- `direct-situation-reply.ts`의 컨텍스트 생성과 `MessagesService`의 자동 사정 답변 트리거에서 대상 주인의 활성 연결 AND 그 방의 활성 `AgentRoomBinding`만 확인하며 `grant.roomId` 폴백을 허용하지 않는다. 없으면 규칙·모델·게시·감사 0건으로 null을 반환한다. 기존 039·037·공개 범위 검사는 유지한다.
+- `GET /agent/events`는 활성 `AgentRoomBinding`으로 허용된 방만 반환하고, `room_id`가 지정되면 그 방이 활성 바인딩이어야 하며 바인딩이 없거나 밖이면 404로 거부한다. `grant.roomId` 폴백은 허용하지 않는다.
 
 ### 4. 초대 의도 보존
 
@@ -117,7 +117,7 @@
 
 ### 8. 위험과 롤아웃
 
-- 마이그레이션은 방별 명시 동의 근거가 증명된 레거시 `AgentGrant.roomId != null`의 바로 그 방 1개만 바인딩으로 백필한다. `roomId = null` 기존 OAuth·페어링 grant는 참여 중인 모든 방을 일괄 백필하지 않고 0개로 시작하며, 주인이 방마다 명시 허용해야 AI가 접근한다. 계정 게이트는 기존 활성 토큰으로 유지되고 신규 계정 단위 연결도 바인딩 0개에서 시작한다. 백필 결과·명시적 해제 cascade·자연 만료 보존·나가기 후 grant 보존은 e2e로 검증한다.
+- 마이그레이션은 방별 명시 동의 근거가 증명된 레거시 `AgentGrant.roomId != null`의 바로 그 방 1개만 바인딩으로 백필하고 같은 트랜잭션에서 `grant.roomId`를 null로 정리한다. 이후 AI 방 접근은 `AgentRoomBinding` 테이블만으로 판단하며 `grant.roomId` 폴백을 허용하지 않는다. `roomId = null` 기존 OAuth·페어링 grant는 참여 중인 모든 방을 일괄 백필하지 않고 0개로 시작하며, 주인이 방마다 명시 허용해야 AI가 접근한다. 계정 게이트는 기존 활성 토큰으로 유지되고 신규 계정 단위 연결도 바인딩 0개에서 시작한다. 백필 결과·`allowed:false` 직후 및 토큰 갱신/재연결 후 레거시 방 접근 거부·명시적 해제 cascade·자연 만료 보존·나가기 후 grant 보존은 e2e로 검증한다.
 - 쓰기 엔드포인트 누락은 테스트 매트릭스(메서드·경로·차단/허용)로 잡는다. 구현 PR에서 컨트롤러 라우트 목록과 매트릭스를 대조해 읽기·축소·삭제와 쓰기를 구분한다.
 - 이벤트 발행은 트랜잭션 커밋 뒤에 하고, 발행 실패가 이미 커밋된 연결 상태를 되돌리지 않도록 기존 `RealtimeService` 패턴을 따른다. 대신 클라이언트 포커스·재조회가 누락 이벤트를 보완한다.
 - `044` 회귀 실패나 기존 privacy-guard·039·037 테스트 실패가 하나라도 있으면 3A 병합·배포를 멈춘다.

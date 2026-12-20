@@ -6,7 +6,7 @@
 
 ## Phase 1 — 준비 (PR 3A)
 
-- [ ] T001 `apps/server/prisma/schema.prisma`와 새 마이그레이션 `apps/server/prisma/migrations/<timestamp>_personal_ai_gate/migration.sql`에 `ConnectionLink.roomId` nullable, `AgentRoomBinding`, `InviteIntent`(해시 토큰·초대 코드 해시, 생성 시 방 FK 없음) 및 인덱스를 추가하고, 마이그레이션 백필은 방별 명시 동의 근거가 증명된 레거시 `AgentGrant.roomId != null`의 바로 그 방 바인딩 1개만 생성한다. `roomId = null` grant(`mcp_oauth`·`pairing_code` 포함)는 참여 중인 모든 방을 일괄 백필하지 않고 0개 바인딩으로 시작하게 하며, `prisma migrate deploy`와 `db:check`로 스키마·마이그레이션 일치를 확인한다.
+- [ ] T001 `apps/server/prisma/schema.prisma`와 새 마이그레이션 `apps/server/prisma/migrations/<timestamp>_personal_ai_gate/migration.sql`에 `ConnectionLink.roomId` nullable, `AgentRoomBinding`, `InviteIntent`(해시 토큰·초대 코드 해시, 생성 시 방 FK 없음) 및 인덱스를 추가하고, 마이그레이션 백필은 방별 명시 동의 근거가 증명된 레거시 `AgentGrant.roomId != null`의 바로 그 방 바인딩 1개만 생성한 뒤 같은 마이그레이션 트랜잭션에서 해당 `AgentGrant.roomId`를 null로 정리한다. `roomId = null` grant(`mcp_oauth`·`pairing_code` 포함)는 참여 중인 모든 방을 일괄 백필하지 않고 0개 바인딩으로 시작하게 하며, 마이그레이션 후 AI 방 접근은 `AgentRoomBinding` 테이블만을 단일 근거로 쓰고 `grant.roomId` 폴백을 허용하지 않는다. `prisma migrate deploy`와 `db:check`로 스키마·마이그레이션 일치를 확인한다.
 - [ ] T002 `apps/server/test/helpers.ts`와 관련 테스트 fixture를 정본 판정에 맞게 정비한다. 활성/자연 만료/명시적 철회 토큰, 방 바인딩, 미교환 링크·코드, 심사 세션을 명시적으로 만들고 운영 우회 플래그 없이 테스트가 성립하게 한다.
 
 ## Phase 2 — User Story 1: 활성 개인 AI 연결 정본·API·소켓 (PR 3A)
@@ -19,7 +19,7 @@
 - [ ] T004 [P] [US1] US1.2 — 같은 테스트 파일 — `OAuthClient`만 있음, 미교환 `OAuthCode`/`PendingOAuthCode`, 미교환 `ConnectionLink`, `read_only_approved`/패스 링크, 만료·철회 grant·토큰, `AgentConnectionEvent` 이력만 있음이 `connected: false`, `activeGrantCount: 0`이고 연결 목록에서 활성으로 표시되지 않음을 검증한다.
 - [ ] T005 [P] [US1] US1.3 — 같은 테스트 파일 — access 토큰 만료·`expiresAt == now` 경계에서도 유효 refresh 토큰(철회 없음, 만료 전, `pairingState != superseded`, `pairing_code`·`connection_link`는 `pairingRefreshExpiresAt IS NOT NULL && > now` 필수)이 있으면 활성이고 refresh 만료·철회·superseded·`pairingRefreshExpiresAt = null`은 비활성임을 검증한다.
 - [ ] T006 [P] [US1] US1.4 — 같은 테스트 파일 — 철회·교체 토큰, `pairingState = superseded`, `revoked`/`locked` 링크, 이상 징후 차단 연결이 비활성이며 연결 목록 `status`가 `revoked`/`expired`로 실제와 일치함을 검증한다.
-- [ ] T007 [P] [US1] US1.5 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/mcp.e2e-spec.ts` — 레거시 방 한정 `AgentGrant(roomId = R)`의 유효 토큰이 계정 게이트는 충족하지만 다른 방 R2의 AI 도구·MCP 접근은 0건이고 다른 방 바인딩이 생기지 않음을 검증한다.
+- [ ] T007 [P] [US1] US1.5 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/mcp.e2e-spec.ts` — 레거시 방 한정 `AgentGrant(roomId = R)`가 그 방 바인딩 1개로 이관되고 `grant.roomId`가 null로 정리된 뒤 유효 토큰이 계정 게이트는 충족하지만 R2의 AI 도구·MCP 접근은 0건이고, R 바인딩이 있는 R만 허용되며 `grant.roomId` 폴백으로 권한이 생기지 않음을 검증한다.
 - [ ] T008 [P] [US1] US1.6 — `apps/server/test/personal-ai-gate.e2e-spec.ts` — grant 생성·claim·철회·삭제·무효화 시 해당 사용자 소켓에만 `ai.connection.changed`가 `{ aiGate: { connected, activeGrantCount }, changedAt }`으로 발행되고 다른 사용자 소켓에는 0건임을 검증한다.
 - [ ] T009 [P] [US1] US1.7 (서버 계약 부분) — `apps/server/test/auth.e2e-spec.ts`·`apps/server/test/personal-ai-gate.e2e-spec.ts` — `/api/auth/me`가 인증된 요청에 `aiGate`를 항상 포함하고, 허용 목록의 인증 API(`/api/auth/*`, `/api/agent-connections/*`, `/oauth/*`, `/.well-known/*`, `/api/pair/*`, `/api/r/*`, `/invite/*`)가 게이트 차단 없이 동작함을 검증한다.
 
@@ -36,18 +36,19 @@
 ### 자동 테스트
 
 - [ ] T013 [P] [US2] US2.1 — `apps/server/test/connection-links.e2e-spec.ts`·`apps/server/test/personal-ai-gate.e2e-spec.ts` — 방 멤버십 없는 로그인 사용자의 `POST /api/pair/links` `{ room_id: null }`이 계정 단위 `ConnectionLink`를 만들고, 4자리 승인과 단발성 claim 뒤 `AgentGrant(transport=connection_link, roomId=null)`·토큰이 발급되며 바인딩 0개와 활성 연결을 검증한다.
-- [ ] T014 [P] [US2] US2.2 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/mcp.e2e-spec.ts` — `GET /api/rooms/:roomId/ai-access`가 연결 없어도 상태 조회 `{ room_id, allowed }`를 반환하고, `PUT /api/rooms/:roomId/ai-access` `{ allowed: true }`가 계정 게이트+멤버십만으로 그 방 바인딩만 만들고 `allowed: false`가 즉시 차단하며, 다른 방·다른 구성원·비구성원 요청이 거부되고 허용 전 AI 도구·MCP 접근은 0건임을 검증한다.
-- [ ] T015 [P] [US2] US2.3 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/chat.e2e-spec.ts` — `POST /api/rooms/R/leave` 뒤 R의 대기 `ConnectionLink`만 취소되고 R 바인딩만 삭제되며 계정 단위 grant·유효 토큰·다른 방 바인딩이 남아 `aiGate.connected`가 유지되고, 레거시 `grant.roomId === R`은 그 바인딩만 해제되고 grant·토큰이 유지됨을 검증한다.
-- [ ] T016 [P] [US2] US2.4 — `apps/server/test/personal-ai-gate.e2e-spec.ts` — 레거시 `roomId != null` grant는 그 방 바인딩만 이관되고, `roomId = null` 기존 OAuth·페어링 grant는 참여 중인 모든 방이 일괄 백필되지 않고 0개 바인딩으로 시작하며, 나가기·마이그레이션·권한 조회에서 다른 방 바인딩을 만들지 않고 grant·토큰이 삭제되지 않음을 검증한다.
+- [ ] T014 [P] [US2] US2.2 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/mcp.e2e-spec.ts` — `GET /api/rooms/:roomId/ai-access`가 연결 없어도 상태 조회 `{ room_id, allowed }`를 반환하고, `PUT /api/rooms/:roomId/ai-access` `{ allowed: true }`가 계정 게이트+멤버십만으로 그 방 바인딩만 만들고 `allowed: false`가 같은 트랜잭션에서 바인딩 삭제와 일치 레거시 `grant.roomId` null 정리를 원자적으로 수행해 즉시 차단하며, 다른 방·다른 구성원·비구성원 요청이 거부되고 허용 전 AI 도구·MCP 접근은 0건임을 검증한다.
+- [ ] T015 [P] [US2] US2.3 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/chat.e2e-spec.ts` — `POST /api/rooms/R/leave` 뒤 R의 대기 `ConnectionLink`만 취소되고 R 바인딩만 삭제되며 같은 트랜잭션에서 일치하는 레거시 `grant.roomId`도 null로 정리되고 계정 단위 grant·유효 토큰·다른 방 바인딩이 남아 `aiGate.connected`가 유지됨을 검증한다. 레거시 바인딩 삭제 뒤 R 재접근은 `grant.roomId` 폴백 없이 0건이고 grant·토큰은 유지된다.
+- [ ] T016 [P] [US2] US2.4 — `apps/server/test/personal-ai-gate.e2e-spec.ts` — 레거시 `roomId != null` grant는 그 방 바인딩 1개만 이관되고 마이그레이션 같은 트랜잭션에서 `grant.roomId`가 null로 정리되며, `roomId = null` 기존 OAuth·페어링 grant는 참여 중인 모든 방이 일괄 백필되지 않고 0개 바인딩으로 시작하고, 나가기·마이그레이션·권한 조회에서 다른 방 바인딩을 만들지 않고 grant·토큰이 삭제되지 않음을 검증한다.
 - [ ] T017 [P] [US2] US2.5 — `apps/server/test/connection-links.e2e-spec.ts`·`apps/server/test/personal-ai-gate.e2e-spec.ts` — 기존 연결이 있는 상태의 방 한정 링크 claim이 그 방 바인딩만 추가하고, 계정 단위 링크 claim이 바인딩 0개로 시작하며, 연결 교체 시 이전 grant 바인딩이 cascade 정리되고 새 claim의 명시 승인만 남음을 검증한다.
 - [ ] T018 [P] [US2] US2.6 — `apps/server/test/oauth.e2e-spec.ts`·`apps/server/test/pairing.e2e-spec.ts`·`apps/server/test/personal-ai-gate.e2e-spec.ts` — OAuth MCP·페어링 코드 grant가 계정 게이트를 동등하게 충족하고 방 접근은 명시적 바인딩 전까지 0개이며, 기존 `roomId = null` grant의 일괄 백필이 0건이고 세 수단의 서버 계약이 유지됨을 검증한다.
 - [ ] T019 [P] [US2] US2.7 — `apps/server/test/connection-links.e2e-spec.ts` — 계정 단위 링크는 방 멤버십 없이 issue/decision/claim되고 방 한정 링크는 대상 방 멤버십을 요구하며 실패 시 기존 연결을 유지함을 검증한다.
+- [ ] T071 [P] [US2] US2.9 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`apps/server/test/connection-links.e2e-spec.ts`·`apps/server/test/pairing.e2e-spec.ts` — 레거시 `AgentGrant.roomId = R`이 R 바인딩 1개로 이관되고 `grant.roomId`가 null로 정리된 뒤 R 멤버십이 유지된 상태에서 `PUT /api/rooms/R/ai-access` `{ allowed: false }`를 호출하면 같은 트랜잭션에서 바인딩 삭제와 일치 레거시 `grant.roomId` null 정리가 완료되고, 호출 직후·토큰 갱신 후·재연결/새 토큰 발급 후 모두 AI 도구·MCP의 R 접근이 거부되며 `grant.roomId` 폴백이나 토큰 갱신으로 권한이 회복되지 않고 grant·토큰·멤버십과 읽기 전용 읽기가 유지됨을 검증한다.
 
 ### 구현
 
 - [ ] T020 [US2] `apps/server/src/pairing/link.service.ts`·`link.controller.ts`·`pairing-tokens.ts`와 `oauth/tokens.service.ts`·`pairing/pairing.service.ts`에 nullable `roomId` 계정 단위 링크 발급·교환·승인·claim·응답(`room_id: null`)과 명시적 연결 해제/철회 시 `AgentGrant` 삭제(토큰·방별 바인딩 cascade)·대기 링크 취소를 구현한다. 계정 단위 claim은 바인딩 0개, 방 한정 claim은 그 방 바인딩 1개를 만들고 자연 만료 시 grant·바인딩 행을 보존하며 기존 첫 교환 잠금·4자리·만료·이상 징후·감사 계약을 유지한다.
-- [ ] T021 [US2] `apps/server/src/chat/rooms.service.ts`·`rooms.controller.ts`에 방별 `GET/PUT /api/rooms/:roomId/ai-access` 바인딩 허용·해제(응답 `{ room_id, allowed }`, CSRF·Origin, `allowed:true`는 계정 게이트+멤버십만 요구)와 나가기 시 그 방의 대기 링크만 취소·그 방 바인딩만 해제하는 처리를 구현한다. 나가기 시 레거시 `roomId == R` grant의 `roomId`만 정리하고 grant·토큰·다른 방 바인딩은 보존하며 `Room` 삭제 시 바인딩·링크 정리 규칙을 유지한다.
-- [ ] T022 [US2] `apps/server/src/mcp/mcp-tools.ts`·`mcp.controller.ts`·`mcp/agent-rest.controller.ts`에 AI/에이전트 전용 가드를 적용해 활성 연결 + 현재 `RoomMember` + 활성 `AgentRoomBinding`(또는 레거시 `grant.roomId === roomId`)을 모두 확인한다. 방 인자 도구·REST·`/agent/events`는 바인딩 밖 방을 404로 거부하고 레거시 `roomId`로 다른 방 권한을 넓히지 않는다.
+- [ ] T021 [US2] `apps/server/src/chat/rooms.service.ts`·`rooms.controller.ts`에 방별 `GET/PUT /api/rooms/:roomId/ai-access` 바인딩 허용·해제(응답 `{ room_id, allowed }`, CSRF·Origin, `allowed:true`는 계정 게이트+멤버십만 요구)와 나가기 시 그 방의 대기 링크만 취소·그 방 바인딩만 해제하는 처리를 구현한다. `allowed:false`와 나가기에서는 그 방 바인딩 삭제와 일치하는 레거시 `AgentGrant.roomId` null 정리를 같은 트랜잭션에서 원자적으로 수행하고, grant·토큰·다른 방 바인딩은 보존하며 `Room` 삭제 시 바인딩·링크 정리 규칙을 유지한다.
+- [ ] T022 [US2] `apps/server/src/mcp/mcp-tools.ts`·`mcp.controller.ts`·`mcp/agent-rest.controller.ts`에 AI/에이전트 전용 가드를 적용해 활성 연결 + 현재 `RoomMember` + 활성 `AgentRoomBinding`만 확인하고 `grant.roomId` 폴백을 허용하지 않는다. 방 인자 도구·REST·`/agent/events`는 바인딩 밖 방을 404로 거부하고 다른 방 권한을 넓히지 않는다.
 - [ ] T023 [US2] 기존 서버 fixture·e2e에서 “계정 단위 grant가 모든 멤버십 방을 자동 접근”을 전제하던 테스트를 명시적 바인딩 생성으로 갱신하고, 사람 동작은 방 바인딩 없이 계정 게이트만으로 성공하는 테스트 fixture를 정비한다. 테스트 편의를 위한 운영 우회 경로나 플래그를 만들지 않는다.
 
 ## Phase 4 — User Story 3: 초대 링크·코드 미연결자 의도 보존과 복귀 (PR 3A)
@@ -79,13 +80,13 @@
 - [ ] T034 [P] [US4] US4.3 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`scheduling.e2e-spec.ts`·`cards.e2e-spec.ts`·`privacy-settings.e2e-spec.ts`·`vote-delegation.e2e-spec.ts` — 명세 FR-029의 모든 차단 HTTP 쓰기(요청 생성·투표·투표 삭제·확정·취소·승인 재요청·승인 approve·위임 propose/decision/execute·카드 PUT·방 생성·비구성원 join·`ai-access` allowed:true·보류 approve/revise·공개 확대 privacy/policy 포함)가 403 `{ error: 'ai_connection_required', message, reconnect_url }`로 차단되고 DB·감사·소켓 부작용 0건임을 검증한다. 계정 게이트만 있으면 같은 방 쓰기가 방별 AI 바인딩 없이 성공함도 검증한다.
 - [ ] T035 [P] [US4] US4.4 — `apps/server/test/personal-ai-gate.e2e-spec.ts`·`chat.e2e-spec.ts`·`mention-all.e2e-spec.ts` — 소켓 `message.send`·`mention.retry`가 `{ ok:false, error:{ code:'ai_connection_required', message, reconnect_url } }`로 거부되고 게시·프록시 호출 0건이며 `ping`·`ready`·`message.history`는 동작함을 검증한다.
 - [ ] T036 [P] [US4] US4.6 — `apps/server/test/personal-ai-gate.e2e-spec.ts` — 쓰기 요청 처리 직전 연결 철회·동시 철회 경합에서 트랜잭션 가드가 최신 grant·토큰을 재검증해 403으로 닫고 쓰기·감사·소켓 부작용 0건임을 검증한다.
-- [ ] T037 [P] [US4] US4.8 — `apps/server/test/situation-card.e2e-spec.ts`·`mention-all.e2e-spec.ts`·`proxy.e2e-spec.ts` — 활성 개인 AI 연결이 없거나 그 방의 명시적 `AgentRoomBinding`(또는 레거시 `grant.roomId === roomId`)이 없는 구성원의 사정 카드 자동 대리 답변(`direct-situation-reply.ts` 포함)이 규칙·모델·외부 검사·게시·감사 0건으로 중지되고, 둘 다 있으면 기존 039·공개 범위·037 경로가 유지됨을 검증한다.
+- [ ] T037 [P] [US4] US4.8 — `apps/server/test/situation-card.e2e-spec.ts`·`mention-all.e2e-spec.ts`·`proxy.e2e-spec.ts` — 활성 개인 AI 연결이 없거나 그 방의 명시적 활성 `AgentRoomBinding`이 없는 구성원의 사정 카드 자동 대리 답변(`direct-situation-reply.ts` 포함)이 규칙·모델·외부 검사·게시·감사 0건으로 중지되고, `grant.roomId` 폴백 없이 둘 다 있으면 기존 039·공개 범위·037 경로가 유지됨을 검증한다.
 
 ### 구현
 
-- [ ] T038 [US4] `apps/server/src/personal-ai-gate/personal-ai-gate.guard.ts`·`personal-ai-gate.errors.ts`에 사람 쓰기 공통 `assertAccountGate(tx, userId, now)`(계정 게이트+멤버십·권한만, 방 바인딩 미요구)와 AI/에이전트 전용 `assertAgentRoomAccess(tx, userId, roomId, now)`(활성 연결+활성 `AgentRoomBinding` 또는 레거시 `grant.roomId === roomId`+현재 멤버십)를 분리 구현하고 HTTP 필터·소켓 ack 오류 형식을 명세 FR-027과 정확히 맞춘다.
+- [ ] T038 [US4] `apps/server/src/personal-ai-gate/personal-ai-gate.guard.ts`·`personal-ai-gate.errors.ts`에 사람 쓰기 공통 `assertAccountGate(tx, userId, now)`(계정 게이트+멤버십·권한만, 방 바인딩 미요구)와 AI/에이전트 전용 `assertAgentRoomAccess(tx, userId, roomId, now)`(활성 연결+활성 `AgentRoomBinding`+현재 멤버십만, `grant.roomId` 폴백 금지)를 분리 구현하고 HTTP 필터·소켓 ack 오류 형식을 명세 FR-027과 정확히 맞춘다.
 - [ ] T039 [US4] 사람 쓰기 서비스 트랜잭션 안에 `assertAccountGate`를 넣는다: `apps/server/src/chat/rooms.service.ts`(create/join), `chat/chat.gateway.ts`(사람 message.send/mention.retry), `scheduling/scheduling.service.ts`/controller(요청·투표·확정·취소·승인 재요청·approve 차단, reject 허용), `delegation/vote-delegation.service.ts`(propose/decide/execute 차단, revoke 허용), `cards/cards.service.ts`(saveManual 차단, deleteManual 허용), `privacy/held-messages.service.ts`(approve/revise 차단, reject 허용), `privacy/privacy-settings.service.ts`(축소·동일만 허용, 확대 차단), `memory`·`audit`(삭제 허용)과 `chat/rooms.service.ts`의 `ai-access` allowed:true 차단·false 허용. 사람 쓰기 경로는 방별 AI 바인딩을 요구하지 않는다.
-- [ ] T040 [US4] `apps/server/src/chat/messages.service.ts`와 `apps/server/src/situation-card/direct-situation-reply.ts`에서 답변 대상 주인의 활성 연결 AND 그 방의 활성 `AgentRoomBinding`(또는 레거시 `grant.roomId === roomId`)을 답변 트랜잭션 안에서 확인해 하나라도 없으면 null/0건으로 중지한다. 다른 사정 카드 기반 자동 답변 경로도 같은 AI/에이전트 가드를 쓰게 점검한다.
+- [ ] T040 [US4] `apps/server/src/chat/messages.service.ts`와 `apps/server/src/situation-card/direct-situation-reply.ts`에서 답변 대상 주인의 활성 연결 AND 그 방의 활성 `AgentRoomBinding`만 답변 트랜잭션 안에서 확인하고 `grant.roomId` 폴백을 허용하지 않으며 하나라도 없으면 null/0건으로 중지한다. 다른 사정 카드 기반 자동 답변 경로도 같은 AI/에이전트 가드를 쓰게 점검한다.
 - [ ] T041 [US4] `apps/server/src/privacy/privacy-settings.service.ts`에 축소 방향 판별(`isNarrowingOnly`)과 정책 안전 방향(`fullRoomForbidden: false→true`) 판별을 구현하고, `chat.gateway.ts`의 `message.history`/`ping`·방 읽기 경로가 연결 없이도 동작하도록 유지한다.
 
 ## Phase 6 — User Story 5: 디렉터리 심사 `044` 예외 한정 (PR 3A)
@@ -115,7 +116,7 @@
 
 ### 구현
 
-- [ ] T050 [US6] `InviteIntent`의 만료·소비 삭제와 `AgentRoomBinding` 정리(방 나가기·방/계정 삭제·명시적 연결 해제/철회 cascade, 자연 토큰 만료 시 보존)를 기존 purge/cleanup 경로에 연결하고, 로그·감사 필드를 사유 코드·ID·시각 허용 목록으로 제한한다. `packages/privacy-guard`의 기존 기본값·필터·039 경로를 변경하지 않는다.
+- [ ] T050 [US6] `InviteIntent`의 만료·소비 삭제와 `AgentRoomBinding` 정리(방 나가기·방/계정 삭제·명시적 연결 해제/철회 cascade, 같은 트랜잭션의 일치 레거시 `grant.roomId` null 정리, 자연 토큰 만료 시 보존)를 기존 purge/cleanup 경로에 연결하고, 로그·감사 필드를 사유 코드·ID·시각 허용 목록으로 제한한다. `packages/privacy-guard`의 기존 기본값·필터·039 경로를 변경하지 않는다.
 
 ## Phase 8 — User Story 1·2·3·4 웹 UI와 라우터 테스트 (PR 3B)
 
@@ -152,9 +153,9 @@
 
 ## 의존성과 실행 순서
 
-1. T001–T002(스키마·fixture) → Phase 2 정본·API·이벤트(T003–T012) → Phase 3 계정 단위 링크·바인딩·나가기(T013–T023) → Phase 4 초대 의도(T024–T031) → Phase 5 쓰기 가드·읽기 전용·자동답변(T032–T041) → Phase 6 심사 예외(T042–T046) → Phase 7 카드·기억·보존(T047–T050) → T068 검증 후 PR 3A 병합.
+1. T001–T002(스키마·fixture) → Phase 2 정본·API·이벤트(T003–T012) → Phase 3 계정 단위 링크·바인딩·나가기(T013–T023·T071) → Phase 4 초대 의도(T024–T031) → Phase 5 쓰기 가드·읽기 전용·자동답변(T032–T041) → Phase 6 심사 예외(T042–T046) → Phase 7 카드·기억·보존(T047–T050) → T068 검증 후 PR 3A 병합.
 2. PR 3A 병합 → Phase 8 웹 UI(T051–T067) → T069–T070 검증 후 PR 3B 병합.
-3. T003–T050·T051–T067의 테스트를 먼저 작성해 실패를 확인하고 구현한다. 같은 파일을 수정하는 작업은 `[P]`로 표시하지 않으며, 테스트 fixture·라우터·공용 컴포넌트 변경은 선행 작업 뒤 순차 실행한다.
+3. T003–T050·T051–T067·T071의 테스트를 먼저 작성해 실패를 확인하고 구현한다. 같은 파일을 수정하는 작업은 `[P]`로 표시하지 않으며, 테스트 fixture·라우터·공용 컴포넌트 변경은 선행 작업 뒤 순차 실행한다.
 
 ## 구현 전략
 
