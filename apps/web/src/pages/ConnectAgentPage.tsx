@@ -112,7 +112,7 @@ export function ConnectAgentPage() {
           </div>
           <div>
             <dt className="text-sub-chip">대상 방</dt>
-            <dd>지금 내가 속한 모든 방. 방에서 나가면 그 방에는 바로 접근할 수 없어요.</dd>
+            <dd>방마다 내가 직접 허용한 방만. 연결만으로는 어떤 방에도 AI가 접근하지 않아요.</dd>
           </div>
         </dl>
 

@@ -5,7 +5,9 @@ import {
   cancelLink,
   currentLinkKey,
   decideLink,
+  type IssuedCode,
   type IssuedLink,
+  issueCode,
   issueLink,
   type ReadOnlyApproved,
   readOnlyDecision,
@@ -67,7 +69,11 @@ export function ConnectLink() {
   const [summaryCopied, setSummaryCopied] = useState(false);
   const [includePlan, setIncludePlan] = useState(true);
   const [includeMessages, setIncludeMessages] = useState(true);
-  const [roomId, setRoomId] = useState<string | null>(null);
+  const [roomChoice, setRoomChoice] = useState<string | null | undefined>(undefined);
+  const [pairingCode, setPairingCode] = useState<IssuedCode | null>(null);
+  const [pairingProblem, setPairingProblem] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const selectedRoom = roomChoice === undefined ? (rooms.data?.[0]?.id ?? null) : roomChoice;
 
   const current = linkQuery.data ?? null;
   const currentActive = current && endedId !== current.request_id ? current : null;
@@ -93,11 +99,6 @@ export function ConnectLink() {
   }, []);
 
   useEffect(() => {
-    if (rooms.data && rooms.data.length > 0 && roomId === null)
-      setRoomId(rooms.data[0]?.id ?? null);
-  }, [rooms.data, roomId]);
-
-  useEffect(() => {
     if (expired && (issued || pendingActive || issuedActive)) {
       setIssued(null);
       setProblem(JOIN_MESSAGES.link_invalid);
@@ -112,8 +113,7 @@ export function ConnectLink() {
     setReadOnlyResult(null);
     setEndedId(null);
     try {
-      const target = roomId ?? rooms.data?.[0]?.id ?? 'room';
-      const next = await issueLink(target);
+      const next = await issueLink(selectedRoom);
       setIssued(next);
       setNow(Date.now());
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
@@ -260,9 +260,23 @@ export function ConnectLink() {
   const secondsLeft = expiresAt
     ? Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000))
     : 0;
-  const selectedRoom = roomId ?? rooms.data?.[0]?.id ?? null;
   const showCopyCancel = !pendingActive && Boolean(issued || (issuedActive && sentence));
   const fallbackRoomName = rooms.data?.find((room) => room.id === issued?.room_id)?.name ?? '';
+
+  async function startPairingCode() {
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setPairingProblem(null);
+    try {
+      const provider = options.data?.assistants[0]?.id ?? 'claude';
+      const next = await issueCode(provider);
+      setPairingCode(next);
+    } catch (error) {
+      setPairingProblem(failureMessage(error));
+    } finally {
+      setPairingBusy(false);
+    }
+  }
   const approvalLink = issuedActive
     ? issuedActive
     : issued
@@ -310,21 +324,33 @@ export function ConnectLink() {
           <FeltToast role="alert" tone="alert">
             {(current as { alert?: string }).alert}
           </FeltToast>
+        ) : currentStatus === 'revoked' ? (
+          <FeltToast role="status" tone="ink">
+            이 연결 요청은 더 이상 활성 상태가 아니에요. 새 문장을 만들어 주세요.
+          </FeltToast>
         ) : null}
 
         {!pendingActive && !issued && !issuedActive ? (
           <div className="flex flex-col gap-3">
-            {rooms.data && rooms.data.length > 1 ? (
+            {rooms.data && rooms.data.length > 0 ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-sub-chip">어느 방에 연결할까요?</p>
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={selectedRoom === null}
+                    className={selectedRoom === null ? primary : secondary}
+                    onClick={() => setRoomChoice(null)}
+                  >
+                    방 없이 계정에 연결
+                  </button>
                   {rooms.data.map((room) => (
                     <button
                       key={room.id}
                       type="button"
                       aria-pressed={selectedRoom === room.id}
                       className={selectedRoom === room.id ? primary : secondary}
-                      onClick={() => setRoomId(room.id)}
+                      onClick={() => setRoomChoice(room.id)}
                     >
                       {room.name}
                     </button>
@@ -345,7 +371,9 @@ export function ConnectLink() {
 
         {(issued || (issuedActive && sentence)) && sentence ? (
           <div className={panel}>
-            {currentActive?.room_name ? (
+            {currentActive?.room_id === null ? (
+              <p className="text-sm text-sub-chip">대상: 내 계정</p>
+            ) : currentActive?.room_name ? (
               <p className="text-sm text-sub-chip">대상 방: {currentActive.room_name}</p>
             ) : null}
             <p className="text-sm text-sub-chip">{JOIN_MESSAGES.pre_copy_warning}</p>
@@ -422,7 +450,11 @@ export function ConnectLink() {
 
         {pendingActive ? (
           <div className={panel}>
-            <p className="text-sm text-sub-chip">대상 방: {pendingActive.room_name}</p>
+            <p className="text-sm text-sub-chip">
+              {pendingActive.room_id === null
+                ? '대상: 내 계정'
+                : `대상 방: ${pendingActive.room_name}`}
+            </p>
             <p className="text-sm font-semibold">{pendingActive.confirmation}</p>
             <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
             <fieldset
@@ -501,7 +533,11 @@ export function ConnectLink() {
           </div>
         ) : readOnlyActive ? (
           <div className={panel}>
-            <p className="text-sm text-sub-chip">대상 방: {readOnlyActive.room_name}</p>
+            <p className="text-sm text-sub-chip">
+              {readOnlyActive.room_id === null
+                ? '대상: 내 계정'
+                : `대상 방: ${readOnlyActive.room_name}`}
+            </p>
             <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
             <fieldset
               aria-label="4자리 숫자"
@@ -533,6 +569,40 @@ export function ConnectLink() {
           />
         ) : null}
 
+        <div className="felt-control flex flex-col gap-2 rounded-card border border-line p-3">
+          <p className="text-sm text-sub-chip">연결 코드로 연결</p>
+          <button
+            type="button"
+            className={secondary}
+            disabled={pairingBusy}
+            onClick={() => void startPairingCode()}
+          >
+            연결 코드 만들기
+          </button>
+          {pairingProblem ? (
+            <p role="alert" className="text-sm text-brand-ink">
+              {pairingProblem}
+            </p>
+          ) : null}
+          {pairingCode ? (
+            <div role="status" className="flex flex-col gap-1 text-sm text-ink">
+              <p>
+                연결 코드:{' '}
+                <strong className="text-base tracking-widest tabular-nums">
+                  {pairingCode.code}
+                </strong>
+              </p>
+              <a
+                className="min-h-11 text-sm font-semibold text-brand-ink underline"
+                href={pairingCode.connect_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                연결 코드 열기
+              </a>
+            </div>
+          ) : null}
+        </div>
         <FeltAccordion className="text-sm">
           <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
             <span>{JOIN_MESSAGES.advanced_title}</span>
@@ -552,6 +622,12 @@ export function ConnectLink() {
             </button>
             {addressCopied ? <FeltToast tone="ink">다들 주소를 복사했어요.</FeltToast> : null}
             <p>{JOIN_MESSAGES.advanced_steps}</p>
+            <a
+              className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
+              href="/connect-agent"
+            >
+              비서 연결 요청 확인하기
+            </a>
             <p className="text-sub">{JOIN_MESSAGES.link_cannot_open_app}</p>
             <p className="text-sub">{JOIN_MESSAGES.link_cannot_open}</p>
             <p className="text-sub">{JOIN_MESSAGES.unsupported}</p>

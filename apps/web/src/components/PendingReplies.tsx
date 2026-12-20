@@ -1,5 +1,5 @@
 import type { ReplyProgress } from '@dadeul/room-protocol';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Member, Message, RoomApi } from '../api';
 import { AiBadge, aiName } from './AiAvatar';
 import { Moin } from './Moin';
@@ -50,8 +50,10 @@ export function useReplies(api: RoomApi, roomId: string, messages: Message[]) {
       ),
     );
   }, [messages]);
+  const clear = useCallback(() => set([]), []);
   return {
     rows,
+    clear,
     retry: async (row: Waiting) => {
       if (!(await api.retryMention?.(row))) set((old) => old.filter((r) => r !== row));
     },

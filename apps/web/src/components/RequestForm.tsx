@@ -15,7 +15,15 @@ function today(offsetDays = 0): string {
  * The simple scheduling request form (spec 017 US1.1): a title, a date range, a length and an
  * optional evening window, in the browser's time zone. Free text parsing comes later (#7).
  */
-export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => void }) {
+export function RequestForm({
+  roomId,
+  onDone,
+  readOnly = false,
+}: {
+  roomId: string;
+  onDone: () => void;
+  readOnly?: boolean;
+}) {
   const api = useRoomApi();
   const ids = { title: useId(), from: useId(), to: useId(), len: useId(), win: useId() };
   const [title, setTitle] = useState('');
@@ -28,7 +36,7 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (pending) return;
+    if (pending || readOnly) return;
     const parsed = CreateRequestInput.safeParse({
       title,
       date_from: from,
@@ -103,6 +111,11 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
           onChange={(e) => setEvening(e.target.checked)}
         />
       </div>
+      {readOnly ? (
+        <p className="col-span-2 text-meta text-brand-ink" role="status">
+          AI 연결이 끊겨 지금은 약속을 만들 수 없어요.
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="col-span-2 text-meta text-brand-ink">
           {error}

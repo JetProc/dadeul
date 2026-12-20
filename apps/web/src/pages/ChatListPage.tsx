@@ -6,7 +6,9 @@ import { ConnectionBanner } from '../components/ConnectionBanner';
 import { Icon } from '../components/Icon';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
+import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 
@@ -29,6 +31,7 @@ const iconButton =
 export function ChatListPage() {
   const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
   const [entry, setEntry] = useState<RoomEntryMode | null>(null);
+  const gate = useRoomAiGate();
 
   let content: ReactNode;
   if (isPending) content = <Notice loading title="채팅방을 불러오는 중이에요" />;
@@ -47,8 +50,14 @@ export function ChatListPage() {
         visual={<Moin />}
         title="아직 채팅방이 없어요"
         body="친구들과 방을 만들고 각자의 AI 비서를 데려오세요."
-        action={{ label: '첫 채팅방 만들기', onClick: () => setEntry('create') }}
-        secondaryAction={{ label: '초대 코드로 참여', onClick: () => setEntry('join') }}
+        action={
+          gate.readOnly
+            ? undefined
+            : { label: '첫 채팅방 만들기', onClick: () => setEntry('create') }
+        }
+        secondaryAction={
+          gate.readOnly ? undefined : { label: '초대 코드로 참여', onClick: () => setEntry('join') }
+        }
       />
     );
   } else {
@@ -108,8 +117,9 @@ export function ChatListPage() {
             type="button"
             aria-label="방 만들기"
             aria-pressed={entry === 'create'}
+            disabled={gate.readOnly}
             onClick={() => setEntry(entry === 'create' ? null : 'create')}
-            className={`${iconButton} ${entry === 'create' ? 'felt-brand text-on-brand' : 'text-ink'}`}
+            className={`${iconButton} disabled:opacity-50 ${entry === 'create' ? 'felt-brand text-on-brand' : 'text-ink'}`}
           >
             <Icon name="plus" size={20} />
           </button>
@@ -117,14 +127,18 @@ export function ChatListPage() {
             type="button"
             aria-label="코드로 참여"
             aria-pressed={entry === 'join'}
+            disabled={gate.readOnly}
             onClick={() => setEntry(entry === 'join' ? null : 'join')}
-            className={`${iconButton} ${entry === 'join' ? 'felt-brand text-on-brand' : 'text-ink'}`}
+            className={`${iconButton} disabled:opacity-50 ${entry === 'join' ? 'felt-brand text-on-brand' : 'text-ink'}`}
           >
             <Icon name="link" size={19} />
           </button>
         </div>
       </header>
-      {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
+      {gate.readOnly ? <ReadOnlyBanner /> : null}
+      {entry && !gate.readOnly ? (
+        <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} />
+      ) : null}
       <ConnectionBanner />
       {rooms && isError ? (
         <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta text-ink">

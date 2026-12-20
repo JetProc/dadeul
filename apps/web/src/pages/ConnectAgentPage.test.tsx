@@ -54,7 +54,7 @@ describe('connect agent consent (spec 013 US1.3)', () => {
     expect(screen.getByText(/mi\*\*\*@example\.test/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '다른 계정으로 연결' })).toBeInTheDocument();
     expect(screen.getByText('위임 카드 보내기')).toBeInTheDocument();
-    expect(screen.getByText(/지금 내가 속한 모든 방/)).toBeInTheDocument();
+    expect(screen.getByText(/방마다 내가 직접 허용한 방만/)).toBeInTheDocument();
     // FR-011: no client, product or access-path names anywhere.
     expect(document.body.textContent).not.toMatch(
       /시험 에이전트|Claude Code|Claude 웹|데스크톱|agent\.example|dcr_abc/,

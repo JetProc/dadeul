@@ -16,9 +16,12 @@ import {
   type RoomSummary as WireRoomSummary,
 } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
+import { notifyAiConnectionChanged } from './ai-events';
 import { closeChatSocket, openChatSocket } from './chat-socket';
 import { ApiError, apiFetch, apiFetchBlob } from './http';
 import {
+  AiConnectionRequiredError,
+  errorBody,
   InviteCodeNotFoundError,
   NotConnectedError,
   RoomAccessError,
@@ -184,7 +187,12 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
   });
   on(ChatEvent.Ready, () => {
     clearTimeout(readyTimer);
+    const reconnected = state.readyCount > 0;
     setState({ status: 'ready', readyCount: state.readyCount + 1 });
+    if (reconnected) notifyAiConnectionChanged({ reconnect: true });
+  });
+  on('ai.connection.changed', (payload: unknown) => {
+    notifyAiConnectionChanged(payload);
   });
   on('disconnect', (reason: string) => {
     clearTimeout(readyTimer);
@@ -208,6 +216,10 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
           if (!disposed) options.onSessionEnded?.();
           throw new SessionEndedError();
         }
+        if (error.status === 403 && errorBody(error).error === 'ai_connection_required') {
+          notifyAiConnectionChanged();
+          throw new AiConnectionRequiredError();
+        }
         if (roomId !== undefined && (error.status === 403 || error.status === 404)) {
           throw new RoomAccessError(roomId);
         }
@@ -222,10 +234,13 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
     async retryMention({ roomId, requestId, ownerId }) {
       if (disposed || !socket.connected) return false;
       try {
-        return (
-          (await socket.timeout(10000).emitWithAck('mention.retry', { roomId, requestId, ownerId }))
-            .ok === true
-        );
+        const ack = await socket
+          .timeout(10000)
+          .emitWithAck('mention.retry', { roomId, requestId, ownerId });
+        if (ack?.ok !== true && ack?.error?.code === 'ai_connection_required') {
+          notifyAiConnectionChanged();
+        }
+        return ack?.ok === true;
       } catch {
         return false;
       }
@@ -386,6 +401,10 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         );
       } catch (error) {
         if (error instanceof ChatError) {
+          if (error.code === 'ai_connection_required') {
+            notifyAiConnectionChanged();
+            throw new AiConnectionRequiredError();
+          }
           if (error.code === 'invalid_input') throw new SendRefusedError('invalid');
           if (error.code === 'internal') throw new SendRefusedError('failed');
           throw new SendRefusedError('access');

@@ -2,6 +2,7 @@ import { CreateRoomInput, JoinRoomInput } from '@dadeul/room-protocol';
 import { type FormEvent, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { InviteCodeNotFoundError, useEnterRoom } from '../api';
+import { useAiGate } from '../features/gate/context';
 import { FeltInput } from './FeltControls';
 
 export type RoomEntryMode = 'create' | 'join';
@@ -33,12 +34,13 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
   const errorId = useId();
   const navigate = useNavigate();
   const enter = useEnterRoom();
+  const gate = useAiGate();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (enter.isPending) return;
+    if (enter.isPending || gate.readOnly) return;
     const parsed =
       mode === 'create'
         ? CreateRoomInput.safeParse({ name: value })
@@ -75,6 +77,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
         autoFocus
         autoComplete="off"
         value={value}
+        disabled={gate.readOnly}
         onChange={(e) => setValue(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
@@ -82,7 +85,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
       />
       <button
         type="submit"
-        disabled={enter.isPending}
+        disabled={enter.isPending || gate.readOnly}
         className="felt-brand felt-press min-h-11 rounded-md bg-brand px-4 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
       >
         {enter.isPending ? copy.pending : copy.submit}
@@ -94,6 +97,11 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
       >
         취소
       </button>
+      {gate.readOnly ? (
+        <p className="w-full text-meta text-brand-ink">
+          AI 연결이 끊겨 지금은 방을 만들거나 참여할 수 없어요. 다시 연결한 뒤 이용해 주세요.
+        </p>
+      ) : null}
       {error ? (
         <p id={errorId} role="alert" className="w-full text-meta text-brand-ink">
           {error}

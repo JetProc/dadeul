@@ -135,6 +135,20 @@ export class SendRefusedError extends Error {
   }
 }
 
+/** A write was refused because the personal AI connection gate is closed (spec 046). */
+export class AiConnectionRequiredError extends Error {
+  constructor() {
+    super('ai connection required');
+    this.name = 'AiConnectionRequiredError';
+  }
+}
+
+export function errorBody(error: unknown): Record<string, unknown> {
+  if (!error || typeof error !== 'object' || !('body' in error)) return {};
+  const body = (error as { body?: unknown }).body;
+  return body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+}
+
 /** The message may or may not have been stored. */
 export class SendUncertainError extends Error {
   constructor() {

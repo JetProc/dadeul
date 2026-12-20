@@ -30,6 +30,9 @@ export interface AgentConnection {
   provider_verified?: boolean;
   created_at: string;
   last_used_at: string | null;
+  /** Canonical state from the server (spec 046 FR-001/FR-014). */
+  active?: boolean;
+  status?: 'active' | 'expired' | 'revoked';
 }
 
 /** Choices and addresses for the "내 AI 연결" screen (spec 023 FR-001). */
@@ -125,7 +128,8 @@ export function issueCode(provider: string, replaceId?: string): Promise<IssuedC
 /** A fresh link prompt (spec 035 FR-001). */
 export interface IssuedLink {
   request_id: string;
-  room_id: string;
+  /** Null for an account-level link with no room (spec 046 FR-009). */
+  room_id: string | null;
   link: string;
   sentence: string;
   expires_at: string;
@@ -134,7 +138,7 @@ export interface IssuedLink {
 /** The owner's active link, pending request, read-only approval or finished state. */
 export interface CurrentLink {
   request_id: string;
-  room_id: string;
+  room_id: string | null;
   room_name: string;
   status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved' | 'locked' | 'revoked';
   expires_at: string;
@@ -190,8 +194,49 @@ export interface ReplyConfirmResult {
   message?: string;
 }
 
-export function issueLink(roomId: string): Promise<IssuedLink> {
+export function issueLink(roomId: string | null): Promise<IssuedLink> {
   return apiFetch<IssuedLink>('/pair/links', { method: 'POST', body: { room_id: roomId } });
+}
+
+/** Per-room explicit AI allow toggle (spec 046 FR-012). */
+export interface RoomAiAccess {
+  room_id: string;
+  allowed: boolean;
+}
+
+export function fetchRoomAiAccess(roomId: string): Promise<RoomAiAccess> {
+  return apiFetch<RoomAiAccess>(`/rooms/${encodeURIComponent(roomId)}/ai-access`);
+}
+
+export function setRoomAiAccess(roomId: string, allowed: boolean): Promise<RoomAiAccess> {
+  return apiFetch<RoomAiAccess>(`/rooms/${encodeURIComponent(roomId)}/ai-access`, {
+    method: 'PUT',
+    body: { allowed },
+  });
+}
+
+export function roomAiAccessKey(roomId: string) {
+  return ['room-ai-access', roomId] as const;
+}
+
+export function useRoomAiAccess(roomId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: roomAiAccessKey(roomId ?? ''),
+    queryFn: () => fetchRoomAiAccess(roomId ?? ''),
+    enabled: Boolean(roomId) && enabled,
+    retry: false,
+  });
+}
+
+export function useSetRoomAiAccess(roomId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (allowed: boolean) => setRoomAiAccess(roomId, allowed),
+    onSuccess: (next) => {
+      queryClient.setQueryData(roomAiAccessKey(roomId), next);
+      void queryClient.invalidateQueries({ queryKey: roomAiAccessKey(roomId) });
+    },
+  });
 }
 
 export function fetchCurrentLink(): Promise<CurrentLink | null> {

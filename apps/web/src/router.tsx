@@ -7,6 +7,7 @@ import { ChatListPage } from './pages/ChatListPage';
 import { ChatRoomPage } from './pages/ChatRoomPage';
 import { ConnectAgentPage } from './pages/ConnectAgentPage';
 import { PrivacyPage, SupportPage, TermsPage } from './pages/DirectoryPolicyPage';
+import { InvitePage } from './pages/InvitePage';
 import { MemoryBookPage, MemoryCategoryPage, MemoryQueuePage } from './pages/MemoryBookPage';
 import { RoomLayout } from './pages/RoomLayout';
 import { RoomPrivacySettingsPage } from './pages/RoomPrivacySettingsPage';
@@ -30,6 +31,8 @@ export const routes = [
 ];
 
 export const appRoutes = [
+  { path: '/invite', element: <InvitePage /> },
+  { path: '/invite/:code', element: <InvitePage /> },
   { path: '/r', element: <ReplyRoute /> },
   { path: '/r/:replyRef', element: <ReplyRoute /> },
   { path: '/privacy', element: <PrivacyPage /> },

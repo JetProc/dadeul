@@ -15,6 +15,8 @@ export interface ComposerProps {
   disabled?: boolean;
   /** A send is in flight: the field is read-only and submitting again does nothing. */
   sending?: boolean;
+  /** Personal AI connection is closed: reading is possible but typing/sending is not. */
+  readOnly?: boolean;
   value?: string;
   onChange?: (value: string) => void;
   /** Result of the last send, read out to screen readers. */
@@ -73,6 +75,7 @@ export function Composer({
   onSend,
   disabled = false,
   sending = false,
+  readOnly = false,
   value,
   onChange,
   error,
@@ -80,6 +83,7 @@ export function Composer({
   const [ownValue, setOwnValue] = useState('');
   const [lengthError, setLengthError] = useState(false);
   const errorId = useId();
+  const readOnlyId = useId();
   const text = value ?? ownValue;
   const setText = onChange ?? setOwnValue;
 
@@ -144,7 +148,7 @@ export function Composer({
     .join(' ');
   const plain = [...chips.map((c) => c.before), text].join(' ');
   const sendDraft = () => {
-    if (disabled || sending) return;
+    if (disabled || sending || readOnly) return;
     const trimmed = composed;
     if (!trimmed) return;
     if (trimmed.length > MESSAGE_MAX_LENGTH) {
@@ -169,7 +173,7 @@ export function Composer({
             <ChipLabel
               key={chip.uid}
               chip={chip}
-              disabled={sending}
+              disabled={sending || readOnly}
               onRemove={() => remove(index)}
             />
           ))}
@@ -184,8 +188,9 @@ export function Composer({
             placeholder="부탁할 내용을 적어 주세요"
             enterKeyHint="send"
             value={text}
-            readOnly={sending}
+            readOnly={sending || readOnly}
             onChange={(e) => {
+              if (readOnly) return;
               dismiss(false);
               setText(e.target.value);
             }}
@@ -201,7 +206,7 @@ export function Composer({
         <button
           type="button"
           aria-label={sending ? '보내는 중' : '보내기'}
-          disabled={disabled || sending || !composed}
+          disabled={disabled || sending || readOnly || !composed}
           onClick={sendDraft}
           className="felt-brand felt-press grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand disabled:bg-fill disabled:text-sub-chip"
         >
@@ -220,12 +225,17 @@ export function Composer({
       <p id={errorId} role="alert" className="empty:hidden mb-2 text-meta text-brand-ink">
         {message}
       </p>
+      {readOnly ? (
+        <p id={readOnlyId} role="status" className="mb-2 text-meta text-sub-chip">
+          AI를 다시 연결하면 새 메시지를 보낼 수 있어요.
+        </p>
+      ) : null}
       {mixedAll ? (
         <p role="status" className="mb-2 text-meta text-sub">
           전체 호출 한 번으로 처리돼요.
         </p>
       ) : null}
-      {(sheet || token) && !sending && (
+      {(sheet || token) && !sending && !readOnly && (
         <MentionPicker
           query={sheet ? null : query}
           members={members}
@@ -246,7 +256,7 @@ export function Composer({
                     className="min-h-11 min-w-0 max-w-full bg-transparent px-1 text-base"
                     style={{ width: `${chip.before.length + 1}em` }}
                     value={chip.before}
-                    readOnly={sending}
+                    readOnly={sending || readOnly}
                     onChange={(e) =>
                       setChips(
                         chips.map((c) => (c === chip ? { ...c, before: e.target.value } : c)),
@@ -254,7 +264,11 @@ export function Composer({
                     }
                   />
                 )}
-                <ChipLabel chip={chip} disabled={sending} onRemove={() => remove(index)} />
+                <ChipLabel
+                  chip={chip}
+                  disabled={sending || readOnly}
+                  onRemove={() => remove(index)}
+                />
               </Fragment>
             ))}
           </div>
@@ -265,8 +279,9 @@ export function Composer({
               type="button"
               aria-label="약속 잡기"
               aria-expanded={expanded}
+              disabled={readOnly}
               onClick={onAdd}
-              className="felt-control felt-inner-control felt-round felt-press grid size-11 shrink-0 place-items-center rounded-full text-ink"
+              className="felt-control felt-inner-control felt-round felt-press grid size-11 shrink-0 place-items-center rounded-full text-ink disabled:opacity-50"
             >
               <Icon name="plus" size={20} />
             </button>
@@ -278,7 +293,7 @@ export function Composer({
               aria-label="멘션"
               aria-haspopup="dialog"
               className="felt-control felt-inner-control felt-round felt-press flex size-11 shrink-0 items-center justify-center rounded-full text-base font-semibold text-brand disabled:opacity-50"
-              disabled={sending}
+              disabled={sending || readOnly}
               onClick={() => open(true)}
             >
               @
@@ -286,7 +301,7 @@ export function Composer({
             <input
               ref={input}
               onKeyDown={(e) => {
-                if (sending || e.nativeEvent.isComposing) return;
+                if (sending || readOnly || e.nativeEvent.isComposing) return;
                 if (
                   e.key === 'Backspace' &&
                   e.currentTarget.selectionStart === 0 &&
@@ -306,12 +321,13 @@ export function Composer({
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               aria-label="메시지 입력"
-              aria-describedby={message ? errorId : undefined}
+              aria-describedby={readOnly ? readOnlyId : message ? errorId : undefined}
               aria-invalid={lengthError || undefined}
               placeholder="메시지 입력"
               value={text}
-              readOnly={sending}
+              readOnly={sending || readOnly}
               onChange={(e) => {
+                if (readOnly) return;
                 dismiss(false);
                 setCaret(e.target.selectionStart ?? 0);
                 setText(e.target.value);
@@ -325,8 +341,9 @@ export function Composer({
           </div>
           <button
             aria-label={sending ? '보내는 중' : '보내기'}
+            aria-describedby={readOnly ? readOnlyId : undefined}
             type="submit"
-            disabled={disabled || sending || !composed}
+            disabled={disabled || sending || readOnly || !composed}
             className="felt-brand felt-press grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand disabled:bg-fill disabled:text-sub-chip"
           >
             <Icon name="send" size={20} strokeWidth={2.2} />
