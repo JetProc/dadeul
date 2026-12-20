@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { randomSecret, sha256 } from '../src/auth/crypto.js';
 import { SessionService } from '../src/auth/session.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
@@ -1327,6 +1328,144 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
       ),
     ).rejects.toBeInstanceOf(AiConnectionRequiredException);
     expect(await prisma.requestResponse.count({ where: { requestId: request.id } })).toBe(0);
+  });
+
+  it('US4.6 standing-rule approvals and notices skip when caller/target access changes during checkInput', async () => {
+    const caller = await signIn(t, uniqueEmail('standing-caller'), '질문자');
+    const target = await signIn(t, uniqueEmail('standing-target'), '대상');
+    const room = await makeRoom(caller.userId, '상의 방', [caller.userId, target.userId]);
+    await seedActiveConnection(t, caller.userId);
+    const targetFixture = await fixtureGrant(target.userId, 'pairing_code');
+    await bindRoomsForUser(t, target.userId, [room.id], targetFixture.grant.id);
+    await prisma.delegationCard.create({
+      data: {
+        roomId: room.id,
+        userId: target.userId,
+        publicPart: {},
+        privatePart: { standing_rules: ['예약은 주인 확인'] },
+        validUntil: new Date(clock.now().getTime() + 86_400_000),
+      },
+    });
+    const messages = t.app.get(MessagesService);
+    const proxy = t.app.get(ProxyRuntime);
+    const guard = t.app.get(AiGuardService);
+    const originalCheck = guard.checkInput.bind(guard);
+    const makeQuestion = async () =>
+      messages.post({
+        roomId: room.id,
+        userId: caller.userId,
+        authorKind: 'human',
+        text: '@대상 2026-12-26 예약할까?',
+        mentions: [target.userId],
+      });
+
+    // Case 1: requester connection is revoked while checkInput is awaiting.
+    const first = await makeQuestion();
+    if (first.status !== 'posted') throw new Error('question not posted');
+    let triggered = false;
+    const spy1 = vi.spyOn(guard, 'checkInput').mockImplementation(async (req) => {
+      if (!triggered) {
+        triggered = true;
+        await prisma.agentGrant.deleteMany({ where: { userId: caller.userId } });
+      }
+      return originalCheck(req);
+    });
+    try {
+      const beforeMessages = await prisma.message.count({
+        where: { roomId: room.id, kind: 'system' },
+      });
+      const beforeApprovals = await prisma.approval.count({ where: { roomId: room.id } });
+      await proxy.onHumanMessage(first.message, () => {}, 'proxy', {
+        callerUserId: caller.userId,
+        targetGrantId: targetFixture.grant.id,
+      });
+      expect(await prisma.approval.count({ where: { roomId: room.id } })).toBe(beforeApprovals);
+      expect(await prisma.message.count({ where: { roomId: room.id, kind: 'system' } })).toBe(
+        beforeMessages,
+      );
+    } finally {
+      spy1.mockRestore();
+    }
+
+    // Case 2: the target owner's original grant is replaced and re-bound during checkInput.
+    await seedActiveConnection(t, caller.userId);
+    const second = await makeQuestion();
+    if (second.status !== 'posted') throw new Error('question not posted');
+    let replaced = false;
+    const spy2 = vi.spyOn(guard, 'checkInput').mockImplementation(async (req) => {
+      if (!replaced) {
+        replaced = true;
+        const next = await fixtureGrant(target.userId, 'pairing_code');
+        await bindRoomsForUser(t, target.userId, [room.id], next.grant.id);
+      }
+      return originalCheck(req);
+    });
+    try {
+      const beforeMessages = await prisma.message.count({
+        where: { roomId: room.id, kind: 'system' },
+      });
+      const beforeApprovals = await prisma.approval.count({ where: { roomId: room.id } });
+      await proxy.onHumanMessage(second.message, () => {}, 'proxy', {
+        callerUserId: caller.userId,
+        targetGrantId: targetFixture.grant.id,
+      });
+      expect(await prisma.approval.count({ where: { roomId: room.id } })).toBe(beforeApprovals);
+      expect(await prisma.message.count({ where: { roomId: room.id, kind: 'system' } })).toBe(
+        beforeMessages,
+      );
+    } finally {
+      spy2.mockRestore();
+    }
+  });
+
+  it('US4.6 human socket messages fail when the connection expires while waiting for the room lock', async () => {
+    const user = await signIn(t, uniqueEmail('human-lock'), '대화');
+    const room = await makeRoom(user.userId, '대화 방', [user.userId]);
+    const now = clock.now();
+    const expiry = new Date(now.getTime() + 60_000);
+    await fixtureGrant(user.userId, 'pairing_code', {
+      accessExpiresAt: expiry,
+      refreshExpiresAt: expiry,
+      pairingRefreshExpiresAt: expiry,
+    });
+    const socket = await connectChat(t.url, user.token);
+    try {
+      let release!: () => void;
+      let locked!: () => void;
+      const lockHeld = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const blocker = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${room.id} FOR UPDATE`;
+        locked();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      await lockHeld;
+      const pending = emitAck<unknown>(socket, 'message.send', {
+        room_id: room.id,
+        text: '락 대기 메시지',
+        client_id: 'human-lock-1',
+        mentions: [],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      clock.advance(61_000);
+      release();
+      await blocker;
+      const ack = await pending;
+      expect(ack).toEqual({
+        ok: false,
+        error: {
+          code: 'ai_connection_required',
+          message: AI_CONNECTION_REQUIRED_MESSAGE,
+          reconnect_url: '/settings/agents/connect',
+        },
+      });
+      expect(await prisma.message.count({ where: { roomId: room.id } })).toBe(0);
+    } finally {
+      socket.close();
+    }
   });
 
   it('US4.1 natural expiry is read-only without deleting membership or data', async () => {

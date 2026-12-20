@@ -542,15 +542,24 @@ export class ProxyRuntime {
       }
     }
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
-      await this.scheduling.askApprovalForAgent(ownerId, {
-        action: {
-          kind: approvalKindFor(trigger.text),
-          room_id: roomId,
-          summary: `${ownerName} 확인 필요: ${trigger.text}`.slice(0, 300),
-          ...(trigger.request_id ? { request_id: trigger.request_id } : {}),
+      const approval = await this.scheduling.askApprovalForAgentWithNotice(
+        ownerId,
+        {
+          action: {
+            kind: approvalKindFor(trigger.text),
+            room_id: roomId,
+            summary: `${ownerName} 확인 필요: ${trigger.text}`.slice(0, 300),
+            ...(trigger.request_id ? { request_id: trigger.request_id } : {}),
+          },
         },
-      });
-      return this.notice(roomId, PROXY_NOTICE.askOwner(ownerName));
+        {
+          ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+          ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
+          notice: PROXY_NOTICE.askOwner(ownerName),
+        },
+      );
+      if (approval.notice) this.messages.deliver(approval.notice);
+      return;
     }
     if (!this.model) return this.notice(roomId, PROXY_NOTICE.noModel);
     if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {

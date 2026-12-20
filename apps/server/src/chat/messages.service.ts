@@ -181,11 +181,12 @@ export class MessagesService {
         return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
       }
       const stored = await this.prisma.$transaction(async (tx) => {
-        await this.aiGate.assertAccountGate(tx, outgoing.userId as string, this.clock.now(), {
+        await lockRoom(tx, outgoing.roomId);
+        const now = this.clock.now();
+        await this.aiGate.assertAccountGate(tx, outgoing.userId as string, now, {
           ...(outgoing.auth ? { auth: outgoing.auth } : {}),
           roomId: outgoing.roomId,
         });
-        if (foodUtterance(outgoing.text)) await lockRoom(tx, outgoing.roomId);
         const message = await tx.message.create({ data });
         if (foodUtterance(outgoing.text)) await stageFoodUtterance(tx, message);
         return message;

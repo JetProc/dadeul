@@ -710,8 +710,12 @@ export class ReadonlyService {
               : 'empty';
     if (!consumptionCommitted) {
       await this.prisma
-        .$transaction((tx) =>
-          this.consumeReplyInTx(tx, {
+        .$transaction(async (tx) => {
+          await lockRoom(tx, row.roomId!);
+          const lockedNow = this.clock.now();
+          if (!(await this.gate.canAccessAgentRoom(tx, userId, row.roomId!, lockedNow)))
+            throw new AiConnectionRequiredException();
+          await this.consumeReplyInTx(tx, {
             rowId: row.id,
             rawRef,
             approvalVersion: payload.approvalVersion,
@@ -721,12 +725,22 @@ export class ReadonlyService {
             rawNonce,
             displayHash: rawDisplayHash,
             draftHash,
-            now: this.clock.now(),
-          }),
-        )
-        .catch((error: unknown) => {
+            now: lockedNow,
+          });
+        })
+        .catch(async (error: unknown) => {
           if (error instanceof ReadOnlyFailure) throw error;
           if (isUniqueViolation(error)) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+          if (error instanceof AiConnectionRequiredException) {
+            await this.events.record({
+              ownerId: userId,
+              kind: 'reply_denied',
+              reason: 'connection_required',
+              requestId: row.id,
+              roomId: row.roomId!,
+              transport: 'connection_link',
+            });
+          }
           throw error;
         });
     }

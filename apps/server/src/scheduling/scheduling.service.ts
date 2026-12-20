@@ -27,7 +27,7 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { MessagesService } from '../chat/messages.service.js';
+import { MessagesService, storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -732,8 +732,9 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     userId: string,
     input: ApprovalAskInput,
     grantId?: string,
+    callerUserId?: string,
   ): Promise<ApprovalView | null> {
-    const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
+    const { room_id: roomId } = input.action;
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       if (!(await this.isMember(userId, roomId, tx))) return null;
@@ -744,65 +745,109 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         }))
       )
         return null;
-      const scope = { ownerId: userId, roomId, kind, requestId: requestId ?? null };
-      const official = requestId !== undefined && kind === 'calendar.add';
-      let effectiveSummary = summary;
-      let candidateId: string | null = null;
-      if (official) {
-        const target = await this.confirmedCalendarTarget(tx, roomId, requestId);
-        if (!target) return null;
-        effectiveSummary = target.summary;
-        candidateId = target.candidate.id;
-      } else if (
-        requestId !== undefined &&
-        !(await tx.schedulingRequest.findFirst({
-          where: { id: requestId, roomId },
-          select: { id: true },
+      if (
+        callerUserId !== undefined &&
+        !(await this.gate.canAccessHumanRoom(tx, callerUserId, roomId, now))
+      )
+        return null;
+      return this.askApprovalForAgentInTx(tx, userId, input, now);
+    });
+  }
+
+  /** Create the standing-rule approval and its fixed system notice inside one room-locked tx. */
+  async askApprovalForAgentWithNotice(
+    userId: string,
+    input: ApprovalAskInput,
+    options: { grantId?: string; callerUserId?: string; notice?: string },
+  ): Promise<{
+    approval: ApprovalView | null;
+    notice?: Prisma.MessageGetPayload<object>;
+  }> {
+    const { room_id: roomId } = input.action;
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      if (!(await this.isMember(userId, roomId, tx))) return { approval: null };
+      const now = this.clock.now();
+      if (
+        !(await this.gate.canAccessAgentRoom(tx, userId, roomId, now, {
+          ...(options.grantId ? { grantId: options.grantId } : {}),
         }))
+      )
+        return { approval: null };
+      if (
+        options.callerUserId !== undefined &&
+        !(await this.gate.canAccessHumanRoom(tx, options.callerUserId, roomId, now))
+      )
+        return { approval: null };
+      const approval = await this.askApprovalForAgentInTx(tx, userId, input, now);
+      if (!approval) return { approval: null };
+      if (!options.notice) return { approval };
+      const notice = await storeSystemNotice(tx, roomId, options.notice);
+      return { approval, notice };
+    });
+  }
+
+  private async askApprovalForAgentInTx(
+    tx: Db,
+    userId: string,
+    input: ApprovalAskInput,
+    now: Date,
+  ): Promise<ApprovalView | null> {
+    const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
+    const scope = { ownerId: userId, roomId, kind, requestId: requestId ?? null };
+    const official = requestId !== undefined && kind === 'calendar.add';
+    let effectiveSummary = summary;
+    let candidateId: string | null = null;
+    if (official) {
+      const target = await this.confirmedCalendarTarget(tx, roomId, requestId);
+      if (!target) return null;
+      effectiveSummary = target.summary;
+      candidateId = target.candidate.id;
+    } else if (
+      requestId !== undefined &&
+      !(await tx.schedulingRequest.findFirst({
+        where: { id: requestId, roomId },
+        select: { id: true },
+      }))
+    ) {
+      return null;
+    }
+
+    if (official && candidateId !== null) {
+      await this.supersedeCalendarApprovals(tx, scope, effectiveSummary, candidateId, now);
+      const latest = await this.latestApproval(tx, scope, now);
+      // Only confirmation and the owner's dedicated re-request issue official calendar approvals.
+      if (
+        latest?.status !== 'pending' ||
+        latest.supersededAt ||
+        latest.expiresAt <= now ||
+        latest.summary !== effectiveSummary ||
+        latest.candidateId !== candidateId
       ) {
         return null;
       }
+      return toApprovalView(latest);
+    }
 
-      if (official && candidateId !== null) {
-        await this.supersedeCalendarApprovals(tx, scope, effectiveSummary, candidateId, now);
-        const latest = await this.latestApproval(tx, scope, now);
-        // Only confirmation and the owner's dedicated re-request issue official calendar approvals.
-        if (
-          latest?.status !== 'pending' ||
-          latest.supersededAt ||
-          latest.expiresAt <= now ||
-          latest.summary !== effectiveSummary ||
-          latest.candidateId !== candidateId
-        ) {
-          return null;
-        }
-        return toApprovalView(latest);
-      }
-
-      const latest = await this.latestApproval(tx, scope, now);
-      const same =
-        latest?.summary === effectiveSummary &&
-        !latest.supersededAt &&
-        latest.expiresAt > now &&
-        (latest.status === 'pending' || latest.status === 'approved')
-          ? latest
-          : null;
-      await this.supersedeApprovals(
-        tx,
-        { ...scope, ...(same ? { id: { not: same.id } } : {}) },
-        now,
-      );
-      if (same) return toApprovalView(same);
-      const created = await tx.approval.create({
-        data: {
-          ...scope,
-          summary: effectiveSummary,
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
-        },
-      });
-      return toApprovalView(created);
+    const latest = await this.latestApproval(tx, scope, now);
+    const same =
+      latest?.summary === effectiveSummary &&
+      !latest.supersededAt &&
+      latest.expiresAt > now &&
+      (latest.status === 'pending' || latest.status === 'approved')
+        ? latest
+        : null;
+    await this.supersedeApprovals(tx, { ...scope, ...(same ? { id: { not: same.id } } : {}) }, now);
+    if (same) return toApprovalView(same);
+    const created = await tx.approval.create({
+      data: {
+        ...scope,
+        summary: effectiveSummary,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
+      },
     });
+    return toApprovalView(created);
   }
 
   private async latestApproval(tx: Db, scope: ApprovalScope, now: Date) {
