@@ -4,6 +4,15 @@ import '../src/fonts.css';
 import '../src/index.css';
 import '../src/app-shell.css';
 
+const examples = {
+  food: ['@가나 매운 거 먹을 수 있어?', '어려워요.'],
+  availability: ['@가나 한국 시간 2026-12-26 18:00부터 19:00까지 돼?', '가능해요.'],
+  routine: ['@가나 토요일 00:00부터 00:30까지 생활 리듬 괜찮아?', '어려워요.'],
+} as const;
+const example = new URLSearchParams(location.search).get('rule');
+const [question, answer] =
+  example === 'availability' || example === 'routine' ? examples[example] : examples.food;
+
 const root = document.querySelector('#root');
 if (root) {
   createRoot(root).render(
@@ -14,7 +23,7 @@ if (root) {
           kind: 'text',
           id: 'question',
           senderId: 'friend',
-          text: '@가나 매운 거 먹을 수 있어?',
+          text: question,
           sentAt: '2026-12-26T09:00:00Z',
         }}
       />
@@ -25,7 +34,7 @@ if (root) {
           senderId: 'owner',
           service: 'dots',
           answeredBy: 'proxy',
-          text: '어려워요.',
+          text: answer,
           chips: [],
           sentAt: '2026-12-26T09:00:01Z',
         }}

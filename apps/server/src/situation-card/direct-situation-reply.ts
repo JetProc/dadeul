@@ -6,19 +6,49 @@ import {
   resolveScope,
   restoreCard,
 } from '@dadeul/privacy-guard';
+import { Interval } from '@dadeul/room-protocol';
 import type { Prisma } from '../generated/prisma/client.js';
 import { memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { localSituationRuleAnswer } from './rule-answer.js';
 
-export interface DirectFoodReplyInput {
+const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+
+function classifyFixedQuestion(
+  text: string,
+): Parameters<typeof localSituationRuleAnswer>[1] | null {
+  const food = /^([가-힣a-zA-Z0-9]+(?: [가-힣a-zA-Z0-9]+){0,4}) 먹을 수 있어\?$/u.exec(text)?.[1];
+  if (food) return { kind: 'food', name: food === '매운 거' ? '매운 음식' : food };
+
+  const dateRange =
+    /^한국 시간 (\d{4}-\d{2}-\d{2}) ([0-2]\d:[0-5]\d)부터 ([0-2]\d:[0-5]\d)까지 돼\?$/u.exec(text);
+  if (dateRange) {
+    const [, date, from, to] = dateRange;
+    const window = Interval.safeParse({
+      start: `${date}T${from}+09:00`,
+      end: `${date}T${to}+09:00`,
+    });
+    if (window.success) return { kind: 'availability', window: window.data };
+  }
+
+  const routine =
+    /^([일월화수목금토])요일 ((?:[01]\d|2[0-3]):[0-5]\d)부터 ((?:[01]\d|2[0-3]):[0-5]\d)까지 생활 리듬 괜찮아\?$/u.exec(
+      text,
+    );
+  if (!routine) return null;
+  const [, weekday, start, end] = routine;
+  if (!weekday || !start || !end || start === end) return null;
+  return { kind: 'routine', day: weekdays.indexOf(weekday), start, end };
+}
+
+export interface DirectSituationReplyInput {
   roomId: string;
   ownerId: string;
   sourceId: string;
 }
 
-export async function directFoodReplyContext(
+export async function directSituationReplyContext(
   tx: Prisma.TransactionClient,
-  input: DirectFoodReplyInput,
+  input: DirectSituationReplyInput,
   now: Date,
 ) {
   const { roomId, ownerId, sourceId } = input;
@@ -90,12 +120,8 @@ export async function directFoodReplyContext(
   const mention = displayName ? `@${displayName} ` : '';
   const text =
     mention && source.text.startsWith(mention) ? source.text.slice(mention.length) : source.text;
-  // Recognize only a direct food question. Action requests and other question kinds stay silent.
-  const match = /^([가-힣a-zA-Z0-9]+(?: [가-힣a-zA-Z0-9]+){0,4}) 먹을 수 있어\?$/u.exec(
-    text.trim(),
-  );
-  const name = match?.[1];
-  if (!name) return null;
+  const question = classifyFixedQuestion(text.trim());
+  if (!question) return null;
   const snapshot = JSON.stringify({
     source,
     members,
@@ -106,13 +132,13 @@ export async function directFoodReplyContext(
     grant,
     cardVersion: stored.manualVersion,
   });
-  return { source, name: name === '매운 거' ? '매운 음식' : name, stored, publicPart, snapshot };
+  return { source, question, stored, publicPart, snapshot };
 }
 
-export async function checkDirectFoodReply(
+export async function checkDirectSituationReply(
   tx: Prisma.TransactionClient,
-  input: DirectFoodReplyInput,
-  context: NonNullable<Awaited<ReturnType<typeof directFoodReplyContext>>>,
+  input: DirectSituationReplyInput,
+  context: NonNullable<Awaited<ReturnType<typeof directSituationReplyContext>>>,
   now: Date,
 ) {
   const rows = await tx.delegationCard.findMany({
@@ -150,9 +176,11 @@ export async function checkDirectFoodReply(
   );
   const result = localSituationRuleAnswer(
     card,
-    { kind: 'food', name: context.name },
+    context.question,
     context.source.text,
     roomPrivateCards,
   );
-  return result.status === 'checked' && result.rule === 'R2' ? result.text : null;
+  return result.status === 'checked' && ['R1', 'R2', 'R3'].includes(result.rule)
+    ? result.text
+    : null;
 }

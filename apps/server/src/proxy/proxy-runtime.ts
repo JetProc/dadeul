@@ -458,7 +458,7 @@ export class ProxyRuntime {
     if (!room) return;
     const now = this.clock.now();
     if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) {
-      const reply = await this.messages.postDirectFoodReply({
+      const reply = await this.messages.postDirectSituationReply({
         roomId,
         ownerId,
         sourceId: trigger.id,
