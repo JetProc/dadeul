@@ -64,3 +64,19 @@ it('distinguishes reply retention from safety checks and explains refusal', () =
   );
   expect(screen.getByText(/국외 이전을 거부/)).toHaveTextContent('이용을 중단하고 탈퇴');
 });
+
+it('discloses the contract basis for overseas processing and storage', () => {
+  render(<PrivacyPage />);
+  const basis = screen.getByText(/개인정보 보호법 제28조의8 제1항 제3호/);
+  expect(basis).toHaveTextContent('서비스 이용 계약을 체결하고 이행');
+  expect(basis).toHaveTextContent('별도 동의를 받는 대신 이 처리방침에 공개');
+});
+
+it('limits withdrawal records for recovery and disputes to 30 days', () => {
+  render(<PrivacyPage />);
+  const record = screen.getByText(/탈퇴한 계정이/);
+  expect(record).toHaveTextContent('분쟁에 대응');
+  expect(record).toHaveTextContent(
+    '계정 식별자를 일방향으로 변환한 값과 삭제 시각을 탈퇴일부터 30일간 보관한 뒤 파기합니다',
+  );
+});
