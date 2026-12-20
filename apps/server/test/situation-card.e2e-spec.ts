@@ -14,6 +14,7 @@ import {
   FakeClock,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
@@ -297,7 +298,7 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
       privatePart: {},
       manualPrivatePart: manual,
     });
-    const refreshed = await signIn(t, a.email);
+    const refreshed = await signInConnected(t, a.email);
     expect((await http.get(path).auth(refreshed.token, { type: 'bearer' })).body.card).toEqual(
       manual,
     );

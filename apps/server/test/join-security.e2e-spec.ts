@@ -6,7 +6,9 @@ import {
   createTestApp,
   FakeClock,
   hasDatabase,
+  seedActiveConnection,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -55,7 +57,7 @@ describe.skipIf(!hasDatabase)(
     }
 
     async function owner(name = '민지') {
-      const user = await signIn(t, uniqueEmail('sec'), name);
+      const user = await signInConnected(t, uniqueEmail('sec'), name);
       const room = await http()
         .post('/rooms')
         .set('Authorization', `Bearer ${user.token}`)
@@ -182,7 +184,11 @@ describe.skipIf(!hasDatabase)(
         error: 'connection_revoked',
         message: JOIN_MESSAGES.anomaly,
       });
-      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
       const row = await prisma().connectionLink.findUniqueOrThrow({
         where: { id: issued.body.request_id },
       });
@@ -309,7 +315,11 @@ describe.skipIf(!hasDatabase)(
         (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.body.request_id } }))
           .status,
       ).toBe('revoked');
-      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
     });
 
     it('FR-040 MCP calls with link credentials apply assistant anomaly and revoke before data', async () => {
@@ -363,7 +373,11 @@ describe.skipIf(!hasDatabase)(
         error: 'connection_revoked',
         message: JOIN_MESSAGES.anomaly,
       });
-      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
       expect(
         (
           await http()
@@ -440,7 +454,11 @@ describe.skipIf(!hasDatabase)(
         (await prisma().connectionLink.findUniqueOrThrow({ where: { id: ex.body.request_id } }))
           .status,
       ).toBe('revoked');
-      expect(await prisma().agentGrant.count({ where: { userId: s2.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s2.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
 
       // Read-only approval from another country is blocked too.
       const s3 = await owner('수아');
@@ -500,7 +518,11 @@ describe.skipIf(!hasDatabase)(
         error: 'connection_revoked',
         message: JOIN_MESSAGES.anomaly,
       });
-      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
       await http()
         .get('/agent/whoami')
         .set('Authorization', `Bearer ${claimed.body.access_token}`)
@@ -524,6 +546,7 @@ describe.skipIf(!hasDatabase)(
 
     it('US2.8 revocation during a pending events long poll returns no data and records no read audit', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -596,6 +619,7 @@ describe.skipIf(!hasDatabase)(
       try {
         const s = await owner();
         userId = s.userId;
+        await seedActiveConnection(t, s.userId);
         await s
           .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
           .expect(200);

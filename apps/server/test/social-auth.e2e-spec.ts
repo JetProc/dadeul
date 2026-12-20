@@ -12,6 +12,7 @@ import {
   hasDatabase,
   pkcePair,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -343,7 +344,7 @@ describe.skipIf(!hasDatabase)('public social auth and email account migration', 
 
   it('links the old user and preserves their room without issuing a session from email proof', async () => {
     setWindow();
-    const legacy = await signIn(t, uniqueEmail(), '기존 이름');
+    const legacy = await signInConnected(t, uniqueEmail(), '기존 이름');
     const room = await http()
       .post('/rooms')
       .set('Authorization', `Bearer ${legacy.token}`)

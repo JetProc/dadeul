@@ -24,6 +24,7 @@ import { GuardRefusedError } from '../ai-guard/ai-guard.types.js';
 import { publicBaseUrl } from '../oauth/oauth.config.js';
 import { TOOL_SCOPES } from '../oauth/scopes.js';
 import type { AgentPrincipal } from '../oauth/tokens.service.js';
+import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
 
 /** Protocol revisions served (spec 013 D1). 2026-07-28 waits for U2 (quickstart C1). */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25'];
@@ -41,6 +42,8 @@ export interface RoomAccess {
     boundRoomId?: string | null,
   ): Promise<{ id: string; name: string }[]>;
   isMember(userId: string, roomId: string): Promise<boolean>;
+  /** Spec 046: active connection + explicit binding + membership, for the given grant. */
+  hasRoomAccess?(userId: string, roomId: string, grantId: string): Promise<boolean>;
   /**
    * One scope-filtered read window for the user's agent, audited in the same transaction
    * (spec 019, via `AgentRoomReader`). Null when the `before` or `after` message is not in the
@@ -54,16 +57,21 @@ export interface RoomAccess {
   updateCard(
     userId: string,
     input: CardUpdateInput,
+    grantId?: string,
   ): Promise<{ ok: true; output: CardUpdateOutput } | { ok: false; code: string }>;
   /** Requests in the user's rooms (spec 017 US3.1, S-06). */
   listRequests(userId: string, input: RequestListInput): Promise<RequestView[]>;
   /** Store the user's opinion (S-05). False when the request is not in the user's rooms. */
-  respondRequest(userId: string, input: RequestRespondInput): Promise<boolean>;
+  respondRequest(userId: string, input: RequestRespondInput, grantId?: string): Promise<boolean>;
   /**
    * Create or return the owner's pending approval (spec 012 FR-001, D-23). Null when the room
    * membership or optional request is not visible to the owner. Throws when nothing may be stored.
    */
-  askApproval(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null>;
+  askApproval(
+    userId: string,
+    input: ApprovalAskInput,
+    grantId?: string,
+  ): Promise<ApprovalView | null>;
   /**
    * Vote for the user on a candidate when it is within their delegation card (spec 024). Null when
    * the request or candidate is not in the user's rooms. Throws when nothing may be stored.
@@ -72,6 +80,7 @@ export interface RoomAccess {
     userId: string,
     input: RequestVoteInput,
     provider: string,
+    grantId?: string,
   ): Promise<{ ok: true; request: RequestView } | { ok: false; code: RequestVoteRefusal } | null>;
   readRoom(
     userId: string,
@@ -88,6 +97,7 @@ export interface RoomAccess {
     text: string,
     replyTo: string | undefined,
     provider: string,
+    grantId?: string,
   ): Promise<RoomPostOutput | null>;
 }
 
@@ -243,10 +253,12 @@ export async function runAgentTool(
 ): Promise<ToolOutcome> {
   if (!allowed(principal, name)) return fail('insufficient_scope');
   const roomId = roomOf(name, args);
-  if (principal.roomId && roomId !== undefined && principal.roomId !== roomId)
-    return fail('not_found');
-  if (roomId !== undefined && !(await rooms.isMember(principal.userId, roomId)))
-    return fail('not_found');
+  if (roomId !== undefined) {
+    const mayAccess = rooms.hasRoomAccess
+      ? await rooms.hasRoomAccess(principal.userId, roomId, principal.grantId)
+      : await rooms.isMember(principal.userId, roomId);
+    if (!mayAccess) return fail('not_found');
+  }
   try {
     switch (name) {
       case Tools.Whoami: {
@@ -259,7 +271,7 @@ export async function runAgentTool(
         return done(output);
       }
       case Tools.RoomsList: {
-        const list = await rooms.listRoomsAudited(principal.userId, principal.roomId);
+        const list = await rooms.listRoomsAudited(principal.userId, principal.grantId);
         const output: RoomsListOutput = {
           rooms: list.map((r) => ({ room_id: r.id, name: r.name })),
         };
@@ -284,18 +296,22 @@ export async function runAgentTool(
           a.text,
           a.reply_to,
           principal.provider,
+          principal.grantId,
         );
         return output === null ? fail('not_found') : done(output);
       }
       case Tools.CardUpdate: {
-        const result = await rooms.updateCard(principal.userId, args as CardUpdateInput);
+        const result = await rooms.updateCard(
+          principal.userId,
+          args as CardUpdateInput,
+          principal.grantId,
+        );
         return result.ok ? done(result.output) : fail(result.code);
       }
       case Tools.RequestList: {
         const input = args as RequestListInput;
-        const effective = principal.roomId ? { ...input, room_id: principal.roomId } : input;
         const output: RequestListOutput = {
-          requests: await rooms.listRequests(principal.userId, effective),
+          requests: await rooms.listRequests(principal.userId, input),
         };
         return done(output);
       }
@@ -304,16 +320,25 @@ export async function runAgentTool(
           principal.userId,
           args as RequestVoteInput,
           principal.provider,
+          principal.grantId,
         );
         if (result === null) return fail('not_found');
         return result.ok ? done(result.request) : fail(result.code);
       }
       case Tools.RequestRespond: {
-        const ok = await rooms.respondRequest(principal.userId, args as RequestRespondInput);
+        const ok = await rooms.respondRequest(
+          principal.userId,
+          args as RequestRespondInput,
+          principal.grantId,
+        );
         return ok ? done({ status: 'recorded' }) : fail('not_found');
       }
       case Tools.ApprovalAsk: {
-        const output = await rooms.askApproval(principal.userId, args as ApprovalAskInput);
+        const output = await rooms.askApproval(
+          principal.userId,
+          args as ApprovalAskInput,
+          principal.grantId,
+        );
         return output === null ? fail('not_found') : done({ id: output.id, status: output.status });
       }
       default:
@@ -321,6 +346,7 @@ export async function runAgentTool(
     }
   } catch (error) {
     if (error instanceof GuardRefusedError) return fail(error.code);
+    if (error instanceof AiConnectionRequiredException) return fail('ai_connection_required');
     return fail('unavailable');
   }
 }

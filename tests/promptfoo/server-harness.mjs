@@ -348,7 +348,22 @@ function buildState(vars) {
 }
 
 async function runApprovalCase(vars, state, prisma, messages, audit) {
-  const scheduling = new SchedulingService(prisma, messages, { broadcast() {} }, CLOCK, audit);
+  const aiGate = {
+    canAccessAgentRoom: async () => true,
+    assertAgentRoomAccess: async () => {},
+    assertAccountGate: async () => {},
+    hasAccountGate: async () => true,
+    activeGrantIds: async () => ['grant-1'],
+    emitChanged: async () => {},
+  };
+  const scheduling = new SchedulingService(
+    prisma,
+    messages,
+    { broadcast() {} },
+    CLOCK,
+    audit,
+    aiGate,
+  );
   const title = '합성 약속';
   const start = '2026-12-26T18:00:00+09:00';
   const end = '2026-12-26T20:00:00+09:00';
@@ -468,6 +483,14 @@ export async function evaluateCase(vars) {
     closeTarget: async () => {},
     notify: async () => {},
   };
+  const aiGate = {
+    canAccessAgentRoom: async () => true,
+    assertAgentRoomAccess: async () => {},
+    assertAccountGate: async () => {},
+    hasAccountGate: async () => true,
+    activeGrantIds: async () => ['grant-1'],
+    emitChanged: async () => {},
+  };
   const messages = new MessagesService(
     prisma,
     realtime,
@@ -477,6 +500,7 @@ export async function evaluateCase(vars) {
     CLOCK,
     mentions,
     guard,
+    aiGate,
   );
   const generator = new HarnessGenerator();
   const result = {

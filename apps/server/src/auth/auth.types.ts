@@ -16,3 +16,5 @@ export interface ResolvedSession extends AuthUser {
 
 /** Where a credential came from. Cookie-authenticated writes get an extra origin check. */
 export type CredentialSource = 'cookie' | 'bearer';
+
+export type AiGate = { connected: boolean; activeGrantCount: number };

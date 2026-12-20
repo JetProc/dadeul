@@ -6,6 +6,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import {
   connectAgent,
+  connectAgentWithAccess,
   createTestApp,
   FakeClock,
   hasDatabase,
@@ -62,7 +63,7 @@ describe.skipIf(!hasDatabase)('card.update (spec 014, e2e, database)', () => {
       });
     t = await createTestApp(undefined, { clock });
     world = await twoUsersThreeRooms(t);
-    const token = (await connectAgent(t, world.a.token)).access;
+    const token = (await connectAgentWithAccess(t, world.a.token)).access;
     client = new Client({ name: 'cards-e2e', version: '0.0.0' });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`${t.url}/mcp`), {

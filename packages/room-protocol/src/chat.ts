@@ -200,9 +200,16 @@ export const MentionAllHandoff = z.object({
 export type MentionAllHandoff = z.infer<typeof MentionAllHandoff>;
 export const MentionAllHandoffEvent = 'mention.all.handoff';
 
-export const ChatErrorCode = z.enum(['invalid_input', 'forbidden', 'not_found', 'internal']);
+export const ChatErrorCode = z.enum([
+  'invalid_input',
+  'forbidden',
+  'not_found',
+  'internal',
+  'ai_connection_required',
+]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
 /** Acknowledgement for client → server socket events. */
 export type ChatAck<T> =
-  { ok: true; data: T } | { ok: false; error: { code: ChatErrorCode; message: string } };
+  | { ok: true; data: T }
+  | { ok: false; error: { code: ChatErrorCode; message: string; reconnect_url?: string } };

@@ -5,11 +5,14 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import { SchedulingService } from '../src/scheduling/scheduling.service.js';
 import {
+  bindRoomsForUser,
   connectAgent,
+  connectAgentWithAccess,
   createTestApp,
   FakeClock,
   hasDatabase,
-  signIn,
+  type signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -43,9 +46,9 @@ describe.skipIf(!hasDatabase)('AI proxy vote (spec 024, e2e, database)', () => {
   beforeAll(async () => {
     t = await createTestApp(undefined, { clock });
     [a, b, outsider] = [
-      await signIn(t, uniqueEmail('pa'), '가온'),
-      await signIn(t, uniqueEmail('pb'), '나래'),
-      await signIn(t, uniqueEmail('po'), '바깥'),
+      await signInConnected(t, uniqueEmail('pa'), '가온'),
+      await signInConnected(t, uniqueEmail('pb'), '나래'),
+      await signInConnected(t, uniqueEmail('po'), '바깥'),
     ];
   });
   afterAll(async () => {
@@ -67,6 +70,8 @@ describe.skipIf(!hasDatabase)('AI proxy vote (spec 024, e2e, database)', () => {
       .set(auth(b))
       .send({ invite_code: res.body.invite_code })
       .expect(200);
+    await bindRoomsForUser(t, a.userId, [roomId]);
+    await bindRoomsForUser(t, b.userId, [roomId]);
     const cards = t.app.get(CardsService);
     const valid_until = new Date(clock.now().getTime() + 10 * 86_400_000).toISOString();
     await cards.update(a.userId, {
@@ -115,7 +120,7 @@ describe.skipIf(!hasDatabase)('AI proxy vote (spec 024, e2e, database)', () => {
   }
 
   async function agent(u: U) {
-    const token = (await connectAgent(t, u.token)).access;
+    const token = (await connectAgentWithAccess(t, u.token)).access;
     const client = new Client({ name: 'vote', version: '0.0.0' });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`${t.url}/mcp`), {
@@ -322,7 +327,7 @@ describe.skipIf(!hasDatabase)('AI proxy vote (spec 024, e2e, database)', () => {
 
   it('FR-004, FR-008 notices and opt-outs go with the owner, and notices after 30 days', async () => {
     const { requestId, inside } = await setup();
-    const voter = await signIn(t, uniqueEmail('pv'), '라온');
+    const voter = await signInConnected(t, uniqueEmail('pv'), '라온');
     const { client, vote } = await agent(b);
     try {
       await vote(requestId, inside.id);

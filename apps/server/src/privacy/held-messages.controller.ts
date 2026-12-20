@@ -27,7 +27,7 @@ export class HeldMessagesController {
   @Post(':id/approve')
   @HttpCode(200)
   approve(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string, @Param('id') id: string) {
-    return this.held.approve(auth.userId, roomId, id);
+    return this.held.approve(auth.userId, roomId, id, auth);
   }
 
   @Post(':id/revise')
@@ -38,7 +38,7 @@ export class HeldMessagesController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(ReviseHeldInput)) body: ReviseHeldInput,
   ) {
-    return this.held.revise(auth.userId, roomId, id, body.text);
+    return this.held.revise(auth.userId, roomId, id, body.text, auth);
   }
 
   @Post(':id/reject')

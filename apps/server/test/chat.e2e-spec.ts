@@ -8,12 +8,14 @@ import { RoomsService } from '../src/chat/rooms.service.js';
 import {
   collect,
   connectAgent,
+  connectAgentWithAccess,
   connectChat,
   createTestApp,
   emitAck,
   hasDatabase,
   nextEvent,
   signIn,
+  signInConnected,
   type TestApp,
 } from './helpers.js';
 
@@ -49,8 +51,8 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
   });
 
   async function roomWithTwoMembers() {
-    const minji = await signIn(t, undefined, '민지');
-    const junho = await signIn(t, undefined, '준호');
+    const minji = await signInConnected(t, undefined, '민지');
+    const junho = await signInConnected(t, undefined, '준호');
     const created = await as(minji.token).post('/rooms', { name: '금요일 저녁' }).expect(201);
     const room: RoomDetail = created.body;
     await as(junho.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
@@ -73,7 +75,7 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     ]) {
       expect(await post(data)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     }
-    await connectAgent(t, junho.token);
+    await connectAgentWithAccess(t, junho.token);
     const list = await as(junho.token).get('/agent-connections').expect(200);
     const path = `/agent-connections/${list.body[0].id}`;
     const profile = { name: '보리', face: 1, color: 3 };
@@ -124,7 +126,7 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
   it('delivers messages in real time to the room only', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
-    const outsider = await signIn(t, undefined, '수아');
+    const outsider = await signInConnected(t, undefined, '수아');
     await as(outsider.token).post('/rooms', { name: '다른 방' }).expect(201);
 
     const [a, b, c] = await Promise.all([
@@ -160,7 +162,7 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
   it('keeps only mentions of room members', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
-    const outsider = await signIn(t, undefined, '수아');
+    const outsider = await signInConnected(t, undefined, '수아');
     const a = await chat(minji.token);
     const ack = await emitAck<ChatAck<ChatMessage>>(a, 'message.send', {
       room_id: room.id,
@@ -171,8 +173,8 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
   });
 
   it('starts delivering to a connected socket as soon as its user joins', async () => {
-    const minji = await signIn(t, undefined, '민지');
-    const junho = await signIn(t, undefined, '준호');
+    const minji = await signInConnected(t, undefined, '민지');
+    const junho = await signInConnected(t, undefined, '준호');
     const room: RoomDetail = (await as(minji.token).post('/rooms', { name: '방' })).body;
     const [a, b] = await Promise.all([chat(minji.token), chat(junho.token)]);
 
@@ -184,7 +186,7 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
   it('keeps non-members out over HTTP and the socket', async () => {
     const { room } = await roomWithTwoMembers();
-    const outsider = await signIn(t, undefined, '수아');
+    const outsider = await signInConnected(t, undefined, '수아');
     const o = as(outsider.token);
 
     await o.get(`/rooms/${room.id}`).expect(403);
@@ -205,7 +207,7 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
 
   it('does not restore a stale subscription when another device leaves before ready', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
-    const otherDevice = await signIn(t, junho.email);
+    const otherDevice = await signInConnected(t, junho.email);
     const sender = await chat(minji.token);
     const rooms = t.app.get(RoomsService);
     const read = rooms.roomIdsForUser.bind(rooms);
@@ -395,7 +397,7 @@ describe.skipIf(!hasDatabase)('chat failure logs (e2e, database)', () => {
   const entries = () => lines.map((line) => JSON.parse(line.slice(line.indexOf('{'))));
 
   it('logs only allowlisted fields for unexpected HTTP failures and keeps the 500 body', async () => {
-    const { token } = await signIn(t);
+    const { token } = await signInConnected(t);
     const invite = 'SYNTHINVITE42';
     vi.spyOn(RoomsService.prototype, 'join').mockRejectedValueOnce(
       prismaLike(`Key (invite_code)=(${invite}) already exists; ${body}; token ${token}`),
@@ -419,8 +421,8 @@ describe.skipIf(!hasDatabase)('chat failure logs (e2e, database)', () => {
   });
 
   it('leaves HTTP errors and their responses unchanged', async () => {
-    const owner = await signIn(t);
-    const stranger = await signIn(t);
+    const owner = await signInConnected(t);
+    const stranger = await signInConnected(t);
     const created = await http()
       .post('/rooms')
       .set('Authorization', `Bearer ${owner.token}`)
@@ -440,7 +442,7 @@ describe.skipIf(!hasDatabase)('chat failure logs (e2e, database)', () => {
   });
 
   it('logs the route pattern, never the raw path, query or a crafted error', async () => {
-    const { token } = await signIn(t);
+    const { token } = await signInConnected(t);
     const roomId = 'SYNTH-ROOMID-5521';
     // A thrown value whose fields look like the allowlisted ones but carry user data.
     const crafted = Object.assign(new Error(`history failed for ${roomId}: ${body}`), {
@@ -462,7 +464,7 @@ describe.skipIf(!hasDatabase)('chat failure logs (e2e, database)', () => {
   });
 
   it('logs only allowlisted fields when a socket event fails', async () => {
-    const { token } = await signIn(t);
+    const { token } = await signInConnected(t);
     const created = await http()
       .post('/rooms')
       .set('Authorization', `Bearer ${token}`)
@@ -488,7 +490,7 @@ describe.skipIf(!hasDatabase)('chat failure logs (e2e, database)', () => {
   });
 
   it('logs only allowlisted fields when joining rooms on connect fails', async () => {
-    const { token } = await signIn(t);
+    const { token } = await signInConnected(t);
     vi.spyOn(RealtimeService.prototype, 'subscribe').mockRejectedValueOnce(
       prismaLike(`subscribe failed: ${body}`),
     );

@@ -1,6 +1,6 @@
 import { randomBytes, scryptSync } from 'node:crypto';
 import request from 'supertest';
-import { createTestApp, hasDatabase, signIn } from './helpers.js';
+import { createTestApp, hasDatabase, signIn, signInConnected } from './helpers.js';
 
 describe.skipIf(!hasDatabase)('isolated directory review login', () => {
   it('issues a cookie for the fixed member only, limits attempts and locks membership', async () => {
@@ -15,8 +15,8 @@ describe.skipIf(!hasDatabase)('isolated directory review login', () => {
         .get(challenge)
         .expect('Content-Type', /text\/plain/)
         .expect(200, 'example-domain-proof');
-      const reviewer = await signIn(t);
-      const other = await signIn(t);
+      const reviewer = await signInConnected(t);
+      const other = await signInConnected(t);
       const create = (token: string) =>
         http()
           .post('/rooms')

@@ -17,8 +17,10 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
+import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardLevelsChanged, lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 
@@ -66,6 +68,7 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {
     super();
   }
@@ -83,26 +86,36 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
    * `card.update` for the owner's agent (FR-001–FR-004). The caller has checked scope and
    * membership. Refusals and stores are recorded for the owner (018).
    */
-  async update(ownerId: string, input: CardUpdateInput): Promise<CardUpdateResult> {
+  async update(
+    ownerId: string,
+    input: CardUpdateInput,
+    grantId?: string,
+  ): Promise<CardUpdateResult> {
     const { room_id: roomId, card } = input;
-    const now = this.clock.now();
-    const refusal = this.refusalOf(input, now);
-    if (refusal) {
-      await this.audit.record({
-        kind: 'denied',
-        // Not a refused message (018 FR-002): the owner sees a refused card.
-        action: 'card_update',
-        rule: refusal,
-        roomId,
-        ownerId,
-        answerer: 'agent',
-      });
-      this.log(roomId, ownerId, refusal);
-      return { ok: false, code: refusal };
-    }
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
+      const now = this.clock.now();
+      await this.gate.assertAgentRoomAccess(tx, ownerId, roomId, now, {
+        ...(grantId ? { grantId } : {}),
+      });
       const { settings } = await memberPrivacy(tx, roomId, ownerId);
+      const refusal = this.refusalOf(input, now);
+      if (refusal) {
+        await this.audit.record(
+          {
+            kind: 'denied',
+            // Not a refused message (018 FR-002): the owner sees a refused card.
+            action: 'card_update',
+            rule: refusal,
+            roomId,
+            ownerId,
+            answerer: 'agent',
+          },
+          tx,
+        );
+        this.log(roomId, ownerId, refusal);
+        return { ok: false as const, code: refusal };
+      }
       const parts = coarsenCard(card, settings.levels);
       const row = await this.store(tx, roomId, ownerId, parts, new Date(card.valid_until));
       await this.audit.record(
@@ -118,7 +131,7 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
       const names = cardFieldNames(parts);
       this.log(roomId, ownerId, 'stored', names);
       return {
-        ok: true,
+        ok: true as const,
         output: {
           room_id: roomId,
           valid_until: card.valid_until,
@@ -215,10 +228,14 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     });
   }
 
-  async saveManual(userId: string, roomId: string, card: ManualSituationCard) {
+  async saveManual(userId: string, roomId: string, card: ManualSituationCard, auth?: AuthUser) {
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings } = await memberPrivacy(tx, roomId, userId);
+      await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId,
+      });
       const parts = coarsenCard({ ...card, room_id: roomId, valid_until: null }, settings.levels);
       const existing = await tx.delegationCard.findUnique({
         where: { roomId_userId: { roomId, userId } },

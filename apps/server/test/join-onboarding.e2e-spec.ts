@@ -7,6 +7,7 @@ import {
   FakeClock,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
   uniqueEmail,
@@ -54,7 +55,7 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
   }
 
   async function owner(name = '민지') {
-    const user = await signIn(t, uniqueEmail('join'), name);
+    const user = await signInConnected(t, uniqueEmail('join'), name);
     const room = await http()
       .post('/rooms')
       .set('Authorization', `Bearer ${user.token}`)
@@ -170,6 +171,7 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
 
   it('US2.4–US2.6 exchange, number matching, claim, bound room read/write and pending error copy', async () => {
     const world = await twoUsersThreeRooms(t);
+    await prisma().agentGrant.deleteMany({ where: { userId: world.a.userId } });
     const s = await session(world.a.token);
     const roomId = world.rooms.shared;
     const issued = await s.post('/pair/links', { room_id: roomId }).expect(201);
@@ -216,7 +218,11 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
       message: '아직 승인되지 않았어요. 두 숫자가 같을 때만 다들에서 ‘내 AI 맞아요’를 눌러 주세요.',
     });
     // Before approval no agent access exists.
-    expect(await prisma().agentGrant.count({ where: { userId: world.a.userId } })).toBe(0);
+    expect(
+      await prisma().agentGrant.count({
+        where: { userId: world.a.userId, transport: 'connection_link' },
+      }),
+    ).toBe(0);
     expect((await s.get('/pair/links/current').expect(200)).body.user_code).toBe(
       exchanged.body.user_code,
     );
@@ -373,7 +379,11 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     clock.advance(600_000);
     const expired = await http().post('/join/exchange').send({ token: lateLink.token }).expect(400);
     expect(expired.body.message).toBe(JOIN_MESSAGES.link_invalid);
-    expect(await prisma().agentGrant.count({ where: { userId: late.userId } })).toBe(0);
+    expect(
+      await prisma().agentGrant.count({
+        where: { userId: late.userId, transport: 'connection_link' },
+      }),
+    ).toBe(0);
     const row = await prisma().connectionLink.findUniqueOrThrow({
       where: { secretHash: (await import('../src/auth/crypto.js')).sha256(lateLink.token) },
     });

@@ -17,7 +17,7 @@ export class SchedulingController {
     @Param('roomId') roomId: string,
     @Body(new ZodValidationPipe(CreateRequestInput)) body: CreateRequestInput,
   ) {
-    return this.scheduling.create(auth.userId, roomId, body);
+    return this.scheduling.create(auth.userId, roomId, body, auth);
   }
 
   @Get('rooms/:roomId/requests')
@@ -37,14 +37,14 @@ export class SchedulingController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(VoteInput)) body: { candidate_id: string },
   ) {
-    return this.scheduling.vote(auth.userId, id, body.candidate_id);
+    return this.scheduling.vote(auth.userId, id, body.candidate_id, auth);
   }
 
   /** Remove the caller's own vote, theirs or their AI's (spec 024 FR-006). */
   @Delete('requests/:id/votes')
   @HttpCode(200)
   clearVote(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
-    return this.scheduling.clearVote(auth.userId, id);
+    return this.scheduling.clearVote(auth.userId, id, auth);
   }
 
   /** The caller's own notices of votes their AI cast (spec 024 FR-008). */
@@ -60,13 +60,13 @@ export class SchedulingController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(ConfirmInput)) body: { candidate_id: string },
   ) {
-    return this.scheduling.confirm(auth.userId, id, body.candidate_id);
+    return this.scheduling.confirm(auth.userId, id, body.candidate_id, auth);
   }
 
   @Post('requests/:id/cancel')
   @HttpCode(200)
   cancel(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
-    return this.scheduling.cancel(auth.userId, id);
+    return this.scheduling.cancel(auth.userId, id, auth);
   }
 
   @Get('requests/:id/ics')
@@ -84,7 +84,7 @@ export class SchedulingController {
   @Post('requests/:id/approval')
   @HttpCode(201)
   rerequestApproval(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
-    return this.scheduling.rerequestApproval(auth.userId, id);
+    return this.scheduling.rerequestApproval(auth.userId, id, auth);
   }
 
   @Get('approvals')
@@ -95,12 +95,12 @@ export class SchedulingController {
   @Post('approvals/:id/approve')
   @HttpCode(200)
   approve(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
-    return this.scheduling.decide(auth.userId, id, true);
+    return this.scheduling.decide(auth.userId, id, true, auth);
   }
 
   @Post('approvals/:id/reject')
   @HttpCode(200)
   reject(@CurrentUser() auth: AuthUser, @Param('id') id: string) {
-    return this.scheduling.decide(auth.userId, id, false);
+    return this.scheduling.decide(auth.userId, id, false, auth);
   }
 }

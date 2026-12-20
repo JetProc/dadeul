@@ -6,7 +6,7 @@ import request from 'supertest';
 import { CSRF_COOKIE, readCookie, SESSION_COOKIE } from '../src/auth/cookies.js';
 import { sha256 } from '../src/auth/crypto.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { createTestApp, hasDatabase, signIn } from './helpers.js';
+import { createTestApp, hasDatabase, signIn, signInConnected } from './helpers.js';
 
 describe.skipIf(!hasDatabase)('review video (044, database)', () => {
   it('requires a live cookie, matching identity and review-login portal on each media request', async () => {
@@ -18,14 +18,14 @@ describe.skipIf(!hasDatabase)('review video (044, database)', () => {
     try {
       const http = () => request(t.app.getHttpServer());
       const db = t.app.get(PrismaService);
-      const ordinary = await signIn(t);
+      const ordinary = await signInConnected(t);
       vi.stubEnv('REVIEW_LOGIN_ENABLED', '1');
       vi.stubEnv('REVIEW_VIDEO_ENABLED', '1');
       vi.stubEnv('REVIEW_VIDEO_PORTAL', 'chatgpt');
       vi.stubEnv('REVIEW_VIDEO_FILE', file);
 
       async function reviewer(prefix: string) {
-        const user = await signIn(t);
+        const user = await signInConnected(t);
         const room = await http()
           .post('/rooms')
           .set('Authorization', `Bearer ${user.token}`)

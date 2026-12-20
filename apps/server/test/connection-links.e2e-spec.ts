@@ -8,6 +8,7 @@ import {
   FakeClock,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -52,12 +53,14 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
   }
 
   async function owner(name = '민지') {
-    const user = await signIn(t, uniqueEmail('conn'), name);
+    const user = await signInConnected(t, uniqueEmail('conn'), name);
     const room = await http()
       .post('/rooms')
       .set('Authorization', `Bearer ${user.token}`)
       .send({ name: '연결 방' })
       .expect(201);
+    // Start link scenarios with no pre-existing AI connection, as before spec 046.
+    await t.app.get(PrismaService).agentGrant.deleteMany({ where: { userId: user.userId } });
     return { ...(await session(user.token)), userId: user.userId, room: room.body };
   }
 
@@ -176,8 +179,13 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     expect(grants[0]).toMatchObject({
       transport: 'connection_link',
       provider: 'dots',
-      roomId: s.room.id,
+      roomId: null,
     });
+    expect(
+      await prisma().agentRoomBinding.findFirst({
+        where: { grantId: grants[0]?.id, roomId: s.room.id, revokedAt: null },
+      }),
+    ).not.toBeNull();
 
     // Refresh rotates and detects reuse.
     const refreshed = await http()

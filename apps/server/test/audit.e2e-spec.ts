@@ -12,7 +12,13 @@ import {
 import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { FakeGuardProvider, hasDatabase, signIn, type TestApp } from './helpers.js';
+import {
+  FakeGuardProvider,
+  hasDatabase,
+  signIn,
+  signInConnected,
+  type TestApp,
+} from './helpers.js';
 
 /** Collects every log line so specs can check what reaches the operational log (US3.3). */
 class CaptureLogger implements LoggerService {
@@ -71,8 +77,8 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
 
   /** Owner A and member B in a fresh room, plus one synthetic message in it. */
   async function setup() {
-    const a = await signIn(t, undefined, '합성A');
-    const b = await signIn(t, undefined, '합성B');
+    const a = await signInConnected(t, undefined, '합성A');
+    const b = await signInConnected(t, undefined, '합성B');
     const room = await http()
       .post('/rooms')
       .set(auth(a.token))
@@ -393,7 +399,7 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
 
   it('answers non-members and unknown rooms with the same 403 (FR-003)', async () => {
     const { roomId } = await setup();
-    const outsider = await signIn(t);
+    const outsider = await signInConnected(t);
     for (const req of [
       (id: string) => http().get(`/audit/rooms/${id}/entries`),
       (id: string) => http().delete(`/audit/rooms/${id}/entries`),

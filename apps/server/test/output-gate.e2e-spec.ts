@@ -22,11 +22,13 @@ import { HoldExpiry } from '../src/privacy/hold-expiry.js';
 import { OutputContextBuilder } from '../src/privacy/output-context.js';
 import { OutputGateFailedError } from '../src/privacy/output-gate.js';
 import {
+  bindRoomsForUser,
   collect,
   connectChat,
   FakeGuardProvider,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
 } from './helpers.js';
 
@@ -96,8 +98,8 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
 
   /** Owner A and member B in a room, both connected, A with a card whose budget is private. */
   async function setup(cardValidMs = 24 * 60 * 60 * 1000) {
-    const a = await signIn(t, undefined, '합성A');
-    const b = await signIn(t, undefined, '합성B');
+    const a = await signInConnected(t, undefined, '합성A');
+    const b = await signInConnected(t, undefined, '합성B');
     const room = await http()
       .post('/rooms')
       .set(auth(a.token))
@@ -109,6 +111,8 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       .send({ invite_code: room.body.invite_code })
       .expect(200);
     const roomId: string = room.body.id;
+    await bindRoomsForUser(t, a.userId, [roomId]);
+    await bindRoomsForUser(t, b.userId, [roomId]);
     const validUntil = new Date(now.getTime() + cardValidMs);
     const { public: pub, private: priv } = coarsenCard(
       DelegationCard.parse({
@@ -481,7 +485,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         .send({ text: '아무거나' })
         .expect(404);
       expect(JSON.stringify(revise.body)).not.toContain(COPIED);
-      const outsider = await signIn(t, undefined, '합성C');
+      const outsider = await signInConnected(t, undefined, '합성C');
       await http().get(`/rooms/${roomId}/held`).set(auth(outsider.token)).expect(403);
       await http()
         .post(heldUrl(roomId, id, 'approve'))
@@ -767,9 +771,10 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
     it('posts nothing when the audit entry cannot be written', async () => {
       const { a, roomId } = await setup();
       await http().post(`/rooms/${roomId}/leave`).set(auth(a.token)).expect(204);
-      await expect(bot(roomId, a.userId, '안녕', 'agent')).rejects.toThrow();
-      await expect(bot(roomId, a.userId, '연락은 010-0000-2222')).rejects.toThrow();
-      await expect(bot(roomId, a.userId, '저는 4만 원까지 괜찮아요')).rejects.toThrow();
+      // Spec 046: leaving also removes room access; no bot can post into a room it left.
+      expect((await bot(roomId, a.userId, '안녕', 'agent')).status).toBe('denied');
+      expect((await bot(roomId, a.userId, '연락은 010-0000-2222')).status).toBe('denied');
+      expect((await bot(roomId, a.userId, '저는 4만 원까지 괜찮아요')).status).toBe('denied');
       expect(await roomRows(roomId)).toHaveLength(0);
       expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
     });

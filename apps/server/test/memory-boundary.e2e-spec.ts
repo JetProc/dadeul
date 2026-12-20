@@ -5,11 +5,13 @@ import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   connectAgent,
+  connectAgentWithAccess,
   createTestApp,
   FakeClock,
   FakeGuardProvider,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -70,7 +72,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
   }
 
   async function owner(name = '민지') {
-    const user = await signIn(t, uniqueEmail('memb'), name);
+    const user = await signInConnected(t, uniqueEmail('memb'), name);
     const s = await session(user.token);
     const room = async (roomName: string) =>
       http()
@@ -185,7 +187,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
     await addRequest(privateRoom.body.id, s.userId, `약속 ${secretCandidate}`);
     await addRequest(normalRoom.body.id, s.userId, '정상 약속');
 
-    const agent = await connectAgent(t, s.token);
+    const agent = await connectAgentWithAccess(t, s.token);
     const rest = {
       get: (path: string) => http().get(path).set('Authorization', `Bearer ${agent.access}`),
       put: (path: string, body: object) =>
@@ -271,7 +273,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
 
   it('masks one-character, other-member and pending-candidate memories before external guard providers', async () => {
     const s = await owner('가나');
-    const other = await signIn(t, uniqueEmail('memb-other'), '다라');
+    const other = await signInConnected(t, uniqueEmail('memb-other'), '다라');
     const room = await s.room('☕ 모임');
     const detail = await s.get(`/rooms/${room.body.id}`).expect(200);
     await http()
@@ -305,7 +307,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
     });
     expect(await prisma().memoryCandidate.count({ where: { roomId: room.body.id } })).toBe(1);
 
-    const agent = await connectAgent(t, s.token);
+    const agent = await connectAgentWithAccess(t, s.token);
     guard.reset();
     const until = new Date(clock.now().getTime() + 3 * 86_400_000).toISOString();
     await http()

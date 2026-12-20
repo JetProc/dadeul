@@ -18,6 +18,6 @@ export class PrivacySettingsController {
     @Param('roomId') id: string,
     @Body(new ZodValidationPipe(UpdatePrivacy)) input: z.infer<typeof UpdatePrivacy>,
   ) {
-    return this.service.change(auth.userId, id, input);
+    return this.service.change(auth.userId, id, input, auth);
   }
 }

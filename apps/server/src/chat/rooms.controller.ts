@@ -14,13 +14,20 @@ import {
   Inject,
   Param,
   Post,
+  Put,
   Query,
+  Req,
+  Res,
   UseFilters,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { authCookie, readCookie } from '../auth/cookies.js';
+import { assertSessionWrite } from '../auth/csrf.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
+import { INVITE_INTENT_COOKIE, InviteIntentUnavailable } from '../invite/invite-intent.service.js';
 import { ChatHttpErrorFilter } from './chat-error-log.js';
 import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
@@ -51,16 +58,47 @@ export class RoomsController {
   /** Join with an invite code from a member. */
   @Post('join')
   @HttpCode(200)
-  join(
+  async join(
     @CurrentUser() auth: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
     @Body(new ZodValidationPipe(JoinRoomInput)) body: JoinRoomInput,
   ): Promise<RoomDetail> {
-    return this.rooms.join(auth.userId, body.invite_code);
+    const intentToken = readCookie(req.headers.cookie, INVITE_INTENT_COOKIE);
+    try {
+      const detail = await this.rooms.join(auth.userId, body.invite_code, {
+        ...(intentToken ? { intentToken } : {}),
+      });
+      if (intentToken) res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
+      return detail;
+    } catch (error) {
+      if (intentToken && error instanceof InviteIntentUnavailable && error.stale)
+        res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
+      throw error;
+    }
   }
 
   @Get(':roomId')
   detail(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string): Promise<RoomDetail> {
     return this.rooms.detail(auth.userId, roomId);
+  }
+
+  @Get(':roomId/ai-access')
+  getAiAccess(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string) {
+    return this.rooms.getAiAccess(auth.userId, roomId);
+  }
+
+  @Put(':roomId/ai-access')
+  setAiAccess(
+    @CurrentUser() auth: AuthUser,
+    @Param('roomId') roomId: string,
+    @Req() req: Request,
+    @Body(new ZodValidationPipe(z.strictObject({ allowed: z.boolean() }))) body: {
+      allowed: boolean;
+    },
+  ) {
+    assertSessionWrite(req, auth);
+    return this.rooms.setAiAccess(auth.userId, roomId, body.allowed, auth);
   }
 
   @Post(':roomId/leave')
