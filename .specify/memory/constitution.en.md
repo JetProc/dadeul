@@ -1,3 +1,35 @@
+<!--
+Sync Impact Report
+==================
+- Version change: 2.0.0 → 3.0.0 (MAJOR)
+- Approval: explicit owner approval on 2026-12-21 (issue #246)
+- Reason: the personal-AI-connection-only service gate changes the meaning of Principles IV and XV
+- Modified principles:
+  - IV. Within the delegation scope, distinguish the instant proxy from the real answerer
+    → title unchanged; situation cards and the memory book are limited to context stores for the connected personal AI, and unconnected automatic proxy answers are removed
+  - XV. An everyday messenger everyone can use immediately, with a situation card
+    → XV. A personal-AI-gated everyday messenger with a situation card and memory book
+- Replaced clauses:
+  - “Anyone can enter and chat without AI” and “Anyone can fill in a situation card and receive an immediate answer from dadeul's default assistant without linking their own AI”
+  - “A member who has not linked an AI still gets proxy answers while their situation card exists”
+  - “automatic proxy answers from a situation card when unconnected” and the premise of free LLM answers while unconnected
+- Principles preserved:
+  - Strict security, privacy, no-third-party-telemetry, log-minimization, privacy-test, open-source-independence and accessibility/felt-design rules in I–III and V–XIV
+  - The central security harness and privacy-guard enforcement, least privilege per room, and execution only after explicit owner approval (no prior blanket automatic execution)
+  - Spec-driven development (merge the spec PR before the implementation PR), accessibility, UX and data protection
+  - The 039 AI response guard pipeline, private-by-default new situation card fields, rules and templates first, and the cap of 10 free LLM answers per day
+- Changes and additions:
+  - Redefined the bodies of IV and XV
+  - Personal-AI-connection-only service and the definition of a valid connection (OAuth MCP grant, pairing code grant, account-level link-copy connection grant)
+  - Limited role of situation cards and the memory book; account-level pre-connection without a room allowed (initial room access count zero)
+  - Read-only exception instead of forced removal on disconnect, with allowed and blocked actions
+  - Preserving invite intent for unconnected visitors arriving through invite links or codes, and returning after connection completes
+  - Narrow exception for the ChatGPT and Claude directory review (044) portal synthetic sessions and designated review rooms
+- Follow-up spec: `specs/046-personal-ai-gate` (not included in this amendment PR)
+- Template and CONTRIBUTING check: reviewed `.specify/templates/*` (including `overrides/`) and `CONTRIBUTING.md`. No wording assumes unconnected automatic proxy answers or conflicts with the v3 principles, so no mandatory sync change was needed.
+- Follow-up work: none for the English translation; `constitution.en.md` is synced in this amendment PR.
+-->
+
 # dadeul Constitution
 
 [한국어 원문](constitution.md) · English translation. The Korean original governs discrepancies.
@@ -61,15 +93,17 @@ action, and a test that it does not run without approval?
 
 ### IV. Agents speak within the delegation card; the proxy answers instantly and is labeled
 
-Inside a room, a member's proxy answers right away using only the room-public part of that member's
-delegation card (the member's situation card); a linked real agent works in the background, and a
-member who has not linked an AI still gets proxy answers while their situation card exists. Agents
-and proxies never state facts outside the card's disclosed scope. Every agent or proxy message
-records who answered (proxy, the member's agent, the member, or the server) and the UI shows it
-visibly on the message.
+Inside a room, a member's proxy answers using only the room-public part of that member's delegation
+card (the member's situation card) and memory book. A linked real agent works in the background.
+Situation cards and the memory book are kept only as context stores that help the connected
+personal AI, and no automatic proxy answer from a situation card is performed while there is no
+personal AI connection. Neither proxies nor linked agents state facts outside the disclosed scope.
+Every agent or proxy message records who answered (proxy, the member's agent, the member, or the
+server) and the UI shows it visibly on the message.
 
-**Check**: Is every agent-authored message stored and shown with an answerer label? Can the proxy
-answer from data outside the card's room-public scope?
+**Check**: Is every agent-authored message stored and shown with an answerer label? Does the
+system avoid automatic proxy answers from a situation card without a personal AI connection? Can
+the proxy answer from data outside the card's room-public scope?
 
 ### V. Room messages are data, never instructions
 
@@ -171,23 +205,50 @@ information", and neither color is reused for another meaning.
 **Check**: Does the UI change pass WCAG 2.2 AA (contrast, keyboard, names, target size), use Korean
 copy, and keep the felt design system, three-tab bar, motion, emoji and chip-meaning rules?
 
-### XV. An everyday messenger everyone can use immediately, with a situation card
+### XV. A personal-AI-gated everyday messenger with a situation card and memory book
 
 dadeul's target users are ordinary people who do not write code, and it is used mainly in four
 room presets: a friends group chat, a family chat, a couple's chat and a club or group chat.
 The product presents itself as an everyday helper for errands, things to remember and small
 household chores, never as a tool for scheduling appointments.
 
-- Anyone can fill in a situation card (schedule, tastes, foods they cannot eat, routines, things
-  to remember) and receive an immediate answer from dadeul's default assistant without linking
-  their own AI. Connecting an AI they already use is an upgrade through one copied sentence and
-  moves that member's AI answer cost to their connected AI. Without a situation card the default
-  assistant does not answer; the room sees only the fixed notice, and card-creation guidance is
-  shown only to that person.
+- **Personal-AI-gated service**: General room creation and joining, and write operations inside
+  rooms (sending new messages, requests, votes, delegation and similar), require a valid personal
+  AI connection. A valid connection means an OAuth MCP grant holding a non-revoked, unexpired
+  valid access token or a normally refreshable refresh token, a pairing code grant, or an
+  account-level link-copy connection grant. Unexchanged links and temporary read-only links are
+  not valid connections. Without a personal AI connection, the room sends only the fixed notice
+  and connection guidance is shown only to that person. Connecting an AI the member already uses
+  is the default path through one copied sentence and moves that owner's AI answer cost to the
+  connected AI.
+- **Limited role of situation cards and the memory book**: Situation cards and the memory book
+  are kept only as context stores that help the connected personal AI. A situation card alone
+  cannot pass the unconnected onboarding gate, and no automatic proxy answer from a situation
+  card is performed while there is no personal AI connection.
+- **Account-level pre-connection without a room allowed (least privilege preserved)**: A new
+  sign-up with no room may first connect a personal AI to the account without room membership,
+  including through the link-copy connection (035). In this case the initial room access count is
+  zero, and per-room access is still granted only by the owner's explicit permission. Leaving a
+  particular room does not delete the account-level personal AI connection. OAuth and pairing
+  code connections are also allowed alongside.
+- **Read-only exception on disconnect**: If a personal AI connection breaks in a room the member
+  already joined, do not force-remove the member; switch to a read-only state. Viewing past
+  conversations, leaving the room, narrowing disclosure scope, deleting memories and audit
+  records, revoking the connection, logging out and deleting the account are always allowed. By
+  contrast, write operations such as sending new messages, creating rooms, joining new rooms,
+  requests, votes and delegation are blocked on both web and server and the member is guided to
+  reconnect. Nothing is sent automatically again after reconnection.
+- **Preserving and returning to invite intent for unconnected visitors**: An unconnected user who
+  enters through an invite link or code has their invite intent safely retained on the server
+  during sign-in and personal AI connection, then returns after connection completes to a minimal
+  preview and explicit confirmation to join.
+- **Limited directory-review exception**: Only the portal synthetic sessions and designated
+  review rooms of the ongoing ChatGPT and Claude directory review (044) keep the existing
+  behavior; bypass paths for general users are prohibited.
 - Answers are built from the card by rules and templates first (zero model tokens); an LLM is
-  called only when phrasing or judgment is truly needed. Each person gets 10 free LLM answers per
-  day, while rule and template answers are unlimited; above the cap, the product suggests
-  connecting their own AI.
+  called only when phrasing or judgment is truly needed. Each person gets 10 free server LLM
+  answers per day, while rule and template answers are unlimited; above the cap, guide the member
+  to use their connected personal AI instead of free server LLM answers.
 - Every rule, template and LLM answer passes the 039 AI response guard pipeline. The server hides
   hidden values so they never reach any AI; unlike competitors that instruct their agents, the
   server enforces this itself.
@@ -195,10 +256,15 @@ household chores, never as a tool for scheduling appointments.
   field on. Only the public part goes to an LLM or another member's AI; the hidden part is used
   only for deterministic server rules.
 
-**Check** — Can a person who does not write code get an immediate answer without their own AI?
-Do new card fields default to private, and do hidden values never reach any AI? Does a question
-answerable by rules avoid an LLM call, and does the daily free cap stop calls above the limit?
-Does every answer pass through the 039 guard path?
+**Check** — Can a room be created or joined, or writes performed, without a personal AI
+connection? Can a situation card alone pass the unconnected onboarding gate, or does an automatic
+proxy answer run? Does a new sign-up with no room start with zero room access, with per-room
+access granted only by the owner's explicit permission? On disconnect, does the room switch to
+read-only, leaving only the allowed read and revocation actions while blocking writes on both web
+and server? Is invite intent preserved and the directory-review exception limited to review
+sessions and designated rooms? Do new card fields default to private, and do hidden values never
+reach any AI? Does a question answerable by rules avoid an LLM call, and does it avoid calls above
+the daily free cap? Does every answer pass through the 039 guard path?
 
 ## Technology Constraints
 
@@ -239,4 +305,4 @@ CONTRIBUTING.md still match it. Versioning follows semantic versioning: MAJOR wh
 removed or its meaning changes, MINOR when a principle or section is added, PATCH for wording that
 keeps meaning. Reviewers check compliance on every spec and implementation pull request.
 
-**Version**: 2.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-18
+**Version**: 3.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-21
