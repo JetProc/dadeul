@@ -7,7 +7,7 @@ import { apiFetch } from '../api/http';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
-import { useAiGate } from '../features/gate/context';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 
 const inputClass = 'min-h-11 w-full rounded-sm border border-line bg-surface px-3 py-2 text-base';
 const buttonClass = 'min-h-11 rounded-sm border border-line bg-surface px-4 font-semibold';
@@ -202,14 +202,14 @@ function SituationCardForm({
 export function SituationCardPage() {
   const { roomId } = useParams();
   const { data: owner } = useMe();
-  const gate = useAiGate();
+  const gate = useRoomAiGate(roomId);
   if (!roomId || !owner) return null;
   return (
     <SituationCardWorkspace
       key={JSON.stringify([owner.id, roomId])}
       ownerId={owner.id}
       roomId={roomId}
-      readOnly={gate.readOnly || owner.aiGate?.connected === false}
+      readOnly={gate.readOnly}
     />
   );
 }

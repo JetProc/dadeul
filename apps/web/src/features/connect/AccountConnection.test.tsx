@@ -1,5 +1,5 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
 
@@ -121,4 +121,123 @@ describe('account-level connection (spec 046 US2.6)', () => {
     expect(screen.queryByText(/와 연동됨/)).not.toBeInTheDocument();
     expect(screen.queryByText('피클 · 연결 코드로 연결됨')).not.toBeInTheDocument();
   });
+});
+
+it('hides read-only approval for an account-level (room_id null) link and keeps full approval', async () => {
+  const issued = {
+    ...baseLink,
+    request_id: 'req-account-issued',
+    room_id: null,
+    room_name: '',
+    status: 'issued',
+    user_code: '0042',
+    existing_connection: null,
+  };
+  mockApi({
+    'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'GET /pair/links/current': () => ({ status: 200, body: issued }),
+    'GET /rooms': () => ({ status: 200, body: [] }),
+  });
+  renderAt('/settings/agents/connect');
+  expect(await screen.findByText('대상: 내 계정')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: JOIN_MESSAGES.read_only_approve }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(JOIN_MESSAGES.approve_prompt_b)).not.toBeInTheDocument();
+
+  cleanup();
+  mockApi({
+    'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'GET /pair/links/current': () => ({
+      status: 200,
+      body: {
+        ...issued,
+        status: 'full_pending',
+        provider: 'claude',
+        provider_name: 'Claude',
+        confirmation: 'Claude 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+      },
+    }),
+    'GET /rooms': () => ({ status: 200, body: [] }),
+  });
+  renderAt('/settings/agents/connect');
+  expect(await screen.findByRole('button', { name: JOIN_MESSAGES.approve })).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: JOIN_MESSAGES.read_only_approve }),
+  ).not.toBeInTheDocument();
+});
+
+it('refetches the auth gate after owner link approval and after disconnect', async () => {
+  const pending = {
+    request_id: 'req-link',
+    room_id: 'r1',
+    room_name: '가족 모임',
+    status: 'full_pending',
+    expires_at: new Date(Date.now() + 600_000).toISOString(),
+    user_code: '0042',
+    provider: 'claude',
+    provider_name: 'Claude',
+    provider_verified: true,
+    confirmation: 'Claude 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+    capabilities: '허용한 대화를 읽고 답할 수 있어요.',
+    existing_connection: null,
+  };
+  let current: unknown = pending;
+  const fetch = mockApi({
+    'GET /auth/me': () => ({
+      status: 200,
+      body: { ...me, aiGate: { connected: true, activeGrantCount: 1 } },
+    }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'GET /pair/links/current': () => ({ status: 200, body: current }),
+    'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
+    'POST /pair/links/req-link/decision': () => {
+      current = { ...pending, status: 'revoked' };
+      return { status: 200, body: { status: 'approved' } };
+    },
+  });
+  renderAt('/settings/agents/connect');
+  expect(await screen.findByText(pending.confirmation)).toBeVisible();
+  const meReads = () =>
+    fetch.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/auth/me').length;
+  const before = meReads();
+  screen.getByRole('button', { name: JOIN_MESSAGES.approve }).click();
+  await waitFor(() => expect(meReads()).toBeGreaterThan(before));
+  cleanup();
+
+  const connection = {
+    id: 'g1',
+    provider: 'claude',
+    provider_name: 'Claude',
+    transport: 'mcp_oauth',
+    provider_verified: true,
+    scopes: [],
+    created_at: '2026-12-16T00:00:00.000Z',
+    last_used_at: null,
+    active: true,
+    status: 'active',
+  };
+  const fetch2 = mockApi({
+    'GET /auth/me': () => ({
+      status: 200,
+      body: { ...me, aiGate: { connected: true, activeGrantCount: 1 } },
+    }),
+    'GET /agent-connections': () => ({ status: 200, body: [connection] }),
+    'GET /pair/options': () => ({ status: 200, body: options }),
+    'GET /pair/links/current': () => ({ status: 200, body: null }),
+    'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
+    'DELETE /agent-connections/g1': () => ({ status: 204 }),
+  });
+  renderAt('/settings/agents/connect');
+  expect(await screen.findByRole('button', { name: 'Claude 연결 해제' })).toBeVisible();
+  const meReads2 = () =>
+    fetch2.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/auth/me').length;
+  const before2 = meReads2();
+  screen.getByRole('button', { name: 'Claude 연결 해제' }).click();
+  await waitFor(() => expect(meReads2()).toBeGreaterThan(before2));
 });

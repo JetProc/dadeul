@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { subscribeAiConnectionChanged } from '../api/ai-events';
 import { useMe } from '../api/auth';
 import { ApiError, apiFetch } from '../api/http';
 import { Notice } from '../components/Notice';
-import { AI_GATE_ONBOARDING_PATH } from '../features/gate/allowlist';
+import { connectPathWithNext, invitePath } from '../features/gate/safe-next';
 
 export const INVITE_MESSAGES = {
   connect_required: '방에 참여하려면 먼저 내 AI를 연결해야 해요',
@@ -34,11 +34,14 @@ function isConnectionRequired(error: unknown): boolean {
 /**
  * `/invite/:code` (spec 046 US3): store the intent without probing room existence, ask for
  * sign-in and an active AI connection, then show only a minimal preview and wait for an explicit
- * "참여하기" click. Never joins automatically.
+ * "참여하기" click. Never joins automatically. Returning after connecting (`?resume=1`) resolves
+ * the existing server intent first and never reissues/overwrites it.
  */
 export function InvitePage() {
   const params = useParams<{ code?: string }>();
   const code = params.code ?? '';
+  const [searchParams] = useSearchParams();
+  const resume = searchParams.get('resume') === '1';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const me = useMe();
@@ -46,18 +49,64 @@ export function InvitePage() {
   const [enteredCode, setEnteredCode] = useState('');
   const [intentState, setIntentState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const [resolveState, setResolveState] = useState<ResolveState>({ status: 'idle' });
+  const [resolveTicket, setResolveTicket] = useState(0);
   const [joining, setJoining] = useState(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
   const [hardError, setHardError] = useState<string | null>(null);
   const [forceConnect, setForceConnect] = useState(false);
   const savedFor = useRef<string | null>(null);
-  const resolvedFor = useRef<string | null>(null);
+  const saving = useRef(false);
+  const resolvedKey = useRef<string | null>(null);
 
   const signedIn = Boolean(me.data?.displayName);
   const aiGate = me.data?.aiGate;
   const refreshFailed = Boolean(aiGate) && me.isError;
   const connected = aiGate?.connected ?? true;
   const aiReady = connected && !refreshFailed;
+
+  const saveIntent = useCallback(async () => {
+    if (!code || saving.current) return;
+    saving.current = true;
+    setIntentState('saving');
+    try {
+      await apiFetch<{ status: 'received' }>('/invite/intents', {
+        method: 'POST',
+        body: { code },
+      });
+      savedFor.current = code;
+      setIntentState('saved');
+    } catch {
+      savedFor.current = null;
+      setIntentState('failed');
+    } finally {
+      saving.current = false;
+    }
+  }, [code]);
+
+  const resolveIntent = useCallback(async () => {
+    if (!code) return;
+    setResolveState({ status: 'loading' });
+    setHardError(null);
+    try {
+      const data = await apiFetch<{ status?: string; room_name: string; expires_at: string }>(
+        '/invite/intents/resolve',
+        {
+          method: 'POST',
+          body: { code },
+        },
+      );
+      if (data.status === 'ready' || data.status === undefined) {
+        setResolveState({
+          status: 'ready',
+          room_name: data.room_name,
+          expires_at: data.expires_at,
+        });
+      } else {
+        setResolveState({ status: 'error' });
+      }
+    } catch {
+      setResolveState({ status: 'error' });
+    }
+  }, [code]);
 
   useEffect(() => {
     const refresh = () => void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
@@ -76,72 +125,48 @@ export function InvitePage() {
   }, [queryClient]);
 
   useEffect(() => {
-    if (!code) return;
+    if (!code || resume) return;
     if (savedFor.current === code) return;
-    savedFor.current = code;
-    setIntentState('saving');
-    apiFetch<{ status: 'received' }>('/invite/intents', {
-      method: 'POST',
-      body: { code },
-    }).then(
-      () => setIntentState('saved'),
-      () => {
-        savedFor.current = null;
-        setIntentState('failed');
-      },
-    );
-  }, [code]);
+    void saveIntent();
+  }, [code, resume, saveIntent]);
 
   useEffect(() => {
-    if (intentState !== 'saved' || !code || !signedIn || !aiReady || forceConnect) return;
-    if (resolvedFor.current === code) return;
-    resolvedFor.current = code;
-    setResolveState({ status: 'loading' });
-    apiFetch<{ status?: string; room_name: string; expires_at: string }>(
-      '/invite/intents/resolve',
-      {
-        method: 'POST',
-        body: { code },
-      },
-    ).then(
-      (data) => {
-        if (data.status === 'ready' || data.status === undefined) {
-          setHardError(null);
-          setResolveState({
-            status: 'ready',
-            room_name: data.room_name,
-            expires_at: data.expires_at,
-          });
-        } else {
-          setResolveState({ status: 'error' });
-        }
-      },
-      () => setResolveState({ status: 'error' }),
-    );
-  }, [intentState, code, signedIn, aiReady, forceConnect]);
+    if (!code || !aiReady || !signedIn || forceConnect) return;
+    if (!resume && intentState !== 'saved') return;
+    const key = `${code}:${resolveTicket}`;
+    if (resolvedKey.current === key) return;
+    resolvedKey.current = key;
+    void resolveIntent();
+  }, [code, signedIn, aiReady, forceConnect, resume, intentState, resolveTicket, resolveIntent]);
 
   useEffect(() => {
-    if (!aiReady) {
+    if (!aiReady || !signedIn || forceConnect) {
+      resolvedKey.current = null;
       setResolveState({ status: 'idle' });
-      resolvedFor.current = null;
     }
-  }, [aiReady]);
+  }, [aiReady, signedIn, forceConnect]);
 
   useEffect(() => {
     if (me.data?.aiGate?.connected === false || me.isError) setForceConnect(false);
   }, [me.data?.aiGate?.connected, me.isError]);
 
+  function retryResolve() {
+    setHardError(null);
+    setResolveState({ status: 'idle' });
+    resolvedKey.current = null;
+    setResolveTicket((ticket) => ticket + 1);
+  }
+
   function submitCode(event: FormEvent) {
     event.preventDefault();
     const next = enteredCode.trim();
     if (!next) return;
-    navigate(`/invite/${encodeURIComponent(next)}`);
+    navigate(invitePath(next));
   }
 
   async function join() {
     if (joining || !code || resolveState.status !== 'ready') return;
     setJoining(true);
-    setJoinError(null);
     setHardError(null);
     try {
       const room = await apiFetch<JoinResult>('/rooms/join', {
@@ -153,12 +178,11 @@ export function InvitePage() {
     } catch (error) {
       setResolveState({ status: 'idle' });
       if (isConnectionRequired(error)) {
-        resolvedFor.current = null;
+        resolvedKey.current = null;
         setForceConnect(true);
         void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
       } else {
-        // Keep the resolved key so the preview is not fetched again on its own after a failure.
-        resolvedFor.current = code;
+        resolvedKey.current = `${code}:${resolveTicket}`;
         const body =
           error instanceof ApiError ? (error.body as { error?: unknown } | undefined) : undefined;
         setHardError(
@@ -198,28 +222,46 @@ export function InvitePage() {
     );
   }
 
-  if (intentState === 'saving' || intentState === 'idle') {
-    return (
-      <InviteShell title="초대받은 방에 참여하기">
-        <Notice loading title="초대를 준비하는 중이에요" />
-      </InviteShell>
-    );
-  }
-
   if (intentState === 'failed') {
     return (
       <InviteShell title="초대받은 방에 참여하기">
         <Notice
           role="alert"
           title={INVITE_MESSAGES.unavailable}
-          action={{
-            label: '다시 시도',
-            onClick: () => {
-              savedFor.current = null;
-              setIntentState('idle');
-            },
-          }}
+          action={{ label: '다시 시도', onClick: () => void saveIntent() }}
         />
+      </InviteShell>
+    );
+  }
+
+  if (resolveState.status === 'error') {
+    return (
+      <InviteShell title="초대받은 방에 참여하기">
+        <Notice
+          role="alert"
+          title={INVITE_MESSAGES.unavailable}
+          action={{ label: '다시 시도', onClick: retryResolve }}
+        />
+      </InviteShell>
+    );
+  }
+
+  if (hardError) {
+    return (
+      <InviteShell title="초대받은 방에 참여하기">
+        <Notice
+          role="alert"
+          title={hardError}
+          action={{ label: '다시 시도', onClick: retryResolve }}
+        />
+      </InviteShell>
+    );
+  }
+
+  if (!resume && (intentState === 'saving' || intentState === 'idle')) {
+    return (
+      <InviteShell title="초대받은 방에 참여하기">
+        <Notice loading title="초대를 준비하는 중이에요" />
       </InviteShell>
     );
   }
@@ -232,14 +274,14 @@ export function InvitePage() {
     );
   }
 
-  const next = encodeURIComponent(`/invite/${encodeURIComponent(code)}`);
+  const returnPath = invitePath(code, { resume: true });
 
   if (!me.data?.displayName) {
     return (
       <InviteShell title="초대받은 방에 참여하기">
         <p className="text-sm leading-relaxed text-sub">초대에 참여하려면 먼저 로그인해 주세요.</p>
         <Link
-          to={`/sign-in?next=${next}`}
+          to={`/sign-in?next=${encodeURIComponent(returnPath)}`}
           className="felt-brand felt-press inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink"
         >
           로그인하기
@@ -253,7 +295,7 @@ export function InvitePage() {
       <InviteShell title="초대받은 방에 참여하기">
         <p className="text-base leading-relaxed text-ink">{INVITE_MESSAGES.connect_required}</p>
         <Link
-          to={AI_GATE_ONBOARDING_PATH}
+          to={connectPathWithNext(returnPath)}
           className="felt-brand felt-press inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink"
         >
           {INVITE_MESSAGES.connect_action}
@@ -270,33 +312,6 @@ export function InvitePage() {
     );
   }
 
-  if (hardError) {
-    return (
-      <InviteShell title="초대받은 방에 참여하기">
-        <Notice
-          role="alert"
-          title={hardError}
-          action={{
-            label: '다시 시도',
-            onClick: () => {
-              resolvedFor.current = null;
-              setHardError(null);
-              setResolveState({ status: 'idle' });
-            },
-          }}
-        />
-      </InviteShell>
-    );
-  }
-
-  if (resolveState.status === 'error') {
-    return (
-      <InviteShell title="초대받은 방에 참여하기">
-        <Notice role="alert" title={INVITE_MESSAGES.unavailable} />
-      </InviteShell>
-    );
-  }
-
   return (
     <InviteShell title="초대받은 방에 참여하기">
       <p className="text-sm text-sub">초대받은 방</p>
@@ -306,11 +321,6 @@ export function InvitePage() {
       <p className="text-sm leading-relaxed text-sub">
         이 방에 참여하려면 아래 버튼을 눌러 주세요.
       </p>
-      {joinError ? (
-        <p role="alert" className="text-sm text-brand-ink">
-          {joinError}
-        </p>
-      ) : null}
       <button
         type="button"
         disabled={joining}

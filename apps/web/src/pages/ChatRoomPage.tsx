@@ -206,7 +206,7 @@ function RoomView({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const me = useCurrentUser();
-  const gate = useRoomAiGate();
+  const gate = useRoomAiGate(room.id);
   const readOnly = gate.readOnly;
   const connection = useConnection();
   const [sentCount, markSent] = useState(0);

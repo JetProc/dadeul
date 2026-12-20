@@ -61,3 +61,24 @@ it('releases read-only on refetch without resending a saved draft automatically'
   fireEvent.click(screen.getByRole('button', { name: '보내기' }));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 });
+
+it('exempts the server-listed 044 designated review room from read-only lock only', async () => {
+  const review = {
+    id: 'u_review',
+    displayName: '심사',
+    email: null,
+    aiGate: { connected: false, activeGrantCount: 0 },
+    reviewExemptRoomIds: ['r_classmates'],
+  };
+  mockApi({ 'GET /auth/me': () => ({ status: 200, body: review }) });
+  const api = createMockRoomApi();
+  const send = vi.spyOn(api, 'sendMessage');
+  renderAt('/rooms/r_classmates', api);
+  expect(await screen.findByRole('heading', { name: '대학 동기' })).toBeInTheDocument();
+  expect(screen.queryByText('AI 연결이 끊겨 지금은 읽기만 할 수 있어요.')).not.toBeInTheDocument();
+  const input = screen.getByRole('textbox', { name: '메시지 입력' });
+  expect(input).not.toHaveAttribute('readonly');
+  fireEvent.change(input, { target: { value: '심사 메시지' } });
+  fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+});

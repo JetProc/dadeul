@@ -10,6 +10,7 @@ import { HandoffCreateInput, HandoffExchangeInput, UpdateMeInput } from './auth.
 import type { AiGate, AuthUser } from './auth.types.js';
 import { csrfCookie, readCookie, sessionCookie } from './cookies.js';
 import { NativeHandoffService } from './native-handoff.service.js';
+import { reviewExemptRoomIds } from './review-accounts.js';
 import { SessionService } from './session.service.js';
 
 export interface MeResponse {
@@ -21,6 +22,8 @@ export interface MeResponse {
   csrf_token?: string;
   csrf?: string;
   aiGate: AiGate;
+  /** Server-verified 044 designated review room IDs; always empty for ordinary sessions. */
+  reviewExemptRoomIds: string[];
 }
 
 @Controller('auth')
@@ -67,6 +70,7 @@ export class AuthController {
       email: user.identities[0]?.subject ?? null,
       ...(csrfToken ? { csrf_token: csrfToken, csrf: csrfToken } : {}),
       aiGate: await this.aiGate.evaluate(this.prisma, auth.userId),
+      reviewExemptRoomIds: reviewExemptRoomIds(auth),
     };
   }
 

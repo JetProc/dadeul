@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { appRoutes } from '../../router';
 import type { FakeSocket } from '../../test/chat-socket';
@@ -87,4 +87,60 @@ describe('account gate live refresh (spec 046 US1.6)', () => {
       ).not.toBeInTheDocument(),
     );
   });
+});
+
+it('keeps the authenticated socket subscription on connection screens without RoomLayout', async () => {
+  const server = FakeChatServer.withRooms();
+  env.server = server;
+  env.user = users.a.id;
+  let connected = false;
+  const fetch = server.stubFetch(() => env.user, {
+    'GET /auth/me': () => ({
+      status: 200,
+      body: {
+        id: users.a.id,
+        displayName: '가온',
+        email: null,
+        aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
+      },
+    }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'GET /pair/options': () => ({
+      status: 200,
+      body: {
+        assistants: [],
+        mcp_url: 'https://dadeul.app/mcp',
+        connect_url: 'https://dadeul.app/connect.md',
+      },
+    }),
+    'GET /pair/links/current': () => ({ status: 200, body: null }),
+    'GET /rooms': () => ({ status: 200, body: [] }),
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(appRoutes, {
+    initialEntries: ['/settings/agents/connect'],
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('내 AI를 연결하면 방을 만들고 대화할 수 있어요.')).toBeVisible();
+  await waitFor(() => expect(server.sockets.size).toBe(1));
+  const socket = server.socketsOf(users.a.id)[0] as FakeSocket;
+  await waitFor(() => expect(socket.connected).toBe(true));
+  const meCalls = () =>
+    fetch.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/auth/me').length;
+  const before = meCalls();
+  connected = true;
+  act(() => {
+    socket.emitServer('ai.connection.changed', {
+      aiGate: { connected: true, activeGrantCount: 1 },
+      changedAt: new Date().toISOString(),
+    });
+  });
+  await waitFor(() => expect(meCalls()).toBeGreaterThan(before));
+  view.unmount();
+  expect(server.sockets.size).toBe(0);
+  cleanup();
 });

@@ -1,6 +1,9 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
+import { AiGateGuard } from './AiGateGuard';
 import { AI_GATE_ONBOARDING_PATH, isAiGateAllowedPath } from './allowlist';
 
 const disconnected = {
@@ -158,4 +161,37 @@ describe('AiGateGuard (spec 046 US1.7/US1.8)', () => {
     fireEvent(window, new Event('focus'));
     expect(await screen.findByText('AI 연결이 끊겨 지금은 읽기만 할 수 있어요.')).toBeVisible();
   });
+});
+
+it('keeps only the server-listed designated review room reachable without onboarding redirect', async () => {
+  mockApi({
+    ...baseHandlers,
+    'GET /auth/me': () => ({
+      status: 200,
+      body: { ...disconnected, reviewExemptRoomIds: ['r_review'] },
+    }),
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/rooms/:roomId',
+        element: (
+          <AiGateGuard>
+            <p>심사 방 화면</p>
+          </AiGateGuard>
+        ),
+      },
+      { path: AI_GATE_ONBOARDING_PATH, element: <p>온보딩 화면</p> },
+    ],
+    { initialEntries: ['/rooms/r_review'] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('심사 방 화면')).toBeVisible();
+  expect(router.state.location.pathname).toBe('/rooms/r_review');
+  expect(screen.queryByText('온보딩 화면')).not.toBeInTheDocument();
 });

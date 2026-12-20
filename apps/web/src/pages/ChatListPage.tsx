@@ -127,16 +127,15 @@ export function ChatListPage() {
             type="button"
             aria-label="코드로 참여"
             aria-pressed={entry === 'join'}
-            disabled={gate.readOnly}
             onClick={() => setEntry(entry === 'join' ? null : 'join')}
-            className={`${iconButton} disabled:opacity-50 ${entry === 'join' ? 'felt-brand text-on-brand' : 'text-ink'}`}
+            className={`${iconButton} ${entry === 'join' ? 'felt-brand text-on-brand' : 'text-ink'}`}
           >
             <Icon name="link" size={19} />
           </button>
         </div>
       </header>
       {gate.readOnly ? <ReadOnlyBanner /> : null}
-      {entry && !gate.readOnly ? (
+      {entry && (entry === 'join' || !gate.readOnly) ? (
         <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} />
       ) : null}
       <ConnectionBanner />

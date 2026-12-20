@@ -106,6 +106,7 @@ export function useDisconnectAgent() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: agentConnectionsKey });
       void queryClient.invalidateQueries({ queryKey: currentLinkKey });
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     },
   });
 }

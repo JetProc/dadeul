@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
 import { useAgentConnections } from '../../api/agents';
 import { subscribeAiConnectionChanged } from '../../api/ai-events';
 import { useMe } from '../../api/auth';
+import { acquireChatSocket } from '../../api/chat-socket';
 import { AiGateContext, type AiGateState } from './context';
 
 /**
@@ -21,6 +22,16 @@ export function AiGateProvider({ children }: { children: ReactNode }) {
     void queryClient.invalidateQueries({ queryKey: ['agent-connections'] });
   }, [queryClient]);
 
+  const userId = me.data?.id;
+  const displayName = me.data?.displayName;
+
+  useEffect(() => {
+    if (!userId || !displayName) return;
+    const shared = acquireChatSocket();
+    shared.socket.connect();
+    return () => shared.release();
+  }, [userId, displayName]);
+
   useEffect(() => {
     const offSocket = subscribeAiConnectionChanged(() => refresh());
     const onFocus = () => refresh();
@@ -37,6 +48,7 @@ export function AiGateProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const aiGate = me.data?.aiGate;
+  const reviewExemptRoomIds = me.data?.reviewExemptRoomIds ?? [];
   const connected = aiGate?.connected ?? true;
   const refreshFailed =
     Boolean(aiGate) && (me.isError || (connections.isError && connections.data !== undefined));
@@ -49,9 +61,10 @@ export function AiGateProvider({ children }: { children: ReactNode }) {
       readOnly,
       canWrite: !readOnly,
       refresh,
+      reviewExemptRoomIds,
       provided: true,
     }),
-    [connected, refreshFailed, readOnly, refresh],
+    [connected, refreshFailed, readOnly, refresh, reviewExemptRoomIds],
   );
 
   return <AiGateContext.Provider value={value}>{children}</AiGateContext.Provider>;

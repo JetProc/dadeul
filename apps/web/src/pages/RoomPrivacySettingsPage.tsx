@@ -56,7 +56,7 @@ export function RoomPrivacySettingsPage() {
 }
 
 function RoomPrivacyWithGate({ roomId }: { roomId: string }) {
-  const gate = useRoomAiGate();
+  const gate = useRoomAiGate(roomId);
   return <RoomPrivacyContent roomId={roomId} gate={gate} />;
 }
 

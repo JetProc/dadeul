@@ -46,6 +46,13 @@ describe.skipIf(!hasDatabase)('isolated directory review login', () => {
       const cookie = String(session.headers['set-cookie']).split(';')[0] ?? '';
       const rooms = await http().get('/rooms').set('Cookie', cookie).expect(200);
       expect(rooms.body.map((r: { id: string }) => r.id)).toEqual([room.body.id]);
+      const reviewMe = await http().get('/auth/me').set('Cookie', cookie).expect(200);
+      expect(reviewMe.body.reviewExemptRoomIds).toEqual([room.body.id]);
+      const normalMe = await http()
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${other.token}`)
+        .expect(200);
+      expect(normalMe.body.reviewExemptRoomIds).toEqual([]);
       await http()
         .post('/rooms/join')
         .set('Cookie', cookie)
@@ -67,6 +74,8 @@ describe.skipIf(!hasDatabase)('isolated directory review login', () => {
       );
       const second = await login(other.userId, secondPassword).expect(204);
       const secondCookie = String(second.headers['set-cookie']).split(';')[0] ?? '';
+      const secondMe = await http().get('/auth/me').set('Cookie', secondCookie).expect(200);
+      expect(secondMe.body.reviewExemptRoomIds).toEqual([foreign.body.id]);
       await http().post('/rooms').set('Cookie', secondCookie).send({ name: '새 방' }).expect(403);
       await http().delete('/auth/me').set('Cookie', secondCookie).expect(403);
       await login(reviewer.userId, secondPassword).expect(401);

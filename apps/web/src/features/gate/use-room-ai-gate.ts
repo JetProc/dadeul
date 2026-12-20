@@ -10,7 +10,7 @@ import { type AiGateState, useAiGate } from './context';
  * mocked `aiGate.connected === false` still switches the room to read-only. An unknown or absent
  * `/auth/me` keeps the legacy writable default.
  */
-export function useRoomAiGate(): AiGateState {
+export function useRoomAiGate(roomId?: string): AiGateState {
   const context = useAiGate();
   const me = useMe();
   const queryClient = useQueryClient();
@@ -35,18 +35,37 @@ export function useRoomAiGate(): AiGateState {
     };
   }, [context.provided, refresh]);
 
-  if (context.provided) return { ...context, refresh };
   const aiGate = me.data?.aiGate;
-  if (!aiGate) return { ...context, refresh };
+  const reviewExemptRoomIds =
+    context.reviewExemptRoomIds.length > 0
+      ? context.reviewExemptRoomIds
+      : (me.data?.reviewExemptRoomIds ?? []);
+  const exempt = roomId !== undefined && reviewExemptRoomIds.includes(roomId);
+
+  if (context.provided) {
+    const readOnly = exempt ? false : context.readOnly;
+    return { ...context, readOnly, canWrite: !readOnly, refresh, reviewExemptRoomIds };
+  }
+  if (!aiGate) {
+    const readOnly = exempt ? false : context.readOnly;
+    return {
+      ...context,
+      readOnly,
+      canWrite: !readOnly,
+      refresh,
+      reviewExemptRoomIds,
+    };
+  }
   const connected = aiGate.connected;
   const refreshFailed = me.isError;
-  const readOnly = !connected || refreshFailed;
+  const readOnly = exempt ? false : !connected || refreshFailed;
   return {
     connected,
     refreshFailed,
     readOnly,
     canWrite: !readOnly,
     refresh,
+    reviewExemptRoomIds,
     provided: false,
   };
 }

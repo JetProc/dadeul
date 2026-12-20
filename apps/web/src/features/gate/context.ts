@@ -9,6 +9,8 @@ export interface AiGateState {
   readOnly: boolean;
   canWrite: boolean;
   refresh: () => void;
+  /** Server-verified 044 designated review room IDs; empty for ordinary sessions. */
+  reviewExemptRoomIds: readonly string[];
   /** False for the default context used by standalone component tests. */
   provided: boolean;
 }
@@ -19,6 +21,7 @@ export const writableAiGate: AiGateState = {
   readOnly: false,
   canWrite: true,
   refresh: () => {},
+  reviewExemptRoomIds: [],
   provided: false,
 };
 

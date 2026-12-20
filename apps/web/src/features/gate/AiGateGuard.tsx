@@ -13,10 +13,20 @@ import { useRoomAiGate } from './use-room-ai-gate';
  */
 export function AiGateGuard({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const { connected } = useRoomAiGate();
+  const roomMatch = /^\/rooms\/([^/]+)(?:\/|$)/.exec(location.pathname);
+  let currentRoomId: string | undefined;
+  if (roomMatch?.[1]) {
+    try {
+      currentRoomId = decodeURIComponent(roomMatch[1]);
+    } catch {
+      currentRoomId = roomMatch[1];
+    }
+  }
+  const { connected, reviewExemptRoomIds } = useRoomAiGate(currentRoomId);
   const { data: me, isPending } = useMe();
   const allowed = isAiGateAllowedPath(location.pathname);
-  const needsRooms = !allowed && connected === false && Boolean(me?.displayName);
+  const exempt = currentRoomId !== undefined && reviewExemptRoomIds.includes(currentRoomId);
+  const needsRooms = !allowed && !exempt && connected === false && Boolean(me?.displayName);
 
   const rooms = useQuery({
     queryKey: ['ai-gate', 'rooms'],

@@ -1,6 +1,6 @@
 import { JOIN_CAPABILITIES_FULL, JOIN_MESSAGES, JOIN_SERVICE_NAMES } from '@dadeul/room-protocol';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   cancelLink,
   currentLinkKey,
@@ -74,6 +74,10 @@ export function ConnectLink() {
   const [pairingProblem, setPairingProblem] = useState<string | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
   const selectedRoom = roomChoice === undefined ? (rooms.data?.[0]?.id ?? null) : roomChoice;
+  const refreshAccountGate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+    void queryClient.invalidateQueries({ queryKey: ['agent-connections'] });
+  }, [queryClient]);
 
   const current = linkQuery.data ?? null;
   const currentActive = current && endedId !== current.request_id ? current : null;
@@ -104,6 +108,22 @@ export function ConnectLink() {
       setProblem(JOIN_MESSAGES.link_invalid);
     }
   }, [expired, issued, pendingActive, issuedActive]);
+
+  const previousStatus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const previous = previousStatus.current;
+    previousStatus.current = currentStatus;
+    const wasConnecting =
+      previous === 'issued' ||
+      previous === 'full_pending' ||
+      previous === 'full_approved' ||
+      previous === 'pending' ||
+      previous === 'approved' ||
+      previous === 'read_only_approved';
+    const finished =
+      currentStatus === undefined || currentStatus === 'revoked' || currentStatus === 'locked';
+    if (wasConnecting && finished) refreshAccountGate();
+  }, [currentStatus, refreshAccountGate]);
 
   async function startLink() {
     setBusy(true);
@@ -168,6 +188,7 @@ export function ConnectLink() {
       );
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
       void linkQuery.refetch();
+      refreshAccountGate();
       if (!approve) setProblem(JOIN_MESSAGES.link_invalid);
     } catch (error) {
       setProblem(failureMessage(error));
@@ -183,7 +204,7 @@ export function ConnectLink() {
   async function approveReadOnly() {
     if (!issuedActive && !currentActive) return;
     const target = issuedActive ?? currentActive;
-    if (!target) return;
+    if (!target || target.room_id === null) return;
     const include: string[] = [];
     if (includePlan) include.push('plan');
     if (includeMessages) include.push('messages');
@@ -200,6 +221,7 @@ export function ConnectLink() {
       }
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
       void linkQuery.refetch();
+      if ('status' in result && result.status === 'approved') refreshAccountGate();
     } catch (error) {
       setProblem(failureMessage(error));
       void linkQuery.refetch();
@@ -230,6 +252,7 @@ export function ConnectLink() {
       setProblem(JOIN_MESSAGES.read_only_ended);
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
       void linkQuery.refetch();
+      refreshAccountGate();
     } catch (error) {
       setProblem(failureMessage(error));
     } finally {
@@ -531,7 +554,7 @@ export function ConnectLink() {
             </div>
             {summaryCopied ? <FeltToast tone="ink">요약 링크를 복사했어요.</FeltToast> : null}
           </div>
-        ) : readOnlyActive ? (
+        ) : readOnlyActive && readOnlyActive.room_id !== null ? (
           <div className={panel}>
             <p className="text-sm text-sub-chip">
               {readOnlyActive.room_id === null
@@ -555,7 +578,7 @@ export function ConnectLink() {
               {JOIN_MESSAGES.read_only_stop}
             </button>
           </div>
-        ) : approvalLink ? (
+        ) : approvalLink && approvalLink.room_id !== null ? (
           <ReadOnlyApproval
             link={approvalLink}
             includePlan={includePlan}

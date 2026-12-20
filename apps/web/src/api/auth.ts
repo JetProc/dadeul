@@ -16,6 +16,8 @@ export interface Me {
   csrf_token?: string;
   /** Canonical personal AI connection state (spec 046 FR-001). */
   aiGate?: AiGate;
+  /** Server-verified 044 designated review room IDs; empty for ordinary sessions. */
+  reviewExemptRoomIds?: string[];
 }
 
 export type SocialProvider = 'kakao' | 'google';

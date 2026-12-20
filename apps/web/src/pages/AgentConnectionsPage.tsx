@@ -1,5 +1,6 @@
 import { CONNECT_MEMORY_WARNING } from '@dadeul/room-protocol';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { type AgentConnection, useAgentConnections, useDisconnectAgent } from '../api/agents';
 import { useMe } from '../api/auth';
 import { AppTabs } from '../components/AppTabs';
@@ -7,6 +8,7 @@ import { FeltAccordion, FeltToast } from '../components/FeltControls';
 import { Notice } from '../components/Notice';
 import { ProfileEditor } from '../components/ProfileEditor';
 import { ConnectLink } from '../features/connect/ConnectLink';
+import { safeNextPath } from '../features/gate/safe-next';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric',
@@ -39,8 +41,16 @@ export function isConnectionActive(c: AgentConnection): boolean {
  */
 export function AgentConnectionsPage() {
   const me = useMe();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const next = safeNextPath(searchParams.get('next'));
+  const connected = me.data?.aiGate?.connected === true;
   const { data, isPending, isError, refetch } = useAgentConnections();
   const disconnect = useDisconnectAgent();
+
+  useEffect(() => {
+    if (next && connected) navigate(next, { replace: true });
+  }, [connected, navigate, next]);
 
   let currentView: ReactNode = null;
   if (isPending)

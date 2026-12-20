@@ -17,7 +17,7 @@ import {
 } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
 import { notifyAiConnectionChanged } from './ai-events';
-import { closeChatSocket, openChatSocket } from './chat-socket';
+import { acquireChatSocket, closeChatSocket } from './chat-socket';
 import { ApiError, apiFetch, apiFetchBlob } from './http';
 import {
   AiConnectionRequiredError,
@@ -152,13 +152,18 @@ export interface LiveRoomApiOptions {
  * and live messages. Create one per account and session and `dispose()` it on sign-out.
  */
 export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
-  const socket = options.socket ?? openChatSocket();
+  const shared = options.socket ? null : acquireChatSocket();
+  const socket = options.socket ?? (shared as NonNullable<typeof shared>).socket;
+  const initialReadyCount = shared?.getReadyCount() ?? 0;
   const client = createRoomServerClient(() => socket);
   const rest = options.rest ?? client;
   const readyTimeoutMs = options.readyTimeoutMs ?? 10_000;
   const unsubscribers = new Set<() => void>();
   const stateListeners = new Set<(state: ConnectionState) => void>();
-  let state: ConnectionState = { status: 'connecting', readyCount: 0 };
+  let state: ConnectionState =
+    shared && initialReadyCount > 0 && socket.connected
+      ? { status: 'ready', readyCount: initialReadyCount }
+      : { status: 'connecting', readyCount: 0 };
   let disposed = false;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -189,11 +194,13 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
     clearTimeout(readyTimer);
     const reconnected = state.readyCount > 0;
     setState({ status: 'ready', readyCount: state.readyCount + 1 });
-    if (reconnected) notifyAiConnectionChanged({ reconnect: true });
+    if (reconnected && !shared) notifyAiConnectionChanged({ reconnect: true });
   });
-  on('ai.connection.changed', (payload: unknown) => {
-    notifyAiConnectionChanged(payload);
-  });
+  if (!shared) {
+    on('ai.connection.changed', (payload: unknown) => {
+      notifyAiConnectionChanged(payload);
+    });
+  }
   on('disconnect', (reason: string) => {
     clearTimeout(readyTimer);
     if (state.status === 'stopped') return;
@@ -229,6 +236,12 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
   }
 
   socket.connect();
+  if (shared && state.status === 'connecting' && socket.connected) {
+    readyTimer = setTimeout(() => {
+      stop();
+      socket.disconnect();
+    }, readyTimeoutMs);
+  }
 
   return {
     async retryMention({ roomId, requestId, ownerId }) {
@@ -457,7 +470,8 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
       for (const off of unsubscribers) off();
       unsubscribers.clear();
       stateListeners.clear();
-      closeChatSocket(socket);
+      if (shared) shared.release();
+      else closeChatSocket(socket);
     },
   };
 }
