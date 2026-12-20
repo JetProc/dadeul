@@ -1,4 +1,9 @@
-import { filterForScope, parseRoomPrivacySettings, resolveScope } from '@dadeul/privacy-guard';
+import {
+  filterForScope,
+  parseRoomPrivacySettings,
+  resolveScope,
+  type VisibilityScope,
+} from '@dadeul/privacy-guard';
 import {
   connectFailureMessage,
   JOIN_MESSAGES,
@@ -149,44 +154,146 @@ export class AgentRestController {
     if (!cursor) cursor = { t: Date.now(), id: '' };
     let events: Record<string, unknown>[] = [];
     let messageIds: string[] = [];
-    while (true) {
-      // A long poll must not deliver anything after the owner disconnected or the link was
-      // revoked while it was waiting.
+    let disconnected = false;
+    const pendingSleep: { wake: (() => void) | null } = { wake: null };
+    const markDisconnected = () => {
+      if (res.writableEnded) return;
+      disconnected = true;
+      pendingSleep.wake?.();
+    };
+    const onClose = () => {
+      if (!res.writableEnded) markDisconnected();
+    };
+    const onAborted = () => markDisconnected();
+    res.on('close', onClose);
+    req.on('aborted', onAborted);
+    try {
+      while (true) {
+        if (disconnected || req.aborted) return;
+        // A long poll must not deliver anything after the owner disconnected or the link was
+        // revoked while it was waiting.
+        if (!(await this.stillAuthorized(token, principal))) {
+          if (disconnected || req.aborted) return;
+          this.denyRevoked(res);
+          return;
+        }
+        if (disconnected || req.aborted) return;
+        const batch = await this.readEvents(principal.userId, principal.roomId, cursor);
+        if (disconnected || req.aborted) return;
+        if (!batch.member) {
+          this.denyScope(res);
+          return;
+        }
+        events = batch.events;
+        messageIds = batch.messageIds;
+        cursor = batch.cursor;
+        if (events.length > 0 || waitMs === 0 || Date.now() - started >= waitMs) break;
+        const delay = Math.min(200, Math.max(10, waitMs));
+        const slept = await this.sleepUnlessDisconnected(
+          delay,
+          () => disconnected || req.aborted,
+          (wake) => {
+            pendingSleep.wake = wake;
+          },
+        );
+        if (!slept) return;
+      }
+      if (disconnected || req.aborted) return;
       if (!(await this.stillAuthorized(token, principal))) {
+        if (disconnected || req.aborted) return;
         this.denyRevoked(res);
         return;
       }
-      const batch = await this.readEvents(principal.userId, principal.roomId, cursor);
-      events = batch.events;
-      messageIds = batch.messageIds;
-      cursor = batch.cursor;
-      if (events.length > 0 || waitMs === 0 || Date.now() - started >= waitMs) break;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(200, Math.max(10, waitMs))));
-    }
-    if (!(await this.stillAuthorized(token, principal))) {
-      this.denyRevoked(res);
-      return;
-    }
-    if (events.length > 0 && messageIds.length > 0) {
-      try {
-        await this.audit.record({
-          kind: 'read',
-          roomId: principal.roomId,
-          ownerId: principal.userId,
-          answerer: 'agent',
-          messageIds,
-        });
-      } catch {
-        res.status(503).json({ error: 'unavailable' });
+      if (disconnected || req.aborted) return;
+      // Re-resolve the member and visibility scope right before sending: a scope reduction or room
+      // departure during the long poll must never deliver events outside the latest permission.
+      const scope = await this.eventScope(principal.userId, principal.roomId);
+      if (!scope) {
+        if (disconnected || req.aborted) return;
+        this.denyScope(res);
         return;
       }
+      if (events.length > 0 && messageIds.length > 0) {
+        const visible = await this.filterVisibleEvents(
+          principal.userId,
+          principal.roomId,
+          scope,
+          events,
+          messageIds,
+        );
+        if (disconnected || req.aborted) return;
+        events = visible.events;
+        messageIds = visible.messageIds;
+      }
+      if (!(await this.stillAuthorized(token, principal))) {
+        if (disconnected || req.aborted) return;
+        this.denyRevoked(res);
+        return;
+      }
+      if (disconnected || req.aborted) return;
+      if (events.length > 0 && messageIds.length > 0) {
+        try {
+          await this.audit.record({
+            kind: 'read',
+            roomId: principal.roomId,
+            ownerId: principal.userId,
+            answerer: 'agent',
+            messageIds,
+          });
+        } catch {
+          res.status(503).json({ error: 'unavailable' });
+          return;
+        }
+      }
+      if (disconnected || req.aborted) return;
+      res.status(200).json({
+        data_untrusted: true,
+        idle: events.length === 0,
+        events,
+        cursor: encodeCursor(cursor),
+      });
+    } finally {
+      const wake = pendingSleep.wake;
+      if (wake) wake();
+      res.off('close', onClose);
+      req.off('aborted', onAborted);
     }
-    res.status(200).json({
-      data_untrusted: true,
-      idle: events.length === 0,
-      events,
-      cursor: encodeCursor(cursor),
+  }
+
+  private sleepUnlessDisconnected(
+    ms: number,
+    disconnected: () => boolean,
+    register: (wake: (() => void) | null) => void,
+  ): Promise<boolean> {
+    if (disconnected()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (completed: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        register(null);
+        resolve(completed);
+      };
+      const timer = setTimeout(() => finish(true), ms);
+      register(() => finish(false));
     });
+  }
+
+  private async eventScope(ownerId: string, roomId: string): Promise<VisibilityScope | null> {
+    const member = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId: ownerId } },
+      select: {
+        privacy: true,
+        room: { select: { fullRoomForbidden: true } },
+      },
+    });
+    if (!member) return null;
+    const settings = parseRoomPrivacySettings({
+      ...member.privacy,
+      fullRoomConsentAt: member.privacy?.fullRoomConsentAt?.toISOString(),
+    });
+    return resolveScope(settings, { fullRoomForbidden: member.room.fullRoomForbidden });
   }
 
   private async readEvents(
@@ -197,22 +304,10 @@ export class AgentRestController {
     events: Record<string, unknown>[];
     messageIds: string[];
     cursor: { t: number; id: string };
+    member: boolean;
   }> {
-    const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId: ownerId } },
-      select: {
-        privacy: true,
-        room: { select: { ownerId: true, fullRoomForbidden: true, forbiddenById: true } },
-      },
-    });
-    if (!member) return { events: [], messageIds: [], cursor };
-    const settings = parseRoomPrivacySettings({
-      ...member.privacy,
-      fullRoomConsentAt: member.privacy?.fullRoomConsentAt?.toISOString(),
-    });
-    const scope = resolveScope(settings, {
-      fullRoomForbidden: member.room.fullRoomForbidden,
-    });
+    const scope = await this.eventScope(ownerId, roomId);
+    if (!scope) return { events: [], messageIds: [], cursor, member: false };
     const rows = await this.prisma.message.findMany({
       where: {
         roomId,
@@ -254,6 +349,33 @@ export class AgentRestController {
       events,
       messageIds: filtered.map((m) => m.id),
       cursor: last ? { t: last.createdAt.getTime(), id: last.id } : cursor,
+      member: true,
+    };
+  }
+
+  private async filterVisibleEvents(
+    ownerId: string,
+    roomId: string,
+    scope: VisibilityScope,
+    events: Record<string, unknown>[],
+    messageIds: string[],
+  ): Promise<{ events: Record<string, unknown>[]; messageIds: string[] }> {
+    const rows = await this.prisma.message.findMany({
+      where: { roomId, id: { in: messageIds } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const scoped = filterForScope(
+      rows.map((m) => ({ ...m, kind: m.kind as import('@dadeul/privacy-guard').MessageKind })),
+      scope,
+      { userId: ownerId, agentId: ownerId },
+    );
+    const filtered = await filterMemoryMessages(this.prisma, roomId, scoped);
+    const visibleIds = new Set(filtered.map((m) => m.id));
+    return {
+      events: events.filter(
+        (event) => typeof event.message_id === 'string' && visibleIds.has(event.message_id),
+      ),
+      messageIds: messageIds.filter((id) => visibleIds.has(id)),
     };
   }
 
@@ -307,6 +429,10 @@ export class AgentRestController {
       .status(401)
       .setHeader('WWW-Authenticate', 'Bearer error="invalid_token"')
       .json({ error: 'invalid_token', message: connectFailureMessage('connection_stale') });
+  }
+
+  private denyScope(res: Response): void {
+    res.status(403).json({ error: 'insufficient_scope' });
   }
 
   private async principalOf(req: Request, res: Response) {

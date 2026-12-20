@@ -82,6 +82,61 @@ describe('join copy and Markdown (spec 035)', () => {
     expect(serviceHintFrom(undefined, 'unknown')).toBe('other');
   });
 
+  it('documents Path A API, background wait loop and central security harness for agents', () => {
+    const docs = [
+      buildJoinMarkdown({ token: TOKEN, userCode: '0042', serviceHint: 'dots' }),
+      buildLlmsTxt(),
+    ];
+    for (const doc of docs) {
+      expect(doc).toContain('Authorization: Bearer <access_token>');
+      expect(doc).toContain('GET /agent/whoami');
+      expect(doc).toContain('GET /agent/events?wait=25&cursor=<cursor>');
+      expect(doc).toContain('GET/POST /agent/rooms/{roomId}/messages');
+      expect(doc).toContain('POST /pair/refresh');
+      expect(doc).toContain('{ cursor, idle, events }');
+      expect(doc).toContain('data_untrusted: true');
+      expect(doc).toContain('wait=25');
+      expect(doc).toContain('상한 25초');
+      expect(doc).toContain('세션 입력을 막지 않는 백그라운드');
+      expect(doc).toContain('events.length > 0');
+      expect(doc).toContain('idle: true');
+      expect(doc).toContain('사전 포괄 허용 없이 주인의 명시적 승인');
+      expect(doc).toContain('401 token_expired');
+      expect(doc).toContain('401 invalid_token');
+      expect(doc).toContain('403 connection_revoked');
+      expect(doc).toContain('400 invalid_grant');
+      expect(doc).toContain('Retry-After');
+      expect(doc).toContain('지수 백오프');
+      expect(doc).toContain('짧은 폭주 재시도');
+      expect(doc).toContain('방별 권한');
+      expect(doc).toContain('기억·사정 카드 분리');
+      expect(doc).toContain('입출력 가드레일');
+      expect(doc).toContain('명시적 행동 승인');
+      expect(doc).toContain('https://dadeul.app');
+      expect(doc).toContain('443 포트');
+      expect(doc).toContain('개인 AI');
+      expect(doc).toContain('일상 대화');
+      expect(doc).toContain('실행형 에이전트');
+      expect(doc).not.toContain('약속을 정하는');
+      expect(doc).not.toContain('대리인');
+    }
+  });
+
+  it('keeps every launch service tip on Path A with background wait first, Path B only as fallback', () => {
+    const launch = JOIN_SERVICES.filter((service) => service.id !== 'other');
+    expect(launch).toHaveLength(6);
+    for (const service of launch) {
+      expect(service.tip).toMatch(/HTTPS POST|셸/);
+      expect(service.tip).toContain('길 A');
+      expect(service.tip).toContain('백그라운드');
+      expect(service.tip).toContain('직접 요청이 불가능한 환경에서만 길 B');
+    }
+    expect(JOIN_SERVICES.find((service) => service.id === 'spark')?.tip).toContain(
+      '서비스 이름을 말해도 권한은 달라지지 않아요',
+    );
+    expect(JOIN_SERVICES.find((service) => service.id === 'other')?.tip).toContain('Codex');
+  });
+
   it('builds public llms.txt with no personal data', () => {
     const doc = buildLlmsTxt();
     expect(doc).toContain('다들');
