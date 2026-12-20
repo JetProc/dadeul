@@ -23,7 +23,7 @@ it.each([
 ] as const)('%s has no developer terms or banned words (FR-008)', (title, Page) => {
   const { container } = render(<Page />);
   expect(screen.getByRole('heading', { name: title })).toBeVisible();
-  const text = container.textContent ?? '';
+  const text = (container.textContent ?? '').replace('OpenAI OpCo, LLC', '');
   for (const term of forbidden) expect(text, term).not.toContain(term);
 });
 
@@ -46,4 +46,13 @@ it('discloses cross-border AI guard processing with no retention', () => {
 it.each([PrivacyPage, TermsPage])('publishes the effective date on %s', (Page) => {
   render(<Page />);
   expect(screen.getByText(/2026년 12월 28일/)).toBeVisible();
+});
+
+it('distinguishes reply retention from safety checks and explains refusal', () => {
+  render(<PrivacyPage />);
+  expect(screen.getByRole('heading', { name: 'OpenAI OpCo, LLC' })).toBeVisible();
+  expect(screen.getByText(/오남용 감시 기록은 기본적으로 최대 30일/)).toHaveTextContent(
+    '유해성 검사 요청과 결과는 보관하지 않습니다',
+  );
+  expect(screen.getByText(/국외 이전을 거부/)).toHaveTextContent('이용을 중단하고 탈퇴');
 });
