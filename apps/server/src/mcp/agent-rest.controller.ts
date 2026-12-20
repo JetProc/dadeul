@@ -229,17 +229,28 @@ export class AgentRestController {
         if (result.respond === 'access' && result.state) this.denyEventAccess(res, result.state);
         else if (result.respond === 'scope') this.denyScope(res);
       };
-      // Validate before writing a delivery audit entry so an already-revoked or filtered request
-      // never records a false read.
-      let check = await evaluateDelivery();
-      if (!check.ok) {
-        respondDeliveryFailure(check);
-        return;
-      }
+      // A delivery is only returned when the exact audited event set survives a fresh
+      // authentication, membership, scope and memory re-check. If that check changes the set,
+      // discard the stale audit entry and try again (bounded), never returning unaudited events.
+      const MAX_DELIVERY_AUDIT_ATTEMPTS = 5;
       let auditEntryId: string | null = null;
-      let auditedIds: string[] = [];
-      if (events.length > 0 && messageIds.length > 0) {
-        auditedIds = [...messageIds];
+      for (let attempt = 0; attempt < MAX_DELIVERY_AUDIT_ATTEMPTS; attempt += 1) {
+        let check = await evaluateDelivery();
+        if (!check.ok) {
+          respondDeliveryFailure(check);
+          return;
+        }
+        if (events.length === 0 || messageIds.length === 0) {
+          if (disconnected || req.aborted) return;
+          res.status(200).json({
+            data_untrusted: true,
+            idle: true,
+            events: [],
+            cursor: encodeCursor(cursor),
+          });
+          return;
+        }
+        const auditedIds = [...messageIds];
         try {
           auditEntryId = await this.audit.record({
             kind: 'read',
@@ -249,48 +260,74 @@ export class AgentRestController {
             messageIds,
           });
         } catch {
+          if (disconnected || req.aborted) return;
+          const state = await this.eventAccessState(token, principal);
+          if (state !== 'active') {
+            if (disconnected || req.aborted) return;
+            this.denyEventAccess(res, state);
+            return;
+          }
+          const scope = await this.eventScope(principal.userId, principal.roomId as string);
+          if (!scope) {
+            if (disconnected || req.aborted) return;
+            this.denyScope(res);
+            return;
+          }
           res.status(503).json({ error: 'unavailable' });
           return;
         }
-      }
-      // The audit write can yield while permissions, membership or private memory change.
-      // Revalidate once more immediately before sending; never leak stale events or a 200 after
-      // revocation, expiry, anomaly blocking or leaving the room.
-      check = await evaluateDelivery();
-      if (!check.ok) {
-        if (auditEntryId)
-          await this.audit.deleteOne(principal.userId, auditEntryId).catch(() => {});
-        respondDeliveryFailure(check);
-        return;
-      }
-      if (
-        auditEntryId &&
-        (auditedIds.length !== messageIds.length ||
-          auditedIds.some((id, index) => id !== messageIds[index]))
-      ) {
-        await this.audit.deleteOne(principal.userId, auditEntryId).catch(() => {});
-        if (events.length > 0 && messageIds.length > 0) {
-          try {
-            await this.audit.record({
-              kind: 'read',
-              roomId: principal.roomId,
-              ownerId: principal.userId,
-              answerer: 'agent',
-              messageIds,
-            });
-          } catch {
-            res.status(503).json({ error: 'unavailable' });
+        check = await evaluateDelivery();
+        if (!check.ok) {
+          const removed = await this.discardAuditEntry(res, auditEntryId);
+          auditEntryId = null;
+          if (!removed) return;
+          respondDeliveryFailure(check);
+          return;
+        }
+        const changed =
+          auditedIds.length !== messageIds.length ||
+          auditedIds.some((id, index) => id !== messageIds[index]);
+        if (!changed) {
+          if (disconnected || req.aborted) {
+            if (auditEntryId) await this.discardAuditEntry(res, auditEntryId);
             return;
           }
+          res.status(200).json({
+            data_untrusted: true,
+            idle: false,
+            events,
+            cursor: encodeCursor(cursor),
+          });
+          return;
+        }
+        if (auditEntryId) {
+          const removed = await this.discardAuditEntry(res, auditEntryId);
+          auditEntryId = null;
+          if (!removed) return;
+        }
+        if (events.length === 0 || messageIds.length === 0) {
+          check = await evaluateDelivery();
+          if (!check.ok) {
+            respondDeliveryFailure(check);
+            return;
+          }
+          if (disconnected || req.aborted) return;
+          res.status(200).json({
+            data_untrusted: true,
+            idle: true,
+            events: [],
+            cursor: encodeCursor(cursor),
+          });
+          return;
         }
       }
+      if (auditEntryId) {
+        const removed = await this.discardAuditEntry(res, auditEntryId);
+        auditEntryId = null;
+        if (!removed) return;
+      }
       if (disconnected || req.aborted) return;
-      res.status(200).json({
-        data_untrusted: true,
-        idle: events.length === 0,
-        events,
-        cursor: encodeCursor(cursor),
-      });
+      res.status(503).json({ error: 'unavailable' });
     } finally {
       const wake = pendingSleep.wake;
       if (wake) wake();
@@ -501,6 +538,16 @@ export class AgentRestController {
 
   private denyScope(res: Response): void {
     res.status(403).json({ error: 'insufficient_scope' });
+  }
+
+  private async discardAuditEntry(res: Response, entryId: string): Promise<boolean> {
+    try {
+      await this.prisma.agentAuditEntry.deleteMany({ where: { id: entryId } });
+      return true;
+    } catch {
+      if (!res.headersSent) res.status(503).json({ error: 'unavailable' });
+      return false;
+    }
   }
 
   private async revalidateDelivery(

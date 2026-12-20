@@ -131,29 +131,45 @@ describe.skipIf(!hasDatabase)(
       return req;
     }
 
-    function pauseReadAudit(roomId: string) {
+    function pauseReadAudits(roomId: string, count: number) {
       const audit = t.app.get(AuditService);
       const original = audit.record.bind(audit);
-      let enteredResolve!: () => void;
-      const entered = new Promise<void>((resolve) => {
-        enteredResolve = resolve;
-      });
-      let releaseResolve!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        releaseResolve = resolve;
+      const controls = Array.from({ length: count }, () => {
+        let enteredResolve!: () => void;
+        const entered = new Promise<void>((resolve) => {
+          enteredResolve = resolve;
+        });
+        let releaseResolve!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          releaseResolve = resolve;
+        });
+        return {
+          entered,
+          enter: () => enteredResolve(),
+          release: () => releaseResolve(),
+          gate,
+        };
       });
       let readCalls = 0;
       const spy = vi.spyOn(audit, 'record').mockImplementation(async (entry, tx) => {
         if (entry.kind === 'read' && entry.roomId === roomId) {
+          const control = controls[readCalls];
           readCalls += 1;
-          if (readCalls === 1) {
-            enteredResolve();
-            await gate;
+          if (control) {
+            control.enter();
+            await control.gate;
           }
         }
         return original(entry, tx);
       });
-      return { entered, release: () => releaseResolve(), restore: () => spy.mockRestore() };
+      return { controls, restore: () => spy.mockRestore() };
+    }
+
+    function pauseReadAudit(roomId: string) {
+      const paused = pauseReadAudits(roomId, 1);
+      const [control] = paused.controls;
+      if (!control) throw new Error('missing audit control');
+      return { entered: control.entered, release: control.release, restore: paused.restore };
     }
 
     it('US6.2 ends the wait loop immediately on a real client disconnect without extra DB reads', async () => {
@@ -388,6 +404,105 @@ describe.skipIf(!hasDatabase)(
       }
     });
 
+    it('US6.3 returns 401/403 with zero events when the connection is revoked during a second audit after partial filtering', async () => {
+      const { world, s, roomId, agentGet } = await connectLink();
+      const initial = await agentGet('/agent/events?wait=0').expect(200);
+      const firstText = '두 건 중 남는 공개 대화';
+      const secondText = '두 건 중 비공개로 바뀌는 대화';
+      const firstMessage = await prisma().message.create({
+        data: {
+          roomId,
+          userId: world.b.userId,
+          authorKind: 'human',
+          kind: 'chat',
+          text: firstText,
+        },
+      });
+      const secondMessage = await prisma().message.create({
+        data: {
+          roomId,
+          userId: world.b.userId,
+          authorKind: 'human',
+          kind: 'chat',
+          text: secondText,
+        },
+      });
+      const grant = await prisma().agentGrant.findUniqueOrThrow({
+        where: { userId: world.a.userId },
+      });
+      const paused = pauseReadAudits(roomId, 2);
+      const [firstAudit, secondAudit] = paused.controls;
+      if (!firstAudit || !secondAudit) throw new Error('missing audit controls');
+      try {
+        const pending = agentGet(
+          `/agent/events?wait=25&cursor=${encodeURIComponent(initial.body.cursor)}`,
+        ).then((res) => res);
+        await firstAudit.entered;
+        await http()
+          .post('/memory/items')
+          .set('Authorization', `Bearer ${world.b.token}`)
+          .send({
+            category: 'food',
+            content: secondText,
+            public_field: 'none',
+            field_level: 'none',
+            source: 'manual',
+          })
+          .expect(201);
+        firstAudit.release();
+        await secondAudit.entered;
+        await s.delete(`/agent-connections/${grant.id}`).expect(204);
+        secondAudit.release();
+        const res = await pending;
+        expect([401, 403]).toContain(res.status);
+        expect(res.body.events).toBeUndefined();
+        expect(JSON.stringify(res.body)).not.toContain(firstText);
+        expect(JSON.stringify(res.body)).not.toContain(secondText);
+        const reads = await prisma().agentAuditEntry.findMany({
+          where: { ownerId: world.a.userId, roomId, kind: 'read' },
+        });
+        expect(JSON.stringify(reads)).not.toContain(firstMessage.id);
+        expect(JSON.stringify(reads)).not.toContain(secondMessage.id);
+      } finally {
+        paused.restore();
+      }
+    });
+
+    it('US6.3 classifies leaving the room during a pending audit write as 401/403 instead of 503', async () => {
+      const { world, s, roomId, agentGet } = await connectLink();
+      const initial = await agentGet('/agent/events?wait=0').expect(200);
+      const text = '감사 중 퇴장한 방의 대화';
+      const message = await prisma().message.create({
+        data: {
+          roomId,
+          userId: world.b.userId,
+          authorKind: 'human',
+          kind: 'chat',
+          text,
+        },
+      });
+      const paused = pauseReadAudit(roomId);
+      try {
+        const pending = agentGet(
+          `/agent/events?wait=25&cursor=${encodeURIComponent(initial.body.cursor)}`,
+        ).then((res) => res);
+        await paused.entered;
+        await s.post(`/rooms/${roomId}/leave`, {}).expect(204);
+        paused.release();
+        const res = await pending;
+        expect([401, 403]).toContain(res.status);
+        expect(res.status).not.toBe(503);
+        expect(res.body.events).toBeUndefined();
+        expect(JSON.stringify(res.body)).not.toContain(text);
+        const reads = await prisma().agentAuditEntry.findMany({
+          where: { ownerId: world.a.userId, roomId, kind: 'read' },
+        });
+        expect(JSON.stringify(reads)).not.toContain(message.id);
+      } finally {
+        paused.restore();
+      }
+    });
+
     it('SC-012 enforces the full Path A security harness through approval, events, read/write and memory filtering', async () => {
       const { world, s, roomId, agentGet, agentPost } = await connectLink('muse');
       const who = await agentGet('/agent/whoami').expect(200);
@@ -527,8 +642,8 @@ describe.skipIf(!hasDatabase)(
       expect(audit.length).toBeGreaterThan(0);
     });
 
-    it('SC-012 refuses an unapproved 037 vote delegation and keeps the action unexecuted', async () => {
-      const { world, s, roomId } = await connectLink('duet');
+    it('SC-012 refuses an unapproved 037 vote delegation and agent-token action until owner approval', async () => {
+      const { world, s, roomId, access, agentPost } = await connectLink('duet');
       const cards = t.app.get(CardsService);
       const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
       const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
@@ -568,6 +683,18 @@ describe.skipIf(!hasDatabase)(
           unknown: [],
         },
       });
+      const outsideCandidate = await prisma().requestCandidate.create({
+        data: {
+          requestId: voting.id,
+          rank: 2,
+          start: new Date(clock.now().getTime() + 5 * 60 * 60_000).toISOString(),
+          end: new Date(clock.now().getTime() + 6 * 60 * 60_000).toISOString(),
+          free: [],
+          tentative: [],
+          unavailable: [world.a.userId],
+          unknown: [],
+        },
+      });
       expect(await prisma().voteDelegation.count({ where: { roomId } })).toBe(0);
       const base = `/vote-delegations/rooms/${roomId}`;
       const proposed = await s
@@ -579,7 +706,20 @@ describe.skipIf(!hasDatabase)(
         .expect(201);
       const id = proposed.body.id as string;
       expect(await prisma().voteDelegation.count({ where: { roomId, approved: true } })).toBe(0);
+      // Owner session cannot execute the unapproved delegation.
       await s.post(`${base}/${id}/execute`, {}).expect(404);
+      // The paired agent bearer token cannot execute the owner-only delegation route either.
+      const agentExecute = await http()
+        .post(`${base}/${id}/execute`)
+        .set('Authorization', `Bearer ${access}`)
+        .send({});
+      expect([401, 403]).toContain(agentExecute.status);
+      // The actual agent bearer path also refuses a vote action outside the approved card scope.
+      const agentVote = await agentPost(`/agent/requests/${voting.id}/votes`, {
+        candidate_id: outsideCandidate.id,
+      });
+      expect(agentVote.status).toBe(422);
+      expect(agentVote.body).toEqual({ error: 'out_of_card_scope' });
       expect(await prisma().requestVote.count({ where: { requestId: voting.id } })).toBe(0);
     });
 
@@ -622,13 +762,31 @@ describe.skipIf(!hasDatabase)(
 
     it('US6.1 reports natural token expiry during a wait as 401 token_expired', async () => {
       const { agentGet } = await connectLink();
-      const pending = agentGet('/agent/events?wait=25').then((res) => res);
-      await delay(150);
-      clock.advance(60 * 60_000 + 1_000);
-      const res = await pending;
-      expect(res.status).toBe(401);
-      expect(res.body).toMatchObject({ error: 'token_expired' });
-      expect(res.headers['www-authenticate']).toContain('token_expired');
+      const controller = t.app.get(AgentRestController) as unknown as {
+        readEvents: (...args: unknown[]) => Promise<unknown>;
+      };
+      const original = controller.readEvents;
+      const bound = original.bind(controller);
+      let firstReadResolve!: () => void;
+      const firstReadDone = new Promise<void>((resolve) => {
+        firstReadResolve = resolve;
+      });
+      controller.readEvents = async (...args: unknown[]) => {
+        const result = await bound(...args);
+        firstReadResolve();
+        return result;
+      };
+      try {
+        const pending = agentGet('/agent/events?wait=25').then((res) => res);
+        await firstReadDone;
+        clock.advance(60 * 60_000 + 1_000);
+        const res = await pending;
+        expect(res.status).toBe(401);
+        expect(res.body).toMatchObject({ error: 'token_expired' });
+        expect(res.headers['www-authenticate']).toContain('token_expired');
+      } finally {
+        controller.readEvents = original;
+      }
     });
   },
 );
