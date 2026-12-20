@@ -71,10 +71,11 @@ export async function decideConsent(
 export const agentConnectionsKey = ['agent-connections'] as const;
 export const currentLinkKey = ['pair', 'links', 'current'] as const;
 
-export function useConsentDetails(search: string) {
+export function useConsentDetails(search: string, enabled = true) {
   return useQuery({
     queryKey: ['oauth', 'consent', search],
     queryFn: () => fetchConsentDetails(search),
+    enabled,
     retry: false,
   });
 }

@@ -592,6 +592,23 @@ export function ConnectLink({ next }: { next?: string } = {}) {
           />
         ) : null}
 
+        {next ? (
+          <p
+            role="status"
+            className="felt-control rounded-card border border-line p-3 text-sm leading-relaxed text-sub-chip"
+          >
+            비서 설정에서 직접 연결하거나 연결 코드를 쓰는 동안 이 화면을 열어 두세요. 연결이
+            완료되면 이 탭이 초대한 방으로 자동으로 돌아가요.
+          </p>
+        ) : null}
+        <a
+          className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
+          href="https://claude.ai/plugins"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {JOIN_MESSAGES.advanced_direct}
+        </a>
         <div className="felt-control flex flex-col gap-2 rounded-card border border-line p-3">
           <p className="text-sm text-sub-chip">연결 코드로 연결</p>
           <button
@@ -632,25 +649,11 @@ export function ConnectLink({ next }: { next?: string } = {}) {
             <span className="ml-1 text-sub-chip">{JOIN_MESSAGES.link_not_open}</span>
           </summary>
           <div className="flex flex-col gap-2">
-            <a
-              className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
-              href="https://claude.ai/plugins"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {JOIN_MESSAGES.advanced_direct}
-            </a>
             <button type="button" className={secondary} onClick={() => void copyAddress()}>
               {JOIN_MESSAGES.advanced_copy_address}
             </button>
             {addressCopied ? <FeltToast tone="ink">다들 주소를 복사했어요.</FeltToast> : null}
             <p>{JOIN_MESSAGES.advanced_steps}</p>
-            <a
-              className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
-              href={next ? `/connect-agent?next=${encodeURIComponent(next)}` : '/connect-agent'}
-            >
-              비서 연결 요청 확인하기
-            </a>
             <p className="text-sub">{JOIN_MESSAGES.link_cannot_open_app}</p>
             <p className="text-sub">{JOIN_MESSAGES.link_cannot_open}</p>
             <p className="text-sub">{JOIN_MESSAGES.unsupported}</p>

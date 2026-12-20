@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { decideConsent, useConsentDetails } from '../api/agents';
-import { useMe, useSignOut } from '../api/auth';
+import { useSignOut } from '../api/auth';
 import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
-import { safeNextPath } from '../features/gate/safe-next';
+import { AI_GATE_ONBOARDING_PATH } from '../features/gate/allowlist';
+import { connectPathWithNext, safeNextPath } from '../features/gate/safe-next';
 
 /** Leave the app for the agent's redirect URI. Replaced in tests. */
 export const navigation = {
@@ -44,17 +45,15 @@ export function ConnectAgentPage() {
   }
   const navigate = useNavigate();
   const signOut = useSignOut();
-  const me = useMe();
-  const { data, isPending, isError } = useConsentDetails(search);
+  const hasOAuthRequest = search.length > 0;
+  const { data, isPending, isError } = useConsentDetails(search, hasOAuthRequest);
   const [busy, setBusy] = useState(false);
-  const [approved, setApproved] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const connected = me.data?.aiGate?.connected === true;
 
-  useEffect(() => {
-    if (approved && next && connected) navigate(next, { replace: true });
-  }, [approved, connected, navigate, next]);
-
+  if (!hasOAuthRequest) {
+    const onboardingTarget = next ? connectPathWithNext(next) : AI_GATE_ONBOARDING_PATH;
+    return <Navigate to={onboardingTarget} replace />;
+  }
   if (isPending)
     return (
       <div className="h-full">
@@ -77,13 +76,7 @@ export function ConnectAgentPage() {
     setBusy(true);
     setFailure(null);
     try {
-      const redirectTo = await decideConsent(
-        search,
-        approve,
-        approve ? data.replace_id : undefined,
-      );
-      if (approve) setApproved(true);
-      navigation.go(redirectTo);
+      navigation.go(await decideConsent(search, approve, approve ? data.replace_id : undefined));
     } catch (error) {
       setFailure(refusalMessage(error) ?? '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setBusy(false);

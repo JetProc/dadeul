@@ -245,23 +245,68 @@ describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
   });
 });
 
-describe('connect agent invite next return (review fix)', () => {
+describe('connect agent onboarding fallback and OAuth callback (review fix)', () => {
   let go: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     go = vi.spyOn(navigation, 'go').mockImplementation(() => {});
   });
   afterEach(() => go.mockRestore());
 
-  it('preserves the OAuth callback and returns to the validated invite next only after connection completes', async () => {
-    let connected = false;
+  it('does not call the OAuth endpoint without OAuth params and preserves a safe next on onboarding redirect', async () => {
     const next = '/invite/CODE?resume=1';
+    const fetch = mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /agent-connections': () => ({ status: 200, body: [] }),
+      'GET /pair/options': () => ({
+        status: 200,
+        body: {
+          assistants: [],
+          mcp_url: 'https://dadeul.app/mcp',
+          connect_url: 'https://dadeul.app/connect.md',
+        },
+      }),
+      'GET /pair/links/current': () => ({ status: 200, body: null }),
+      'GET /rooms': () => ({ status: 200, body: [] }),
+    });
+    const router = renderAt(`/connect-agent?next=${encodeURIComponent(next)}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/agents/connect'));
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe(next);
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/oauth/authorize/request'))).toBe(
+      false,
+    );
+    expect(await screen.findByRole('heading', { name: '내 AI 연결' })).toBeVisible();
+  });
+
+  it('redirects to onboarding without an external next when only next is present', async () => {
+    const fetch = mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /agent-connections': () => ({ status: 200, body: [] }),
+      'GET /pair/options': () => ({
+        status: 200,
+        body: {
+          assistants: [],
+          mcp_url: 'https://dadeul.app/mcp',
+          connect_url: 'https://dadeul.app/connect.md',
+        },
+      }),
+      'GET /pair/links/current': () => ({ status: 200, body: null }),
+      'GET /rooms': () => ({ status: 200, body: [] }),
+    });
+    const router = renderAt(
+      `/connect-agent?next=${encodeURIComponent('https://evil.example/steal')}`,
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/agents/connect'));
+    expect(router.state.location.search).toBe('');
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/oauth/authorize/request'))).toBe(
+      false,
+    );
+  });
+
+  it('preserves the OAuth callback and does not wait in-page for invite return after approval', async () => {
     const fetch = mockApi({
       'GET /auth/me': () => ({
         status: 200,
-        body: {
-          ...me,
-          aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
-        },
+        body: { ...me, aiGate: { connected: true, activeGrantCount: 1 } },
       }),
       'GET /agent-connections': () => ({ status: 200, body: [] }),
       'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
@@ -269,16 +314,10 @@ describe('connect agent invite next return (review fix)', () => {
         status: 200,
         body: { redirect_to: 'https://agent.example/cb?code=c1&state=s1' },
       }),
-      'POST /invite/intents/resolve': () => ({
-        status: 200,
-        body: {
-          status: 'ready',
-          room_name: '초대 방',
-          expires_at: new Date(Date.now() + 1_800_000).toISOString(),
-        },
-      }),
     });
-    const router = renderAt(`/connect-agent?${query}&next=${encodeURIComponent(next)}`);
+    const router = renderAt(
+      `/connect-agent?${query}&next=${encodeURIComponent('/invite/CODE?resume=1')}`,
+    );
     fireEvent.click(await screen.findByRole('button', { name: '허용' }));
     await waitFor(() =>
       expect(go).toHaveBeenCalledWith('https://agent.example/cb?code=c1&state=s1'),
@@ -294,41 +333,6 @@ describe('connect agent invite next return (review fix)', () => {
       request: query,
       approve: true,
     });
-    expect(router.state.location.pathname).toBe('/connect-agent');
-
-    connected = true;
-    fireEvent(window, new Event('focus'));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/invite/CODE'));
-    expect(new URLSearchParams(router.state.location.search).get('resume')).toBe('1');
-    expect(await screen.findByRole('heading', { name: '초대 방' })).toBeVisible();
-  });
-
-  it('never follows a cross-origin next after OAuth approval', async () => {
-    let connected = false;
-    mockApi({
-      'GET /auth/me': () => ({
-        status: 200,
-        body: {
-          ...me,
-          aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
-        },
-      }),
-      'GET /agent-connections': () => ({ status: 200, body: [] }),
-      'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
-      'POST /oauth/authorize/decision': () => ({
-        status: 200,
-        body: { redirect_to: 'https://agent.example/cb?code=c1&state=s1' },
-      }),
-    });
-    const router = renderAt(
-      `/connect-agent?${query}&next=${encodeURIComponent('https://evil.example/steal')}`,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: '허용' }));
-    await waitFor(() =>
-      expect(go).toHaveBeenCalledWith('https://agent.example/cb?code=c1&state=s1'),
-    );
-    connected = true;
-    fireEvent(window, new Event('focus'));
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(router.state.location.pathname).toBe('/connect-agent');
   });
