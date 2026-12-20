@@ -5,10 +5,6 @@ cd "$(dirname "$0")"
 backup=${1:?usage: restore.sh backups/dadeul-TIMESTAMP.sql.gz}
 fail() { echo "restore: $1" >&2; exit 1; }
 
-if ! gzip -t -- "$backup" > /dev/null 2>&1; then
-  fail "invalid backup archive"
-fi
-
 to_epoch() {
   local iso=$1 value
   if value=$(date -u -d "$iso" +%s 2>/dev/null); then
@@ -27,7 +23,7 @@ format_compact() {
   date -u -d "@$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -r "$epoch" +%Y%m%dT%H%M%SZ 2>/dev/null
 }
 
-# Refuse backups older than seven days, from the future, or whose creation time cannot be verified.
+# Check the file name format before taking the lock, then validate a private snapshot.
 backup_name=${backup##*/}
 if [[ ! $backup_name =~ ^dadeul-([0-9]{8}T[0-9]{6}Z)\.sql\.gz$ ]]; then
   fail "cannot verify backup creation time"
@@ -42,11 +38,20 @@ if ! compact=$(format_compact "$created") || [[ $compact != "$stamp" ]]; then
 fi
 expected_created_at="${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
 
+exec 9>backups/.maintenance.lock
+flock -x 9
 umask 077
 work=$(mktemp -d "${TMPDIR:-/tmp}/dadeul-restore.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+snapshot="$work/backup.sql.gz"
+if ! cp -- "$backup" "$snapshot" > /dev/null 2>&1; then
+  fail "could not read backup archive"
+fi
 
-if ! gzip -dc -- "$backup" 2> "$work/gzip.err" | sed -n '1,20p' > "$work/header"; then
+if ! gzip -t -- "$snapshot" > /dev/null 2>&1; then
+  fail "invalid backup archive"
+fi
+if ! gzip -dc -- "$snapshot" 2> "$work/gzip.err" | sed -n '1,20p' > "$work/header"; then
   fail "invalid backup archive"
 fi
 header=$(awk '
@@ -72,8 +77,6 @@ if (( age > 7 * 24 * 60 * 60 )); then
   fail "backup is older than 7 days"
 fi
 
-exec 9>backups/.maintenance.lock
-flock -x 9
 sql() { docker compose exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U dadeul "$@"; }
 candidate="dadeul_restore_$$"
 previous="dadeul_previous_$$"
@@ -117,7 +120,7 @@ fi
 if ! sql -d postgres -c "CREATE DATABASE $candidate" > /dev/null 2> "$work/psql.err"; then
   fail "could not create restore database"
 fi
-if ! gzip -dc -- "$backup" 2> "$work/gzip.err" | sql -d "$candidate" > /dev/null 2> "$work/psql.err"; then
+if ! gzip -dc -- "$snapshot" 2> "$work/gzip.err" | sql -d "$candidate" > /dev/null 2> "$work/psql.err"; then
   fail "could not load backup"
 fi
 if ! docker compose run --rm --no-deps -e RESTORE_DB="$candidate" server sh -ec '

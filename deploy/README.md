@@ -176,7 +176,7 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
 ./restore.sh backups/<파일>.sql.gz
 ```
 
-`backup.sh`는 덤프 선두에 같은 UTC 시각을 `-- dadeul-backup-created-at: YYYY-MM-DDTHH:MM:SSZ` 헤더로 기록한다. 복구는 파일 이름과 덤프 헤더의 생성 시각이 모두 유효하고 서로 일치하며 나이가 0일 이상 7일 이하인 백업만 허용한다. 7일을 초과했거나, 미래 시각이거나, 생성 시각을 확인할 수 없는 백업은 서비스 중지와 복구 전에 거부하고 중단한다.
+`backup.sh`는 덤프 선두에 같은 UTC 시각을 `-- dadeul-backup-created-at: YYYY-MM-DDTHH:MM:SSZ` 헤더로 기록한다. 복구는 잠금을 획득한 뒤 백업을 비공개 임시 사본으로 한 번만 복사하고, 파일 이름과 덤프 헤더의 생성 시각이 모두 유효하고 서로 일치하며 나이가 0일 이상 7일 이하인 사본만 허용한다. 7일을 초과했거나, 미래 시각이거나, 생성 시각을 확인할 수 없는 백업은 서비스 중지와 복구 전에 거부하고 중단한다.
 
 팀 스테이징은 root crontab에 `backup.sh`를 매일 한 번 등록한다. 서버 시간대는 UTC이므로 KST 04:00은 `0 19 * * *`이다. `sudo crontab -e`로 `0 19 * * * /opt/dadeul/deploy/backup.sh >> /var/log/dadeul-backup.log 2>&1` 한 줄을 추가하고 `sudo crontab -l`로 확인한다. 스크립트가 자기 디렉터리로 이동하므로 작업 경로를 따로 지정하지 않는다. 같은 실행에서 7일이 지난 덤프를 지운다. 등록 직후 같은 명령을 한 번 수동 실행해 새 덤프와 로그의 `backup:` 줄을 확인한다.
 

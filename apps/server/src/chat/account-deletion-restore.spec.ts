@@ -158,6 +158,23 @@ describe('deploy backup and restore validation', () => {
     expect(existsSync(dockerLog)).toBe(false);
   });
 
+  it('validates the private snapshot so a dump swapped while waiting for the lock is rejected', () => {
+    const backup = makeBackup(work, compactStamp(Date.now() - DAY_MS));
+    const oldDump = join(work, 'old-dump.sql.gz');
+    const oldHeader = `-- dadeul-backup-created-at: ${isoFromCompact(
+      compactStamp(Date.now() - 40 * DAY_MS),
+    )}\nSELECT 1;\n`;
+    writeFileSync(oldDump, gzipSync(Buffer.from(oldHeader)));
+    executable(
+      join(bin, 'flock'),
+      '#!/usr/bin/env bash\ncp -- "$SWAP_SOURCE" "$SWAP_TARGET"\nexit 0\n',
+    );
+    const result = run(backup, { SWAP_SOURCE: oldDump, SWAP_TARGET: backup });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('does not match file name');
+    expect(existsSync(dockerLog)).toBe(false);
+  });
+
   it('hides paths and emails from invalid archive errors', () => {
     const email = 'synthetic.person@example.test';
     const dir = join(work, email);
