@@ -7,7 +7,9 @@ import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import {
+  bindRoomsForUser,
   connectAgent,
+  connectAgentWithAccess,
   createTestApp,
   FakeClock,
   hasDatabase,
@@ -97,8 +99,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   beforeAll(async () => {
     t = await createTestApp(undefined, { clock });
     world = await twoUsersThreeRooms(t);
-    tokenA = (await connectAgent(t, world.a.token)).access;
-    tokenB = (await connectAgent(t, world.b.token)).access;
+    tokenA = (await connectAgentWithAccess(t, world.a.token)).access;
+    tokenB = (await connectAgentWithAccess(t, world.b.token)).access;
   });
   afterAll(async () => {
     for (const c of clients) await c.close();
@@ -408,9 +410,12 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('US3.2 whoami is listed for every connection and works with a token without scopes it needs', async () => {
-      const clientId = (await connectAgent(t, world.b.token)).clientId;
+      const clientId = (await connectAgentWithAccess(t, world.b.token)).clientId;
       sharedClient = clientId;
-      const readOnly = await connectAgent(t, world.b.token, { clientId, scope: 'rooms:read' });
+      const readOnly = await connectAgentWithAccess(t, world.b.token, {
+        clientId,
+        scope: 'rooms:read',
+      });
       tokenB = readOnly.access;
       const client = await sdkClient(readOnly.access);
       const { tools } = await client.listTools();
@@ -454,8 +459,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('edge case: a token ended by reconnecting gets the usual authentication error from whoami', async () => {
-      const first = await connectAgent(t, world.b.token, { clientId: sharedClient });
-      const second = await connectAgent(t, world.b.token, { clientId: sharedClient });
+      const first = await connectAgentWithAccess(t, world.b.token, { clientId: sharedClient });
+      const second = await connectAgentWithAccess(t, world.b.token, { clientId: sharedClient });
       tokenB = second.access;
       await http()
         .post('/mcp')
@@ -508,6 +513,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .send({ name: '읽기 방' })
         .expect(201);
       const roomId: string = res.body.id;
+      await bindRoomsForUser(t, world.a.userId, [roomId]);
       await prisma.message.createMany({
         data: kinds.map((kind, i) => ({
           roomId,
@@ -621,6 +627,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .send({ name: '같은 시각 방' })
         .expect(201);
       const roomId: string = res.body.id;
+      await bindRoomsForUser(t, world.a.userId, [roomId]);
       const at = new Date(Date.UTC(2026, 11, 2));
       await prisma.message.createMany({
         data: Array.from({ length: 55 }, (_, i) => ({
@@ -688,6 +695,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .set('Authorization', `Bearer ${world.b.token}`)
         .send({ invite_code: detail.body.invite_code })
         .expect(200);
+      await bindRoomsForUser(t, world.a.userId, [roomId]);
       return roomId;
     }
     async function say(roomId: string, mentions: string[] = []) {
@@ -807,7 +815,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   describe('US4 transport protection', () => {
     it('US4.1 rejects tokens for another resource and unknown tokens', async () => {
       const prisma = t.app.get(PrismaService);
-      const other = await connectAgent(t, world.a.token);
+      const other = await connectAgentWithAccess(t, world.a.token);
       await prisma.oAuthToken.updateMany({
         where: { grant: { userId: world.a.userId }, kind: 'access' },
         data: { resource: 'https://other.example/mcp' },
@@ -832,7 +840,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .set('Authorization', `Bearer ${world.a.token}`)
         .send(rpc('tools/list'))
         .expect(401);
-      tokenA = (await connectAgent(t, world.a.token)).access;
+      tokenA = (await connectAgentWithAccess(t, world.a.token)).access;
     });
 
     it('US4.2 rejects a foreign Origin; allows a listed one and none (D6)', async () => {
@@ -861,7 +869,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('rejects a tool call outside the token scope with 403 insufficient_scope', async () => {
-      const readOnly = await connectAgent(t, world.b.token, { scope: 'rooms:read' });
+      const readOnly = await connectAgentWithAccess(t, world.b.token, { scope: 'rooms:read' });
       const res = await http()
         .post('/mcp')
         .set(MCP_HEADERS)
@@ -893,7 +901,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         ])
         .expect(400);
       expect(batch.body.error.code).toBe(-32600);
-      tokenB = (await connectAgent(t, world.b.token)).access;
+      tokenB = (await connectAgentWithAccess(t, world.b.token)).access;
     });
 
     it('checks the scope inside every tool handler as well', async () => {
@@ -940,7 +948,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('US4.4 limits calls per token for a while', async () => {
-      const limited = (await connectAgent(t, world.b.token)).access;
+      const limited = (await connectAgentWithAccess(t, world.b.token)).access;
       const call = () =>
         http()
           .post('/mcp')
@@ -970,7 +978,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         vi.spyOn(console, 'error').mockImplementation(capture),
       ];
       try {
-        const fresh = await connectAgent(t, world.a.token);
+        const fresh = await connectAgentWithAccess(t, world.a.token);
         await http().post(`/mcp?access_token=${fresh.access}`).send(rpc('tools/list'));
         await http()
           .post('/mcp')

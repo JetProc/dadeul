@@ -18,6 +18,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import {
@@ -71,6 +72,7 @@ export class ProxyRuntime {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(AiGuardService) private readonly guard: AiGuardService,
     @Inject(MentionAllService) private readonly mentionAll: MentionAllService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
     @Optional()
     @Inject(PROXY_MODEL)
     private readonly model: ProxyModel | null = null,
@@ -285,6 +287,10 @@ export class ProxyRuntime {
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null) return;
     const roomId = trigger.room_id;
+    if (!(await this.gate.canAccessAgentRoom(this.prisma, ownerId, roomId, this.clock.now()))) {
+      finish('handoff');
+      return;
+    }
     const bot = {
       roomId,
       userId: ownerId,
@@ -441,6 +447,8 @@ export class ProxyRuntime {
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null || !ownerId) return;
     const roomId = trigger.room_id;
+    if (!(await this.gate.canAccessAgentRoom(this.prisma, ownerId, roomId, this.clock.now())))
+      return;
     const bot = {
       roomId,
       userId: ownerId,

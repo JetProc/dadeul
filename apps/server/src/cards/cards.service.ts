@@ -17,8 +17,10 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
+import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardLevelsChanged, lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 
@@ -66,6 +68,7 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {
     super();
   }
@@ -215,10 +218,14 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     });
   }
 
-  async saveManual(userId: string, roomId: string, card: ManualSituationCard) {
+  async saveManual(userId: string, roomId: string, card: ManualSituationCard, auth?: AuthUser) {
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings } = await memberPrivacy(tx, roomId, userId);
+      await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId,
+      });
       const parts = coarsenCard({ ...card, room_id: roomId, valid_until: null }, settings.levels);
       const existing = await tx.delegationCard.findUnique({
         where: { roomId_userId: { roomId, userId } },

@@ -23,6 +23,7 @@ import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
 import { bearerToken, hasTokenInQuery } from '../pairing/bearer.js';
 import { PairingService } from '../pairing/pairing.service.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MCP_RATE_LIMITER, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool } from './mcp-tools.js';
@@ -58,6 +59,7 @@ export class AgentRestController {
     @Inject(AnomalyService) private readonly anomaly: AnomalyService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   @Get('whoami')
@@ -117,14 +119,31 @@ export class AgentRestController {
       res.status(400).json({ error: 'invalid_request' });
       return;
     }
-    const allowed = new Set(['wait', 'cursor']);
+    const allowed = new Set(['wait', 'cursor', 'room_id']);
     if (Object.keys(req.query).some((key) => !allowed.has(key))) {
       res.status(400).json({ error: 'invalid_request' });
       return;
     }
     const principal = await this.principalOf(req, res);
     if (!principal) return;
-    if (!principal.roomId) {
+    const allowedRooms = await this.allowedEventRooms(principal);
+    const requestedRoom =
+      typeof req.query.room_id === 'string' && req.query.room_id !== ''
+        ? req.query.room_id
+        : undefined;
+    if (
+      allowedRooms.length === 0 ||
+      (requestedRoom !== undefined && !allowedRooms.includes(requestedRoom))
+    ) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    const eventRoomId =
+      requestedRoom ??
+      (principal.roomId && allowedRooms.includes(principal.roomId)
+        ? principal.roomId
+        : allowedRooms[0]);
+    if (!eventRoomId) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
@@ -178,7 +197,7 @@ export class AgentRestController {
           this.denyEventAccess(res, state);
           return;
         }
-        const batch = await this.readEvents(principal.userId, principal.roomId, cursor);
+        const batch = await this.readEvents(principal.userId, eventRoomId, cursor);
         if (disconnected || req.aborted) return;
         if (!batch.member) {
           this.denyScope(res);
@@ -210,7 +229,7 @@ export class AgentRestController {
         const check = await this.revalidateDelivery(
           token,
           principal,
-          principal.roomId as string,
+          eventRoomId,
           events,
           messageIds,
         );
@@ -254,7 +273,7 @@ export class AgentRestController {
         try {
           auditEntryId = await this.audit.record({
             kind: 'read',
-            roomId: principal.roomId,
+            roomId: eventRoomId,
             ownerId: principal.userId,
             answerer: 'agent',
             messageIds,
@@ -267,7 +286,7 @@ export class AgentRestController {
             this.denyEventAccess(res, state);
             return;
           }
-          const scope = await this.eventScope(principal.userId, principal.roomId as string);
+          const scope = await this.eventScope(principal.userId, eventRoomId);
           if (!scope) {
             if (disconnected || req.aborted) return;
             this.denyScope(res);
@@ -363,6 +382,27 @@ export class AgentRestController {
       const timer = setTimeout(() => finish(true), ms);
       register(() => finish(false));
     });
+  }
+
+  private async allowedEventRooms(principal: AgentPrincipal): Promise<string[]> {
+    if (!(await this.gate.isGrantActive(this.prisma, principal.userId, principal.grantId)))
+      return [];
+    const rows = await this.prisma.agentRoomBinding.findMany({
+      where: { userId: principal.userId, grantId: principal.grantId, revokedAt: null },
+      select: { roomId: true },
+      distinct: ['roomId'],
+      orderBy: { roomId: 'asc' },
+    });
+    const allowed: string[] = [];
+    for (const row of rows) {
+      if (
+        await this.gate.canAccessAgentRoom(this.prisma, principal.userId, row.roomId, undefined, {
+          grantId: principal.grantId,
+        })
+      )
+        allowed.push(row.roomId);
+    }
+    return allowed;
   }
 
   private async eventScope(ownerId: string, roomId: string): Promise<VisibilityScope | null> {
@@ -606,16 +646,17 @@ export class AgentRestController {
       res.status(429).setHeader('Retry-After', String(wait)).json({ error: 'rate_limited' });
       return null;
     }
-    if (principal.roomId) {
+    {
       const link = await this.prisma.connectionLink.findFirst({
         where: { grantId: principal.grantId },
         select: { id: true, userId: true },
       });
       if (link) {
+        const signals = extractSignals(req);
         const verdict = this.anomaly.observe({
           linkId: link.id,
           role: 'assistant',
-          signals: extractSignals(req),
+          signals,
           credential: true,
         });
         if (verdict.blocked) {
@@ -623,7 +664,7 @@ export class AgentRestController {
             linkId: link.id,
             ownerId: link.userId,
             reason: verdict.reason ?? 'anomaly',
-            signals: extractSignals(req),
+            signals,
           });
           res.status(403).json({ error: 'connection_revoked', message: JOIN_MESSAGES.anomaly });
           return null;

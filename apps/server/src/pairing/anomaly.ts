@@ -1,8 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Request } from 'express';
 import { sha256 } from '../auth/crypto.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { trustProxyHops } from '../http-setup.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export type AnomalyRole = 'assistant' | 'owner';
@@ -141,6 +142,7 @@ export class AnomalyService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Optional() @Inject(PersonalAiGateService) private readonly gate?: PersonalAiGateService,
   ) {}
 
   /** Record one request and decide whether it is anomalous. Pure in-memory; no side effects. */
@@ -305,6 +307,7 @@ export class AnomalyService {
       }
     });
     if (!already) {
+      await this.gate?.emitChanged(row.userId);
       this.logger.warn(
         JSON.stringify({
           event: 'connection_link.anomaly_disconnected',

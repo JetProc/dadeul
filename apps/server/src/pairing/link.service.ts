@@ -13,6 +13,7 @@ import { CLOCK, type Clock } from '../common/clock.js';
 import type { ConnectionLink, Prisma } from '../generated/prisma/client.js';
 import { PROVIDER_DISPLAY_NAMES, providerConfig, providerDisplayName } from '../oauth/providers.js';
 import { SUPPORTED_SCOPES } from '../oauth/scopes.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
 import { deriveJoinCode, joinLink, newJoinNonce } from './join-secret.js';
@@ -70,7 +71,7 @@ export function providerNameOf(provider: string | null | undefined): string {
 
 export interface LinkCurrentView {
   request_id: string;
-  room_id: string;
+  room_id: string | null;
   room_name: string;
   status: 'issued' | 'full_pending' | 'full_approved' | 'read_only_approved' | 'locked' | 'revoked';
   expires_at: string;
@@ -95,7 +96,7 @@ export interface LinkCurrentView {
 
 export interface LinkIssued {
   request_id: string;
-  room_id: string;
+  room_id: string | null;
   link: string;
   sentence: string;
   expires_at: string;
@@ -123,9 +124,10 @@ export class ConnectionLinkService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ConnectionEventsService) private readonly events: ConnectionEventsService,
     @Inject(AnomalyService) private readonly anomaly: AnomalyService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
-  async issue(userId: string, roomId: string, signals?: SourceSignals): Promise<LinkIssued> {
+  async issue(userId: string, roomId: string | null, signals?: SourceSignals): Promise<LinkIssued> {
     if (signals) {
       const active = await this.prisma.connectionLink.findFirst({
         where: {
@@ -155,11 +157,13 @@ export class ConnectionLinkService {
         }
       }
     }
-    const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-      select: { roomId: true },
-    });
-    if (!member) throw new LinkNotFound();
+    if (roomId !== null) {
+      const member = await this.prisma.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+        select: { roomId: true },
+      });
+      if (!member) throw new LinkNotFound();
+    }
     const secret = randomSecret(32);
     const linkCodeNonce = newJoinNonce();
     const row = await this.prisma.$transaction(async (tx) => {
@@ -202,7 +206,7 @@ export class ConnectionLinkService {
           ownerId: userId,
           kind: 'link_issued',
           requestId: created.id,
-          roomId,
+          ...(roomId !== null ? { roomId } : {}),
           transport: 'connection_link',
         },
         tx,
@@ -314,6 +318,7 @@ export class ConnectionLinkService {
       }
     }
 
+    let lockedGrantOwner: string | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${found.userId} FOR UPDATE`;
       const now = this.clock.now();
@@ -326,7 +331,7 @@ export class ConnectionLinkService {
             kind: 'tier_conflict',
             reason: 'read_only_approved',
             requestId: row.id,
-            roomId: row.roomId,
+            ...(row.roomId !== null ? { roomId: row.roomId } : {}),
             transport: 'connection_link',
           },
           tx,
@@ -352,8 +357,10 @@ export class ConnectionLinkService {
           },
         });
         if (updated.count === 1) {
-          if (row.grantId)
+          if (row.grantId) {
             await tx.agentGrant.deleteMany({ where: { id: row.grantId, userId: row.userId } });
+            lockedGrantOwner = row.userId;
+          }
           await tx.replyPrepare.updateMany({
             where: { linkId: row.id, consumedAt: null, invalidatedAt: null },
             data: { invalidatedAt: now },
@@ -364,7 +371,7 @@ export class ConnectionLinkService {
               kind: 'link_locked',
               reason: 'second_exchange',
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               transport: 'connection_link',
             },
             tx,
@@ -384,7 +391,7 @@ export class ConnectionLinkService {
               kind: 'link_expired',
               reason: 'expired',
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               transport: 'connection_link',
             },
             tx,
@@ -414,13 +421,14 @@ export class ConnectionLinkService {
           kind: 'link_requested',
           provider,
           requestId: row.id,
-          roomId: row.roomId,
+          ...(row.roomId !== null ? { roomId: row.roomId } : {}),
           transport: 'connection_link',
         },
         tx,
       );
       return { kind: 'ok' as const, claimKey, requestNonce, provider, expiresAt: row.expiresAt };
     });
+    if (lockedGrantOwner) await this.gate.emitChanged(lockedGrantOwner);
     if (result.kind !== 'ok') throw new LinkFailure('link_invalid');
     const code = deriveJoinCode('a', found.id, result.requestNonce);
     const providerName = providerNameOf(result.provider);
@@ -468,7 +476,7 @@ export class ConnectionLinkService {
               kind: 'link_rejected',
               reason: 'rejected',
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               ...(row.provider ? { provider: row.provider } : {}),
               transport: 'connection_link',
             },
@@ -528,13 +536,15 @@ export class ConnectionLinkService {
       await this.rejectChanged(row);
       throw new LinkFailure('connection_changed');
     }
-    const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId } },
-      select: { roomId: true },
-    });
-    if (!member) {
-      await this.rejectChanged(row);
-      throw new LinkFailure('connection_changed');
+    if (row.roomId !== null) {
+      const member = await this.prisma.roomMember.findUnique({
+        where: { roomId_userId: { roomId: row.roomId, userId } },
+        select: { roomId: true },
+      });
+      if (!member) {
+        await this.rejectChanged(row);
+        throw new LinkFailure('connection_changed');
+      }
     }
     const updated = await this.prisma.$transaction(async (tx) => {
       const count = await tx.connectionLink.updateMany({
@@ -547,7 +557,7 @@ export class ConnectionLinkService {
           ownerId: userId,
           kind: 'link_approved',
           requestId: row.id,
-          roomId: row.roomId,
+          ...(row.roomId !== null ? { roomId: row.roomId } : {}),
           ...(row.provider ? { provider: row.provider } : {}),
           transport: 'connection_link',
         },
@@ -607,7 +617,7 @@ export class ConnectionLinkService {
               kind: 'link_expired',
               reason: 'expired',
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               transport: 'connection_link',
             },
             tx,
@@ -616,11 +626,14 @@ export class ConnectionLinkService {
         }
         if (row.status === 'full_pending') return { kind: 'pending' };
         if (row.status !== 'full_approved') return { kind: 'invalid', reason: 'link_invalid' };
-        const member = await tx.roomMember.findUnique({
-          where: { roomId_userId: { roomId: row.roomId, userId: row.userId } },
-          select: { roomId: true },
-        });
-        if (!member) {
+        const member =
+          row.roomId === null
+            ? null
+            : await tx.roomMember.findUnique({
+                where: { roomId_userId: { roomId: row.roomId, userId: row.userId } },
+                select: { roomId: true },
+              });
+        if (row.roomId !== null && !member) {
           await tx.connectionLink.updateMany({
             where: { id: row.id },
             data: { status: 'revoked', revokedAt: now, claimKeyHash: null, requestCodeNonce: null },
@@ -631,7 +644,7 @@ export class ConnectionLinkService {
               kind: 'link_rejected',
               reason: 'room_lost',
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               transport: 'connection_link',
             },
             tx,
@@ -656,7 +669,7 @@ export class ConnectionLinkService {
               kind: 'link_rejected',
               reason: 'connection_changed',
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               transport: 'connection_link',
             },
             tx,
@@ -675,7 +688,7 @@ export class ConnectionLinkService {
             providerVerified: false,
             externalAccountId: null,
             scopes: [...SUPPORTED_SCOPES],
-            roomId: row.roomId,
+            roomId: null,
             version: 1,
             lastUsedAt: null,
             pairingRefreshExpiresAt: tokens.refreshExpires,
@@ -683,6 +696,11 @@ export class ConnectionLinkService {
           },
           select: { id: true },
         });
+        if (row.roomId !== null) {
+          await tx.agentRoomBinding.create({
+            data: { grantId: grant.id, userId: row.userId, roomId: row.roomId },
+          });
+        }
         await tx.connectionLink.update({
           where: { id: row.id },
           data: {
@@ -701,7 +719,7 @@ export class ConnectionLinkService {
             kind: 'credential_claimed',
             provider,
             requestId: row.id,
-            roomId: row.roomId,
+            ...(row.roomId !== null ? { roomId: row.roomId } : {}),
             transport: 'connection_link',
           },
           tx,
@@ -713,7 +731,7 @@ export class ConnectionLinkService {
               kind: 'link_replaced',
               provider,
               requestId: row.id,
-              roomId: row.roomId,
+              ...(row.roomId !== null ? { roomId: row.roomId } : {}),
               transport: 'connection_link',
             },
             tx,
@@ -724,12 +742,13 @@ export class ConnectionLinkService {
     );
     if (result.kind === 'pending') throw new LinkFailure('approval_pending', 409);
     if (result.kind === 'invalid') throw new LinkFailure('link_invalid', 400);
+    await this.gate.emitChanged(candidate.userId);
     this.anomaly.establish({ linkId: candidate.id, role: 'assistant', signals });
     return result.body;
   }
 
   /** Cancel active links/requests & read-only passes for a user (DELETE current / disconnect). */
-  async cancelForUser(userId: string, reason: string): Promise<void> {
+  async cancelForUser(userId: string, reason: string, emit = true): Promise<void> {
     const now = this.clock.now();
     const active = await this.prisma.connectionLink.findMany({
       where: {
@@ -741,7 +760,7 @@ export class ConnectionLinkService {
     });
     if (active.length === 0) return;
     await this.prisma.$transaction(async (tx) => {
-      for (const row of active)
+      for (const row of active) {
         await this.revokeRowIn(
           tx,
           row,
@@ -749,19 +768,22 @@ export class ConnectionLinkService {
           row.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
           reason,
         );
+        // An explicitly cancelled claimed link also ends the connection derived from it; tokens
+        // and room bindings cascade with the grant (spec 046 FR-014).
+        if (row.grantId) await tx.agentGrant.deleteMany({ where: { id: row.grantId, userId } });
+      }
     });
+    if (emit) await this.gate.emitChanged(userId);
   }
 
-  /** Revoke any link bound to a room when its owner leaves that room. */
+  /** Revoke room-bound pending links and room access when its owner leaves that room. */
   async revokeForRoomMembership(userId: string, roomId: string): Promise<void> {
     const now = this.clock.now();
     const active = await this.prisma.connectionLink.findMany({
       where: {
         userId,
         roomId,
-        status: {
-          in: ['issued', 'full_pending', 'full_approved', 'read_only_approved', 'full_claimed'],
-        },
+        status: { in: ['issued', 'full_pending', 'full_approved', 'read_only_approved'] },
       },
     });
     await this.prisma.$transaction(async (tx) => {
@@ -777,8 +799,9 @@ export class ConnectionLinkService {
             replyExpiresAt: null,
           },
         });
-        if (row.grantId) await tx.agentGrant.deleteMany({ where: { id: row.grantId, userId } });
       }
+      await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
+      await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
     });
   }
 
@@ -910,7 +933,7 @@ export class ConnectionLinkService {
           kind: 'link_expired',
           reason,
           requestId: row.id,
-          roomId: row.roomId,
+          ...(row.roomId !== null ? { roomId: row.roomId } : {}),
           transport: 'connection_link',
         },
         tx,
@@ -936,7 +959,7 @@ export class ConnectionLinkService {
             kind: 'read_only_expired',
             reason: 'expired',
             requestId: row.id,
-            roomId: row.roomId,
+            ...(row.roomId !== null ? { roomId: row.roomId } : {}),
             transport: 'connection_link',
           },
           tx,
@@ -974,7 +997,7 @@ export class ConnectionLinkService {
           kind,
           reason,
           requestId: row.id,
-          roomId: row.roomId,
+          ...(row.roomId !== null ? { roomId: row.roomId } : {}),
           ...(row.provider ? { provider: row.provider } : {}),
           transport: 'connection_link',
         },
@@ -997,7 +1020,7 @@ export class ConnectionLinkService {
           kind: 'link_code_mismatch',
           reason: 'code_mismatch',
           requestId: row.id,
-          roomId: row.roomId,
+          ...(row.roomId !== null ? { roomId: row.roomId } : {}),
           ...(row.provider ? { provider: row.provider } : {}),
           transport: 'connection_link',
         },
@@ -1035,7 +1058,7 @@ export class ConnectionLinkService {
       kind: 'tier_conflict',
       reason,
       requestId: row.id,
-      roomId: row.roomId,
+      ...(row.roomId !== null ? { roomId: row.roomId } : {}),
       transport: 'connection_link',
     });
   }
@@ -1054,7 +1077,7 @@ export class ConnectionLinkService {
             kind: 'link_rejected',
             reason: 'connection_changed',
             requestId: row.id,
-            roomId: row.roomId,
+            ...(row.roomId !== null ? { roomId: row.roomId } : {}),
             ...(row.provider ? { provider: row.provider } : {}),
             transport: 'connection_link',
           },
@@ -1068,10 +1091,13 @@ export class ConnectionLinkService {
       where: { userId: row.userId },
       select: { id: true, provider: true },
     });
-    const room = await this.prisma.room.findUnique({
-      where: { id: row.roomId },
-      select: { name: true },
-    });
+    const room =
+      row.roomId === null
+        ? null
+        : await this.prisma.room.findUnique({
+            where: { id: row.roomId },
+            select: { name: true },
+          });
     const existingConnection = existing
       ? {
           id: existing.id,

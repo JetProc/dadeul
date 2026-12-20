@@ -19,7 +19,14 @@ import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
 import { SessionService } from '../auth/session.service.js';
 import { installSocketAuth, type SocketData } from '../auth/socket-auth.js';
+import { CLOCK, type Clock } from '../common/clock.js';
 import { webOrigins } from '../env.js';
+import {
+  AiConnectionRequiredException,
+  socketAiConnectionRequired,
+} from '../personal-ai-gate/personal-ai-gate.errors.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { ProxyRuntime } from '../proxy/proxy-runtime.js';
 import { chatErrorLog } from './chat-error-log.js';
 import { MentionAllService } from './mention-all.service.js';
@@ -50,6 +57,9 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(ProxyRuntime) private readonly proxies: ProxyRuntime,
     @Inject(MentionAllService) private readonly mentionAll: MentionAllService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   afterInit(server: Server): void {
@@ -79,6 +89,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     @ConnectedSocket() socket: Socket,
     @MessageBody() body: unknown,
   ): Promise<ChatAck<ChatMessage>> {
+    const auth = (socket.data as SocketData).user;
     return this.handle(socket, SendMessageInput, body, async (userId, input) => {
       if (!(await this.rooms.isMember(userId, input.room_id))) return forbidden;
       const people = await this.rooms.filterMembers(input.room_id, input.mentions);
@@ -110,6 +121,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
           input.text,
           people,
           input.client_id,
+          auth,
         );
         if (!created) return forbidden;
         if (created.created && created.representativeOwnerId) {
@@ -133,6 +145,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         text: input.text,
         mentions: [...new Set([...people, ...targets])],
         clientId: input.client_id,
+        auth,
       });
       // People's messages are not filtered (spec 011 US1.3), so they are always posted.
       if (result.status !== 'posted') throw new Error('Human message was not posted');
@@ -181,6 +194,13 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       body,
       async (userId, input) => {
         const { roomId, requestId, ownerId } = input;
+        await this.prisma.$transaction((tx) =>
+          this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+            auth: (socket.data as SocketData).user,
+            roomId,
+          }),
+        );
+        if (!(await this.rooms.isMember(userId, roomId))) return forbidden;
         const key = `${requestId}:${ownerId}`;
         if (!this.failures.get(socket)?.delete(key)) return forbidden;
         const original = await this.rooms.retrySource(roomId, userId, requestId, ownerId);
@@ -223,6 +243,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     try {
       return await run((socket.data as SocketData).user.userId, parsed.data);
     } catch (error) {
+      if (error instanceof AiConnectionRequiredException) return socketAiConnectionRequired();
       this.logger.error(chatErrorLog('chat.event_failed', error));
       return { ok: false, error: { code: 'internal', message: 'Something went wrong' } };
     }

@@ -6,7 +6,9 @@ import {
   createTestApp,
   FakeClock,
   hasDatabase,
+  seedActiveConnection,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -54,7 +56,7 @@ describe.skipIf(!hasDatabase)(
     }
 
     async function owner(name = '민지') {
-      const user = await signIn(t, uniqueEmail('ro'), name);
+      const user = await signInConnected(t, uniqueEmail('ro'), name);
       const room = await http()
         .post('/rooms')
         .set('Authorization', `Bearer ${user.token}`)
@@ -130,7 +132,11 @@ describe.skipIf(!hasDatabase)(
       });
       const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
       expect(approved.body.summary_link).not.toContain(token);
-      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
 
       // A second approval is refused; the first pass stays.
       await s
@@ -208,6 +214,7 @@ describe.skipIf(!hasDatabase)(
 
     it('US4.3/US4.4 summary only returns selected keys, privacy scope filter and hides other rooms', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -365,6 +372,7 @@ describe.skipIf(!hasDatabase)(
 
     it('signed-out reply intent stores the reference server-side behind an opaque HttpOnly cookie and completes after login', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -453,6 +461,7 @@ describe.skipIf(!hasDatabase)(
 
     it('US4.5–US4.7 reply URL has no draft, owner-only, prepare/confirm once, tamper and concurrent tabs fail safely', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -574,6 +583,7 @@ describe.skipIf(!hasDatabase)(
 
     it('US4.7/US4.8 prepare limit, held draft consumption and no repost after held', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);

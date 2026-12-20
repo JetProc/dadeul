@@ -3,7 +3,13 @@ import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
-import { connectAgent, createTestApp, hasDatabase, twoUsersThreeRooms } from './helpers.js';
+import {
+  connectAgent,
+  connectAgentWithAccess,
+  createTestApp,
+  hasDatabase,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 it.skipIf(!hasDatabase)(
   '#17: two local OAuth clients share cards, get a proxy reply and respond to a request',
@@ -28,7 +34,7 @@ it.skipIf(!hasDatabase)(
         [a, clients[0]],
         [b, clients[1]],
       ] as const) {
-        const { access } = await connectAgent(t, user.token);
+        const { access } = await connectAgentWithAccess(t, user.token);
         await client.connect(
           new StreamableHTTPClientTransport(new URL('/mcp', t.url), {
             requestInit: { headers: { Authorization: `Bearer ${access}` } },

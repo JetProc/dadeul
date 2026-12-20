@@ -10,10 +10,12 @@ import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { PROXY_NOTICE, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
+  bindRoomsForUser,
   connectChat,
   createTestApp,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
@@ -61,6 +63,8 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
         },
       },
     });
+    for (const userId of [world.a.userId, world.b.userId, ...extraMembers])
+      await bindRoomsForUser(t, userId, [room.id]);
     return room.id;
   }
   async function cardFor(
@@ -548,7 +552,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
   );
 
   it('US4.1 prefers a mentioned proxy with a valid card over a cardless mentioned member', async () => {
-    const c = await signIn(t, undefined, '세라');
+    const c = await signInConnected(t, undefined, '세라');
     const roomId = await freshRoom([c.userId]);
     await cardFor(roomId, {}, c.userId);
     const q = await ask(roomId, '@B @세라 돼?', [world.b.userId, c.userId]);

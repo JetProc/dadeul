@@ -9,10 +9,12 @@ import { VoteDelegationService } from '../src/delegation/vote-delegation.service
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SchedulingService } from '../src/scheduling/scheduling.service.js';
 import {
+  bindRoomsForUser,
   createTestApp,
   FakeClock,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -35,13 +37,14 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
   });
 
   async function prepare() {
-    const owner = await signIn(t, uniqueEmail('vote-delegation'), '소유자');
-    const other = await signIn(t, uniqueEmail('vote-delegation'), '다른 참가자');
+    const owner = await signInConnected(t, uniqueEmail('vote-delegation'), '소유자');
+    const other = await signInConnected(t, uniqueEmail('vote-delegation'), '다른 참가자');
     const { body: room } = await http()
       .post('/rooms')
       .set(auth(owner.token))
       .send({ name: '테스트방' })
       .expect(201);
+    await bindRoomsForUser(t, owner.userId, [room.id]);
     const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
     const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
     const validUntil = new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString();

@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { CardsController } from '../cards/cards.controller.js';
 import { CardsService } from '../cards/cards.service.js';
 import { CLOCK, systemClock } from '../common/clock.js';
+import { InviteModule } from '../invite/invite.module.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { HeldMessagesController } from '../privacy/held-messages.controller.js';
 import { HeldMessagesService } from '../privacy/held-messages.service.js';
@@ -24,13 +25,13 @@ import { AccountDeletionPurge } from './account-deletion-purge.js';
 import { ChatGateway } from './chat.gateway.js';
 import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
-import { RealtimeService } from './realtime.service.js';
+import { RealtimeModule } from './realtime.module.js';
 import { RoomsController } from './rooms.controller.js';
 import { RoomsService } from './rooms.service.js';
 
 /** Rooms (REST), messages, the output filter on proxy and agent messages, and the chat gateway. */
 @Module({
-  imports: [AuditModule],
+  imports: [AuditModule, RealtimeModule, InviteModule],
   controllers: [
     AccountDeletionController,
     RoomsController,
@@ -45,7 +46,6 @@ import { RoomsService } from './rooms.service.js';
     PrivacySettingsService,
     AgentRoomReader,
     ChatGateway,
-    RealtimeService,
     RoomsService,
     MessagesService,
     MentionAllService,

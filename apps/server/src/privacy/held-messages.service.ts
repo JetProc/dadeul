@@ -4,10 +4,12 @@ import { AiGuardService } from '../ai-guard/ai-guard.service.js';
 import type { GuardVerdict } from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuditFinding } from '../audit/audit-redaction.js';
+import type { AuthUser } from '../auth/auth.types.js';
 import { type BotOutgoing, MessagesService } from '../chat/messages.service.js';
 import { RoomsService } from '../chat/rooms.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { type HeldMessage, Prisma } from '../generated/prisma/client.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from './hold-expiry.js';
 import { OutputContextBuilder } from './output-context.js';
@@ -75,6 +77,7 @@ export class HeldMessagesService {
     @Inject(HoldExpiry) private readonly expiry: HoldExpiry,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(AiGuardService) private readonly guard: AiGuardService,
+    @Inject(PersonalAiGateService) private readonly aiGate: PersonalAiGateService,
   ) {}
 
   /** The owner's pending holds in one room, oldest first (the in-app badge, D-18 b). */
@@ -144,17 +147,29 @@ export class HeldMessagesService {
    * posted with the owner's approval (D-12 a). Phone numbers, addresses and account numbers stay
    * replaced.
    */
-  approve(ownerId: string, roomId: string, holdId: string) {
-    return this.publish(ownerId, roomId, holdId, null);
+  approve(ownerId: string, roomId: string, holdId: string, auth?: AuthUser) {
+    return this.publish(ownerId, roomId, holdId, null, auth);
   }
 
   /** Post a revised text instead. It is checked again and posted only if it is not held (US2.6). */
-  revise(ownerId: string, roomId: string, holdId: string, text: string) {
-    return this.publish(ownerId, roomId, holdId, text);
+  revise(ownerId: string, roomId: string, holdId: string, text: string, auth?: AuthUser) {
+    return this.publish(ownerId, roomId, holdId, text, auth);
   }
 
-  private async publish(ownerId: string, roomId: string, holdId: string, revised: string | null) {
+  private async publish(
+    ownerId: string,
+    roomId: string,
+    holdId: string,
+    revised: string | null,
+    auth?: AuthUser,
+  ) {
     await this.rooms.assertMember(ownerId, roomId);
+    await this.prisma.$transaction((tx) =>
+      this.aiGate.assertAccountGate(tx, ownerId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId,
+      }),
+    );
     const hold = await this.pendingHold(ownerId, roomId, holdId);
     if (hold.text === null) throw refused('not_pending');
     const bot: BotOutgoing = {
@@ -168,6 +183,7 @@ export class HeldMessagesService {
       ...(hold.bundleId ? { bundleId: hold.bundleId } : {}),
       ...(hold.agentProvider ? { agentProvider: hold.agentProvider } : {}),
       text: revised ?? hold.text,
+      humanApproved: true,
     };
     // Latest raw material input check before re-accepting the held candidate (spec 039).
     const sourceRef = hold.replyToId ?? hold.bundleId ?? null;
@@ -251,6 +267,10 @@ export class HeldMessagesService {
     }
     const now = this.clock.now();
     const outcome = await this.prisma.$transaction(async (tx) => {
+      await this.aiGate.assertAccountGate(tx, ownerId, now, {
+        ...(auth ? { auth } : {}),
+        roomId,
+      });
       // Judge again under the room lock, so concurrent posts and approvals are ordered together.
       const refusedAgain = await this.messages.refuseByOrder(bot, tx);
       if (refusedAgain)

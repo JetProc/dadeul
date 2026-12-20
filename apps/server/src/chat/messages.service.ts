@@ -22,9 +22,11 @@ import {
 } from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { toAuditFindings } from '../audit/audit-redaction.js';
+import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { foodUtterance, stageFoodUtterance } from '../memory/utterance-candidate.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
@@ -71,6 +73,12 @@ export interface OutgoingMessage {
   guard?: BotGuardMetadata;
   /** Source question/request id for one fixed guard notice per source (spec 039). */
   guardNoticeFor?: string;
+  /** Review-session context for the human write gate (spec 046). */
+  auth?: AuthUser;
+  /** Explicit temporary read-only link approval for a 035 reply confirmation. */
+  readOnlyLinkId?: string;
+  /** A held message explicitly approved by its owner (human write gate, no binding). */
+  humanApproved?: boolean;
 }
 
 export interface BotGuardMetadata {
@@ -147,6 +155,7 @@ export class MessagesService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(MentionAllService) private readonly mentions: MentionAllService,
     @Inject(AiGuardService) private readonly aiGuard: AiGuardService,
+    @Inject(PersonalAiGateService) private readonly aiGate: PersonalAiGateService,
   ) {}
 
   /**
@@ -160,15 +169,20 @@ export class MessagesService {
   async post(outgoing: OutgoingMessage): Promise<PostResult | DiscardedResult> {
     if (outgoing.authorKind === 'human' || outgoing.authorKind === 'system') {
       const data = this.rowOf(outgoing, outgoing.text);
-      const stored =
-        outgoing.authorKind === 'human' && foodUtterance(outgoing.text)
-          ? await this.prisma.$transaction(async (tx) => {
-              await lockRoom(tx, outgoing.roomId);
-              const message = await tx.message.create({ data });
-              await stageFoodUtterance(tx, message);
-              return message;
-            })
-          : await this.prisma.message.create({ data });
+      if (outgoing.authorKind === 'system') {
+        const stored = await this.prisma.message.create({ data });
+        return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
+      }
+      const stored = await this.prisma.$transaction(async (tx) => {
+        await this.aiGate.assertAccountGate(tx, outgoing.userId as string, this.clock.now(), {
+          ...(outgoing.auth ? { auth: outgoing.auth } : {}),
+          roomId: outgoing.roomId,
+        });
+        if (foodUtterance(outgoing.text)) await lockRoom(tx, outgoing.roomId);
+        const message = await tx.message.create({ data });
+        if (foodUtterance(outgoing.text)) await stageFoodUtterance(tx, message);
+        return message;
+      });
       return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
@@ -488,6 +502,29 @@ export class MessagesService {
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     await lockRoom(tx, bot.roomId);
     const now = this.clock.now();
+    if (bot.humanApproved === true) {
+      // The owner's account gate was rechecked inside the approval transaction; human writes
+      // never require a room AI binding (spec 046 FR-010/FR-029).
+    } else if (bot.readOnlyLinkId !== undefined) {
+      const link = await tx.connectionLink.findUnique({
+        where: { id: bot.readOnlyLinkId },
+        select: { userId: true, roomId: true, status: true, readOnlyExpiresAt: true },
+      });
+      if (
+        !link ||
+        link.userId !== bot.userId ||
+        link.roomId !== bot.roomId ||
+        link.status !== 'read_only_approved' ||
+        !link.readOnlyExpiresAt ||
+        link.readOnlyExpiresAt <= now
+      ) {
+        this.logDecision(bot, 'denied_connection_changed', 0);
+        return { status: 'denied', reason: 'connection_changed' };
+      }
+    } else if (!(await this.aiGate.canAccessAgentRoom(tx, bot.userId, bot.roomId, now))) {
+      this.logDecision(bot, 'denied_connection_changed', 0);
+      return { status: 'denied', reason: 'connection_changed' };
+    }
     if (bot.bundleId !== undefined) {
       const check = await this.mentions.validateAnswer(tx, {
         roomId: bot.roomId,

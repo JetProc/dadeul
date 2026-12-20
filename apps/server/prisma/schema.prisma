@@ -25,6 +25,8 @@ model User {
   handoffs         NativeHandoff[]
   auditEntries     AgentAuditEntry[]
   agentGrants      AgentGrant[]
+  roomBindings     AgentRoomBinding[]
+  inviteIntents    InviteIntent[]
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
   heldMessages     HeldMessage[]
@@ -153,6 +155,8 @@ model Room {
   requests          SchedulingRequest[]
   approvals         Approval[]
   mentionAllRequests MentionAllRequest[]
+  connectionLinks  ConnectionLink[]
+  agentRoomBindings AgentRoomBinding[]
   delegationMembershipVersion Int @default(0) @map("delegation_membership_version")
 
   memoryCandidates MemoryCandidate[]
@@ -387,6 +391,7 @@ model AgentGrant {
   client                  OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   codes                   OAuthCode[]
   tokens                  OAuthToken[]
+  roomBindings            AgentRoomBinding[]
 
   @@unique([provider, externalAccountId])
   @@index([clientId])
@@ -776,7 +781,7 @@ model AiGuardBudget {
 model ConnectionLink {
   id                   String    @id @default(cuid())
   userId               String    @map("user_id")
-  roomId               String    @map("room_id")
+  roomId               String?   @map("room_id")
   /// Cleared after 24h on full_claimed rows while grantId stays for anomaly lookups.
   secretHash           String?   @unique @map("secret_hash")
   expiresAt            DateTime  @map("expires_at")
@@ -812,6 +817,7 @@ model ConnectionLink {
   revokedAt            DateTime? @map("revoked_at")
   createdAt            DateTime  @default(now()) @map("created_at")
   user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room                 Room?     @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([roomId])
@@ -959,4 +965,40 @@ model MemoryAuditEntry {
   @@index([ownerId, createdAt])
   @@index([createdAt])
   @@map("memory_audit_entries")
+}
+
+/// Explicit owner permission for one connection (grant) to reach one room (spec 046).
+/// The single authority for AI/agent room access; never derived from membership or grant.roomId.
+model AgentRoomBinding {
+  id        String     @id @default(cuid())
+  grantId   String     @map("grant_id")
+  userId    String     @map("user_id")
+  roomId    String     @map("room_id")
+  createdAt DateTime   @default(now()) @map("created_at")
+  revokedAt DateTime?  @map("revoked_at")
+  grant     AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room      Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([grantId, roomId])
+  @@index([userId, roomId])
+  @@index([roomId])
+  @@map("agent_room_bindings")
+}
+
+/// Short-lived invitation intent (spec 046). Stores only hashes, never the raw code or token,
+/// and has no room reference so creation never reveals whether a room exists.
+model InviteIntent {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique @map("token_hash")
+  inviteCodeHash String    @map("invite_code_hash")
+  userId         String?   @map("user_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expiresAt      DateTime  @map("expires_at")
+  consumedAt     DateTime? @map("consumed_at")
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("invite_intents")
 }

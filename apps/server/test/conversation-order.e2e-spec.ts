@@ -1,6 +1,12 @@
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { createTestApp, hasDatabase, type TestApp, twoUsersThreeRooms } from './helpers.js';
+import {
+  bindRoomsForUser,
+  createTestApp,
+  hasDatabase,
+  type TestApp,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 // All personal data here is made up. Needs a database, like the other e2e specs.
 
@@ -27,6 +33,8 @@ describe.skipIf(!hasDatabase)('conversation order caps (e2e, database, spec 012/
         members: { create: [{ userId: world.a.userId }, { userId: world.b.userId }] },
       },
     });
+    await bindRoomsForUser(t, world.a.userId, [room.id]);
+    await bindRoomsForUser(t, world.b.userId, [room.id]);
     // A voting card keeps exception ② available for an unprompted proxy post.
     const request = await prisma().schedulingRequest.create({
       data: {

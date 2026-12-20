@@ -37,7 +37,7 @@ export class CardsController {
     @Param('roomId') roomId: string,
     @Body(new ZodValidationPipe(ManualSituationCard)) card: ManualSituationCard,
   ) {
-    return this.cards.saveManual(auth.userId, roomId, card);
+    return this.cards.saveManual(auth.userId, roomId, card, auth);
   }
 
   @Delete('mine')

@@ -129,6 +129,7 @@ export class ReadonlyService {
   ) {
     const row = await this.prisma.connectionLink.findUnique({ where: { id: requestId } });
     if (!row || row.userId !== userId) throw new ReplyNotFound();
+    if (row.roomId === null) throw new ReadOnlyFailure('link_invalid', 400);
     const now = this.clock.now();
     if (!approve) {
       if (
@@ -157,7 +158,7 @@ export class ReadonlyService {
               kind: 'read_only_rejected',
               reason: 'rejected',
               requestId: row.id,
-              roomId: row.roomId,
+              roomId: row.roomId!,
               transport: 'connection_link',
             },
             tx,
@@ -217,12 +218,12 @@ export class ReadonlyService {
     }
 
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId } },
+      where: { roomId_userId: { roomId: row.roomId!, userId } },
       select: { roomId: true },
     });
     if (!member) throw new ReadOnlyFailure('link_invalid', 400);
     const room = await this.prisma.room.findUnique({
-      where: { id: row.roomId },
+      where: { id: row.roomId! },
       select: { name: true },
     });
 
@@ -237,7 +238,7 @@ export class ReadonlyService {
     const ref = createReplyRef({
       linkId: row.id,
       ownerId: userId,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       approvalVersion: version,
       exp: expiresAt.getTime(),
     });
@@ -270,7 +271,7 @@ export class ReadonlyService {
           kind: 'read_only_approved',
           reason: cleaned.join(','),
           requestId: row.id,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           transport: 'connection_link',
         },
         tx,
@@ -313,7 +314,7 @@ export class ReadonlyService {
             kind: row.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
             reason: 'revoked',
             requestId: row.id,
-            roomId: row.roomId,
+            roomId: row.roomId!,
             transport: 'connection_link',
           },
           tx,
@@ -329,6 +330,7 @@ export class ReadonlyService {
       where: { viewPassHash: sha256(pass) },
     });
     if (!row) throw new ReadOnlyFailure('pass_required', 403, 'pass_required');
+    if (row.roomId === null) throw new ReadOnlyFailure('summary_invalid', 404, 'summary_invalid');
     const now = this.clock.now();
     if (
       row.status === 'read_only_approved' &&
@@ -358,7 +360,7 @@ export class ReadonlyService {
     if (!this.anomaly.hasEstablished(row.id, 'assistant'))
       this.anomaly.establish({ linkId: row.id, role: 'assistant', signals });
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId: row.userId } },
+      where: { roomId_userId: { roomId: row.roomId!, userId: row.userId } },
       select: { roomId: true },
     });
     if (!member) throw new ReadOnlyFailure('summary_invalid', 404, 'summary_invalid');
@@ -368,7 +370,7 @@ export class ReadonlyService {
     const replyRef = createReplyRef({
       linkId: row.id,
       ownerId: row.userId,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       approvalVersion: row.approvalVersion,
       exp: row.replyExpiresAt.getTime(),
     });
@@ -376,19 +378,19 @@ export class ReadonlyService {
       throw new ReadOnlyFailure('summary_invalid', 404, 'summary_invalid');
 
     const data = await this.prisma.$transaction(async (tx) => {
-      await lockRoom(tx, row.roomId);
-      const { settings, policy } = await memberPrivacy(tx, row.roomId, row.userId);
+      await lockRoom(tx, row.roomId!);
+      const { settings, policy } = await memberPrivacy(tx, row.roomId!, row.userId);
       const room = await tx.room.findUniqueOrThrow({
-        where: { id: row.roomId },
+        where: { id: row.roomId! },
         select: { id: true, name: true },
       });
-      const hiddenValues = await memoryHiddenValues(tx, row.roomId, this.clock.now());
+      const hiddenValues = await memoryHiddenValues(tx, row.roomId!, this.clock.now());
       const roomName = hideMemoryText(room.name, hiddenValues);
       const summary: Record<string, unknown> = {};
       let auditMessageIds: string[] = [];
       if (row.include.includes('plan')) {
         const request = await tx.schedulingRequest.findFirst({
-          where: { roomId: row.roomId, status: { in: ['open', 'voting'] } },
+          where: { roomId: row.roomId!, status: { in: ['open', 'voting'] } },
           orderBy: { createdAt: 'desc' },
           include: { candidates: { orderBy: { rank: 'asc' } } },
         });
@@ -399,7 +401,7 @@ export class ReadonlyService {
       }
       if (row.include.includes('messages')) {
         const rows = await tx.message.findMany({
-          where: { roomId: row.roomId, kind: { not: 'system' } },
+          where: { roomId: row.roomId!, kind: { not: 'system' } },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 80,
           include: { user: { select: { displayName: true } } },
@@ -413,7 +415,7 @@ export class ReadonlyService {
           scope,
           { userId: row.userId, agentId: row.userId },
         );
-        const visible = (await filterMemoryMessages(tx, row.roomId, filtered))
+        const visible = (await filterMemoryMessages(tx, row.roomId!, filtered))
           .reverse()
           .slice(-MAX_SUMMARY_MESSAGES);
         const messages = visible.map((m) => ({
@@ -429,7 +431,7 @@ export class ReadonlyService {
         await this.audit.record(
           {
             kind: 'read',
-            roomId: row.roomId,
+            roomId: row.roomId!,
             ownerId: row.userId,
             answerer: 'agent',
             messageIds: auditMessageIds,
@@ -444,7 +446,7 @@ export class ReadonlyService {
       kind: 'summary_read',
       reason: row.include.join(','),
       requestId: row.id,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       ...(data.auditMessageIds[0] ? { messageId: data.auditMessageIds[0] } : {}),
       transport: 'connection_link',
     });
@@ -465,7 +467,7 @@ export class ReadonlyService {
   async viewReply(userId: string, rawRef: string): Promise<ReplyView> {
     const { row, payload } = await this.resolveReply(userId, rawRef);
     const room = await this.prisma.room.findUnique({
-      where: { id: row.roomId },
+      where: { id: row.roomId! },
       select: { name: true },
     });
     return {
@@ -511,7 +513,7 @@ export class ReadonlyService {
           replyRefHash: hashedRef,
           sessionId,
           ownerId: userId,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           approvalVersion: payload.approvalVersion,
           displayHash,
           nonceHash,
@@ -524,7 +526,7 @@ export class ReadonlyService {
           kind: 'reply_prepared',
           reason: 'prepared',
           requestId: row.id,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           transport: 'connection_link',
         },
         tx,
@@ -570,7 +572,7 @@ export class ReadonlyService {
       prep.linkId !== row.id ||
       prep.sessionId !== sessionId ||
       prep.ownerId !== userId ||
-      prep.roomId !== row.roomId ||
+      prep.roomId !== row.roomId! ||
       prep.approvalVersion !== payload.approvalVersion ||
       prep.displayHash !== rawDisplayHash ||
       prep.replyRefHash !== replyRefHash(rawRef) ||
@@ -581,7 +583,7 @@ export class ReadonlyService {
       throw new ReadOnlyFailure('reply_invalid', 409, 'reply_invalid');
 
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId } },
+      where: { roomId_userId: { roomId: row.roomId!, userId } },
       select: { roomId: true },
     });
     if (!member) throw new ReadOnlyFailure('reply_invalid', 403, 'reply_invalid');
@@ -640,7 +642,7 @@ export class ReadonlyService {
         kind: 'reply_denied',
         reason: 'reply_expired',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         transport: 'connection_link',
       });
       throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
@@ -649,11 +651,12 @@ export class ReadonlyService {
     let result: Awaited<ReturnType<MessagesService['post']>>;
     try {
       result = await this.messages.post({
-        roomId: row.roomId,
+        roomId: row.roomId!,
         userId,
         authorKind: 'agent',
         agentProvider: active.provider ?? 'other',
         text: draft,
+        readOnlyLinkId: row.id,
       });
     } catch (error) {
       this.logger.warn(
@@ -668,7 +671,7 @@ export class ReadonlyService {
         kind: 'reply_denied',
         reason: 'unavailable',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         transport: 'connection_link',
       });
       return {
@@ -685,7 +688,7 @@ export class ReadonlyService {
         kind: 'reply_posted',
         reason: 'posted',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         messageId: result.message.id,
         transport: 'connection_link',
       });
@@ -698,7 +701,7 @@ export class ReadonlyService {
         kind: 'reply_held',
         reason: 'held',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         transport: 'connection_link',
       });
       return { status: 'held' as const };
@@ -719,7 +722,7 @@ export class ReadonlyService {
       kind: 'reply_denied',
       reason: rule,
       requestId: row.id,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       transport: 'connection_link',
     });
     const retryAfter = 'retryAfter' in result ? result.retryAfter.toISOString() : undefined;
@@ -741,7 +744,7 @@ export class ReadonlyService {
     if (
       !row ||
       row.userId !== userId ||
-      row.roomId !== payload.roomId ||
+      row.roomId! !== payload.roomId ||
       row.approvalVersion !== payload.approvalVersion
     )
       throw new ReadOnlyFailure('reply_invalid', 404);
@@ -820,7 +823,7 @@ export class ReadonlyService {
           kind: 'link_code_mismatch',
           reason: 'code_mismatch',
           requestId: row.id,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           transport: 'connection_link',
         },
         tx,
@@ -854,7 +857,7 @@ export class ReadonlyService {
       kind: 'tier_conflict',
       reason,
       requestId: row.id,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       transport: 'connection_link',
     });
   }
@@ -877,7 +880,7 @@ export class ReadonlyService {
             kind: 'link_expired',
             reason: 'expired',
             requestId: row.id,
-            roomId: row.roomId,
+            roomId: row.roomId!,
             transport: 'connection_link',
           },
           tx,
@@ -903,7 +906,7 @@ export class ReadonlyService {
             kind: 'read_only_expired',
             reason: 'expired',
             requestId: row.id,
-            roomId: row.roomId,
+            roomId: row.roomId!,
             transport: 'connection_link',
           },
           tx,

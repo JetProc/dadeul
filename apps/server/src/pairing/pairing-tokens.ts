@@ -17,7 +17,7 @@ export interface PairingTokenBody {
   expires_in: number;
   expires_at: string;
   refresh_token: string;
-  room_id: string;
+  room_id: string | null;
   mcp_url: string;
   api_base_url: string;
 }
@@ -25,7 +25,7 @@ export interface PairingTokenBody {
 /** One access/refresh pair as stored by spec 023 and reused by link connections (spec 035). */
 export function buildPairingTokens(
   now: Date,
-  roomId = '',
+  roomId: string | null = null,
 ): {
   refreshExpires: Date;
   rows: PairingTokenRow[];

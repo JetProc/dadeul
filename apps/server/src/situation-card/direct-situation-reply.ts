@@ -8,6 +8,7 @@ import {
 } from '@dadeul/privacy-guard';
 import { Interval } from '@dadeul/room-protocol';
 import type { Prisma } from '../generated/prisma/client.js';
+import { userHasAgentRoomAccess } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { localSituationRuleAnswer } from './rule-answer.js';
 
@@ -52,6 +53,7 @@ export async function directSituationReplyContext(
   now: Date,
 ) {
   const { roomId, ownerId, sourceId } = input;
+  if (!(await userHasAgentRoomAccess(tx, ownerId, roomId, now))) return null;
   const source = await tx.message.findFirst({
     where: {
       id: sourceId,
@@ -89,9 +91,9 @@ export async function directSituationReplyContext(
   }
   const grant = await tx.agentGrant.findUnique({
     where: { userId: ownerId },
-    select: { id: true, roomId: true, version: true },
+    select: { id: true, version: true },
   });
-  if (grant && (grant.roomId === null || grant.roomId === roomId)) return null;
+  if (!grant) return null;
   const stored = await tx.delegationCard.findUnique({
     where: { roomId_userId: { roomId, userId: ownerId } },
   });

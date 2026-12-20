@@ -7,9 +7,11 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { MemoryItem, Prisma } from '../generated/prisma/client.js';
 import { providerDisplayName } from '../oauth/providers.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { knowledgeLevel } from './knowledge-level.js';
@@ -51,6 +53,7 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   onModuleInit() {
@@ -131,8 +134,11 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  create(ownerId: string, category: string, content: string) {
+  create(ownerId: string, category: string, content: string, auth?: AuthUser) {
     return this.db.$transaction(async (tx) => {
+      await this.gate.assertAccountGate(tx, ownerId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+      });
       const item = await tx.memoryItem.create({
         data: {
           ownerId,
@@ -149,8 +155,11 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  edit(ownerId: string, id: string, version: number, content: string) {
+  edit(ownerId: string, id: string, version: number, content: string, auth?: AuthUser) {
     return this.db.$transaction(async (tx) => {
+      await this.gate.assertAccountGate(tx, ownerId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+      });
       const row = await tx.memoryItem.findFirst({ where: { id, ownerId }, select: { id: true } });
       if (!row) throw new NotFoundException();
       const changed = await tx.memoryItem.updateMany({
@@ -266,13 +275,23 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
     return { utterances, card_conflicts: [] };
   }
 
-  async decide(ownerId: string, id: string, decision: 'remember' | 'just_once' | 'wrong') {
+  async decide(
+    ownerId: string,
+    id: string,
+    decision: 'remember' | 'just_once' | 'wrong',
+    auth?: AuthUser,
+  ) {
     const ref = await this.db.memoryCandidate.findFirst({
       where: { id, ownerId },
       select: { roomId: true },
     });
     if (!ref) return false;
     return this.db.$transaction(async (tx) => {
+      if (decision === 'remember') {
+        await this.gate.assertAccountGate(tx, ownerId, this.clock.now(), {
+          ...(auth ? { auth } : {}),
+        });
+      }
       const candidate = await this.candidate(tx, ownerId, ref.roomId, id);
       if (!candidate) return false;
       const removed = await tx.memoryCandidate.deleteMany({ where: { id, ownerId } });

@@ -10,13 +10,16 @@ import {
   SchedulingService,
 } from '../src/scheduling/scheduling.service.js';
 import {
+  bindRoomsForUser,
   connectAgent,
+  connectAgentWithAccess,
   connectChat,
   createTestApp,
   FakeClock,
   hasDatabase,
   nextEvent,
-  signIn,
+  type signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -37,10 +40,10 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
   beforeAll(async () => {
     t = await createTestApp(undefined, { clock });
     [a, b, c, outsider] = [
-      await signIn(t, uniqueEmail('sa'), '가온'),
-      await signIn(t, uniqueEmail('sb'), '나래'),
-      await signIn(t, uniqueEmail('sc'), '다솜'),
-      await signIn(t, uniqueEmail('so'), '바깥'),
+      await signInConnected(t, uniqueEmail('sa'), '가온'),
+      await signInConnected(t, uniqueEmail('sb'), '나래'),
+      await signInConnected(t, uniqueEmail('sc'), '다솜'),
+      await signInConnected(t, uniqueEmail('so'), '바깥'),
     ];
   });
   afterAll(async () => {
@@ -57,6 +60,7 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
         .set(auth(u))
         .send({ invite_code: res.body.invite_code })
         .expect(200);
+    for (const u of [a, b, c]) await bindRoomsForUser(t, u.userId, [roomId]);
     return roomId;
   }
   const day = (offset: number) => {
@@ -468,7 +472,7 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
       .post(`/rooms/${other.body.id}/requests`)
       .set(auth(outsider))
       .send(form());
-    const token = (await connectAgent(t, b.token)).access;
+    const token = (await connectAgentWithAccess(t, b.token)).access;
     const client = new Client({ name: 'sched', version: '0.0.0' });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`${t.url}/mcp`), {

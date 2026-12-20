@@ -66,7 +66,7 @@ export class MemoryController {
     @CurrentUser() auth: AuthUser,
     @Body(new ZodValidationPipe(createItem)) input: z.infer<typeof createItem>,
   ) {
-    return this.memory.create(auth.userId, input.category, input.content);
+    return this.memory.create(auth.userId, input.category, input.content, auth);
   }
 
   @Patch('items/:id')
@@ -76,7 +76,7 @@ export class MemoryController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(editItem)) input: z.infer<typeof editItem>,
   ) {
-    return this.memory.edit(auth.userId, id, input.version, input.content);
+    return this.memory.edit(auth.userId, id, input.version, input.content, auth);
   }
 
   @Delete('items/:id')
@@ -98,7 +98,7 @@ export class MemoryController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(candidateDecision)) input: z.infer<typeof candidateDecision>,
   ) {
-    if (!(await this.memory.decide(auth.userId, id, input.decision))) {
+    if (!(await this.memory.decide(auth.userId, id, input.decision, auth))) {
       throw new GoneException('candidate_stale');
     }
   }

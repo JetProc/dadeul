@@ -6,6 +6,7 @@ import type { OAuthClient, PendingOAuthCode, Prisma } from '../generated/prisma/
 import { RateLimiter } from '../mcp/rate-limiter.js';
 import { ConnectionLinkService } from '../pairing/link.service.js';
 import { confirmPairingRotation, lockAgentGrant } from '../pairing/rotation.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CimdFetcher } from './cimd-fetcher.js';
 import {
@@ -127,6 +128,7 @@ export class TokensService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ConnectionLinkService) private readonly links?: ConnectionLinkService,
+    @Inject(PersonalAiGateService) private readonly gate?: PersonalAiGateService,
   ) {
     const now = () => this.clock.now().getTime();
     this.revokePerHost = new RateLimiter(CIMD_FETCHES_PER_HOST_PER_MINUTE, now);
@@ -206,7 +208,8 @@ export class TokensService {
             },
           });
         });
-        await this.links?.cancelForUser(input.userId, 'connected');
+        await this.links?.cancelForUser(input.userId, 'connected', false);
+        await this.gate?.emitChanged(input.userId);
         this.logger.log(
           JSON.stringify({ event: 'agent_connection.approved', provider: input.provider }),
         );
@@ -291,6 +294,7 @@ export class TokensService {
     await this.authenticate(row.grant.client, input, row.grant.poppy ? 'poppy' : 'legacy');
     if (row.consumedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
+      await this.gate?.emitChanged(row.grant.userId);
       throw new TokenError('invalid_grant', 'code_reused');
     }
     if (row.expiresAt <= this.clock.now()) throw new TokenError('invalid_grant', 'expired_code');
@@ -307,7 +311,15 @@ export class TokensService {
       data: { consumedAt: this.clock.now() },
     });
     if (consumed.count !== 1) throw new TokenError('invalid_grant');
-    return this.issue(this.prisma, row.grantId, row.grant.scopes, row.resource, randomSecret(12));
+    const tokens = await this.issue(
+      this.prisma,
+      row.grantId,
+      row.grant.scopes,
+      row.resource,
+      randomSecret(12),
+    );
+    await this.gate?.emitChanged(row.grant.userId);
+    return tokens;
   }
 
   private async exchangeSignedCode(row: SignedCode, input: CodeExchange): Promise<TokenResponse> {
@@ -376,6 +388,7 @@ export class TokensService {
         if (isUniqueViolation(error)) throw new TokenError('invalid_grant');
         throw error;
       });
+    await this.gate?.emitChanged(row.userId);
     this.logger.log(JSON.stringify({ event: 'agent_connection.approved', provider: row.provider }));
     return tokens;
   }
@@ -404,6 +417,7 @@ export class TokensService {
     await this.authenticate(row.grant.client, input, row.grant.poppy ? 'poppy' : 'legacy');
     if (row.revokedAt) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
+      await this.gate?.emitChanged(row.grant.userId);
       throw new TokenError('invalid_grant');
     }
     if (row.expiresAt <= this.clock.now()) throw new TokenError('invalid_grant');
@@ -429,8 +443,10 @@ export class TokensService {
     });
     if (!result) {
       await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
+      await this.gate?.emitChanged(row.grant.userId);
       throw new TokenError('invalid_grant');
     }
+    await this.gate?.emitChanged(row.grant.userId);
     return result;
   }
 
@@ -454,7 +470,7 @@ export class TokensService {
       const tokenHash = sha256(token);
       const row = await this.prisma.oAuthToken.findUnique({
         where: { tokenHash, grant: { poppy: true, clientId: client.id } },
-        select: { grantId: true, revokedAt: true },
+        select: { grantId: true, revokedAt: true, grant: { select: { userId: true } } },
       });
       if (row && !row.revokedAt)
         await this.prisma.$transaction(async (tx) => {
@@ -463,6 +479,7 @@ export class TokensService {
             where: { id: row.grantId, tokens: { some: { tokenHash, revokedAt: null } } },
           });
         });
+      if (row && !row.revokedAt) await this.gate?.emitChanged(row.grant.userId);
       return;
     }
     const row = await this.prisma.oAuthToken.findUnique({
@@ -478,6 +495,7 @@ export class TokensService {
     }
     if (clientId !== undefined && clientId !== row.grant.client?.clientId) return;
     if (row.grant.transport === 'pairing_code' || row.grant.transport === 'connection_link') {
+      let changed = false;
       await this.prisma.$transaction(
         async (tx) => {
           if (!(await lockAgentGrant(tx, row.grantId))) return;
@@ -490,12 +508,15 @@ export class TokensService {
           )
             return;
           await tx.agentGrant.delete({ where: { id: row.grantId } });
+          changed = true;
         },
         { isolationLevel: 'ReadCommitted' },
       );
+      if (changed) await this.gate?.emitChanged(row.grant.userId);
       return;
     }
     await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
+    await this.gate?.emitChanged(row.grant.userId);
   }
 
   /** Resolve a bearer access token, or null if unknown, expired, revoked or not an access token. */
@@ -519,20 +540,33 @@ export class TokensService {
         row.grant.client?.clientId !== options.sessionClientId)
     )
       throw new AccessSessionMismatch();
+    let principal: AgentPrincipal | null;
     if (row.grant.transport !== 'pairing_code' && row.grant.transport !== 'connection_link')
-      return this.acceptAccess(this.prisma, row);
-
-    return this.prisma.$transaction(
-      async (tx) => {
-        if (!(await lockAgentGrant(tx, row.grantId))) return null;
-        const current = await tx.oAuthToken.findUnique({
-          where: { id: row.id },
-          include: { grant: true },
-        });
-        return current ? this.acceptAccess(tx, current) : null;
-      },
-      { isolationLevel: 'ReadCommitted' },
-    );
+      principal = await this.acceptAccess(this.prisma, row);
+    else
+      principal = await this.prisma.$transaction(
+        async (tx) => {
+          if (!(await lockAgentGrant(tx, row.grantId))) return null;
+          const current = await tx.oAuthToken.findUnique({
+            where: { id: row.id },
+            include: { grant: true },
+          });
+          return current ? this.acceptAccess(tx, current) : null;
+        },
+        { isolationLevel: 'ReadCommitted' },
+      );
+    if (
+      principal &&
+      this.gate &&
+      !(await this.gate.isGrantActive(
+        this.prisma,
+        principal.userId,
+        principal.grantId,
+        this.clock.now(),
+      ))
+    )
+      return null;
+    return principal;
   }
 
   private async acceptAccess(
@@ -549,6 +583,10 @@ export class TokensService {
         where: { id: row.grantId },
         data: { lastUsedAt: now },
       });
+    const link = await db.connectionLink.findFirst({
+      where: { grantId: row.grantId },
+      select: { roomId: true },
+    });
     return {
       userId: row.grant.userId,
       grantId: row.grantId,
@@ -557,7 +595,8 @@ export class TokensService {
       providerVerified: row.grant.providerVerified,
       scopes: (row.grant.poppy ? row.scopes : row.grant.scopes) as Scope[],
       resource: row.resource,
-      roomId: row.grant.roomId ?? null,
+      // Display hint only (explicit link target), never used as an AI room permission.
+      roomId: link?.roomId ?? null,
       tier: 'full',
     };
   }
@@ -648,13 +687,8 @@ export class TokensService {
     const now = this.clock.now();
     await this.prisma.pendingOAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
     await this.prisma.oAuthCode.deleteMany({ where: { expiresAt: { lte: now } } });
-    await this.prisma.oAuthToken.deleteMany({
-      where: { expiresAt: { lte: now }, grant: { transport: 'mcp_oauth' } },
-    });
-    // Approvals whose code expired unused, and connections whose tokens all expired.
-    await this.prisma.agentGrant.deleteMany({
-      where: { transport: 'mcp_oauth', codes: { none: {} }, tokens: { none: {} } },
-    });
+    // Spec 046: natural token expiry never deletes grants, tokens or room bindings.
+    // Only codes and assertions expire; an approval that never produced a grant is inert.
   }
 
   private async issue(

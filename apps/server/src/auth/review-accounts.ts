@@ -18,3 +18,19 @@ export function reviewAccounts() {
 export function isReviewer(userId: string) {
   return reviewAccounts().some((account) => account.userId === userId);
 }
+
+/** Directory review exception: portal synthetic session AND its designated room only. */
+export function isDirectoryReviewException(
+  auth: { userId: string; reviewPortal?: 'claude' | 'chatgpt' },
+  roomId: string | undefined,
+): boolean {
+  if (!auth.reviewPortal || !roomId) return false;
+  const account = reviewAccounts().find((candidate) => candidate.portal === auth.reviewPortal);
+  return Boolean(
+    account &&
+      account.userId &&
+      account.userId === auth.userId &&
+      account.roomId &&
+      account.roomId === roomId,
+  );
+}

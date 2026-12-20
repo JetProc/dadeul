@@ -13,6 +13,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { isReviewer } from '../auth/review-accounts.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma, VoteDelegation } from '../generated/prisma/client.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
@@ -31,6 +32,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
     @Inject(SchedulingService) private readonly scheduling: SchedulingService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   onModuleInit() {
@@ -68,6 +70,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       await this.lockOwner(tx, auth.userId);
       await lockRoom(tx, roomId);
       const now = await this.requireSession(tx, auth);
+      await this.gate.assertAccountGate(tx, auth.userId, now, { auth, roomId });
       const context = await this.context(tx, roomId, auth.userId);
       const candidate = await this.target(tx, roomId, input.requestId, input.candidateId);
       if (!(input.expiresAt > now) || input.expiresAt > context.cardExpiresAt)
@@ -113,6 +116,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       await this.lockOwner(tx, auth.userId);
       await lockRoom(tx, roomId);
       const now = await this.requireSession(tx, auth);
+      await this.gate.assertAccountGate(tx, auth.userId, now, { auth, roomId });
       const row = await tx.voteDelegation.findFirst({
         where: { id, roomId, ownerId: auth.userId, sessionId: auth.sessionId, approved: false },
       });
@@ -166,6 +170,7 @@ export class VoteDelegationService implements OnModuleInit, OnModuleDestroy {
       await this.lockOwner(tx, auth.userId);
       await lockRoom(tx, roomId);
       const now = await this.requireSession(tx, auth);
+      await this.gate.assertAccountGate(tx, auth.userId, now, { auth, roomId });
       const row = await tx.voteDelegation.findFirst({
         where: { id, roomId, ownerId: auth.userId, approved: true },
       });

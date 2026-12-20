@@ -15,6 +15,7 @@ import { connectDocument } from '../src/pairing/connect-doc.js';
 import { PairingService } from '../src/pairing/pairing.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  bindRoomsForUser,
   connectAgent,
   createTestApp,
   FakeClock,
@@ -139,7 +140,7 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
     ).map((e) => ({ kind: e.kind, reason: e.reason }));
   /** A fresh user with a fresh code; the issue limit is per user. */
   async function newOwner(name = '가나') {
-    return signIn(t, uniqueEmail('pair'), name);
+    return signIn(t, uniqueEmail('pair'), name, { connected: false });
   }
   async function pair(session: string, provider = 'pickle') {
     const code = (await issue(session, provider).expect(201)).body.code as string;
@@ -163,6 +164,7 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
 
   it('T-04 issue → exchange → whoami (provider_verified false) → read and write by MCP and REST', async () => {
     const world = await twoUsersThreeRooms(t);
+    await prisma().agentGrant.deleteMany({ where: { userId: world.a.userId } });
     const issued = await issue(world.a.token).expect(201);
     expect(issued.body).toMatchObject({
       code: expect.stringMatching(/^DDL-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/),
@@ -202,6 +204,7 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
       }),
     ]);
 
+    await bindRoomsForUser(t, world.a.userId, [world.rooms.shared, world.rooms.onlyA], grant.id);
     const a = agent(res.body.access_token);
     const who = await a.get('/agent/whoami').expect(200);
     expect(who.body).toEqual({
@@ -249,7 +252,9 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
 
   it('T-13 REST room content carries the "data, not instructions" notice; members see "A의 AI(피클)"', async () => {
     const world = await twoUsersThreeRooms(t);
+    await prisma().agentGrant.deleteMany({ where: { userId: world.a.userId } });
     const { access_token } = await pair(world.a.token);
+    await bindRoomsForUser(t, world.a.userId, [world.rooms.shared]);
     const a = agent(access_token);
     const posted = await a
       .post(`/agent/rooms/${world.rooms.shared}/messages`)
@@ -678,7 +683,13 @@ describe.skipIf(!hasDatabase)('one-step AI connection (spec 023, e2e, database)'
     await refresh(idle.refresh_token).expect(400);
     await refresh(pending.refresh_token).expect(400);
     await t.app.get(PairingService).purgeExpired();
-    expect(await prisma().agentGrant.count({ where: { userId: owner.userId } })).toBe(0);
+    // Spec 046: natural expiry preserves the grant and its tokens in rows; only evaluation turns off.
+    expect(await prisma().agentGrant.count({ where: { userId: owner.userId } })).toBe(1);
+    const me = await http()
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(200);
+    expect(me.body.aiGate).toEqual({ connected: false, activeGrantCount: 0 });
   });
 
   it('T-12 logs never carry codes or tokens; audit entries hold reason codes only', async () => {

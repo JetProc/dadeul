@@ -5,6 +5,7 @@ import { CLOCK, type Clock } from '../common/clock.js';
 import { mcpResource } from '../oauth/oauth.config.js';
 import { SUPPORTED_SCOPES } from '../oauth/scopes.js';
 import { conflictMessages } from '../oauth/tokens.service.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
 import {
@@ -71,6 +72,7 @@ export class PairingService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ConnectionEventsService) private readonly events: ConnectionEventsService,
     @Inject(AnomalyService) private readonly anomaly: AnomalyService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   /**
@@ -193,6 +195,7 @@ export class PairingService {
         return fail(error instanceof CodeInvalid ? error.reason : 'conflict');
       throw error;
     }
+    await this.gate.emitChanged(row.userId);
     if (replaced)
       await this.events.record({
         ownerId: row.userId,
@@ -220,10 +223,11 @@ export class PairingService {
         kind: 'refresh',
         grant: { transport: { in: ['pairing_code', 'connection_link'] } },
       },
-      select: { id: true, grantId: true },
+      select: { id: true, grantId: true, grant: { select: { userId: true } } },
     });
     if (!candidate) throw new RefreshInvalid('unknown');
     const { id, grantId } = candidate;
+    const ownerId = candidate.grant.userId;
     if (signals) {
       const link = await this.prisma.connectionLink.findFirst({
         where: { grantId },
@@ -291,7 +295,11 @@ export class PairingService {
       { isolationLevel: 'ReadCommitted' },
     );
     // Throw after committing so confirmed reuse keeps the disconnection and its audit entry.
-    if (result instanceof RefreshInvalid) throw result;
+    if (result instanceof RefreshInvalid) {
+      await this.gate.emitChanged(ownerId);
+      throw result;
+    }
+    await this.gate.emitChanged(ownerId);
     return result;
   }
 
@@ -317,19 +325,8 @@ export class PairingService {
     await this.prisma.pairingCode.deleteMany({
       where: { OR: [{ consumedAt: { lt: cutoff } }, { expiresAt: { lt: cutoff } }] },
     });
-    await this.prisma.agentGrant.deleteMany({
-      where: {
-        transport: { in: ['pairing_code', 'connection_link'] },
-        pairingRefreshExpiresAt: { lte: now },
-      },
-    });
-    await this.prisma.oAuthToken.deleteMany({
-      where: {
-        grant: { transport: { in: ['pairing_code', 'connection_link'] } },
-        expiresAt: { lte: now },
-        OR: [{ pairingState: 'superseded' }, { kind: 'access', revokedAt: { not: null } }],
-      },
-    });
+    // Spec 046: natural expiry keeps grants, tokens and room bindings so the canonical
+    // evaluation can report expired and a reconnect/refresh can recover explicit room consent.
   }
 
   private newTokens(now = this.clock.now()) {

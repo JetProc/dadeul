@@ -17,8 +17,10 @@ import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import {
+  bindRoomsForUser,
   collect,
   connectAgent,
+  connectAgentWithAccess,
   connectChat,
   createTestApp,
   emitAck,
@@ -26,6 +28,7 @@ import {
   hasDatabase,
   nextEvent,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -66,7 +69,9 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     delete: (path: string) => http().delete(path).set('Authorization', `Bearer ${token}`),
   });
   async function roomWith(names: string[], ownerIndex = 0) {
-    const users = await Promise.all(names.map((name) => signIn(t, uniqueEmail('all'), name)));
+    const users = await Promise.all(
+      names.map((name) => signInConnected(t, uniqueEmail('all'), name)),
+    );
     const created = await as(users[ownerIndex]!.token)
       .post('/rooms', { name: '같이 방' })
       .expect(201);
@@ -97,7 +102,7 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     expect(result.ok).toBe(true);
   }
   async function connect(userIdToken: string) {
-    return connectAgent(t, userIdToken);
+    return connectAgentWithAccess(t, userIdToken);
   }
   async function chat(token: string) {
     const socket = await connectChat(t.url, token);
@@ -299,7 +304,7 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     ).not.toBeNull();
 
     // Outsiders cannot send to a room they are not in; an AI/system post never creates a request.
-    const outsider = await signIn(t, uniqueEmail('out'), '바깥');
+    const outsider = await signInConnected(t, uniqueEmail('out'), '바깥');
     const outSocket = await chat(outsider.token);
     expect(await sendAll(outSocket, room.id, '침입')).toMatchObject({
       ok: false,
@@ -725,8 +730,8 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
   });
 
   it('T002 FR-002 holds an answer copied from an @모두 question read in another room (011 US2.2)', async () => {
-    const owner = await signIn(t, uniqueEmail('owner'), '민지');
-    const sender = await signIn(t, uniqueEmail('sender'), '지우');
+    const owner = await signInConnected(t, uniqueEmail('owner'), '민지');
+    const sender = await signInConnected(t, uniqueEmail('sender'), '지우');
     const conn = await connect(owner.token);
     const makeRoom = async (name: string) => {
       const created = await as(sender.token).post('/rooms', { name }).expect(201);
@@ -737,6 +742,7 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     };
     const roomA = await makeRoom('전체 질문 방');
     const roomB = await makeRoom('복사 확인 방');
+    await bindRoomsForUser(t, owner.userId, [roomA, roomB]);
     const senderSocket = await chat(sender.token);
     const copied = '토요일 저녁 일곱 시에 가상호프에서 만나기로 확정했어요';
     const asked = await sendAll(senderSocket, roomA, copied);
