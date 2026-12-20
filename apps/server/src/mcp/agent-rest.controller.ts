@@ -172,12 +172,12 @@ export class AgentRestController {
         if (disconnected || req.aborted) return;
         // A long poll must not deliver anything after the owner disconnected or the link was
         // revoked while it was waiting.
-        if (!(await this.stillAuthorized(token, principal))) {
-          if (disconnected || req.aborted) return;
-          this.denyRevoked(res);
+        const state = await this.eventAccessState(token, principal);
+        if (disconnected || req.aborted) return;
+        if (state !== 'active') {
+          this.denyEventAccess(res, state);
           return;
         }
-        if (disconnected || req.aborted) return;
         const batch = await this.readEvents(principal.userId, principal.roomId, cursor);
         if (disconnected || req.aborted) return;
         if (!batch.member) {
@@ -198,42 +198,50 @@ export class AgentRestController {
         );
         if (!slept) return;
       }
-      if (disconnected || req.aborted) return;
-      if (!(await this.stillAuthorized(token, principal))) {
-        if (disconnected || req.aborted) return;
-        this.denyRevoked(res);
-        return;
-      }
-      if (disconnected || req.aborted) return;
-      // Re-resolve the member and visibility scope right before sending: a scope reduction or room
-      // departure during the long poll must never deliver events outside the latest permission.
-      const scope = await this.eventScope(principal.userId, principal.roomId);
-      if (!scope) {
-        if (disconnected || req.aborted) return;
-        this.denyScope(res);
-        return;
-      }
-      if (events.length > 0 && messageIds.length > 0) {
-        const visible = await this.filterVisibleEvents(
-          principal.userId,
-          principal.roomId,
-          scope,
+      type DeliveryResult =
+        | { ok: true }
+        | {
+            ok: false;
+            respond?: 'access' | 'scope';
+            state?: 'token_expired' | 'invalid_token' | 'anomaly';
+          };
+      const evaluateDelivery = async (): Promise<DeliveryResult> => {
+        if (disconnected || req.aborted) return { ok: false };
+        const check = await this.revalidateDelivery(
+          token,
+          principal,
+          principal.roomId as string,
           events,
           messageIds,
         );
-        if (disconnected || req.aborted) return;
-        events = visible.events;
-        messageIds = visible.messageIds;
-      }
-      if (!(await this.stillAuthorized(token, principal))) {
-        if (disconnected || req.aborted) return;
-        this.denyRevoked(res);
+        if (disconnected || req.aborted) return { ok: false };
+        if (!check.ok) {
+          return check.reason === 'access'
+            ? { ok: false, respond: 'access', state: check.state }
+            : { ok: false, respond: 'scope' };
+        }
+        events = check.events;
+        messageIds = check.messageIds;
+        return { ok: true };
+      };
+      const respondDeliveryFailure = (result: DeliveryResult): void => {
+        if (result.ok) return;
+        if (result.respond === 'access' && result.state) this.denyEventAccess(res, result.state);
+        else if (result.respond === 'scope') this.denyScope(res);
+      };
+      // Validate before writing a delivery audit entry so an already-revoked or filtered request
+      // never records a false read.
+      let check = await evaluateDelivery();
+      if (!check.ok) {
+        respondDeliveryFailure(check);
         return;
       }
-      if (disconnected || req.aborted) return;
+      let auditEntryId: string | null = null;
+      let auditedIds: string[] = [];
       if (events.length > 0 && messageIds.length > 0) {
+        auditedIds = [...messageIds];
         try {
-          await this.audit.record({
+          auditEntryId = await this.audit.record({
             kind: 'read',
             roomId: principal.roomId,
             ownerId: principal.userId,
@@ -243,6 +251,37 @@ export class AgentRestController {
         } catch {
           res.status(503).json({ error: 'unavailable' });
           return;
+        }
+      }
+      // The audit write can yield while permissions, membership or private memory change.
+      // Revalidate once more immediately before sending; never leak stale events or a 200 after
+      // revocation, expiry, anomaly blocking or leaving the room.
+      check = await evaluateDelivery();
+      if (!check.ok) {
+        if (auditEntryId)
+          await this.audit.deleteOne(principal.userId, auditEntryId).catch(() => {});
+        respondDeliveryFailure(check);
+        return;
+      }
+      if (
+        auditEntryId &&
+        (auditedIds.length !== messageIds.length ||
+          auditedIds.some((id, index) => id !== messageIds[index]))
+      ) {
+        await this.audit.deleteOne(principal.userId, auditEntryId).catch(() => {});
+        if (events.length > 0 && messageIds.length > 0) {
+          try {
+            await this.audit.record({
+              kind: 'read',
+              roomId: principal.roomId,
+              ownerId: principal.userId,
+              answerer: 'agent',
+              messageIds,
+            });
+          } catch {
+            res.status(503).json({ error: 'unavailable' });
+            return;
+          }
         }
       }
       if (disconnected || req.aborted) return;
@@ -415,24 +454,79 @@ export class AgentRestController {
       );
   }
 
-  private async stillAuthorized(token: string, principal: AgentPrincipal): Promise<boolean> {
+  private async eventAccessState(
+    token: string,
+    principal: AgentPrincipal,
+  ): Promise<'active' | 'token_expired' | 'invalid_token' | 'anomaly'> {
     const current = await this.tokens.verifyAccess(token, mcpResource(), { channel: 'rest' });
-    return (
+    if (
       current !== null &&
       current.grantId === principal.grantId &&
       current.userId === principal.userId
-    );
+    )
+      return 'active';
+    const failure = await this.pairing.accessFailure(token);
+    if (failure === 'token_expired') return 'token_expired';
+    const link = await this.prisma.connectionLink.findFirst({
+      where: { grantId: principal.grantId },
+      select: { id: true, status: true, userId: true },
+    });
+    if (link?.status === 'revoked') {
+      const anomaly = await this.prisma.agentConnectionEvent.findFirst({
+        where: { ownerId: link.userId, requestId: link.id, kind: 'anomaly_disconnected' },
+        select: { id: true },
+      });
+      if (anomaly) return 'anomaly';
+    }
+    return 'invalid_token';
+  }
+
+  private denyEventAccess(
+    res: Response,
+    state: 'token_expired' | 'invalid_token' | 'anomaly',
+  ): void {
+    if (state === 'anomaly') {
+      res.status(403).json({ error: 'connection_revoked', message: JOIN_MESSAGES.anomaly });
+      return;
+    }
+    res
+      .status(401)
+      .setHeader('WWW-Authenticate', `Bearer error="${state}"`)
+      .json({ error: state, message: connectFailureMessage('connection_stale') });
   }
 
   private denyRevoked(res: Response): void {
-    res
-      .status(401)
-      .setHeader('WWW-Authenticate', 'Bearer error="invalid_token"')
-      .json({ error: 'invalid_token', message: connectFailureMessage('connection_stale') });
+    this.denyEventAccess(res, 'invalid_token');
   }
 
   private denyScope(res: Response): void {
     res.status(403).json({ error: 'insufficient_scope' });
+  }
+
+  private async revalidateDelivery(
+    token: string,
+    principal: AgentPrincipal,
+    roomId: string,
+    events: Record<string, unknown>[],
+    messageIds: string[],
+  ): Promise<
+    | { ok: true; events: Record<string, unknown>[]; messageIds: string[] }
+    | { ok: false; reason: 'access'; state: 'token_expired' | 'invalid_token' | 'anomaly' }
+    | { ok: false; reason: 'scope' }
+  > {
+    const state = await this.eventAccessState(token, principal);
+    if (state !== 'active') return { ok: false, reason: 'access', state };
+    const scope = await this.eventScope(principal.userId, roomId);
+    if (!scope) return { ok: false, reason: 'scope' };
+    if (events.length === 0 || messageIds.length === 0) return { ok: true, events, messageIds };
+    const visible = await this.filterVisibleEvents(
+      principal.userId,
+      roomId,
+      scope,
+      events,
+      messageIds,
+    );
+    return { ok: true, events: visible.events, messageIds: visible.messageIds };
   }
 
   private async principalOf(req: Request, res: Response) {
