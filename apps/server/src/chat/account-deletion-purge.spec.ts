@@ -77,10 +77,11 @@ describe('AccountDeletionPurge', () => {
     expect(clearIntervalSpy).toHaveBeenCalledWith(timer);
   });
 
-  it('logs only safe error fields on failure, never hashes or personal data', async () => {
+  it('logs a fixed failure line even when error.name and message contain a hash or personal data', async () => {
     const secretHash = 'a'.repeat(64);
     const secretEmail = 'synthetic.person@example.test';
     const error = Object.assign(new Error(`failed for ${secretHash} ${secretEmail}`), {
+      name: secretHash,
       code: 'P2002',
     });
     const prisma = {
@@ -93,8 +94,7 @@ describe('AccountDeletionPurge', () => {
     const line = logs.lines.join('\n');
     expect(JSON.parse(line)).toEqual({
       event: 'account_deletion.purge_failed',
-      error: 'Error',
-      prisma_code: 'P2002',
+      error: 'purge_error',
     });
     expect(line).not.toContain(secretHash);
     expect(line).not.toContain(secretEmail);

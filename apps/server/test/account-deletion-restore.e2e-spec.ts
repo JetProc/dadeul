@@ -64,7 +64,7 @@ class RestoreFixture {
     }).trim();
   }
 
-  restore(backup: string) {
+  restore(backup: string, extraEnv: Record<string, string> = {}) {
     return spawnSync('bash', [RESTORE, backup], {
       cwd: ROOT,
       encoding: 'utf8',
@@ -74,6 +74,7 @@ class RestoreFixture {
         TMPDIR: this.work,
         TEST_PRIMARY_DB: this.primary,
         FAKE_DOCKER_LOG: this.dockerLog,
+        ...extraEnv,
       },
     });
   }
@@ -115,7 +116,8 @@ CREATE TRIGGER account_deletion BEFORE DELETE ON users
 `;
 
 const FAKE_DOCKER = String.raw`
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } = require('node:fs');
+const { join } = require('node:path');
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
 const primary = process.env.TEST_PRIMARY_DB;
@@ -126,6 +128,18 @@ const psqlQuery = (db, sql) =>
     env: process.env,
     encoding: 'utf8',
   });
+const findLedger = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const found = findLedger(path);
+      if (found) return found;
+    } else if (entry.name === 'ledger') {
+      return path;
+    }
+  }
+  return null;
+};
 if (args[0] !== 'compose') process.exit(2);
 const command = args[1];
 if (command === 'stop') {
@@ -153,6 +167,7 @@ if (command === 'exec') {
   if (at === -1) process.exit(2);
   const input = args.slice(at + 1);
   const out = [];
+  const commands = [];
   for (let i = 0; i < input.length; i += 1) {
     const arg = input[i];
     if (arg === '-U') {
@@ -163,13 +178,32 @@ if (command === 'exec') {
       i += 1;
     } else if (arg === '-c') {
       const sql = input[i + 1];
+      commands.push(sql);
       out.push('-c', sql.replace(/\bdadeul\b/g, primary));
       i += 1;
     } else {
       out.push(arg);
     }
   }
-  record('sql');
+  const sqlText = commands.join(' ');
+  if (sqlText.includes('COPY account_deletions TO STDOUT')) {
+    record('sql-ledger');
+    if (process.env.FAKE_DOCKER_BREAK_LEDGER === '1' && process.env.TMPDIR) {
+      const ledger = findLedger(process.env.TMPDIR);
+      if (ledger && existsSync(ledger)) {
+        unlinkSync(ledger);
+        mkdirSync(ledger);
+      }
+    }
+  } else if (sqlText.includes('ALTER DATABASE')) {
+    record('sql-rename');
+  } else if (sqlText.includes('CREATE DATABASE')) {
+    record('sql-create');
+  } else if (sqlText.includes('DROP DATABASE')) {
+    record('sql-drop');
+  } else {
+    record('sql');
+  }
   const result = spawnSync('psql', out, { env: process.env, stdio: 'inherit' });
   process.exit(result.status ?? 1);
 }
@@ -216,18 +250,21 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
           .toISOString()
           .replace(/[-:]/g, '')
           .replace(/\.\d{3}Z$/, 'Z');
+      const createdAt = (compact: string) =>
+        `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}T${compact.slice(9, 11)}:${compact.slice(11, 13)}:${compact.slice(13, 15)}Z`;
+      const backupStamp = stamp(base - DAY_MS);
       const liveValidTime = new Date(base - 5 * DAY_MS);
       const liveUnderTime = new Date(base - (30 * DAY_MS - 60_000));
-      const liveExpiredTime = new Date(base - 30 * DAY_MS);
+      const liveExpiredTime = new Date(base - (30 * DAY_MS + 60_000));
       const dumpValidTime = new Date(base - 10 * DAY_MS);
-      const dumpExpiredExactTime = new Date(base - 30 * DAY_MS);
-      const dumpExpiredOldTime = new Date(base - (30 * DAY_MS + 60_000));
+      const dumpExpiredTime = new Date(base - (30 * DAY_MS + 60_000));
+      const dumpExpiredOldTime = new Date(base - 31 * DAY_MS);
 
       const liveValid = hashOf('live-valid-user');
       const liveUnder = hashOf('live-under-user');
       const liveExpired = hashOf('live-expired-user');
       const dumpValid = hashOf('dump-valid-user');
-      const dumpExpiredExact = hashOf('dump-expired-exact-user');
+      const dumpExpired = hashOf('dump-expired-user');
       const dumpExpiredOld = hashOf('dump-expired-old-user');
 
       fixture.psql(
@@ -238,22 +275,22 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
           ('${liveExpired}', '${liveExpiredTime.toISOString()}');`,
       );
 
-      const dumpSql = `
+      const dumpSql = `-- dadeul-backup-created-at: ${createdAt(backupStamp)}
 ${SCHEMA}
 INSERT INTO users (id) VALUES
   ('dump-active-user'),
   ('dump-valid-user'),
-  ('dump-expired-exact-user'),
+  ('dump-expired-user'),
   ('dump-expired-old-user'),
   ('live-valid-user'),
   ('live-under-user'),
   ('live-expired-user');
 INSERT INTO account_deletions (account_hash, deleted_at) VALUES
   ('${dumpValid}', '${dumpValidTime.toISOString()}'),
-  ('${dumpExpiredExact}', '${dumpExpiredExactTime.toISOString()}'),
+  ('${dumpExpired}', '${dumpExpiredTime.toISOString()}'),
   ('${dumpExpiredOld}', '${dumpExpiredOldTime.toISOString()}');
 `;
-      const backup = join(work, `dadeul-${stamp(base - DAY_MS)}.sql.gz`);
+      const backup = join(work, `dadeul-${backupStamp}.sql.gz`);
       writeFileSync(backup, gzipSync(Buffer.from(dumpSql)));
 
       const expectedLedger = [
@@ -263,8 +300,8 @@ INSERT INTO account_deletions (account_hash, deleted_at) VALUES
       ].sort();
       const expectedUsers = [
         'dump-active-user',
-        'dump-expired-exact-user',
         'dump-expired-old-user',
+        'dump-expired-user',
         'live-expired-user',
       ].sort();
 
@@ -275,7 +312,7 @@ INSERT INTO account_deletions (account_hash, deleted_at) VALUES
         liveUnder,
         liveExpired,
         dumpValid,
-        dumpExpiredExact,
+        dumpExpired,
         dumpExpiredOld,
       ]) {
         expect(`${first.stdout}${first.stderr}`).not.toContain(secret);
@@ -319,6 +356,37 @@ INSERT INTO account_deletions (account_hash, deleted_at) VALUES
         expect(`${second.stdout}${second.stderr}`).not.toContain(secret);
       }
       expect(existsSync(backup)).toBe(true);
+    });
+
+    it('aborts before database swap or opening services when the ledger cannot be read', () => {
+      const base = Date.now();
+      const compact = new Date(base - DAY_MS)
+        .toISOString()
+        .replace(/[-:]/g, '')
+        .replace(/\.\d{3}Z$/, 'Z');
+      const createdAt = `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}T${compact.slice(9, 11)}:${compact.slice(11, 13)}:${compact.slice(13, 15)}Z`;
+      const failDir = join(work, 'ledger-failure');
+      mkdirSync(failDir);
+      const backup = join(failDir, `dadeul-${compact}.sql.gz`);
+      writeFileSync(
+        backup,
+        gzipSync(Buffer.from(`-- dadeul-backup-created-at: ${createdAt}\nSELECT 1;\n`)),
+      );
+      const failLog = join(work, 'docker-failure.log');
+
+      const result = fixture.restore(backup, {
+        FAKE_DOCKER_LOG: failLog,
+        FAKE_DOCKER_BREAK_LEDGER: '1',
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('could not read preserved deletion ledger');
+      const lines = readFileSync(failLog, 'utf8').trim().split('\n');
+      expect(lines).toContain('stop');
+      expect(lines).toContain('sql-ledger');
+      expect(lines.some((line) => line.startsWith('sql-create'))).toBe(false);
+      expect(lines.some((line) => line.startsWith('sql-rename'))).toBe(false);
+      expect(lines.some((line) => line.startsWith('sql-drop'))).toBe(false);
+      expect(lines.some((line) => line.startsWith('up-'))).toBe(false);
     });
   },
 );

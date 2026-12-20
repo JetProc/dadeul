@@ -99,6 +99,22 @@ describe.skipIf(!hasDatabase)('account deletion ledger purge (e2e, database)', (
     expect(await prisma.user.findUnique({ where: { id: active.userId } })).toBeTruthy();
   });
 
+  it('treats exactly now minus 30 days as expired with a fixed clock', async () => {
+    now = new Date('2026-12-20T12:00:00.000Z');
+    const exact = await ledgerEntry(new Date(now.getTime() - 30 * DAY_MS));
+    const justInside = await ledgerEntry(new Date(now.getTime() - 30 * DAY_MS + 1_000));
+    const justOutside = await ledgerEntry(new Date(now.getTime() - 30 * DAY_MS - 1_000));
+
+    await purge.purgeExpired();
+    expect(await prisma.accountDeletion.findUnique({ where: { accountHash: exact } })).toBeNull();
+    expect(
+      await prisma.accountDeletion.findUnique({ where: { accountHash: justOutside } }),
+    ).toBeNull();
+    expect(
+      await prisma.accountDeletion.findUnique({ where: { accountHash: justInside } }),
+    ).toBeTruthy();
+  });
+
   it('purges at start-up and only logs a count, never the account hash', async () => {
     now = new Date();
     const expired = await ledgerEntry(new Date(now.getTime() - 30 * DAY_MS));

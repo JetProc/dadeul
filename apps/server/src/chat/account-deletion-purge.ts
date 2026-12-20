@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { chatErrorLog } from './chat-error-log.js';
 
 /** Deletion-ledger entries are kept for at most this many days. */
 export const ACCOUNT_DELETION_RETENTION_DAYS = 30;
@@ -54,7 +53,9 @@ export class AccountDeletionPurge implements OnModuleInit, OnModuleDestroy {
       }
       return count;
     } catch (error) {
-      this.logger.error(chatErrorLog('account_deletion.purge_failed', error));
+      this.logger.error(
+        JSON.stringify({ event: 'account_deletion.purge_failed', error: 'purge_error' }),
+      );
       throw error;
     }
   }
