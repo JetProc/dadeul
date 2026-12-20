@@ -14,6 +14,11 @@ describe('sign-in', () => {
     const router = renderAt('/');
     expect(await screen.findByRole('button', { name: '카카오로 계속하기' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/sign-in');
+    expect(screen.getByRole('link', { name: '개인정보 처리방침' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    expect(screen.getByRole('link', { name: '이용약관' })).toHaveAttribute('href', '/terms');
   });
 
   it('shows the chat list for a signed-in visitor', async () => {

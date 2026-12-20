@@ -88,6 +88,16 @@ export function SignInPage() {
             ) : null}
           </>
         ) : null}
+        {!me && (
+          <nav aria-label="서비스 안내" className="mt-2 flex flex-wrap gap-x-4 text-sm text-sub">
+            <Link className="inline-flex min-h-11 items-center underline" to="/privacy">
+              개인정보 처리방침
+            </Link>
+            <Link className="inline-flex min-h-11 items-center underline" to="/terms">
+              이용약관
+            </Link>
+          </nav>
+        )}
       </div>
     </div>
   );
