@@ -272,7 +272,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
   it('masks one-character, other-member and pending-candidate memories before external guard providers', async () => {
     const s = await owner('가나');
     const other = await signIn(t, uniqueEmail('memb-other'), '다라');
-    const room = await s.room('봄 모임');
+    const room = await s.room('☕ 모임');
     const detail = await s.get(`/rooms/${room.body.id}`).expect(200);
     await http()
       .post('/rooms/join')
@@ -280,6 +280,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
       .send({ invite_code: detail.body.invite_code })
       .expect(200);
     await addMemory(s, '봄');
+    await addMemory(s, '☕');
     const otherMemory = '합성 다른 구성원 기억 4d9a';
     await http()
       .post('/memory/items')
@@ -329,6 +330,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
       guardrail: guard.guardrailCalls,
     });
     expect(cardProvider).not.toContain('봄');
+    expect(cardProvider).not.toContain('☕');
     expect(cardProvider).not.toContain(otherMemory);
     expect(cardProvider).not.toContain(candidateText);
     expect(cardProvider).toContain(PLACEHOLDER);
@@ -339,13 +341,15 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
       roomId: room.body.id,
       skipHiddenValueBlock: true,
       fields: [
-        { source: 'room_name', text: '봄 모임' },
+        { source: 'room_name', text: '☕ 모임' },
+        { source: 'one_char_room_name', text: '봄 모임' },
         { source: 'other_member', text: `메모 ${otherMemory}` },
         { source: 'candidate', text: candidateText },
         { source: 'normal', text: '정상 방 이름' },
       ],
       providerFields: [
-        { source: 'room_name', text: '봄 모임' },
+        { source: 'room_name', text: '☕ 모임' },
+        { source: 'one_char_room_name', text: '봄 모임' },
         { source: 'other_member', text: `메모 ${otherMemory}` },
         { source: 'candidate', text: candidateText },
         { source: 'normal', text: '정상 방 이름' },
@@ -357,6 +361,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
       guardrail: guard.guardrailCalls,
     });
     expect(directProvider).not.toContain('봄');
+    expect(directProvider).not.toContain('☕');
     expect(directProvider).not.toContain(otherMemory);
     expect(directProvider).not.toContain(candidateText);
     expect(directProvider).toContain(PLACEHOLDER);

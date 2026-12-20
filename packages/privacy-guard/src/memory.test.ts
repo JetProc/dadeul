@@ -74,6 +74,9 @@ describe('memory room projection', () => {
     const forbidden = memoryOutputForbiddenValues([{ items, room }]);
     expect(checkMemoryInput('숨긴 음식', forbidden)).toMatchObject({ verdict: 'block' });
     expect(checkMemoryInput('이름은 봄이에요', ['봄'])).toMatchObject({ verdict: 'block' });
+    expect(checkMemoryInput('☕ 모임', ['☕'])).toMatchObject({ verdict: 'block' });
+    expect(checkMemoryInput('정상 방', ['☕'])).toMatchObject({ verdict: 'allow' });
+    expect(checkMemoryInput('정상 방', ['   '])).toMatchObject({ verdict: 'allow' });
     expect(checkMemoryInput('안녕하세요', forbidden)).toMatchObject({ verdict: 'allow' });
   });
 });
