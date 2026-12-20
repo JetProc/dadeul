@@ -30,6 +30,7 @@ import { MessagesService } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { hideMemoryText, memoryHiddenValues } from '../memory/filter-memory-messages.js';
 import { providerDisplayName } from '../oauth/providers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
@@ -839,7 +840,15 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         }
       });
     }
-    return Promise.all(rows.map((r) => this.view(userId, r.id)));
+    const requests = await Promise.all(rows.map((r) => this.view(userId, r.id)));
+    const hiddenByRoom = new Map<string, string[]>();
+    for (const roomId of new Set(requests.map((request) => request.room_id))) {
+      hiddenByRoom.set(roomId, await memoryHiddenValues(this.prisma, roomId, this.clock.now()));
+    }
+    return requests.map((request) => {
+      const title = hideMemoryText(request.title, hiddenByRoom.get(request.room_id) ?? []);
+      return title === request.title ? request : { ...request, title };
+    });
   }
 
   /**

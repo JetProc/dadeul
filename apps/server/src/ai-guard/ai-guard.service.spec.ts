@@ -26,6 +26,8 @@ const now = new Date('2026-12-18T00:00:00Z');
 const clock: Clock = { now: () => now };
 const prisma = {
   delegationCard: { findMany: async () => [] },
+  memoryCandidate: { findMany: async () => [] },
+  memoryItem: { findMany: async () => [] },
 } as unknown as PrismaService;
 
 class FakeProvider implements AiGuardProvider {
@@ -278,6 +280,8 @@ describe('AiGuardService pipeline (spec 039)', () => {
           { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
         ],
       },
+      memoryCandidate: { findMany: async () => [] },
+      memoryItem: { findMany: async () => [] },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
     const guard = new AiGuardService(roomPrisma, clock, provider);
@@ -302,6 +306,8 @@ describe('AiGuardService pipeline (spec 039)', () => {
           { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
         ],
       },
+      memoryCandidate: { findMany: async () => [] },
+      memoryItem: { findMany: async () => [] },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
     const guard = new AiGuardService(roomPrisma, clock, provider);
@@ -330,6 +336,64 @@ describe('AiGuardService pipeline (spec 039)', () => {
     expect(sent).toContain('[비공개]');
     expect(sent).not.toContain('매실차');
     expect(sent).not.toContain('매운 음식');
+  });
+
+  it('keeps strict private memories and pending candidates away from providers, including one-character values', async () => {
+    const roomPrisma = {
+      delegationCard: { findMany: async () => [] },
+      memoryItem: {
+        findMany: async () => [
+          { content: '봄' },
+          { content: '☕' },
+          { content: '합성 다른 구성원 기억' },
+        ],
+      },
+      memoryCandidate: {
+        findMany: async () => [{ sourceMessage: { text: '나 요즘 대기 후보 끊었어' } }],
+      },
+    } as unknown as PrismaService;
+    const provider = new FakeProvider();
+    const guard = new AiGuardService(roomPrisma, clock, provider);
+    const fields = [
+      { source: 'room_name', text: '봄 모임' },
+      { source: 'symbol_room_name', text: '☕ 모임' },
+      { source: 'member_note', text: '합성 다른 구성원 기억 포함' },
+      { source: 'candidate', text: '나 요즘 대기 후보 끊었어' },
+      { source: 'normal', text: '정상 방 이름' },
+    ];
+    const verdict = await guard.checkInput({
+      path: 'card_update',
+      roomId: 'r',
+      skipHiddenValueBlock: true,
+      fields,
+      providerFields: fields,
+      data: { note: '봄 모임', symbol: '☕ 모임', normal: '정상 값' },
+    });
+    expect(verdict.verdict).toBe('allow');
+    const sent = JSON.stringify([provider.moderateCalls, provider.guardrailCalls]);
+    expect(sent).not.toContain('봄');
+    expect(sent).not.toContain('☕');
+    expect(sent).not.toContain('합성 다른 구성원 기억');
+    expect(sent).not.toContain('나 요즘 대기 후보 끊었어');
+    expect(sent).toContain('[비공개]');
+    expect(sent).toContain('정상 방 이름');
+
+    provider.reset();
+    expect(
+      await guard.checkInput({
+        path: 'proxy',
+        roomId: 'r',
+        fields: [{ source: 'question', text: '오늘 봄 어때?' }],
+      }),
+    ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
+    expect(
+      await guard.checkOutput({ path: 'proxy', roomId: 'r', text: '봄이 좋아요' }),
+    ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
+    expect(
+      await guard.checkOutput({ path: 'proxy', roomId: 'r', text: '☕ 마셔요' }),
+    ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
+    expect(provider.moderateCalls).toHaveLength(0);
+    expect(provider.guardrailCalls).toHaveLength(0);
   });
 
   it('splits large text into provider chunks and catches a blocked later chunk', async () => {

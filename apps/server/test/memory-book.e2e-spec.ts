@@ -159,4 +159,63 @@ describe.skipIf(!hasDatabase)('040 owner memory book', () => {
       spy.mockRestore();
     }
   });
+  it('rolls back the message when candidate registration fails (fail-closed)', async () => {
+    const { a, rooms } = await twoUsersThreeRooms(t);
+    await t.app
+      .get(PrivacySettingsService)
+      .change(a.userId, rooms.shared, { scope: 'full_room', consent: true });
+    const sender = t.app.get(MessagesService);
+    const db = t.app.get(PrismaService);
+    const text = '나 요즘 녹차 끊었어';
+    const where = { roomId: rooms.shared, text };
+    const transaction = db.$transaction.bind(db);
+    const spy = vi.spyOn(db, '$transaction').mockImplementationOnce(
+      (async <T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+        transaction(async (tx) => {
+          const wrapped = new Proxy(tx, {
+            get(target, prop, receiver) {
+              if (prop === 'memoryCandidate') {
+                const delegate = Reflect.get(target, prop, receiver);
+                return new Proxy(delegate, {
+                  get(delegateTarget, delegateProp, delegateReceiver) {
+                    if (delegateProp === 'create') {
+                      return async () => {
+                        throw new Error('candidate registration failed');
+                      };
+                    }
+                    const value = Reflect.get(delegateTarget, delegateProp, delegateReceiver);
+                    return typeof value === 'function' ? value.bind(delegateTarget) : value;
+                  },
+                });
+              }
+              const value = Reflect.get(target, prop, receiver);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          });
+          return operation(wrapped as Prisma.TransactionClient);
+        })) as typeof db.$transaction,
+    );
+    try {
+      await expect(
+        sender.post({ roomId: rooms.shared, userId: a.userId, authorKind: 'human', text }),
+      ).rejects.toThrow('candidate registration failed');
+      expect(await db.message.count({ where })).toBe(0);
+      expect(
+        await db.memoryCandidate.count({ where: { ownerId: a.userId, roomId: rooms.shared } }),
+      ).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    const posted = await sender.post({
+      roomId: rooms.shared,
+      userId: a.userId,
+      authorKind: 'human',
+      text,
+    });
+    expect(posted.status).toBe('posted');
+    expect(await db.message.count({ where })).toBe(1);
+    expect(
+      await db.memoryCandidate.count({ where: { ownerId: a.userId, roomId: rooms.shared } }),
+    ).toBe(1);
+  });
 });

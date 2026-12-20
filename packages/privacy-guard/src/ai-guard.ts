@@ -405,6 +405,7 @@ export function checkRuleText(
 
   const canonicalText = canonical(text);
   const compactText = canonicalText.replace(/ /g, '');
+  const rawText = text.normalize('NFC');
   for (const value of options.hiddenValues ?? []) {
     if (valuePresent(canonicalText, compactText, value)) {
       push({ code: 'hidden_value', category: 'hidden_value' });
@@ -417,7 +418,10 @@ export function checkRuleText(
   ];
   if (
     strictHidden.some((value) => {
+      const rawNeedle = value.normalize('NFC').trim();
+      if (rawNeedle.length > 0 && rawText.includes(rawNeedle)) return true;
       const needle = normalizedValue(value);
+      if (needle.length === 0) return false;
       return needle.length === 1
         ? canonicalText.includes(needle)
         : valuePresent(canonicalText, compactText, value);
