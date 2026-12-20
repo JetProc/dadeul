@@ -1,6 +1,6 @@
 import { filterForScope, resolveScope } from '@dadeul/privacy-guard';
 import type { Message, Prisma } from '../generated/prisma/client.js';
-import { lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
+import { memberPrivacy } from '../privacy/privacy-settings.service.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -53,11 +53,10 @@ export async function mayReadFoodUtterance(
   );
 }
 
-/** Stage a reference to a committed human message. Never store its text before confirmation. */
+/** Stage a reference in the message write transaction, while the caller holds the room lock. */
 export async function stageFoodUtterance(tx: Prisma.TransactionClient, source: Message) {
   const ownerId = source.userId;
   if (!ownerId) return;
-  await lockRoom(tx, source.roomId);
   if (!(await mayReadFoodUtterance(tx, source, ownerId))) return;
   const suppressed = await tx.memoryCandidateSuppression.findFirst({
     where: {

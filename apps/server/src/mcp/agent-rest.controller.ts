@@ -1,9 +1,4 @@
-import {
-  checkMemoryInput,
-  filterForScope,
-  parseRoomPrivacySettings,
-  resolveScope,
-} from '@dadeul/privacy-guard';
+import { filterForScope, parseRoomPrivacySettings, resolveScope } from '@dadeul/privacy-guard';
 import {
   connectFailureMessage,
   JOIN_MESSAGES,
@@ -17,6 +12,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { Public } from '../auth/auth.decorators.js';
 import { sha256 } from '../auth/crypto.js';
 import { toChatMessage } from '../chat/chat-room.js';
+import { filterMemoryMessages } from '../memory/filter-memory-messages.js';
 import { mcpResource } from '../oauth/oauth.config.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
@@ -237,31 +233,7 @@ export class AgentRestController {
       scope,
       { userId: ownerId, agentId: ownerId },
     );
-    const owner = { memberships: { some: { roomId } } };
-    const [privateItems, candidates] = scoped.length
-      ? await Promise.all([
-          this.prisma.memoryItem.findMany({
-            where: { owner, visibility: 'owner_only' },
-            select: { content: true },
-          }),
-          this.prisma.memoryCandidate.findMany({
-            where: { owner, expiresAt: { gt: new Date() } },
-            select: { sourceMessage: { select: { text: true } } },
-          }),
-        ])
-      : [[], []];
-    const hiddenValues = [
-      ...privateItems.map((item) => item.content),
-      ...candidates.map(({ sourceMessage }) => sourceMessage.text),
-    ];
-    const filtered = hiddenValues.length
-      ? scoped.filter(
-          (row) =>
-            !checkMemoryInput(row.text, hiddenValues).matches.some(
-              ({ code }) => code === 'hidden_value',
-            ),
-        )
-      : scoped;
+    const filtered = await filterMemoryMessages(this.prisma, roomId, scoped);
     const events = filtered.map((m) => {
       const type = m.mentions.includes(ownerId)
         ? 'mention'

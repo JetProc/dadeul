@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import { createTestApp, hasDatabase, type TestApp, twoUsersThreeRooms } from './helpers.js';
@@ -127,5 +128,35 @@ describe.skipIf(!hasDatabase)('040 owner memory book', () => {
     });
     expect(JSON.stringify(suppression)).not.toContain(text);
     expect(await db.memoryItem.count({ where: { ownerId: a.userId } })).toBe(1);
+  });
+  it('does not expose a source before its candidate is registered', async () => {
+    const { a, rooms } = await twoUsersThreeRooms(t);
+    await t.app
+      .get(PrivacySettingsService)
+      .change(a.userId, rooms.shared, { scope: 'full_room', consent: true });
+    const db = t.app.get(PrismaService);
+    const transaction = db.$transaction.bind(db);
+    const where = { roomId: rooms.shared, text: '나 요즘 두유 끊었어' };
+    let observed: number | undefined;
+    const spy = vi.spyOn(db, '$transaction').mockImplementationOnce(
+      (async <T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+        transaction(async (tx) => {
+          const result = await operation(tx);
+          observed = await db.message.count({ where });
+          return result;
+        })) as typeof db.$transaction,
+    );
+    try {
+      const posted = await t.app.get(MessagesService).post({
+        ...where,
+        userId: a.userId,
+        authorKind: 'human',
+      });
+      expect(posted.status).toBe('posted');
+      expect(observed).toBe(0);
+      expect(await db.memoryCandidate.count({ where: { sourceMessage: where } })).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

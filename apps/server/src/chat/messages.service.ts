@@ -160,16 +160,15 @@ export class MessagesService {
   async post(outgoing: OutgoingMessage): Promise<PostResult | DiscardedResult> {
     if (outgoing.authorKind === 'human' || outgoing.authorKind === 'system') {
       const data = this.rowOf(outgoing, outgoing.text);
-      const stored = await this.prisma.message.create({ data });
-      if (stored.authorKind === 'human' && foodUtterance(stored.text)) {
-        await this.prisma
-          .$transaction((tx) => stageFoodUtterance(tx, stored))
-          .catch(() =>
-            this.logger.warn(
-              JSON.stringify({ event: 'memory.candidate_unavailable', message_id: stored.id }),
-            ),
-          );
-      }
+      const stored =
+        outgoing.authorKind === 'human' && foodUtterance(outgoing.text)
+          ? await this.prisma.$transaction(async (tx) => {
+              await lockRoom(tx, outgoing.roomId);
+              const message = await tx.message.create({ data });
+              await stageFoodUtterance(tx, message);
+              return message;
+            })
+          : await this.prisma.message.create({ data });
       return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
     }
     if (outgoing.userId === null) throw new Error('Proxy and agent messages need an owner');
