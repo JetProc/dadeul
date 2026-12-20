@@ -20,6 +20,7 @@ import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import {
   DEFAULT_OPENAI_MODEL,
@@ -32,6 +33,11 @@ type Progress = (
   ownerId: string,
   stage: import('@dadeul/room-protocol').ReplyProgress['stage'],
 ) => void;
+
+export interface ReplyAuthContext {
+  callerUserId?: string;
+  targetGrantId?: string;
+}
 /** Model calls allowed per room per day (spec 015 P-03). */
 export const PROXY_DAILY_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -107,6 +113,7 @@ export class ProxyRuntime {
     message: ChatMessage,
     progress?: Progress,
     path: AiGuardPath = 'proxy',
+    context?: ReplyAuthContext,
   ): Promise<void> {
     let owner: string | null = null;
     let completed = false;
@@ -116,7 +123,7 @@ export class ProxyRuntime {
     };
     try {
       owner = await this.chooseRepresentative(message.room_id, message.mentions, message.user_id);
-      await this.answer(message, owner, update, path);
+      await this.answer(message, owner, update, path, undefined, context);
     } catch {
       this.logger.error(
         JSON.stringify({
@@ -438,23 +445,48 @@ export class ProxyRuntime {
     finish('handoff');
   }
 
+  private async replyAccessOk(
+    roomId: string,
+    ownerId: string,
+    context?: ReplyAuthContext,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const now = this.clock.now();
+      if (
+        context?.callerUserId !== undefined &&
+        !(await this.gate.canAccessHumanRoom(tx, context.callerUserId, roomId, now))
+      )
+        return false;
+      return this.gate.canAccessAgentRoom(
+        tx,
+        ownerId,
+        roomId,
+        now,
+        context?.targetGrantId ? { grantId: context.targetGrantId } : {},
+      );
+    });
+  }
+
   private async answer(
     trigger: ChatMessage,
     ownerId: string | null,
     progress: Progress,
     path: AiGuardPath,
     precheck?: { inputChecked?: boolean; canary?: string; combined?: boolean },
+    context?: ReplyAuthContext,
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null || !ownerId) return;
     const roomId = trigger.room_id;
-    if (!(await this.gate.canAccessAgentRoom(this.prisma, ownerId, roomId, this.clock.now())))
-      return;
+    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     const bot = {
       roomId,
       userId: ownerId,
       authorKind: 'proxy' as const,
       text: '',
       replyToId: trigger.id,
+      ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+      ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
     };
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
@@ -470,6 +502,8 @@ export class ProxyRuntime {
         roomId,
         ownerId,
         sourceId: trigger.id,
+        ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+        ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
       });
       if (reply) progress(ownerId, 'done');
       return;
@@ -523,6 +557,7 @@ export class ProxyRuntime {
       return this.notice(roomId, PROXY_NOTICE.later);
     }
 
+    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     // What the model sees, by reference (018): the trigger and the card version.
     await this.audit.record({
       kind: 'proxy_input',
@@ -537,6 +572,7 @@ export class ProxyRuntime {
       await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
       return;
     }
+    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     progress(ownerId, 'writing');
     const reply = await this.replyWithBudget(
       {

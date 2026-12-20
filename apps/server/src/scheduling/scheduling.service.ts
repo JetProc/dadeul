@@ -319,9 +319,9 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       where: { id: candidateId, requestId },
     });
     if (!candidate) return null;
-    const now = this.clock.now();
     const outcome = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      const now = this.clock.now();
       await this.gate.assertAgentRoomAccess(tx, userId, request.roomId, now, {
         ...(grantId ? { grantId } : {}),
       });
@@ -949,12 +949,14 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   ): Promise<boolean> {
     const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
     if (!request || !(await this.isMember(userId, request.roomId))) return false;
-    const now = this.clock.now();
-    if (!(await this.gate.canAccessAgentRoom(this.prisma, userId, request.roomId, now)))
+    if (
+      !(await this.gate.canAccessAgentRoom(this.prisma, userId, request.roomId, this.clock.now()))
+    )
       return false;
     const data = { answer: answer as Prisma.InputJsonValue };
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      const now = this.clock.now();
       await this.gate.assertAgentRoomAccess(tx, userId, request.roomId, now, {
         ...(grantId ? { grantId } : {}),
       });

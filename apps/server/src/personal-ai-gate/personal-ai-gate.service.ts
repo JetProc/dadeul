@@ -235,6 +235,30 @@ export class PersonalAiGateService {
    * AI/agent room access: active personal connection AND an active explicit binding for that
    * room AND current membership. `AgentGrant.roomId` is never consulted.
    */
+  async activeGrantIdForRoom(
+    db: Db,
+    userId: string,
+    roomId: string,
+    now: Date = this.clock.now(),
+    options: { grantId?: string } = {},
+  ): Promise<string | null> {
+    await this.lockConnectionRows(db, userId);
+    const active = await this.activeGrantIds(db, userId, now);
+    const allowed = options.grantId ? active.filter((id) => id === options.grantId) : active;
+    if (allowed.length === 0) return null;
+    const [binding, member] = await Promise.all([
+      db.agentRoomBinding.findFirst({
+        where: { userId, roomId, grantId: { in: allowed }, revokedAt: null },
+        select: { grantId: true },
+      }),
+      db.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+        select: { roomId: true },
+      }),
+    ]);
+    return binding !== null && member !== null ? binding.grantId : null;
+  }
+
   async canAccessAgentRoom(
     db: Db,
     userId: string,
@@ -243,21 +267,30 @@ export class PersonalAiGateService {
     options: { grantId?: string; auth?: AuthUser } = {},
   ): Promise<boolean> {
     if (options.auth && isDirectoryReviewException(options.auth, roomId)) return true;
+    return (
+      (await this.activeGrantIdForRoom(db, userId, roomId, now, {
+        ...(options.grantId ? { grantId: options.grantId } : {}),
+      })) !== null
+    );
+  }
+
+  /** Human write authorization rechecked inside a locked transaction. */
+  async canAccessHumanRoom(
+    db: Db,
+    userId: string,
+    roomId: string,
+    now: Date = this.clock.now(),
+    options: { auth?: AuthUser } = {},
+  ): Promise<boolean> {
+    if (options.auth && isDirectoryReviewException(options.auth, roomId)) return true;
     await this.lockConnectionRows(db, userId);
-    const active = await this.activeGrantIds(db, userId, now);
-    const allowed = options.grantId ? active.filter((id) => id === options.grantId) : active;
-    if (allowed.length === 0) return false;
-    const [binding, member] = await Promise.all([
-      db.agentRoomBinding.findFirst({
-        where: { userId, roomId, grantId: { in: allowed }, revokedAt: null },
-        select: { id: true },
-      }),
-      db.roomMember.findUnique({
-        where: { roomId_userId: { roomId, userId } },
-        select: { roomId: true },
-      }),
-    ]);
-    return binding !== null && member !== null;
+    const gate = await this.evaluate(db, userId, now);
+    if (!gate.connected) return false;
+    const member = await db.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+      select: { roomId: true },
+    });
+    return member !== null;
   }
 
   async assertAgentRoomAccess(
@@ -331,4 +364,41 @@ export async function userHasAgentRoomAccess(
     }),
   ]);
   return binding !== null && member !== null;
+}
+
+/** Pure transaction helper for requester human access (retry/direct situation paths). */
+export async function userHasHumanRoomAccess(
+  db: Db,
+  userId: string,
+  roomId: string,
+  now: Date,
+): Promise<boolean> {
+  const grants = await db.agentGrant.findMany({
+    where: { userId },
+    select: {
+      id: true,
+      transport: true,
+      pairingRefreshExpiresAt: true,
+      tokens: { select: { kind: true, revokedAt: true, expiresAt: true, pairingState: true } },
+    },
+  });
+  if (grants.length === 0) return false;
+  const links: LinkRow[] = await db.connectionLink.findMany({
+    where: { grantId: { in: grants.map((grant) => grant.id) } },
+    select: { grantId: true, status: true, revokedAt: true },
+  });
+  const active = grants.some((grant) =>
+    isActivePersonalAiConnection(
+      grant,
+      grant.tokens,
+      links.filter((link) => link.grantId === grant.id),
+      now,
+    ),
+  );
+  if (!active) return false;
+  const member = await db.roomMember.findUnique({
+    where: { roomId_userId: { roomId, userId } },
+    select: { roomId: true },
+  });
+  return member !== null;
 }

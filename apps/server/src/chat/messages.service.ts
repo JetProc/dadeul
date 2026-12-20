@@ -82,6 +82,10 @@ export interface OutgoingMessage {
   humanApproved?: boolean;
   /** The exact connection grant that authenticated this AI write, when known. */
   grantId?: string;
+  /** The human requester whose live connection/membership must survive a delayed AI reply. */
+  callerUserId?: string;
+  /** Runs inside the room-locked persistence transaction, atomically with the held/posted row. */
+  onLocked?: (tx: Prisma.TransactionClient, now: Date) => Promise<void>;
 }
 
 export interface BotGuardMetadata {
@@ -251,8 +255,7 @@ export class MessagesService {
         this.logDecision(bot, 'discarded', decision.findings.length);
         return { status: 'discarded' };
       }
-      await this.hold(bot, decision);
-      return { status: 'held' };
+      return this.hold(bot, decision);
     }
     for (let attempt = 0; ; attempt++) {
       if (bot.bundleId !== undefined) {
@@ -275,6 +278,7 @@ export class MessagesService {
         ) {
           return { bundleChanged: true } as const;
         }
+        if (bot.onLocked) await bot.onLocked(tx, this.clock.now());
         return { row: await this.persistChecked(tx, bot, decision) } as const;
       });
       if ('budget' in stored && stored.budget) {
@@ -495,6 +499,57 @@ export class MessagesService {
     return tx ? this.checkOrder(tx, bot) : this.prisma.$transaction((t) => this.checkOrder(t, bot));
   }
 
+  private async botAccessRefusal(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    now: Date,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    if (bot.humanApproved === true) {
+      // The owner's account gate was rechecked inside the approval transaction; human writes
+      // never require a room AI binding (spec 046 FR-010/FR-029).
+      return null;
+    }
+    if (bot.readOnlyLinkId !== undefined) {
+      const link = await tx.connectionLink.findUnique({
+        where: { id: bot.readOnlyLinkId },
+        select: { userId: true, roomId: true, status: true, readOnlyExpiresAt: true },
+      });
+      if (
+        !link ||
+        link.userId !== bot.userId ||
+        link.roomId !== bot.roomId ||
+        link.status !== 'read_only_approved' ||
+        !link.readOnlyExpiresAt ||
+        link.readOnlyExpiresAt <= now
+      ) {
+        this.logDecision(bot, 'denied_connection_changed', 0);
+        return { status: 'denied', reason: 'connection_changed' };
+      }
+    }
+    const access = await this.aiGate.canAccessAgentRoom(
+      tx,
+      bot.userId,
+      bot.roomId,
+      now,
+      bot.grantId ? { grantId: bot.grantId } : {},
+    );
+    if (!access) {
+      // Path B read-only replies are AI messages too and never bypass the personal AI gate or
+      // the explicit room binding. They fail closed with the HTTP gate contract.
+      if (bot.readOnlyLinkId !== undefined) throw new AiConnectionRequiredException();
+      this.logDecision(bot, 'denied_connection_changed', 0);
+      return { status: 'denied', reason: 'connection_changed' };
+    }
+    if (
+      bot.callerUserId !== undefined &&
+      !(await this.aiGate.canAccessHumanRoom(tx, bot.callerUserId, bot.roomId, now))
+    ) {
+      this.logDecision(bot, 'denied_connection_changed', 0);
+      return { status: 'denied', reason: 'connection_changed' };
+    }
+    return null;
+  }
+
   /**
    * Lock the room and judge conversation order for an agent post. On refusal, record it for the
    * owner (012 US5.2) and return the result; otherwise null.
@@ -505,42 +560,8 @@ export class MessagesService {
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     await lockRoom(tx, bot.roomId);
     const now = this.clock.now();
-    if (bot.humanApproved === true) {
-      // The owner's account gate was rechecked inside the approval transaction; human writes
-      // never require a room AI binding (spec 046 FR-010/FR-029).
-    } else {
-      if (bot.readOnlyLinkId !== undefined) {
-        const link = await tx.connectionLink.findUnique({
-          where: { id: bot.readOnlyLinkId },
-          select: { userId: true, roomId: true, status: true, readOnlyExpiresAt: true },
-        });
-        if (
-          !link ||
-          link.userId !== bot.userId ||
-          link.roomId !== bot.roomId ||
-          link.status !== 'read_only_approved' ||
-          !link.readOnlyExpiresAt ||
-          link.readOnlyExpiresAt <= now
-        ) {
-          this.logDecision(bot, 'denied_connection_changed', 0);
-          return { status: 'denied', reason: 'connection_changed' };
-        }
-      }
-      const access = await this.aiGate.canAccessAgentRoom(
-        tx,
-        bot.userId,
-        bot.roomId,
-        now,
-        bot.grantId ? { grantId: bot.grantId } : {},
-      );
-      if (!access) {
-        // Path B read-only replies are AI messages too and never bypass the personal AI gate or
-        // the explicit room binding. They fail closed with the HTTP gate contract.
-        if (bot.readOnlyLinkId !== undefined) throw new AiConnectionRequiredException();
-        this.logDecision(bot, 'denied_connection_changed', 0);
-        return { status: 'denied', reason: 'connection_changed' };
-      }
-    }
+    const accessRefusal = await this.botAccessRefusal(tx, bot, now);
+    if (accessRefusal) return accessRefusal;
     if (bot.bundleId !== undefined) {
       const check = await this.mentions.validateAnswer(tx, {
         roomId: bot.roomId,
@@ -763,10 +784,14 @@ export class MessagesService {
   }
 
   /** Keep a `needs_approval` message for its owner only (spec 011 FR-003). Nothing is sent. */
-  private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<void> {
-    const now = this.clock.now();
-    const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
-    const holdId = await this.prisma.$transaction(async (tx) => {
+  private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<PostResult> {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, bot.roomId);
+      const now = this.clock.now();
+      const accessRefusal = await this.botAccessRefusal(tx, bot, now);
+      if (accessRefusal) return { refused: accessRefusal } as const;
+      if (bot.onLocked) await bot.onLocked(tx, now);
+      const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
       const row = await tx.heldMessage.create({
         data: {
           roomId: bot.roomId,
@@ -798,10 +823,14 @@ export class MessagesService {
         },
         tx,
       );
-      return row.id;
+      return { holdId: row.id, expiresAt } as const;
     });
-    this.expiry.schedule(expiresAt);
-    this.logDecision(bot, 'needs_approval', decision.findings.length, { hold_id: holdId });
+    if ('refused' in outcome && outcome.refused) return outcome.refused;
+    this.expiry.schedule(outcome.expiresAt);
+    this.logDecision(bot, 'needs_approval', decision.findings.length, {
+      hold_id: outcome.holdId,
+    });
+    return { status: 'held' };
   }
 
   private rowOf(outgoing: OutgoingMessage, text: string) {

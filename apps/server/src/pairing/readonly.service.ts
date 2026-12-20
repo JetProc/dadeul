@@ -608,70 +608,34 @@ export class ReadonlyService {
       throw new AiConnectionRequiredException();
     }
 
-    let consumed: boolean;
-    try {
-      consumed = await this.prisma.$transaction(async (tx) => {
-        const marked = await tx.connectionLink.updateMany({
-          where: {
-            id: row.id,
-            status: 'read_only_approved',
-            replyConsumedAt: null,
-            replyRefHash: replyRefHash(rawRef),
-            approvalVersion: payload.approvalVersion,
-            readOnlyExpiresAt: { gt: now },
-          },
-          data: { replyConsumedAt: now },
-        });
-        if (marked.count !== 1) return false;
-        await tx.replyConsumption.create({
-          data: { replyRefHash: replyRefHash(rawRef), draftHash, result: 'pending' },
-        });
-        await tx.replyPrepare.update({
-          where: { id: prep.id },
-          data: { consumedAt: now },
-        });
-        return true;
-      });
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'P2002') consumed = false;
-      else throw error;
-    }
-    if (!consumed) {
-      throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
-    }
-
-    // Re-check revocation right before posting (closed failure).
-    const active = await this.prisma.connectionLink.findUnique({
-      where: { id: row.id },
-      select: { status: true, readOnlyExpiresAt: true, provider: true },
-    });
-    const activeExpired =
-      active?.status !== 'read_only_approved' ||
-      !active.readOnlyExpiresAt ||
-      active.readOnlyExpiresAt <= this.clock.now();
-    if (!active || activeExpired) {
-      await this.finishConsumption(rawRef, draftHash, 'denied');
-      await this.events.record({
-        ownerId: userId,
-        kind: 'reply_denied',
-        reason: 'reply_expired',
-        requestId: row.id,
-        roomId: row.roomId!,
-        transport: 'connection_link',
-      });
-      throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
-    }
-
+    let lockedConsumed = false;
+    let consumptionCommitted = false;
     let result: Awaited<ReturnType<MessagesService['post']>>;
     try {
       result = await this.messages.post({
         roomId: row.roomId!,
         userId,
         authorKind: 'agent',
-        agentProvider: active.provider ?? 'other',
+        agentProvider: row.provider ?? 'other',
         text: draft,
         readOnlyLinkId: row.id,
+        onLocked: async (tx, lockedNow) => {
+          await this.consumeReplyInTx(tx, {
+            rowId: row.id,
+            rawRef,
+            approvalVersion: payload.approvalVersion,
+            userId,
+            sessionId,
+            prepId: prep.id,
+            rawNonce,
+            displayHash: rawDisplayHash,
+            draftHash,
+            now: lockedNow,
+          });
+          lockedConsumed = true;
+        },
       });
+      consumptionCommitted = lockedConsumed;
     } catch (error) {
       this.logger.warn(
         JSON.stringify({
@@ -679,17 +643,29 @@ export class ReadonlyService {
           reason: error instanceof Error ? error.name : 'unknown',
         }),
       );
+      if (error instanceof ReadOnlyFailure) throw error;
+      if (isUniqueViolation(error)) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+      if (error instanceof AiConnectionRequiredException) {
+        // The locked posting transaction rolled back, so the reply preparation is unconsumed.
+        await this.events.record({
+          ownerId: userId,
+          kind: 'reply_denied',
+          reason: 'connection_required',
+          requestId: row.id,
+          roomId: row.roomId!,
+          transport: 'connection_link',
+        });
+        throw error;
+      }
       await this.finishConsumption(rawRef, draftHash, 'denied');
       await this.events.record({
         ownerId: userId,
         kind: 'reply_denied',
-        reason:
-          error instanceof AiConnectionRequiredException ? 'connection_required' : 'unavailable',
+        reason: 'unavailable',
         requestId: row.id,
         roomId: row.roomId!,
         transport: 'connection_link',
       });
-      if (error instanceof AiConnectionRequiredException) throw error;
       return {
         status: 'denied' as const,
         rule: 'unavailable',
@@ -732,6 +708,28 @@ export class ReadonlyService {
             : result.reason === 'card_expired'
               ? 'expired'
               : 'empty';
+    if (!consumptionCommitted) {
+      await this.prisma
+        .$transaction((tx) =>
+          this.consumeReplyInTx(tx, {
+            rowId: row.id,
+            rawRef,
+            approvalVersion: payload.approvalVersion,
+            userId,
+            sessionId,
+            prepId: prep.id,
+            rawNonce,
+            displayHash: rawDisplayHash,
+            draftHash,
+            now: this.clock.now(),
+          }),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof ReadOnlyFailure) throw error;
+          if (isUniqueViolation(error)) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+          throw error;
+        });
+    }
     await this.finishConsumption(rawRef, draftHash, 'denied');
     await this.events.record({
       ownerId: userId,
@@ -812,6 +810,68 @@ export class ReadonlyService {
     }
     times.push(now.getTime());
     this.prepares.set(key, times);
+  }
+
+  private async consumeReplyInTx(
+    tx: import('../generated/prisma/client.js').Prisma.TransactionClient,
+    input: {
+      rowId: string;
+      rawRef: string;
+      approvalVersion: number;
+      userId: string;
+      sessionId: string;
+      prepId: string;
+      rawNonce: string;
+      displayHash: string;
+      draftHash: string;
+      now: Date;
+    },
+  ): Promise<void> {
+    const refHash = replyRefHash(input.rawRef);
+    const link = await tx.connectionLink.findUnique({
+      where: { id: input.rowId },
+      select: { status: true, readOnlyExpiresAt: true, replyConsumedAt: true },
+    });
+    if (
+      !link ||
+      link.status !== 'read_only_approved' ||
+      !link.readOnlyExpiresAt ||
+      link.readOnlyExpiresAt <= input.now
+    )
+      throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
+    if (link.replyConsumedAt) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+    const marked = await tx.connectionLink.updateMany({
+      where: {
+        id: input.rowId,
+        status: 'read_only_approved',
+        replyConsumedAt: null,
+        replyRefHash: refHash,
+        approvalVersion: input.approvalVersion,
+        readOnlyExpiresAt: { gt: input.now },
+      },
+      data: { replyConsumedAt: input.now },
+    });
+    if (marked.count !== 1) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+    const prepared = await tx.replyPrepare.updateMany({
+      where: {
+        id: input.prepId,
+        linkId: input.rowId,
+        sessionId: input.sessionId,
+        ownerId: input.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: input.now },
+        replyRefHash: refHash,
+        approvalVersion: input.approvalVersion,
+        displayHash: input.displayHash,
+        nonceHash: sha256(input.rawNonce),
+      },
+      data: { consumedAt: input.now },
+    });
+    if (prepared.count !== 1) throw new ReadOnlyFailure('reply_invalid', 409, 'reply_invalid');
+    await tx.replyConsumption.create({
+      data: { replyRefHash: refHash, draftHash: input.draftHash, result: 'pending' },
+    });
   }
 
   private async finishConsumption(
@@ -950,4 +1010,8 @@ function cleanExcerpt(text: string): string {
   return cleaned.length > MAX_EXCERPT_CHARS
     ? `${cleaned.slice(0, MAX_EXCERPT_CHARS - 1)}…`
     : cleaned;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'P2002';
 }

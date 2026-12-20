@@ -8,7 +8,10 @@ import {
 } from '@dadeul/privacy-guard';
 import { Interval } from '@dadeul/room-protocol';
 import type { Prisma } from '../generated/prisma/client.js';
-import { userHasAgentRoomAccess } from '../personal-ai-gate/personal-ai-gate.service.js';
+import {
+  userHasAgentRoomAccess,
+  userHasHumanRoomAccess,
+} from '../personal-ai-gate/personal-ai-gate.service.js';
 import { memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { localSituationRuleAnswer } from './rule-answer.js';
 
@@ -45,6 +48,8 @@ export interface DirectSituationReplyInput {
   roomId: string;
   ownerId: string;
   sourceId: string;
+  grantId?: string;
+  callerUserId?: string;
 }
 
 export async function directSituationReplyContext(
@@ -53,7 +58,12 @@ export async function directSituationReplyContext(
   now: Date,
 ) {
   const { roomId, ownerId, sourceId } = input;
-  if (!(await userHasAgentRoomAccess(tx, ownerId, roomId, now))) return null;
+  if (
+    input.callerUserId !== undefined &&
+    !(await userHasHumanRoomAccess(tx, input.callerUserId, roomId, now))
+  )
+    return null;
+  if (!(await userHasAgentRoomAccess(tx, ownerId, roomId, now, input.grantId))) return null;
   const source = await tx.message.findFirst({
     where: {
       id: sourceId,
@@ -132,6 +142,8 @@ export async function directSituationReplyContext(
     policy,
     displayName,
     grant,
+    callerUserId: input.callerUserId ?? null,
+    targetGrantId: input.grantId ?? null,
     cardVersion: stored.manualVersion,
   });
   return { source, question, stored, publicPart, snapshot };

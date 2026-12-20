@@ -3,6 +3,7 @@ import { randomSecret, sha256 } from '../src/auth/crypto.js';
 import { SessionService } from '../src/auth/session.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { VoteDelegationModule } from '../src/delegation/vote-delegation.module.js';
 import { mcpResource } from '../src/oauth/oauth.config.js';
@@ -1130,6 +1131,202 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
       socket.close();
       proxySpy.mockRestore();
     }
+  });
+
+  it('US4.6 mention.retry rechecks requester access and the original target grant through posting', async () => {
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const prepareFailure = async (callerToken: string, roomId: string, targetId: string) => {
+      const socket = await connectChat(t.url, callerToken);
+      const progress: { ownerId?: string; stage?: string; requestId?: string }[] = [];
+      socket.on('mention.progress', (payload: (typeof progress)[number]) => progress.push(payload));
+      const sent = await emitAck<{ ok: boolean; data?: { id: string } }>(socket, 'message.send', {
+        room_id: roomId,
+        text: '재시도 준비 질문',
+        ai_targets: [targetId],
+      });
+      expect(sent.ok).toBe(true);
+      const requestId = sent.data?.id as string;
+      await vi.waitFor(() =>
+        expect(progress).toContainEqual(
+          expect.objectContaining({ ownerId: targetId, requestId, stage: 'failed' }),
+        ),
+      );
+      return { socket, requestId };
+    };
+
+    // Case 1: the requester loses the connection while retrySource is waiting.
+    const caller = await signInConnected(t, uniqueEmail('retry-caller'), '질문자');
+    const target = await signInConnected(t, uniqueEmail('retry-target'), '대상');
+    const room = await makeRoom(caller.userId, '재시도 방', [caller.userId, target.userId]);
+    const targetFixture = await fixtureGrant(target.userId, 'pairing_code');
+    await bindRoomsForUser(t, target.userId, [room.id], targetFixture.grant.id);
+    await prisma.agentGrant.update({
+      where: { id: targetFixture.grant.id },
+      data: { profile: { name: '보리', face: 1, color: 3 } },
+    });
+    const first = await prepareFailure(caller.token, room.id, target.userId);
+    const rooms = t.app.get(RoomsService);
+    const originalRetrySource = rooms.retrySource.bind(rooms);
+    let deletedCaller = false;
+    const callerSpy = vi.spyOn(rooms, 'retrySource').mockImplementation(async (...args) => {
+      const result = await originalRetrySource(...args);
+      if (!deletedCaller) {
+        deletedCaller = true;
+        await prisma.agentGrant.deleteMany({ where: { userId: caller.userId } });
+      }
+      return result;
+    });
+    try {
+      const before = await prisma.message.count({ where: { roomId: room.id } });
+      const ack = await emitAck<{ ok: boolean }>(first.socket, 'mention.retry', {
+        roomId: room.id,
+        requestId: first.requestId,
+        ownerId: target.userId,
+      });
+      expect(ack.ok).toBe(true);
+      await delay(150);
+      expect(await prisma.message.count({ where: { roomId: room.id } })).toBe(before);
+    } finally {
+      callerSpy.mockRestore();
+      first.socket.close();
+    }
+
+    // Case 2: the target owner's original grant is replaced while retrySource is waiting.
+    await seedActiveConnection(t, caller.userId);
+    const second = await prepareFailure(caller.token, room.id, target.userId);
+    let replaced = false;
+    const targetSpy = vi.spyOn(rooms, 'retrySource').mockImplementation(async (...args) => {
+      const result = await originalRetrySource(...args);
+      if (!replaced) {
+        replaced = true;
+        const replacement = await fixtureGrant(target.userId, 'pairing_code');
+        await bindRoomsForUser(t, target.userId, [room.id], replacement.grant.id);
+        await prisma.agentGrant.update({
+          where: { id: replacement.grant.id },
+          data: { profile: { name: '보리', face: 1, color: 3 } },
+        });
+      }
+      return result;
+    });
+    try {
+      const before = await prisma.message.count({ where: { roomId: room.id } });
+      const ack = await emitAck<{ ok: boolean }>(second.socket, 'mention.retry', {
+        roomId: room.id,
+        requestId: second.requestId,
+        ownerId: target.userId,
+      });
+      expect(ack.ok).toBe(true);
+      await delay(150);
+      expect(await prisma.message.count({ where: { roomId: room.id } })).toBe(before);
+    } finally {
+      targetSpy.mockRestore();
+      second.socket.close();
+    }
+  });
+
+  it('US4.6 cards, votes and responses fail when the connection expires while waiting for the room lock', async () => {
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const user = await signIn(t, uniqueEmail('lock-expiry'), '대기');
+    const room = await makeRoom(user.userId, '대기 방', [user.userId]);
+    const cards = t.app.get(CardsService);
+    const scheduling = t.app.get(SchedulingService);
+    const shortFixture = async () => {
+      const now = clock.now();
+      const expiry = new Date(now.getTime() + 60_000);
+      const result = await fixtureGrant(user.userId, 'pairing_code', {
+        accessExpiresAt: expiry,
+        refreshExpiresAt: expiry,
+        pairingRefreshExpiresAt: expiry,
+      });
+      await bindRoomsForUser(t, user.userId, [room.id], result.grant.id);
+      return result;
+    };
+    const whileLocked = async <T>(run: () => Promise<T>): Promise<T> => {
+      let release!: () => void;
+      let locked!: () => void;
+      const lockHeld = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const blocker = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${room.id} FOR UPDATE`;
+        locked();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      await lockHeld;
+      const pending = run();
+      await delay(150);
+      clock.advance(61_000);
+      release();
+      await blocker;
+      return pending;
+    };
+
+    const first = await shortFixture();
+    const cardInput = {
+      room_id: room.id,
+      card: {
+        room_id: room.id,
+        valid_until: new Date(clock.now().getTime() + 86_400_000).toISOString(),
+        availability: [
+          {
+            start: '2027-01-10T18:00:00+09:00',
+            end: '2027-01-10T20:00:00+09:00',
+            status: 'free' as const,
+          },
+        ],
+      },
+    };
+    await expect(
+      whileLocked(() => cards.update(user.userId, cardInput, first.grant.id)),
+    ).rejects.toBeInstanceOf(AiConnectionRequiredException);
+    expect(await prisma.delegationCard.count({ where: { roomId: room.id } })).toBe(0);
+
+    const second = await shortFixture();
+    const card = await cards.update(user.userId, cardInput, second.grant.id);
+    expect(card.ok).toBe(true);
+    const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
+    const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
+    const request = await prisma.schedulingRequest.create({
+      data: {
+        roomId: room.id,
+        requesterId: user.userId,
+        title: '대기 약속',
+        dateFrom: start.slice(0, 10),
+        dateTo: end.slice(0, 10),
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+        status: 'voting',
+      },
+    });
+    const candidate = await prisma.requestCandidate.create({
+      data: {
+        requestId: request.id,
+        rank: 0,
+        start,
+        end,
+        free: [user.userId],
+        tentative: [],
+        unavailable: [],
+        unknown: [],
+      },
+    });
+    // The card's availability is not needed for a vote refusal via connection expiry.
+    await expect(
+      whileLocked(() =>
+        scheduling.agentVote(user.userId, request.id, candidate.id, 'claude', second.grant.id),
+      ),
+    ).rejects.toBeInstanceOf(AiConnectionRequiredException);
+    expect(await prisma.requestVote.count({ where: { requestId: request.id } })).toBe(0);
+
+    const third = await shortFixture();
+    await expect(
+      whileLocked(() =>
+        scheduling.respond(user.userId, request.id, { available: '저녁' }, third.grant.id),
+      ),
+    ).rejects.toBeInstanceOf(AiConnectionRequiredException);
+    expect(await prisma.requestResponse.count({ where: { requestId: request.id } })).toBe(0);
   });
 
   it('US4.1 natural expiry is read-only without deleting membership or data', async () => {

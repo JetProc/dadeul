@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { randomSecret, sha256 } from '../src/auth/crypto.js';
 import { redactSensitiveUrl } from '../src/common/privacy-logging.js';
+import { InviteIntentService } from '../src/invite/invite-intent.service.js';
 import { AI_CONNECTION_REQUIRED_MESSAGE } from '../src/personal-ai-gate/personal-ai-gate.errors.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
@@ -331,6 +332,105 @@ describe.skipIf(!hasDatabase)('invite intent preservation (spec 046 US3)', () =>
     expect(
       await prisma.roomMember.count({ where: { roomId: roomB.id, userId: user.userId } }),
     ).toBe(1);
+  });
+
+  it('US3.6 treats a purged intent row as a stale cookie for direct join', async () => {
+    const owner = await signInConnected(t, uniqueEmail('purged-owner'), '주인');
+    const room = await makeRoom(owner.userId, '정리된 방');
+    const user = await signInConnected(t, uniqueEmail('purged-user'), '정리');
+    const intent = await postIntent(room.inviteCode, user.token);
+    await prisma.inviteIntent.delete({ where: { tokenHash: sha256(intent.value) } });
+    const joined = await http()
+      .post('/rooms/join')
+      .set('Authorization', `Bearer ${user.token}`)
+      .set('Cookie', intent.cookie)
+      .send({ invite_code: room.inviteCode })
+      .expect(200);
+    expect(joined.body.id).toBe(room.id);
+    expect(String(joined.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
+    expect(await prisma.roomMember.count({ where: { roomId: room.id, userId: user.userId } })).toBe(
+      1,
+    );
+  });
+
+  it('US3.6 fails a concurrent double consume and clears the cookie without joining twice', async () => {
+    const owner = await signInConnected(t, uniqueEmail('double-owner'), '주인');
+    const room = await makeRoom(owner.userId, '동시 방');
+    const user = await signInConnected(t, uniqueEmail('double-user'), '동시');
+    const intent = await postIntent(room.inviteCode);
+    const invites = t.app.get(InviteIntentService);
+    const original = invites.assertIntentForJoin.bind(invites);
+    let waiters = 0;
+    let releaseAll!: () => void;
+    let bothReady!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseAll = resolve;
+    });
+    const both = new Promise<void>((resolve) => {
+      bothReady = resolve;
+    });
+    const spy = vi.spyOn(invites, 'assertIntentForJoin').mockImplementation(async (...args) => {
+      const result = await original(...args);
+      waiters += 1;
+      if (waiters === 2) bothReady();
+      await barrier;
+      return result;
+    });
+    const join = () =>
+      http()
+        .post('/rooms/join')
+        .set('Authorization', `Bearer ${user.token}`)
+        .set('Cookie', intent.cookie)
+        .send({ invite_code: room.inviteCode });
+    const first = join().then((res) => res);
+    const second = join().then((res) => res);
+    await both;
+    releaseAll();
+    const responses = await Promise.all([first, second]);
+    spy.mockRestore();
+    expect(responses.map((res) => res.status).sort()).toEqual([200, 404]);
+    const failed = responses.find((res) => res.status === 404);
+    expect(failed?.body).toEqual({ error: 'invite_intent_unavailable' });
+    expect(String(failed?.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
+    expect(await prisma.roomMember.count({ where: { roomId: room.id, userId: user.userId } })).toBe(
+      1,
+    );
+    const row = await prisma.inviteIntent.findUniqueOrThrow({
+      where: { tokenHash: sha256(intent.value) },
+    });
+    expect(row.consumedAt).not.toBeNull();
+  });
+
+  it('US3.6 fails and clears the cookie when an active intent row disappears before consumption', async () => {
+    const owner = await signInConnected(t, uniqueEmail('vanish-owner'), '주인');
+    const room = await makeRoom(owner.userId, '사라진 방');
+    const user = await signInConnected(t, uniqueEmail('vanish-user'), '사라짐');
+    const intent = await postIntent(room.inviteCode);
+    const invites = t.app.get(InviteIntentService);
+    const original = invites.assertIntentForJoin.bind(invites);
+    const spy = vi.spyOn(invites, 'assertIntentForJoin').mockImplementation(async (...args) => {
+      const result = await original(...args);
+      await prisma.inviteIntent.deleteMany({ where: { tokenHash: sha256(intent.value) } });
+      return result;
+    });
+    const res = await http()
+      .post('/rooms/join')
+      .set('Authorization', `Bearer ${user.token}`)
+      .set('Cookie', intent.cookie)
+      .send({ invite_code: room.inviteCode });
+    spy.mockRestore();
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'invite_intent_unavailable' });
+    expect(String(res.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
+    expect(await prisma.roomMember.count({ where: { roomId: room.id, userId: user.userId } })).toBe(
+      0,
+    );
   });
 
   it('US3.5 keeps the intent through a temporary disconnect and resumes within the 30-minute TTL', async () => {

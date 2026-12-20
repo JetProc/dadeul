@@ -27,7 +27,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { authCookie, readCookie } from '../auth/cookies.js';
 import { assertSessionWrite } from '../auth/csrf.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
-import { INVITE_INTENT_COOKIE } from '../invite/invite-intent.service.js';
+import { INVITE_INTENT_COOKIE, InviteIntentUnavailable } from '../invite/invite-intent.service.js';
 import { ChatHttpErrorFilter } from './chat-error-log.js';
 import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
@@ -65,11 +65,17 @@ export class RoomsController {
     @Body(new ZodValidationPipe(JoinRoomInput)) body: JoinRoomInput,
   ): Promise<RoomDetail> {
     const intentToken = readCookie(req.headers.cookie, INVITE_INTENT_COOKIE);
-    const detail = await this.rooms.join(auth.userId, body.invite_code, {
-      ...(intentToken ? { intentToken } : {}),
-    });
-    if (intentToken) res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
-    return detail;
+    try {
+      const detail = await this.rooms.join(auth.userId, body.invite_code, {
+        ...(intentToken ? { intentToken } : {}),
+      });
+      if (intentToken) res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
+      return detail;
+    } catch (error) {
+      if (intentToken && error instanceof InviteIntentUnavailable && error.stale)
+        res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
+      throw error;
+    }
   }
 
   @Get(':roomId')

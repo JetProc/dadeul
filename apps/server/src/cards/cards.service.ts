@@ -92,9 +92,9 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     grantId?: string,
   ): Promise<CardUpdateResult> {
     const { room_id: roomId, card } = input;
-    const now = this.clock.now();
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
+      const now = this.clock.now();
       await this.gate.assertAgentRoomAccess(tx, ownerId, roomId, now, {
         ...(grantId ? { grantId } : {}),
       });

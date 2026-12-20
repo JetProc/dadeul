@@ -79,14 +79,15 @@ export class InviteIntentService {
   ): Promise<void> {
     if (!token) return;
     const row = await tx.inviteIntent.findUnique({ where: { tokenHash: this.hash(token) } });
-    if (!row) return;
-    if (row.consumedAt !== null || row.expiresAt.getTime() <= now.getTime()) return;
+    if (!row) throw new InviteIntentUnavailable(true);
+    if (row.consumedAt !== null || row.expiresAt.getTime() <= now.getTime())
+      throw new InviteIntentUnavailable(true);
     if (
       (row.userId !== null && row.userId !== userId) ||
       !safeEqual(row.inviteCodeHash, this.hash(rawInviteCode))
     )
       throw new InviteIntentUnavailable();
-    await tx.inviteIntent.updateMany({
+    const consumed = await tx.inviteIntent.updateMany({
       where: {
         id: row.id,
         consumedAt: null,
@@ -95,6 +96,7 @@ export class InviteIntentService {
       },
       data: { consumedAt: now, userId },
     });
+    if (consumed.count !== 1) throw new InviteIntentUnavailable(true);
   }
 
   async assertIntentForJoin(
@@ -106,8 +108,9 @@ export class InviteIntentService {
   ): Promise<'none' | 'consume' | 'stale'> {
     if (!token) return 'none';
     const row = await db.inviteIntent.findUnique({ where: { tokenHash: this.hash(token) } });
-    if (!row) throw new InviteIntentUnavailable();
-    // Consumed/expired lingering browser cookies do not block a direct invite-code join.
+    // Missing rows (already purged) and consumed/expired lingering cookies do not block a direct
+    // invite-code join; the stale cookie is cleared after the join succeeds.
+    if (!row) return 'stale';
     if (row.consumedAt !== null || row.expiresAt.getTime() <= now.getTime()) return 'stale';
     if (
       (row.userId !== null && row.userId !== userId) ||
