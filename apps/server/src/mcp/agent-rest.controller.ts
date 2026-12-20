@@ -276,49 +276,58 @@ export class AgentRestController {
           res.status(503).json({ error: 'unavailable' });
           return;
         }
-        check = await evaluateDelivery();
-        if (!check.ok) {
-          const removed = await this.discardAuditEntry(res, auditEntryId);
-          auditEntryId = null;
-          if (!removed) return;
-          respondDeliveryFailure(check);
-          return;
-        }
-        const changed =
-          auditedIds.length !== messageIds.length ||
-          auditedIds.some((id, index) => id !== messageIds[index]);
-        if (!changed) {
-          if (disconnected || req.aborted) {
-            if (auditEntryId) await this.discardAuditEntry(res, auditEntryId);
-            return;
-          }
-          res.status(200).json({
-            data_untrusted: true,
-            idle: false,
-            events,
-            cursor: encodeCursor(cursor),
-          });
-          return;
-        }
-        if (auditEntryId) {
-          const removed = await this.discardAuditEntry(res, auditEntryId);
-          auditEntryId = null;
-          if (!removed) return;
-        }
-        if (events.length === 0 || messageIds.length === 0) {
+        try {
           check = await evaluateDelivery();
           if (!check.ok) {
+            const removed = await this.discardAuditEntry(res, auditEntryId);
+            auditEntryId = null;
+            if (!removed) return;
             respondDeliveryFailure(check);
             return;
           }
-          if (disconnected || req.aborted) return;
-          res.status(200).json({
-            data_untrusted: true,
-            idle: true,
-            events: [],
-            cursor: encodeCursor(cursor),
-          });
-          return;
+          const changed =
+            auditedIds.length !== messageIds.length ||
+            auditedIds.some((id, index) => id !== messageIds[index]);
+          if (!changed) {
+            if (disconnected || req.aborted) {
+              if (auditEntryId) await this.discardAuditEntry(res, auditEntryId);
+              return;
+            }
+            res.status(200).json({
+              data_untrusted: true,
+              idle: false,
+              events,
+              cursor: encodeCursor(cursor),
+            });
+            return;
+          }
+          if (auditEntryId) {
+            const removed = await this.discardAuditEntry(res, auditEntryId);
+            auditEntryId = null;
+            if (!removed) return;
+          }
+          if (events.length === 0 || messageIds.length === 0) {
+            check = await evaluateDelivery();
+            if (!check.ok) {
+              respondDeliveryFailure(check);
+              return;
+            }
+            if (disconnected || req.aborted) return;
+            res.status(200).json({
+              data_untrusted: true,
+              idle: true,
+              events: [],
+              cursor: encodeCursor(cursor),
+            });
+            return;
+          }
+        } catch (error) {
+          if (auditEntryId) {
+            const staleAuditId = auditEntryId;
+            auditEntryId = null;
+            await this.prisma.agentAuditEntry.deleteMany({ where: { id: staleAuditId } });
+          }
+          throw error;
         }
       }
       if (auditEntryId) {

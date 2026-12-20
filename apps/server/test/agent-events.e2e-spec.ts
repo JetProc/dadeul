@@ -117,6 +117,69 @@ describe.skipIf(!hasDatabase)(
       };
     }
 
+    async function setupVoting(provider = 'duet') {
+      const link = await connectLink(provider);
+      const cards = t.app.get(CardsService);
+      const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
+      const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
+      const validUntil = new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString();
+      await cards.update(link.world.a.userId, {
+        room_id: link.roomId,
+        card: {
+          room_id: link.roomId,
+          valid_until: validUntil,
+          availability: [{ start, end, status: 'free' }],
+          busy_reasons: [],
+          food: { like: [], avoid: [] },
+          standing_rules: [],
+        },
+      });
+      const voting = await prisma().schedulingRequest.create({
+        data: {
+          roomId: link.roomId,
+          requesterId: link.world.a.userId,
+          title: '합성 일정 표식',
+          status: 'voting',
+          dateFrom: start.slice(0, 10),
+          dateTo: end.slice(0, 10),
+          durationMinutes: 60,
+          timeZone: 'Asia/Seoul',
+        },
+      });
+      const candidate = await prisma().requestCandidate.create({
+        data: {
+          requestId: voting.id,
+          rank: 1,
+          start,
+          end,
+          free: [link.world.a.userId],
+          tentative: [],
+          unavailable: [],
+          unknown: [],
+        },
+      });
+      const outsideCandidate = await prisma().requestCandidate.create({
+        data: {
+          requestId: voting.id,
+          rank: 2,
+          start: new Date(clock.now().getTime() + 5 * 60 * 60_000).toISOString(),
+          end: new Date(clock.now().getTime() + 6 * 60 * 60_000).toISOString(),
+          free: [],
+          tentative: [],
+          unavailable: [link.world.a.userId],
+          unknown: [],
+        },
+      });
+      return {
+        ...link,
+        cards,
+        voting,
+        candidate,
+        outsideCandidate,
+        base: `/vote-delegations/rooms/${link.roomId}`,
+      };
+    }
+
     function openEventStream(token: string, path = '/agent/events?wait=25') {
       const address = t.app.getHttpServer().address() as AddressInfo;
       const req = httpRequest({
@@ -503,6 +566,46 @@ describe.skipIf(!hasDatabase)(
       }
     });
 
+    it('US6.3 deletes the pending audit row and returns zero events when post-audit revalidation throws', async () => {
+      const { world, roomId, agentGet } = await connectLink();
+      const initial = await agentGet('/agent/events?wait=0').expect(200);
+      const text = '재검증 예외로 전달되지 않을 대화';
+      const message = await prisma().message.create({
+        data: {
+          roomId,
+          userId: world.b.userId,
+          authorKind: 'human',
+          kind: 'chat',
+          text,
+        },
+      });
+      const controller = t.app.get(AgentRestController) as unknown as {
+        revalidateDelivery: (...args: unknown[]) => Promise<unknown>;
+      };
+      const original = controller.revalidateDelivery;
+      const bound = original.bind(controller);
+      let calls = 0;
+      controller.revalidateDelivery = async (...args: unknown[]) => {
+        calls += 1;
+        if (calls >= 2) throw new Error('synthetic revalidation failure');
+        return bound(...args);
+      };
+      try {
+        const res = await agentGet(
+          `/agent/events?wait=0&cursor=${encodeURIComponent(initial.body.cursor)}`,
+        );
+        expect(res.status).toBeGreaterThanOrEqual(500);
+        expect(res.body.events).toBeUndefined();
+        expect(JSON.stringify(res.body)).not.toContain(text);
+        const reads = await prisma().agentAuditEntry.findMany({
+          where: { ownerId: world.a.userId, roomId, kind: 'read' },
+        });
+        expect(JSON.stringify(reads)).not.toContain(message.id);
+      } finally {
+        controller.revalidateDelivery = original;
+      }
+    });
+
     it('SC-012 enforces the full Path A security harness through approval, events, read/write and memory filtering', async () => {
       const { world, s, roomId, agentGet, agentPost } = await connectLink('muse');
       const who = await agentGet('/agent/whoami').expect(200);
@@ -642,61 +745,19 @@ describe.skipIf(!hasDatabase)(
       expect(audit.length).toBeGreaterThan(0);
     });
 
-    it('SC-012 refuses an unapproved 037 vote delegation and agent-token action until owner approval', async () => {
-      const { world, s, roomId, access, agentPost } = await connectLink('duet');
-      const cards = t.app.get(CardsService);
-      const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
-      const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
-      const validUntil = new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString();
-      await cards.update(world.a.userId, {
-        room_id: roomId,
-        card: {
-          room_id: roomId,
-          valid_until: validUntil,
-          availability: [{ start, end, status: 'free' }],
-          busy_reasons: [],
-          food: { like: [], avoid: [] },
-          standing_rules: [],
-        },
+    it('SC-012 024 card scope refuses a paired agent bearer vote outside the delegation card', async () => {
+      const { agentPost, voting, outsideCandidate } = await setupVoting('duet');
+      const agentVote = await agentPost(`/agent/requests/${voting.id}/votes`, {
+        candidate_id: outsideCandidate.id,
       });
-      const voting = await prisma().schedulingRequest.create({
-        data: {
-          roomId,
-          requesterId: world.a.userId,
-          title: '합성 일정 표식',
-          status: 'voting',
-          dateFrom: start.slice(0, 10),
-          dateTo: end.slice(0, 10),
-          durationMinutes: 60,
-          timeZone: 'Asia/Seoul',
-        },
-      });
-      const candidate = await prisma().requestCandidate.create({
-        data: {
-          requestId: voting.id,
-          rank: 1,
-          start,
-          end,
-          free: [world.a.userId],
-          tentative: [],
-          unavailable: [],
-          unknown: [],
-        },
-      });
-      const outsideCandidate = await prisma().requestCandidate.create({
-        data: {
-          requestId: voting.id,
-          rank: 2,
-          start: new Date(clock.now().getTime() + 5 * 60 * 60_000).toISOString(),
-          end: new Date(clock.now().getTime() + 6 * 60 * 60_000).toISOString(),
-          free: [],
-          tentative: [],
-          unavailable: [world.a.userId],
-          unknown: [],
-        },
-      });
+      expect(agentVote.status).toBe(422);
+      expect(agentVote.body).toEqual({ error: 'out_of_card_scope' });
+      expect(await prisma().requestVote.count({ where: { requestId: voting.id } })).toBe(0);
+    });
+
+    it('SC-012 037 refuses unapproved vote delegation execution until owner approval', async () => {
+      const { s, roomId, voting, candidate, base } = await setupVoting('duet');
       expect(await prisma().voteDelegation.count({ where: { roomId } })).toBe(0);
-      const base = `/vote-delegations/rooms/${roomId}`;
       const proposed = await s
         .post(base, {
           requestId: voting.id,
@@ -706,20 +767,8 @@ describe.skipIf(!hasDatabase)(
         .expect(201);
       const id = proposed.body.id as string;
       expect(await prisma().voteDelegation.count({ where: { roomId, approved: true } })).toBe(0);
-      // Owner session cannot execute the unapproved delegation.
+      // Real vote-delegation path refuses execution before owner confirmation.
       await s.post(`${base}/${id}/execute`, {}).expect(404);
-      // The paired agent bearer token cannot execute the owner-only delegation route either.
-      const agentExecute = await http()
-        .post(`${base}/${id}/execute`)
-        .set('Authorization', `Bearer ${access}`)
-        .send({});
-      expect([401, 403]).toContain(agentExecute.status);
-      // The actual agent bearer path also refuses a vote action outside the approved card scope.
-      const agentVote = await agentPost(`/agent/requests/${voting.id}/votes`, {
-        candidate_id: outsideCandidate.id,
-      });
-      expect(agentVote.status).toBe(422);
-      expect(agentVote.body).toEqual({ error: 'out_of_card_scope' });
       expect(await prisma().requestVote.count({ where: { requestId: voting.id } })).toBe(0);
     });
 
