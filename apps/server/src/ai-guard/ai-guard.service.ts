@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   checkGuardInput,
   checkGuardOutput,
+  checkMemoryInput,
   collectPrivateCardValues,
   type GuardRuleVerdict,
   type GuardTextField,
@@ -422,6 +423,14 @@ export class GuardBudget {
 interface RoomPrivateData {
   cards: PrivateCard<string | null>[];
   values: string[];
+  memoryValues: string[];
+}
+
+function redactMemoryText(text: string, memoryValues: readonly string[]): string {
+  if (memoryValues.length === 0) return text;
+  return checkMemoryInput(text, memoryValues).matches.some(({ code }) => code === 'hidden_value')
+    ? '[비공개]'
+    : text;
 }
 
 function redactText(text: string, hiddenValues: readonly string[]): string {
@@ -437,14 +446,21 @@ function redactText(text: string, hiddenValues: readonly string[]): string {
   return out;
 }
 
-function redactData(value: unknown, hiddenValues: readonly string[]): unknown {
-  if (typeof value === 'string') return redactText(value, hiddenValues);
-  if (Array.isArray(value)) return value.map((item) => redactData(item, hiddenValues));
+function redactData(
+  value: unknown,
+  hiddenValues: readonly string[],
+  memoryValues: readonly string[] = [],
+): unknown {
+  if (typeof value === 'string') {
+    return redactText(redactMemoryText(value, memoryValues), hiddenValues);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => redactData(item, hiddenValues, memoryValues));
   if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, item]) => [
         key,
-        redactData(item, hiddenValues),
+        redactData(item, hiddenValues, memoryValues),
       ]),
     );
   }
@@ -551,7 +567,7 @@ export class AiGuardService {
   }
 
   private async roomPrivateData(roomId: string | undefined): Promise<RoomPrivateData> {
-    if (!roomId) return { cards: [], values: [] };
+    if (!roomId) return { cards: [], values: [], memoryValues: [] };
     const now = this.clock.now();
     const [rows, memoryValues] = await Promise.all([
       this.prisma.delegationCard.findMany({
@@ -580,7 +596,7 @@ export class AiGuardService {
         );
       }
     }
-    return { cards, values: [...collectPrivateCardValues(cards), ...memoryValues] };
+    return { cards, values: collectPrivateCardValues(cards), memoryValues };
   }
 
   private ruleVerdict(phase: 'input' | 'output', rules: GuardRuleVerdict): GuardVerdict | null {
@@ -642,10 +658,11 @@ export class AiGuardService {
   private safeFields(
     fields: readonly GuardTextField[],
     hiddenValues: readonly string[] = [],
+    memoryValues: readonly string[] = [],
   ): GuardTextField[] {
     return fields.map((field) => ({
       source: field.source,
-      text: redactText(field.text, hiddenValues),
+      text: redactText(redactMemoryText(field.text, memoryValues), hiddenValues),
     }));
   }
 
@@ -775,8 +792,9 @@ export class AiGuardService {
   async checkInput(request: GuardInputRequest): Promise<GuardVerdict> {
     const room = await this.roomPrivateData(request.roomId);
     const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
+    const memoryValues = room.memoryValues;
     const rules = checkGuardInput(request.fields, {
-      ...(request.skipHiddenValueBlock ? {} : { hiddenValues }),
+      ...(request.skipHiddenValueBlock ? {} : { hiddenValues, strictHiddenValues: memoryValues }),
       ...(request.canary ? { canary: request.canary } : {}),
       ...(request.skipHiddenValueBlock ? {} : { cards: room.cards }),
       ...(request.allow ? { allow: request.allow } : {}),
@@ -786,10 +804,14 @@ export class AiGuardService {
       this.noticeLog(blocked, request);
       return blocked;
     }
-    const safeFields = this.safeFields(request.providerFields ?? request.fields, hiddenValues);
+    const safeFields = this.safeFields(
+      request.providerFields ?? request.fields,
+      hiddenValues,
+      memoryValues,
+    );
     const safeData =
       request.data !== undefined
-        ? (redactData(request.data, hiddenValues) as Record<string, unknown>)
+        ? (redactData(request.data, hiddenValues, memoryValues) as Record<string, unknown>)
         : undefined;
     const chunks = guardrailChunkFields(safeFields, safeData);
     if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
@@ -838,8 +860,10 @@ export class AiGuardService {
   async checkOutput(request: GuardOutputRequest): Promise<GuardVerdict> {
     const room = await this.roomPrivateData(request.roomId);
     const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
+    const memoryValues = room.memoryValues;
     const rules = checkGuardOutput(request.text, {
       hiddenValues,
+      strictHiddenValues: memoryValues,
       ...(request.canary ? { canary: request.canary } : {}),
       cards: room.cards,
       ...(request.allow ? { allow: request.allow } : {}),
@@ -852,6 +876,7 @@ export class AiGuardService {
     const safeFields = this.safeFields(
       [{ source: 'candidate_output', text: request.text }],
       hiddenValues,
+      memoryValues,
     );
     const chunks = guardrailChunkFields(safeFields);
     if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {

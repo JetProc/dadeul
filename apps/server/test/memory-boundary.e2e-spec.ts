@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import request from 'supertest';
+import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
@@ -266,6 +267,100 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
     expect(providerInput).not.toContain(secretMemory);
     expect(providerInput).not.toContain(secretCandidate);
     expect(providerInput).toContain(PLACEHOLDER);
+  });
+
+  it('masks one-character, other-member and pending-candidate memories before external guard providers', async () => {
+    const s = await owner('가나');
+    const other = await signIn(t, uniqueEmail('memb-other'), '다라');
+    const room = await s.room('봄 모임');
+    const detail = await s.get(`/rooms/${room.body.id}`).expect(200);
+    await http()
+      .post('/rooms/join')
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({ invite_code: detail.body.invite_code })
+      .expect(200);
+    await addMemory(s, '봄');
+    const otherMemory = '합성 다른 구성원 기억 4d9a';
+    await http()
+      .post('/memory/items')
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({
+        category: 'food',
+        content: otherMemory,
+        public_field: 'none',
+        field_level: 'none',
+        source: 'manual',
+      })
+      .expect(201);
+    await s
+      .post(`/rooms/${room.body.id}/privacy`, { scope: 'full_room', consent: true })
+      .expect(200);
+    const candidateText = '나 요즘 팥빙수 끊었어';
+    await t.app.get(MessagesService).post({
+      roomId: room.body.id,
+      userId: s.userId,
+      authorKind: 'human',
+      text: candidateText,
+    });
+    expect(await prisma().memoryCandidate.count({ where: { roomId: room.body.id } })).toBe(1);
+
+    const agent = await connectAgent(t, s.token);
+    guard.reset();
+    const until = new Date(clock.now().getTime() + 3 * 86_400_000).toISOString();
+    await http()
+      .put(`/agent/rooms/${room.body.id}/card`)
+      .set('Authorization', `Bearer ${agent.access}`)
+      .send({
+        card: {
+          room_id: room.body.id,
+          valid_until: until,
+          availability: [
+            {
+              start: '2026-12-26T18:00+09:00',
+              end: '2026-12-26T23:00+09:00',
+              status: 'free',
+            },
+          ],
+        },
+      })
+      .expect(200);
+    const cardProvider = JSON.stringify({
+      moderation: guard.moderationCalls,
+      guardrail: guard.guardrailCalls,
+    });
+    expect(cardProvider).not.toContain('봄');
+    expect(cardProvider).not.toContain(otherMemory);
+    expect(cardProvider).not.toContain(candidateText);
+    expect(cardProvider).toContain(PLACEHOLDER);
+
+    guard.reset();
+    const verdict = await t.app.get(AiGuardService).checkInput({
+      path: 'card_update',
+      roomId: room.body.id,
+      skipHiddenValueBlock: true,
+      fields: [
+        { source: 'room_name', text: '봄 모임' },
+        { source: 'other_member', text: `메모 ${otherMemory}` },
+        { source: 'candidate', text: candidateText },
+        { source: 'normal', text: '정상 방 이름' },
+      ],
+      providerFields: [
+        { source: 'room_name', text: '봄 모임' },
+        { source: 'other_member', text: `메모 ${otherMemory}` },
+        { source: 'candidate', text: candidateText },
+        { source: 'normal', text: '정상 방 이름' },
+      ],
+    });
+    expect(verdict.verdict).toBe('allow');
+    const directProvider = JSON.stringify({
+      moderation: guard.moderationCalls,
+      guardrail: guard.guardrailCalls,
+    });
+    expect(directProvider).not.toContain('봄');
+    expect(directProvider).not.toContain(otherMemory);
+    expect(directProvider).not.toContain(candidateText);
+    expect(directProvider).toContain(PLACEHOLDER);
+    expect(directProvider).toContain('정상 방 이름');
   });
 
   it('hides hidden memory text from the read-only summary room name', async () => {

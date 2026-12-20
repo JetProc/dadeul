@@ -26,7 +26,7 @@ export async function memoryHiddenValues(
   return [
     ...privateItems.map((item) => item.content),
     ...candidates.map(({ sourceMessage }) => sourceMessage.text),
-  ];
+  ].filter((value) => value.trim().length > 0);
 }
 
 /** True when text repeats a hidden memory or pending candidate value. */

@@ -140,6 +140,12 @@ function buildPrisma(state) {
       findUnique: async ({ where }) => state.cards.find((c) => matchesWhere(c, where)) ?? null,
       findMany: async ({ where }) => state.cards.filter((c) => matchesWhere(c, where)),
     },
+    memoryCandidate: {
+      findMany: async () => [],
+    },
+    memoryItem: {
+      findMany: async () => [],
+    },
     message: {
       findUnique: async ({ where }) => state.messages.find((m) => matchesWhere(m, where)) ?? null,
       findFirst: async ({ where, orderBy }) => {
