@@ -244,3 +244,92 @@ describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
     expect(screen.queryByText('사용 기록 없음')).not.toBeInTheDocument();
   });
 });
+
+describe('connect agent invite next return (review fix)', () => {
+  let go: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    go = vi.spyOn(navigation, 'go').mockImplementation(() => {});
+  });
+  afterEach(() => go.mockRestore());
+
+  it('preserves the OAuth callback and returns to the validated invite next only after connection completes', async () => {
+    let connected = false;
+    const next = '/invite/CODE?resume=1';
+    const fetch = mockApi({
+      'GET /auth/me': () => ({
+        status: 200,
+        body: {
+          ...me,
+          aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
+        },
+      }),
+      'GET /agent-connections': () => ({ status: 200, body: [] }),
+      'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
+      'POST /oauth/authorize/decision': () => ({
+        status: 200,
+        body: { redirect_to: 'https://agent.example/cb?code=c1&state=s1' },
+      }),
+      'POST /invite/intents/resolve': () => ({
+        status: 200,
+        body: {
+          status: 'ready',
+          room_name: '초대 방',
+          expires_at: new Date(Date.now() + 1_800_000).toISOString(),
+        },
+      }),
+    });
+    const router = renderAt(`/connect-agent?${query}&next=${encodeURIComponent(next)}`);
+    fireEvent.click(await screen.findByRole('button', { name: '허용' }));
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith('https://agent.example/cb?code=c1&state=s1'),
+    );
+    const consentCall = fetch.mock.calls.find(([url]) =>
+      String(url).includes('/oauth/authorize/request'),
+    );
+    expect(new URL(String(consentCall?.[0])).search).toBe(`?${query}`);
+    const decision = fetch.mock.calls.find(([url]) =>
+      String(url).endsWith('/oauth/authorize/decision'),
+    );
+    expect(JSON.parse(String(decision?.[1]?.body))).toEqual({
+      request: query,
+      approve: true,
+    });
+    expect(router.state.location.pathname).toBe('/connect-agent');
+
+    connected = true;
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/invite/CODE'));
+    expect(new URLSearchParams(router.state.location.search).get('resume')).toBe('1');
+    expect(await screen.findByRole('heading', { name: '초대 방' })).toBeVisible();
+  });
+
+  it('never follows a cross-origin next after OAuth approval', async () => {
+    let connected = false;
+    mockApi({
+      'GET /auth/me': () => ({
+        status: 200,
+        body: {
+          ...me,
+          aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
+        },
+      }),
+      'GET /agent-connections': () => ({ status: 200, body: [] }),
+      'GET /oauth/authorize/request': () => ({ status: 200, body: details }),
+      'POST /oauth/authorize/decision': () => ({
+        status: 200,
+        body: { redirect_to: 'https://agent.example/cb?code=c1&state=s1' },
+      }),
+    });
+    const router = renderAt(
+      `/connect-agent?${query}&next=${encodeURIComponent('https://evil.example/steal')}`,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '허용' }));
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith('https://agent.example/cb?code=c1&state=s1'),
+    );
+    connected = true;
+    fireEvent(window, new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(router.state.location.pathname).toBe('/connect-agent');
+  });
+});

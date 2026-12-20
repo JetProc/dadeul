@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { decideConsent, useConsentDetails } from '../api/agents';
-import { useSignOut } from '../api/auth';
+import { useMe, useSignOut } from '../api/auth';
 import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
+import { safeNextPath } from '../features/gate/safe-next';
 
 /** Leave the app for the agent's redirect URI. Replaced in tests. */
 export const navigation = {
@@ -32,12 +33,27 @@ function refusalMessage(error: unknown): string | null {
  */
 export function ConnectAgentPage() {
   const location = useLocation();
-  const search = location.search.replace(/^\?/, '');
+  const rawSearch = location.search.replace(/^\?/, '');
+  const params = new URLSearchParams(rawSearch);
+  const nextParam = params.get('next');
+  const next = safeNextPath(nextParam);
+  let search = rawSearch;
+  if (nextParam !== null) {
+    params.delete('next');
+    search = params.toString();
+  }
   const navigate = useNavigate();
   const signOut = useSignOut();
+  const me = useMe();
   const { data, isPending, isError } = useConsentDetails(search);
   const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const connected = me.data?.aiGate?.connected === true;
+
+  useEffect(() => {
+    if (approved && next && connected) navigate(next, { replace: true });
+  }, [approved, connected, navigate, next]);
 
   if (isPending)
     return (
@@ -61,7 +77,13 @@ export function ConnectAgentPage() {
     setBusy(true);
     setFailure(null);
     try {
-      navigation.go(await decideConsent(search, approve, approve ? data.replace_id : undefined));
+      const redirectTo = await decideConsent(
+        search,
+        approve,
+        approve ? data.replace_id : undefined,
+      );
+      if (approve) setApproved(true);
+      navigation.go(redirectTo);
     } catch (error) {
       setFailure(refusalMessage(error) ?? '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setBusy(false);

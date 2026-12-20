@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { subscribeAiConnectionChanged } from '../api/ai-events';
 import { useMe } from '../api/auth';
+import { acquireChatSocket } from '../api/chat-socket';
 import { ApiError, apiFetch } from '../api/http';
 import { Notice } from '../components/Notice';
 import { connectPathWithNext, invitePath } from '../features/gate/safe-next';
@@ -58,6 +59,7 @@ export function InvitePage() {
   const resolvedKey = useRef<string | null>(null);
 
   const signedIn = Boolean(me.data?.displayName);
+  const userId = me.data?.id;
   const aiGate = me.data?.aiGate;
   const refreshFailed = Boolean(aiGate) && me.isError;
   const connected = aiGate?.connected ?? true;
@@ -107,6 +109,13 @@ export function InvitePage() {
       setResolveState({ status: 'error' });
     }
   }, [code]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const shared = acquireChatSocket();
+    shared.socket.connect();
+    return () => shared.release();
+  }, [userId]);
 
   useEffect(() => {
     const refresh = () => void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });

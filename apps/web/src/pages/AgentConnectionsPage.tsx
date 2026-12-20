@@ -1,14 +1,14 @@
 import { CONNECT_MEMORY_WARNING } from '@dadeul/room-protocol';
-import { type ReactNode, useEffect } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { type AgentConnection, useAgentConnections, useDisconnectAgent } from '../api/agents';
 import { useMe } from '../api/auth';
 import { AppTabs } from '../components/AppTabs';
-import { FeltAccordion, FeltToast } from '../components/FeltControls';
+import { FeltAccordion, FeltInput, FeltToast } from '../components/FeltControls';
 import { Notice } from '../components/Notice';
 import { ProfileEditor } from '../components/ProfileEditor';
 import { ConnectLink } from '../features/connect/ConnectLink';
-import { safeNextPath } from '../features/gate/safe-next';
+import { invitePath, safeNextPath } from '../features/gate/safe-next';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', {
   year: 'numeric',
@@ -45,6 +45,9 @@ export function AgentConnectionsPage() {
   const navigate = useNavigate();
   const next = safeNextPath(searchParams.get('next'));
   const connected = me.data?.aiGate?.connected === true;
+  const unconnected = me.data?.aiGate?.connected === false;
+  const inviteInputId = useId();
+  const [inviteCode, setInviteCode] = useState('');
   const { data, isPending, isError, refetch } = useAgentConnections();
   const disconnect = useDisconnectAgent();
 
@@ -154,10 +157,49 @@ export function AgentConnectionsPage() {
     <div className="settings-shell felt-screen">
       <main className="mx-auto flex w-full max-w-[640px] flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),20px)] pb-6">
         <h1 className="font-title text-title font-bold text-ink">내 AI 연결</h1>
-        {me.data?.aiGate?.connected === false ? (
+        {unconnected ? (
           <p className="felt-surface rounded-card border border-line px-4 py-3 text-sm leading-relaxed text-ink">
             내 AI를 연결하면 방을 만들고 대화할 수 있어요.
           </p>
+        ) : null}
+        {unconnected ? (
+          <section
+            aria-labelledby="onboarding-invite-title"
+            className="felt-surface flex flex-col gap-3 rounded-card border border-line p-4"
+          >
+            <h2
+              id="onboarding-invite-title"
+              className="font-title text-[20px] leading-tight font-bold text-ink"
+            >
+              초대 코드로 참여
+            </h2>
+            <p className="text-sm leading-relaxed text-sub-chip">
+              초대 코드를 입력하면 AI 연결과 참여 확인을 거쳐 방에 들어갈 수 있어요.
+            </p>
+            <form
+              aria-label="초대 코드로 참여"
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event: FormEvent) => {
+                event.preventDefault();
+                const code = inviteCode.trim();
+                if (code) navigate(invitePath(code));
+              }}
+            >
+              <label htmlFor={inviteInputId} className="w-full text-meta text-sub">
+                초대 코드
+              </label>
+              <FeltInput
+                id={inviteInputId}
+                autoComplete="off"
+                value={inviteCode}
+                onChange={(event) => setInviteCode(event.target.value)}
+                className="min-w-0 flex-1"
+              />
+              <button type="submit" disabled={!inviteCode.trim()} className={secondary}>
+                초대 코드로 참여
+              </button>
+            </form>
+          </section>
         ) : null}
         {disconnect.isError ? (
           <FeltToast role="alert" tone="alert">
@@ -165,7 +207,7 @@ export function AgentConnectionsPage() {
           </FeltToast>
         ) : null}
         {currentView}
-        <ConnectLink />
+        <ConnectLink next={next ?? undefined} />
       </main>
       <AppTabs />
     </div>

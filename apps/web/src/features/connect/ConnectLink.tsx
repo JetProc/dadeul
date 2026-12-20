@@ -51,7 +51,7 @@ function failureMessage(error: unknown): string {
  * pre-copy warning, 4-digit number matching, read-only approval, one-time summary link and the
  * collapsed advanced connection. No automatic action is created by connecting.
  */
-export function ConnectLink() {
+export function ConnectLink({ next }: { next?: string } = {}) {
   const queryClient = useQueryClient();
   const me = useMe();
   const signedOut = me.isSuccess && !me.data?.displayName;
@@ -647,7 +647,7 @@ export function ConnectLink() {
             <p>{JOIN_MESSAGES.advanced_steps}</p>
             <a
               className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
-              href="/connect-agent"
+              href={next ? `/connect-agent?next=${encodeURIComponent(next)}` : '/connect-agent'}
             >
               비서 연결 요청 확인하기
             </a>
