@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useMe } from '../api/auth';
+import { AiGateGuard, AiGateProvider } from '../features/gate';
 import { Notice } from './Notice';
 
 /**
@@ -35,5 +36,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/sign-in?next=${next}`} replace />;
   }
-  return children;
+  return (
+    <AiGateProvider>
+      <AiGateGuard>{children}</AiGateGuard>
+    </AiGateProvider>
+  );
 }

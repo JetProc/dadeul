@@ -16,9 +16,12 @@ import {
   type RoomSummary as WireRoomSummary,
 } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
-import { closeChatSocket, openChatSocket } from './chat-socket';
+import { notifyAiConnectionChanged } from './ai-events';
+import { acquireChatSocket, closeChatSocket } from './chat-socket';
 import { ApiError, apiFetch, apiFetchBlob } from './http';
 import {
+  AiConnectionRequiredError,
+  errorBody,
   InviteCodeNotFoundError,
   NotConnectedError,
   RoomAccessError,
@@ -149,13 +152,18 @@ export interface LiveRoomApiOptions {
  * and live messages. Create one per account and session and `dispose()` it on sign-out.
  */
 export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
-  const socket = options.socket ?? openChatSocket();
+  const shared = options.socket ? null : acquireChatSocket();
+  const socket = options.socket ?? (shared as NonNullable<typeof shared>).socket;
+  const initialReadyCount = shared?.getReadyCount() ?? 0;
   const client = createRoomServerClient(() => socket);
   const rest = options.rest ?? client;
   const readyTimeoutMs = options.readyTimeoutMs ?? 10_000;
   const unsubscribers = new Set<() => void>();
   const stateListeners = new Set<(state: ConnectionState) => void>();
-  let state: ConnectionState = { status: 'connecting', readyCount: 0 };
+  let state: ConnectionState =
+    shared && initialReadyCount > 0 && socket.connected
+      ? { status: 'ready', readyCount: initialReadyCount }
+      : { status: 'connecting', readyCount: 0 };
   let disposed = false;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -184,8 +192,15 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
   });
   on(ChatEvent.Ready, () => {
     clearTimeout(readyTimer);
+    const reconnected = state.readyCount > 0;
     setState({ status: 'ready', readyCount: state.readyCount + 1 });
+    if (reconnected && !shared) notifyAiConnectionChanged({ reconnect: true });
   });
+  if (!shared) {
+    on('ai.connection.changed', (payload: unknown) => {
+      notifyAiConnectionChanged(payload);
+    });
+  }
   on('disconnect', (reason: string) => {
     clearTimeout(readyTimer);
     if (state.status === 'stopped') return;
@@ -208,6 +223,10 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
           if (!disposed) options.onSessionEnded?.();
           throw new SessionEndedError();
         }
+        if (error.status === 403 && errorBody(error).error === 'ai_connection_required') {
+          notifyAiConnectionChanged();
+          throw new AiConnectionRequiredError();
+        }
         if (roomId !== undefined && (error.status === 403 || error.status === 404)) {
           throw new RoomAccessError(roomId);
         }
@@ -217,15 +236,24 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
   }
 
   socket.connect();
+  if (shared && state.status === 'connecting' && socket.connected) {
+    readyTimer = setTimeout(() => {
+      stop();
+      socket.disconnect();
+    }, readyTimeoutMs);
+  }
 
   return {
     async retryMention({ roomId, requestId, ownerId }) {
       if (disposed || !socket.connected) return false;
       try {
-        return (
-          (await socket.timeout(10000).emitWithAck('mention.retry', { roomId, requestId, ownerId }))
-            .ok === true
-        );
+        const ack = await socket
+          .timeout(10000)
+          .emitWithAck('mention.retry', { roomId, requestId, ownerId });
+        if (ack?.ok !== true && ack?.error?.code === 'ai_connection_required') {
+          notifyAiConnectionChanged();
+        }
+        return ack?.ok === true;
       } catch {
         return false;
       }
@@ -386,6 +414,10 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         );
       } catch (error) {
         if (error instanceof ChatError) {
+          if (error.code === 'ai_connection_required') {
+            notifyAiConnectionChanged();
+            throw new AiConnectionRequiredError();
+          }
           if (error.code === 'invalid_input') throw new SendRefusedError('invalid');
           if (error.code === 'internal') throw new SendRefusedError('failed');
           throw new SendRefusedError('access');
@@ -438,7 +470,8 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
       for (const off of unsubscribers) off();
       unsubscribers.clear();
       stateListeners.clear();
-      closeChatSocket(socket);
+      if (shared) shared.release();
+      else closeChatSocket(socket);
     },
   };
 }

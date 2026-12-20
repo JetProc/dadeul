@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { decideConsent, useConsentDetails } from '../api/agents';
 import { useSignOut } from '../api/auth';
 import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
+import { AI_GATE_ONBOARDING_PATH } from '../features/gate/allowlist';
+import { connectPathWithNext, safeNextPath } from '../features/gate/safe-next';
 
 /** Leave the app for the agent's redirect URI. Replaced in tests. */
 export const navigation = {
@@ -32,13 +34,26 @@ function refusalMessage(error: unknown): string | null {
  */
 export function ConnectAgentPage() {
   const location = useLocation();
-  const search = location.search.replace(/^\?/, '');
+  const rawSearch = location.search.replace(/^\?/, '');
+  const params = new URLSearchParams(rawSearch);
+  const nextParam = params.get('next');
+  const next = safeNextPath(nextParam);
+  let search = rawSearch;
+  if (nextParam !== null) {
+    params.delete('next');
+    search = params.toString();
+  }
   const navigate = useNavigate();
   const signOut = useSignOut();
-  const { data, isPending, isError } = useConsentDetails(search);
+  const hasOAuthRequest = search.length > 0;
+  const { data, isPending, isError } = useConsentDetails(search, hasOAuthRequest);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
+  if (!hasOAuthRequest) {
+    const onboardingTarget = next ? connectPathWithNext(next) : AI_GATE_ONBOARDING_PATH;
+    return <Navigate to={onboardingTarget} replace />;
+  }
   if (isPending)
     return (
       <div className="h-full">
@@ -112,7 +127,7 @@ export function ConnectAgentPage() {
           </div>
           <div>
             <dt className="text-sub-chip">대상 방</dt>
-            <dd>지금 내가 속한 모든 방. 방에서 나가면 그 방에는 바로 접근할 수 없어요.</dd>
+            <dd>방마다 내가 직접 허용한 방만. 연결만으로는 어떤 방에도 AI가 접근하지 않아요.</dd>
           </div>
         </dl>
 

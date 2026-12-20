@@ -2,6 +2,8 @@ import { CreateRoomInput, JoinRoomInput } from '@dadeul/room-protocol';
 import { type FormEvent, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { InviteCodeNotFoundError, useEnterRoom } from '../api';
+import { invitePath } from '../features/gate/safe-next';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { FeltInput } from './FeltControls';
 
 export type RoomEntryMode = 'create' | 'join';
@@ -33,12 +35,16 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
   const errorId = useId();
   const navigate = useNavigate();
   const enter = useEnterRoom();
+  const gate = useRoomAiGate();
+  const readOnly = gate.readOnly;
+  const inviteFlow = mode === 'join' && readOnly;
+  const blocked = readOnly && mode === 'create';
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (enter.isPending) return;
+    if (enter.isPending || blocked) return;
     const parsed =
       mode === 'create'
         ? CreateRoomInput.safeParse({ name: value })
@@ -48,6 +54,10 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
       return;
     }
     setError(null);
+    if (inviteFlow) {
+      navigate(invitePath((parsed.data as JoinRoomInput).invite_code));
+      return;
+    }
     const input =
       mode === 'create'
         ? { kind: 'create' as const, name: (parsed.data as CreateRoomInput).name }
@@ -75,6 +85,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
         autoFocus
         autoComplete="off"
         value={value}
+        disabled={blocked}
         onChange={(e) => setValue(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
@@ -82,7 +93,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
       />
       <button
         type="submit"
-        disabled={enter.isPending}
+        disabled={enter.isPending || blocked}
         className="felt-brand felt-press min-h-11 rounded-md bg-brand px-4 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
       >
         {enter.isPending ? copy.pending : copy.submit}
@@ -94,6 +105,15 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
       >
         취소
       </button>
+      {blocked ? (
+        <p className="w-full text-meta text-brand-ink">
+          AI 연결이 끊겨 지금은 방을 만들 수 없어요. 다시 연결한 뒤 이용해 주세요.
+        </p>
+      ) : inviteFlow ? (
+        <p className="w-full text-meta text-sub-chip">
+          초대 코드를 확인한 뒤 AI 연결과 참여 확인을 거쳐요.
+        </p>
+      ) : null}
       {error ? (
         <p id={errorId} role="alert" className="w-full text-meta text-brand-ink">
           {error}

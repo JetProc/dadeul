@@ -6,6 +6,8 @@ import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
+import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 
 const inputClass = 'min-h-11 w-full rounded-sm border border-line bg-surface px-3 py-2 text-base';
 const buttonClass = 'min-h-11 rounded-sm border border-line bg-surface px-4 font-semibold';
@@ -27,12 +29,14 @@ function SituationCardForm({
   markDirty,
   save,
   remove,
+  readOnly,
 }: {
   card: ManualSituationCard | null;
   pending: boolean;
   markDirty: () => void;
   save: (card: ManualSituationCard) => void;
   remove: () => void;
+  readOnly: boolean;
 }) {
   const [error, setError] = useState(false);
   const [availability, setAvailability] = useState(() =>
@@ -105,7 +109,7 @@ function SituationCardForm({
 
   return (
     <form onSubmit={submit} onChange={markDirty} className="flex flex-col gap-4">
-      <fieldset disabled={pending} className="flex flex-col gap-4">
+      <fieldset disabled={pending || readOnly} className="flex flex-col gap-4">
         <fieldset className="flex flex-col gap-2">
           <legend className="font-bold">일정</legend>
           {availability.map(({ item: slot, id }, index) => (
@@ -179,17 +183,17 @@ function SituationCardForm({
             리듬 끝<input name="routineEnd" type="time" className={inputClass} />
           </label>
         </fieldset>
-        <div className="felt-strip sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-line px-4 py-3">
-          <button className="primary-button flex-1" type="submit">
-            저장
-          </button>
-          {card && (
-            <button className={buttonClass} type="button" onClick={remove}>
-              카드 지우기
-            </button>
-          )}
-        </div>
       </fieldset>
+      <div className="felt-strip sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-line px-4 py-3">
+        <button className="primary-button flex-1" type="submit" disabled={pending || readOnly}>
+          저장
+        </button>
+        {card && (
+          <button className={buttonClass} type="button" disabled={pending} onClick={remove}>
+            카드 지우기
+          </button>
+        )}
+      </div>
       {error && <p role="alert">항목과 시작·끝 시간을 다시 확인해 주세요.</p>}
     </form>
   );
@@ -198,17 +202,27 @@ function SituationCardForm({
 export function SituationCardPage() {
   const { roomId } = useParams();
   const { data: owner } = useMe();
+  const gate = useRoomAiGate(roomId);
   if (!roomId || !owner) return null;
   return (
     <SituationCardWorkspace
       key={JSON.stringify([owner.id, roomId])}
       ownerId={owner.id}
       roomId={roomId}
+      readOnly={gate.readOnly}
     />
   );
 }
 
-function SituationCardWorkspace({ ownerId, roomId }: { ownerId: string; roomId: string }) {
+function SituationCardWorkspace({
+  ownerId,
+  roomId,
+  readOnly,
+}: {
+  ownerId: string;
+  roomId: string;
+  readOnly: boolean;
+}) {
   const room = `/rooms/${encodeURIComponent(roomId)}`;
   const path = `${room}/cards/mine`;
   const client = useQueryClient();
@@ -241,6 +255,7 @@ function SituationCardWorkspace({ ownerId, roomId }: { ownerId: string; roomId: 
         <h1 className="font-title text-title">내 사정 카드</h1>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto px-4 pt-2">
+        {readOnly ? <ReadOnlyBanner /> : null}
         <Link className="inline-flex min-h-11 items-center underline" to={`${room}/privacy`}>
           이 방의 공개 설정
         </Link>
@@ -258,6 +273,7 @@ function SituationCardWorkspace({ ownerId, roomId }: { ownerId: string; roomId: 
             }}
             save={(card) => update.mutate(card)}
             remove={() => update.mutate(null)}
+            readOnly={readOnly}
           />
         ) : query.isError ? (
           <Notice

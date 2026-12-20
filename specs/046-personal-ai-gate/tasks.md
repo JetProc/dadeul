@@ -124,32 +124,32 @@
 
 ### 자동 테스트
 
-- [ ] T051 [P] [US1] US1.7 — `apps/web/src/features/gate/AiGateGuard.test.tsx`·`pages/SignInPage.test.tsx` — 로그인·`connected:false`·방 0개에서 보호 경로가 `/settings/agents/connect`로 이동하고 명세 FR-016 허용 목록 경로는 리다이렉트 0건이며 `/my-ai`·`/profile` 참조가 없음을 검증한다.
-- [ ] T052 [P] [US1] US1.8 — `AiGateGuard.test.tsx`·`pages/RoomLayout.test.tsx` — `connected:true`, 방 0개는 정상 진행하고 사람의 방 생성·참여·일반 쓰기가 방별 AI 바인딩 없이 계정 게이트만으로 허용되며, `connected:false`, 기존 방 참여자는 온보딩 대신 읽기 전용 방으로 남음을 검증한다.
-- [ ] T053 [P] [US1] US1.6(웹) — `apps/web/src/api/chat-session.test.tsx`·`AiGateGuard.test.tsx` — `ai.connection.changed`, 창 포커스/가시성, 소켓 재연결 시 `GET /api/auth/me`·`GET /api/agent-connections` 재조회와 재조회 실패 시 쓰기 비허용을 검증한다.
-- [ ] T054 [P] [US2] US2.6(웹) — `apps/web/src/features/connect/ConnectLink.test.tsx`·`pages/AgentConnectionsPage.test.tsx`·`pages/ConnectAgentPage.test.tsx` — 방 0개에서 계정 단위 링크(`room_id: null`) 발급·연결, 링크 복사·OAuth·페어링 코드 진입, `active`/`expired`/`revoked` 상태 표시와 만료·철회를 연결됨으로 오인하지 않음, OAuth 동의 대상 방 문구의 방별 명시 허용 반영을 검증한다.
-- [ ] T055 [P] [US3] US3.2(웹) — `apps/web/src/pages/InvitePage.test.tsx` — `/invite/:code` 진입 시 유효·무효 구분 없이 같은 `POST /api/invite/intents` 저장과 연결 전 방 정보 0건, 정확한 안내 문구 “방에 참여하려면 먼저 내 AI를 연결해야 해요”와 CTA, 연결 전 `resolve` 미호출/일반 오류, 연결 후 `POST /api/invite/intents/resolve` 방 이름 최소 미리보기와 “참여하기” 명시 클릭 전 참여 0건, 클릭 뒤 `POST /api/rooms/join`과 의도 소비를 검증한다.
-- [ ] T056 [P] [US3] US3.4·US3.5(웹) — `InvitePage.test.tsx` — 만료·소비·재사용·잘못된 의도·없는 코드·다른 사용자·미인증/비활성 연결의 고정 오류와 방 정보 0건, 참여 직전 연결 해제 시 연결 안내 복귀·자동 참여/재전송 0건, TTL 내 재연결 후 이어서 참여와 만료 실패를 검증한다.
-- [ ] T057 [P] [US4] US4.1·US4.5(웹) — `apps/web/src/pages/ChatRoomPage.test.tsx`·`RoomLayout.test.tsx`·`Scheduling.test.tsx`·`RoomPrivacySettingsPage.test.tsx`·`SituationCardPage.test.tsx` — 읽기 전용 배너 문구와 “다시 연결하기” 링크(`/settings/agents/connect`), 차단 쓰기 컨트롤 비활성/숨김과 접근 가능한 사유, 허용 동작(읽기·나가기·축소·삭제·거절·방별 AI 허용 끄기·재연결) 유지, 44px/16px/4.5:1·키보드/이름 규칙을 검증한다.
-- [ ] T058 [P] [US4] US4.7(웹) — `ChatRoomPage.test.tsx`·`api/chat-session.test.tsx` — 재연결 이벤트·포커스 재조회가 읽기 전용을 해제해도 이전 초안·차단 메시지·`mention.retry` 대기 큐가 자동 재전송되지 않고 사용자가 새로 명시 전송해야 함을 검증한다.
-- [ ] T059 [P] [US5] US5.1(웹) — `apps/web/src/pages/SignInPage.test.tsx`·`ConnectAgentPage.test.tsx` — `/sign-in?review`와 심사 로그인·`/connect-agent` 경로가 게이트 허용 목록과 충돌하지 않고 기존 심사·OAuth 동의 흐름이 유지되며 일반 로그인은 게이트 대상이 됨을 검증한다.
+- [x] T051 [P] [US1] US1.7 — `apps/web/src/features/gate/AiGateGuard.test.tsx`·`pages/SignInPage.test.tsx` — 로그인·`connected:false`·방 0개에서 보호 경로가 `/settings/agents/connect`로 이동하고 명세 FR-016 허용 목록 경로는 리다이렉트 0건이며 `/my-ai`·`/profile` 참조가 없음을 검증한다.
+- [x] T052 [P] [US1] US1.8 — `AiGateGuard.test.tsx`·`pages/RoomLayout.test.tsx` — `connected:true`, 방 0개는 정상 진행하고 사람의 방 생성·참여·일반 쓰기가 방별 AI 바인딩 없이 계정 게이트만으로 허용되며, `connected:false`, 기존 방 참여자는 온보딩 대신 읽기 전용 방으로 남음을 검증한다.
+- [x] T053 [P] [US1] US1.6(웹) — `apps/web/src/api/chat-session.test.tsx`·`AiGateGuard.test.tsx` — `ai.connection.changed`, 창 포커스/가시성, 소켓 재연결 시 `GET /api/auth/me`·`GET /api/agent-connections` 재조회와 재조회 실패 시 쓰기 비허용을 검증한다.
+- [x] T054 [P] [US2] US2.6(웹) — `apps/web/src/features/connect/ConnectLink.test.tsx`·`pages/AgentConnectionsPage.test.tsx`·`pages/ConnectAgentPage.test.tsx` — 방 0개에서 계정 단위 링크(`room_id: null`) 발급·연결, 링크 복사·OAuth·페어링 코드 진입, `active`/`expired`/`revoked` 상태 표시와 만료·철회를 연결됨으로 오인하지 않음, OAuth 동의 대상 방 문구의 방별 명시 허용 반영을 검증한다.
+- [x] T055 [P] [US3] US3.2(웹) — `apps/web/src/pages/InvitePage.test.tsx` — `/invite/:code` 진입 시 유효·무효 구분 없이 같은 `POST /api/invite/intents` 저장과 연결 전 방 정보 0건, 정확한 안내 문구 “방에 참여하려면 먼저 내 AI를 연결해야 해요”와 CTA, 연결 전 `resolve` 미호출/일반 오류, 연결 후 `POST /api/invite/intents/resolve` 방 이름 최소 미리보기와 “참여하기” 명시 클릭 전 참여 0건, 클릭 뒤 `POST /api/rooms/join`과 의도 소비를 검증한다.
+- [x] T056 [P] [US3] US3.4·US3.5(웹) — `InvitePage.test.tsx` — 만료·소비·재사용·잘못된 의도·없는 코드·다른 사용자·미인증/비활성 연결의 고정 오류와 방 정보 0건, 참여 직전 연결 해제 시 연결 안내 복귀·자동 참여/재전송 0건, TTL 내 재연결 후 이어서 참여와 만료 실패를 검증한다.
+- [x] T057 [P] [US4] US4.1·US4.5(웹) — `apps/web/src/pages/ChatRoomPage.test.tsx`·`RoomLayout.test.tsx`·`Scheduling.test.tsx`·`RoomPrivacySettingsPage.test.tsx`·`SituationCardPage.test.tsx` — 읽기 전용 배너 문구와 “다시 연결하기” 링크(`/settings/agents/connect`), 차단 쓰기 컨트롤 비활성/숨김과 접근 가능한 사유, 허용 동작(읽기·나가기·축소·삭제·거절·방별 AI 허용 끄기·재연결) 유지, 44px/16px/4.5:1·키보드/이름 규칙을 검증한다.
+- [x] T058 [P] [US4] US4.7(웹) — `ChatRoomPage.test.tsx`·`api/chat-session.test.tsx` — 재연결 이벤트·포커스 재조회가 읽기 전용을 해제해도 이전 초안·차단 메시지·`mention.retry` 대기 큐가 자동 재전송되지 않고 사용자가 새로 명시 전송해야 함을 검증한다.
+- [x] T059 [P] [US5] US5.1(웹) — `apps/web/src/pages/SignInPage.test.tsx`·`ConnectAgentPage.test.tsx` — `/sign-in?review`와 심사 로그인·`/connect-agent` 경로가 게이트 허용 목록과 충돌하지 않고 기존 심사·OAuth 동의 흐름이 유지되며 일반 로그인은 게이트 대상이 됨을 검증한다.
 
 ### 구현
 
-- [ ] T060 [US1] `apps/web/src/router.tsx`·`auth-routes.tsx`·`components/RequireAuth.tsx`와 새 `features/gate/`(`useAiGate`, `AiGateGuard`, 허용 목록 상수, 재조회 훅)에 온보딩 리다이렉트·기존 인증 유지·허용 경로를 구현하고 `/invite/:code` 라우트를 추가한다. 실제 라우터에 없는 경로를 만들거나 참조하지 않는다.
-- [ ] T061 [US1] `apps/web/src/api/auth.ts`의 `Me` 타입·쿼리에 `aiGate`를 추가하고, `api/agents.ts`의 연결 타입에 `active`/`status`를 반영하며, `api/chat-socket.ts`·`api/live-room-api.ts`에 `ai.connection.changed` 구독과 포커스·가시성·소켓 재연결 재조회를 구현한다.
-- [ ] T062 [US2] `apps/web/src/features/connect/ConnectLink.tsx`에 방 0개/계정 단위 `room_id: null` 링크 발급과 링크 복사·OAuth·페어링 코드 안내를 구현하고, `pages/AgentConnectionsPage.tsx`가 활성·만료·철회·방 바인딩 상태를 정확히 표시하게 하며, `pages/ConnectAgentPage.tsx` 문구를 방별 명시 허용 정책에 맞춘다. `api/agents.ts`에 `GET/PUT /api/rooms/:roomId/ai-access` 래퍼를 추가한다.
-- [ ] T063 [US3] `apps/web/src/pages/InvitePage.tsx`와 API 래퍼를 만들어 `/invite/:code` 저장·로그인/연결 안내·인증+활성 연결 후 `POST /api/invite/intents/resolve` 최소 미리보기·명시 참여·오류/TTL 상태를 구현한다. 유효·무효 코드를 화면에서 구분하지 않고 연결 전에는 방 정보를 렌더하지 않으며 참여를 자동 호출하지 않는다.
-- [ ] T064 [US4] `apps/web/src/pages/ChatRoomPage.tsx`·`components/Composer.tsx`와 스케줄링·요청/투표/승인/위임·카드·보류·프라이버시 설정 컨트롤에 읽기 전용 상태·재연결 버튼·쓰기 비활성·방별 AI 허용 끄기 허용·접근성 처리를 구현한다. 재연결 시 자동 전송·재시도 큐를 비우고 과거 초안을 자동 전송하지 않는다.
-- [ ] T065 [US5] `apps/web/src/pages/SignInPage.tsx`·`ConnectAgentPage.tsx`·게이트 허용 목록에서 `/sign-in?review`·`/connect-agent` 기존 심사·OAuth 흐름을 보존하고 일반 사용자 예외 경로·쿼리 우회를 추가하지 않는다.
-- [ ] T066 [P] [US2] US2.8(웹) — `apps/web/src/pages/RoomAiAccess.test.tsx`(또는 `RoomPrivacySettingsPage.test.tsx`) — 방 멤버의 “이 방에서 내 AI 허용” 토글이 `GET/PUT /api/rooms/:roomId/ai-access`와 `{ allowed: true|false }`를 호출하고 그 방 상태만 갱신하며, 연결 없음에서는 끄기만 허용·켜기는 사유와 `/settings/agents/connect` 재연결 안내와 함께 비활성화되고 다른 방·다른 구성원 요청이 0건임을 검증한다.
-- [ ] T067 [US2] `apps/web/src/pages/RoomPrivacySettingsPage.tsx`(또는 방 설정·구성원 패널)와 `api/agents.ts`에 방별 AI 허용 상태 조회·토글 UI를 구현하고 44px·키보드·이름·색 외 상태 표시·reduced-motion·오류/재조회 처리를 넣는다.
+- [x] T060 [US1] `apps/web/src/router.tsx`·`auth-routes.tsx`·`components/RequireAuth.tsx`와 새 `features/gate/`(`useAiGate`, `AiGateGuard`, 허용 목록 상수, 재조회 훅)에 온보딩 리다이렉트·기존 인증 유지·허용 경로를 구현하고 `/invite/:code` 라우트를 추가한다. 실제 라우터에 없는 경로를 만들거나 참조하지 않는다.
+- [x] T061 [US1] `apps/web/src/api/auth.ts`의 `Me` 타입·쿼리에 `aiGate`를 추가하고, `api/agents.ts`의 연결 타입에 `active`/`status`를 반영하며, `api/chat-socket.ts`·`api/live-room-api.ts`에 `ai.connection.changed` 구독과 포커스·가시성·소켓 재연결 재조회를 구현한다.
+- [x] T062 [US2] `apps/web/src/features/connect/ConnectLink.tsx`에 방 0개/계정 단위 `room_id: null` 링크 발급과 링크 복사·OAuth·페어링 코드 안내를 구현하고, `pages/AgentConnectionsPage.tsx`가 활성·만료·철회·방 바인딩 상태를 정확히 표시하게 하며, `pages/ConnectAgentPage.tsx` 문구를 방별 명시 허용 정책에 맞춘다. `api/agents.ts`에 `GET/PUT /api/rooms/:roomId/ai-access` 래퍼를 추가한다.
+- [x] T063 [US3] `apps/web/src/pages/InvitePage.tsx`와 API 래퍼를 만들어 `/invite/:code` 저장·로그인/연결 안내·인증+활성 연결 후 `POST /api/invite/intents/resolve` 최소 미리보기·명시 참여·오류/TTL 상태를 구현한다. 유효·무효 코드를 화면에서 구분하지 않고 연결 전에는 방 정보를 렌더하지 않으며 참여를 자동 호출하지 않는다.
+- [x] T064 [US4] `apps/web/src/pages/ChatRoomPage.tsx`·`components/Composer.tsx`와 스케줄링·요청/투표/승인/위임·카드·보류·프라이버시 설정 컨트롤에 읽기 전용 상태·재연결 버튼·쓰기 비활성·방별 AI 허용 끄기 허용·접근성 처리를 구현한다. 재연결 시 자동 전송·재시도 큐를 비우고 과거 초안을 자동 전송하지 않는다.
+- [x] T065 [US5] `apps/web/src/pages/SignInPage.tsx`·`ConnectAgentPage.tsx`·게이트 허용 목록에서 `/sign-in?review`·`/connect-agent` 기존 심사·OAuth 흐름을 보존하고 일반 사용자 예외 경로·쿼리 우회를 추가하지 않는다.
+- [x] T066 [P] [US2] US2.8(웹) — `apps/web/src/pages/RoomAiAccess.test.tsx`(또는 `RoomPrivacySettingsPage.test.tsx`) — 방 멤버의 “이 방에서 내 AI 허용” 토글이 `GET/PUT /api/rooms/:roomId/ai-access`와 `{ allowed: true|false }`를 호출하고 그 방 상태만 갱신하며, 연결 없음에서는 끄기만 허용·켜기는 사유와 `/settings/agents/connect` 재연결 안내와 함께 비활성화되고 다른 방·다른 구성원 요청이 0건임을 검증한다.
+- [x] T067 [US2] `apps/web/src/pages/RoomPrivacySettingsPage.tsx`(또는 방 설정·구성원 패널)와 `api/agents.ts`에 방별 AI 허용 상태 조회·토글 UI를 구현하고 44px·키보드·이름·색 외 상태 표시·reduced-motion·오류/재조회 처리를 넣는다.
 
 ## Phase 9 — 마무리와 증거 대조
 
 - [x] T068 PR 3A 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`, 격리 PostgreSQL에서 신규·갱신 e2e(`personal-ai-gate`, `invite-intent`, 기존 auth/oauth/pairing/connection-links/join-* /chat/scheduling/vote-delegation/cards/privacy/situation-card/memory/audit/account-deletion)와 배포 전 필수 `review-login`·`review-video`·`oauth`·`mcp` 회귀를 모두 통과시키고 결과를 PR에 적는다.
-- [ ] T069 PR 3B 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`와 신규·갱신 웹 테스트(게이트·라우터·ConnectLink·AgentConnections·Invite·RoomAiAccess·ChatRoom 읽기 전용·스케줄링/투표/승인/카드/보류·재조회/자동 재전송 금지)를 통과시키고 접근성·키보드·320/390/1280 폭 확인 결과를 PR에 적는다.
-- [ ] T070 명세·테스트 대조 — US1.1–US6.3 각 시나리오 ID와 tasks의 테스트 경로·기대 결과를 [spec.md](./spec.md)와 대조하고 증거가 없는 항목은 완료로 표시하지 않는다. 테스트용 운영 우회 플래그·우회 경로가 0건인지 검색하고, 3A·3B 각 PR이 서로의 파일을 섞지 않았는지 확인한다.
+- [x] T069 PR 3B 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`와 신규·갱신 웹 테스트(게이트·라우터·ConnectLink·AgentConnections·Invite·RoomAiAccess·ChatRoom 읽기 전용·스케줄링/투표/승인/카드/보류·재조회/자동 재전송 금지)를 통과시키고 접근성·키보드·320/390/1280 폭 확인 결과를 PR에 적는다.
+- [x] T070 명세·테스트 대조 — US1.1–US6.3 각 시나리오 ID와 tasks의 테스트 경로·기대 결과를 [spec.md](./spec.md)와 대조하고 증거가 없는 항목은 완료로 표시하지 않는다. 테스트용 운영 우회 플래그·우회 경로가 0건인지 검색하고, 3A·3B 각 PR이 서로의 파일을 섞지 않았는지 확인한다.
 
 ## 의존성과 실행 순서
 

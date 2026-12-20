@@ -157,6 +157,7 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
         .set('Authorization', `Bearer ${user.token}`)
         .expect(200);
       expect(empty.body.aiGate).toEqual({ connected: false, activeGrantCount: 0 });
+      expect(empty.body.reviewExemptRoomIds).toEqual([]);
       expect(
         (
           await http()
@@ -178,9 +179,18 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
         csrf_token: expect.any(String),
         csrf: expect.any(String),
         aiGate: { connected: true, activeGrantCount: 1 },
+        reviewExemptRoomIds: [],
       });
       expect(Object.keys(me.body).sort()).toEqual(
-        ['aiGate', 'csrf', 'csrf_token', 'displayName', 'email', 'id'].sort(),
+        [
+          'aiGate',
+          'csrf',
+          'csrf_token',
+          'displayName',
+          'email',
+          'id',
+          'reviewExemptRoomIds',
+        ].sort(),
       );
       const list = await http()
         .get('/agent-connections')
@@ -829,6 +839,14 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
     const normal = await session(user.token);
     const reviewSession = await session(review.token);
     const wrongSession = await session(wrongPortal.token);
+
+    const reviewMe = await reviewSession.get('/auth/me').expect(200);
+    expect(reviewMe.body.reviewExemptRoomIds).toEqual([designated.id]);
+    expect(reviewMe.body.aiGate).toEqual({ connected: false, activeGrantCount: 0 });
+    const normalMe = await normal.get('/auth/me').expect(200);
+    expect(normalMe.body.reviewExemptRoomIds).toEqual([]);
+    const wrongPortalMe = await wrongSession.get('/auth/me').expect(200);
+    expect(wrongPortalMe.body.reviewExemptRoomIds).toEqual([]);
 
     await reviewSession
       .put(`/rooms/${designated.id}/ai-access`, { allowed: true })
