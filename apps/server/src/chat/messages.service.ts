@@ -26,6 +26,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { foodUtterance, stageFoodUtterance } from '../memory/utterance-candidate.js';
+import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
@@ -79,6 +80,8 @@ export interface OutgoingMessage {
   readOnlyLinkId?: string;
   /** A held message explicitly approved by its owner (human write gate, no binding). */
   humanApproved?: boolean;
+  /** The exact connection grant that authenticated this AI write, when known. */
+  grantId?: string;
 }
 
 export interface BotGuardMetadata {
@@ -505,25 +508,38 @@ export class MessagesService {
     if (bot.humanApproved === true) {
       // The owner's account gate was rechecked inside the approval transaction; human writes
       // never require a room AI binding (spec 046 FR-010/FR-029).
-    } else if (bot.readOnlyLinkId !== undefined) {
-      const link = await tx.connectionLink.findUnique({
-        where: { id: bot.readOnlyLinkId },
-        select: { userId: true, roomId: true, status: true, readOnlyExpiresAt: true },
-      });
-      if (
-        !link ||
-        link.userId !== bot.userId ||
-        link.roomId !== bot.roomId ||
-        link.status !== 'read_only_approved' ||
-        !link.readOnlyExpiresAt ||
-        link.readOnlyExpiresAt <= now
-      ) {
+    } else {
+      if (bot.readOnlyLinkId !== undefined) {
+        const link = await tx.connectionLink.findUnique({
+          where: { id: bot.readOnlyLinkId },
+          select: { userId: true, roomId: true, status: true, readOnlyExpiresAt: true },
+        });
+        if (
+          !link ||
+          link.userId !== bot.userId ||
+          link.roomId !== bot.roomId ||
+          link.status !== 'read_only_approved' ||
+          !link.readOnlyExpiresAt ||
+          link.readOnlyExpiresAt <= now
+        ) {
+          this.logDecision(bot, 'denied_connection_changed', 0);
+          return { status: 'denied', reason: 'connection_changed' };
+        }
+      }
+      const access = await this.aiGate.canAccessAgentRoom(
+        tx,
+        bot.userId,
+        bot.roomId,
+        now,
+        bot.grantId ? { grantId: bot.grantId } : {},
+      );
+      if (!access) {
+        // Path B read-only replies are AI messages too and never bypass the personal AI gate or
+        // the explicit room binding. They fail closed with the HTTP gate contract.
+        if (bot.readOnlyLinkId !== undefined) throw new AiConnectionRequiredException();
         this.logDecision(bot, 'denied_connection_changed', 0);
         return { status: 'denied', reason: 'connection_changed' };
       }
-    } else if (!(await this.aiGate.canAccessAgentRoom(tx, bot.userId, bot.roomId, now))) {
-      this.logDecision(bot, 'denied_connection_changed', 0);
-      return { status: 'denied', reason: 'connection_changed' };
     }
     if (bot.bundleId !== undefined) {
       const check = await this.mentions.validateAnswer(tx, {

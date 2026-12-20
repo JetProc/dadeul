@@ -170,9 +170,12 @@ describe.skipIf(!hasDatabase)('invite intent preservation (spec 046 US3)', () =>
       .post('/rooms/join')
       .set('Authorization', `Bearer ${user.token}`)
       .set('Cookie', intent.cookie)
-      .send({ invite_code: room.inviteCode });
-    expect(replayJoin.status).toBe(404);
-    expect(replayJoin.body).toEqual({ error: 'invite_intent_unavailable' });
+      .send({ invite_code: room.inviteCode })
+      .expect(200);
+    expect(replayJoin.body.id).toBe(room.id);
+    expect(String(replayJoin.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
   });
 
   it('US3.3 resolves a minimal preview and consumes once on a no-op join for an existing member', async () => {
@@ -217,14 +220,20 @@ describe.skipIf(!hasDatabase)('invite intent preservation (spec 046 US3)', () =>
     const expiredResolve = await resolve(expired.cookie, room.inviteCode, a.token);
     expect(expiredResolve.status).toBe(404);
     expect(expiredResolve.body).toEqual({ error: 'invite_intent_unavailable' });
+    expect(String(expiredResolve.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
     const expiredJoin = await http()
       .post('/rooms/join')
       .set('Authorization', `Bearer ${a.token}`)
       .set('Cookie', expired.cookie)
-      .send({ invite_code: room.inviteCode });
-    expect(expiredJoin.status).toBe(404);
-    expect(expiredJoin.body).toEqual({ error: 'invite_intent_unavailable' });
-    expect(await prisma.roomMember.count({ where: { roomId: room.id, userId: a.userId } })).toBe(0);
+      .send({ invite_code: room.inviteCode })
+      .expect(200);
+    expect(expiredJoin.body.id).toBe(room.id);
+    expect(String(expiredJoin.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
+    expect(await prisma.roomMember.count({ where: { roomId: room.id, userId: a.userId } })).toBe(1);
     const expiredRow = await prisma.inviteIntent.findUniqueOrThrow({
       where: { tokenHash: sha256(expired.value) },
     });
@@ -285,6 +294,43 @@ describe.skipIf(!hasDatabase)('invite intent preservation (spec 046 US3)', () =>
     expect(
       await prisma.roomMember.count({ where: { roomId: room.id, userId: inactive.userId } }),
     ).toBe(0);
+  });
+
+  it('US3.6 ignores and clears a consumed invite cookie on a later direct join', async () => {
+    const owner = await signInConnected(t, uniqueEmail('stale-owner'), '주인');
+    const roomA = await makeRoom(owner.userId, '첫 방');
+    const roomB = await makeRoom(owner.userId, '다음 방');
+    const user = await signInConnected(t, uniqueEmail('stale-user'), '다시');
+    const intent = await postIntent(roomA.inviteCode, user.token);
+    const joinedA = await http()
+      .post('/rooms/join')
+      .set('Authorization', `Bearer ${user.token}`)
+      .set('Cookie', intent.cookie)
+      .send({ invite_code: roomA.inviteCode })
+      .expect(200);
+    expect(joinedA.body.id).toBe(roomA.id);
+    expect(String(joinedA.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
+    expect(
+      (await prisma.inviteIntent.findUniqueOrThrow({ where: { tokenHash: sha256(intent.value) } }))
+        .consumedAt,
+    ).not.toBeNull();
+
+    // Even if a browser replays the stale consumed cookie, a direct join with a new code works.
+    const joinedB = await http()
+      .post('/rooms/join')
+      .set('Authorization', `Bearer ${user.token}`)
+      .set('Cookie', intent.cookie)
+      .send({ invite_code: roomB.inviteCode })
+      .expect(200);
+    expect(joinedB.body.id).toBe(roomB.id);
+    expect(String(joinedB.headers['set-cookie'])).toMatch(
+      /dadeul_invite_intent=;.*Max-Age=0.*HttpOnly.*SameSite=Lax/,
+    );
+    expect(
+      await prisma.roomMember.count({ where: { roomId: roomB.id, userId: user.userId } }),
+    ).toBe(1);
   });
 
   it('US3.5 keeps the intent through a temporary disconnect and resumes within the 30-minute TTL', async () => {

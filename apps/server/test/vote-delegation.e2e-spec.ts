@@ -48,8 +48,9 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
     const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
     const validUntil = new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString();
-    const card = (userId = owner.userId) =>
-      t.app.get(CardsService).update(userId, {
+    const card = async (userId = owner.userId) => {
+      await bindRoomsForUser(t, userId, [room.id]);
+      return t.app.get(CardsService).update(userId, {
         room_id: room.id,
         card: {
           room_id: room.id,
@@ -60,6 +61,7 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
           standing_rules: [],
         },
       });
+    };
     await card();
     const voting = await db().schedulingRequest.create({
       data: {
@@ -100,12 +102,15 @@ describe.skipIf(!hasDatabase)('037 owner-confirmed vote delegation', () => {
     const execute = (id: string, token = owner.token) =>
       http().post(`${base}/${id}/execute`).set(auth(token)).send({});
     const revoke = () => http().post('/vote-delegations/revoke').set(auth(owner.token)).send({});
-    const join = () =>
-      http()
+    const join = async () => {
+      const res = await http()
         .post('/rooms/join')
         .set(auth(other.token))
         .send({ invite_code: room.invite_code })
         .expect(200);
+      await bindRoomsForUser(t, other.userId, [room.id]);
+      return res;
+    };
     const voteCount = () => db().requestVote.count({ where: { requestId: voting.id } });
     return {
       owner,

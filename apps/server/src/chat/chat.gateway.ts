@@ -27,6 +27,7 @@ import {
 } from '../personal-ai-gate/personal-ai-gate.errors.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { ProxyRuntime } from '../proxy/proxy-runtime.js';
 import { chatErrorLog } from './chat-error-log.js';
 import { MentionAllService } from './mention-all.service.js';
@@ -183,7 +184,11 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       owner = targets.filter((id) => id !== message.user_id).sort()[0] ?? null;
     }
     for (const id of targets) progress(id, id === owner ? 'thinking' : 'handoff');
-    if (owner) void this.proxies.onHumanMessage({ ...message, mentions: [owner] }, progress);
+    if (
+      owner &&
+      (await this.gate.canAccessAgentRoom(this.prisma, owner, message.room_id, this.clock.now()))
+    )
+      void this.proxies.onHumanMessage({ ...message, mentions: [owner] }, progress);
   }
 
   @SubscribeMessage('mention.retry')
@@ -194,12 +199,15 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       body,
       async (userId, input) => {
         const { roomId, requestId, ownerId } = input;
-        await this.prisma.$transaction((tx) =>
-          this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        await this.prisma.$transaction(async (tx) => {
+          await lockRoom(tx, roomId);
+          const now = this.clock.now();
+          await this.gate.assertAccountGate(tx, userId, now, {
             auth: (socket.data as SocketData).user,
             roomId,
-          }),
-        );
+          });
+          await this.gate.assertAgentRoomAccess(tx, ownerId, roomId, now);
+        });
         if (!(await this.rooms.isMember(userId, roomId))) return forbidden;
         const key = `${requestId}:${ownerId}`;
         if (!this.failures.get(socket)?.delete(key)) return forbidden;

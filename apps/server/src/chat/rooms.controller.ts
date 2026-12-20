@@ -17,13 +17,14 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UseFilters,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { readCookie } from '../auth/cookies.js';
+import { authCookie, readCookie } from '../auth/cookies.js';
 import { assertSessionWrite } from '../auth/csrf.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { INVITE_INTENT_COOKIE } from '../invite/invite-intent.service.js';
@@ -57,16 +58,18 @@ export class RoomsController {
   /** Join with an invite code from a member. */
   @Post('join')
   @HttpCode(200)
-  join(
+  async join(
     @CurrentUser() auth: AuthUser,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
     @Body(new ZodValidationPipe(JoinRoomInput)) body: JoinRoomInput,
   ): Promise<RoomDetail> {
-    return this.rooms.join(auth.userId, body.invite_code, {
-      ...(readCookie(req.headers.cookie, INVITE_INTENT_COOKIE)
-        ? { intentToken: readCookie(req.headers.cookie, INVITE_INTENT_COOKIE) as string }
-        : {}),
+    const intentToken = readCookie(req.headers.cookie, INVITE_INTENT_COOKIE);
+    const detail = await this.rooms.join(auth.userId, body.invite_code, {
+      ...(intentToken ? { intentToken } : {}),
     });
+    if (intentToken) res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
+    return detail;
   }
 
   @Get(':roomId')

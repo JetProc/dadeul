@@ -1,9 +1,14 @@
 import { Body, Controller, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/auth.decorators.js';
+import { authCookie } from '../auth/cookies.js';
 import { extractCredential } from '../auth/credentials.js';
 import { SessionService } from '../auth/session.service.js';
-import { InviteIntentService, InviteIntentUnavailable } from './invite-intent.service.js';
+import {
+  INVITE_INTENT_COOKIE,
+  InviteIntentService,
+  InviteIntentUnavailable,
+} from './invite-intent.service.js';
 
 function objectOf(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -68,6 +73,7 @@ export class InviteController {
       return await this.intents.resolve(token, session.userId, submitted);
     } catch (error) {
       if (!(error instanceof InviteIntentUnavailable)) throw error;
+      if (error.stale) res.setHeader('Set-Cookie', authCookie(INVITE_INTENT_COOKIE, '', 0));
       res.status(404).json({ error: 'invite_intent_unavailable' });
     }
   }

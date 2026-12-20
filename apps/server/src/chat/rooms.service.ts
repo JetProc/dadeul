@@ -109,7 +109,9 @@ export class RoomsService {
     // Gate and intent checks happen before any room lookup, so a disconnected or unauthorized
     // caller learns nothing about whether the invite code exists.
     await this.gate.assertAccountGate(this.prisma, userId);
-    if (token) await this.invites.assertIntentForJoin(this.prisma, token, userId, inviteCode);
+    const intent = token
+      ? await this.invites.assertIntentForJoin(this.prisma, token, userId, inviteCode)
+      : 'none';
     const room = await this.prisma.room.findUnique({ where: { inviteCode } });
     if (!room || reviewAccounts().some((account) => account.roomId === room.id)) {
       if (token) throw new InviteIntentUnavailable();
@@ -123,7 +125,7 @@ export class RoomsService {
         create: { roomId: room.id, userId },
         update: {},
       });
-      await this.invites.consumeForJoin(tx, token, userId, inviteCode);
+      if (intent === 'consume') await this.invites.consumeForJoin(tx, token, userId, inviteCode);
     });
     this.realtime.addMember(userId, room.id);
     return this.detail(userId, room.id);

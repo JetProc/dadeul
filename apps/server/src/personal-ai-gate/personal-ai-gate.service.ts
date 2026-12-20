@@ -84,12 +84,21 @@ export function connectionStateOf(
 ): GrantConnectionState {
   if (isActivePersonalAiConnection(grant, tokens, links, now))
     return { active: true, status: 'active' };
-  const revoked =
-    tokens.some((token) => token.revokedAt !== null || token.pairingState === 'superseded') ||
+  if (
     links.some(
       (link) => link.revokedAt !== null || link.status === 'revoked' || link.status === 'locked',
-    );
-  return { active: false, status: revoked ? 'revoked' : 'expired' };
+    )
+  )
+    return { active: false, status: 'revoked' };
+  if (tokens.length === 0) return { active: false, status: 'expired' };
+  const current = tokens.filter((token) => token.pairingState !== 'superseded');
+  // Superseded-only rows are an explicitly revoked/retired pairing state.
+  if (current.length === 0) return { active: false, status: 'revoked' };
+  // A normal rotation leaves older rows with revokedAt set. The current pair naturally
+  // expiring (revokedAt still null) is expired, not revoked.
+  if (current.some((token) => token.revokedAt === null))
+    return { active: false, status: 'expired' };
+  return { active: false, status: 'revoked' };
 }
 
 @Injectable()

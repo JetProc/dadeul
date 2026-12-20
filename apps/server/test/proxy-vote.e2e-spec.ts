@@ -5,6 +5,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import { SchedulingService } from '../src/scheduling/scheduling.service.js';
 import {
+  bindRoomsForUser,
   connectAgent,
   connectAgentWithAccess,
   createTestApp,
@@ -69,6 +70,8 @@ describe.skipIf(!hasDatabase)('AI proxy vote (spec 024, e2e, database)', () => {
       .set(auth(b))
       .send({ invite_code: res.body.invite_code })
       .expect(200);
+    await bindRoomsForUser(t, a.userId, [roomId]);
+    await bindRoomsForUser(t, b.userId, [roomId]);
     const cards = t.app.get(CardsService);
     const valid_until = new Date(clock.now().getTime() + 10 * 86_400_000).toISOString();
     await cards.update(a.userId, {

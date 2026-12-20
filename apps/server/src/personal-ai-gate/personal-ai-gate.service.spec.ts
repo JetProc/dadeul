@@ -100,6 +100,19 @@ describe('isActivePersonalAiConnection (spec 046 FR-001/FR-002)', () => {
     }
   });
 
+  it('ignores rotated history when the current pair expired naturally', () => {
+    const tokens = [
+      token({ expiresAt: past, revokedAt: past }),
+      token({ kind: 'refresh', expiresAt: past, revokedAt: past }),
+      token({ expiresAt: past }),
+      token({ kind: 'refresh', expiresAt: past }),
+    ];
+    expect(connectionStateOf(grant('pairing_code'), tokens, noLinks, now)).toEqual({
+      active: false,
+      status: 'expired',
+    });
+  });
+
   it('derives active, expired and revoked status without deleting rows', () => {
     expect(connectionStateOf(grant('mcp_oauth'), [token()], noLinks, now)).toEqual({
       active: true,

@@ -1001,6 +1001,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       },
     });
     const roomId = room.id;
+    for (const member of [target1, target2]) await bindRoomsForUser(t, member.userId, [roomId]);
     for (const target of [target1, target2]) {
       const until = new Date(clock.now().getTime() + 3 * 86_400_000).toISOString();
       await t.app.get(CardsService).update(target.userId, {

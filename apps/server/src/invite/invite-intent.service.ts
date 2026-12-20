@@ -9,7 +9,7 @@ export const INVITE_INTENT_COOKIE = 'dadeul_invite_intent';
 export const INVITE_INTENT_TTL_SECONDS = 30 * 60;
 
 export class InviteIntentUnavailable extends NotFoundException {
-  constructor() {
+  constructor(readonly stale = false) {
     super({ error: 'invite_intent_unavailable' });
     this.name = 'InviteIntentUnavailable';
   }
@@ -79,15 +79,14 @@ export class InviteIntentService {
   ): Promise<void> {
     if (!token) return;
     const row = await tx.inviteIntent.findUnique({ where: { tokenHash: this.hash(token) } });
+    if (!row) return;
+    if (row.consumedAt !== null || row.expiresAt.getTime() <= now.getTime()) return;
     if (
-      !row ||
-      row.consumedAt !== null ||
-      row.expiresAt.getTime() <= now.getTime() ||
       (row.userId !== null && row.userId !== userId) ||
       !safeEqual(row.inviteCodeHash, this.hash(rawInviteCode))
     )
       throw new InviteIntentUnavailable();
-    const bound = await tx.inviteIntent.updateMany({
+    await tx.inviteIntent.updateMany({
       where: {
         id: row.id,
         consumedAt: null,
@@ -96,7 +95,6 @@ export class InviteIntentService {
       },
       data: { consumedAt: now, userId },
     });
-    if (bound.count !== 1) throw new InviteIntentUnavailable();
   }
 
   async assertIntentForJoin(
@@ -105,17 +103,18 @@ export class InviteIntentService {
     userId: string,
     rawInviteCode: string,
     now: Date = this.clock.now(),
-  ): Promise<void> {
-    if (!token) return;
+  ): Promise<'none' | 'consume' | 'stale'> {
+    if (!token) return 'none';
     const row = await db.inviteIntent.findUnique({ where: { tokenHash: this.hash(token) } });
+    if (!row) throw new InviteIntentUnavailable();
+    // Consumed/expired lingering browser cookies do not block a direct invite-code join.
+    if (row.consumedAt !== null || row.expiresAt.getTime() <= now.getTime()) return 'stale';
     if (
-      !row ||
-      row.consumedAt !== null ||
-      row.expiresAt.getTime() <= now.getTime() ||
       (row.userId !== null && row.userId !== userId) ||
       !safeEqual(row.inviteCodeHash, this.hash(rawInviteCode))
     )
       throw new InviteIntentUnavailable();
+    return 'consume';
   }
 
   /**
@@ -133,13 +132,10 @@ export class InviteIntentService {
     const row = await this.prisma.inviteIntent.findUnique({
       where: { tokenHash: this.hash(token) },
     });
-    if (
-      !row ||
-      row.consumedAt !== null ||
-      row.expiresAt.getTime() <= now.getTime() ||
-      (row.userId !== null && row.userId !== userId)
-    )
-      throw new InviteIntentUnavailable();
+    if (!row) throw new InviteIntentUnavailable();
+    if (row.consumedAt !== null || row.expiresAt.getTime() <= now.getTime())
+      throw new InviteIntentUnavailable(true);
+    if (row.userId !== null && row.userId !== userId) throw new InviteIntentUnavailable();
     if (submittedCode !== undefined && !safeEqual(row.inviteCodeHash, this.hash(submittedCode)))
       throw new InviteIntentUnavailable();
     // Bind the intent to this authenticated user once resolution succeeds.

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  bindRoomsForUser,
   createTestApp,
   FakeClock,
   hasDatabase,
@@ -62,6 +63,7 @@ describe.skipIf(!hasDatabase)(
         .set('Authorization', `Bearer ${user.token}`)
         .send({ name: '가족 모임' })
         .expect(201);
+      await bindRoomsForUser(t, user.userId, [room.body.id]);
       return { ...(await session(user.token)), userId: user.userId, room: room.body };
     }
 
@@ -457,6 +459,63 @@ describe.skipIf(!hasDatabase)(
         where: { roomId: s.room.id, authorKind: 'agent' },
       });
       expect(storedMessages).toHaveLength(1);
+    });
+
+    it('US4.5 path B reply requires a live personal AI connection and explicit room binding', async () => {
+      const s = await owner();
+      await s
+        .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
+        .expect(200);
+      const { issued } = await issue(s);
+      const current = await s.get('/pair/links/current').expect(200);
+      const approved = await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['messages'],
+        })
+        .expect(200);
+      const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
+      const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
+      const replyRef = summary.body.reply.reply_ref as string;
+      const draft = '연결과 방 허용이 있어야 보낼 수 있어요';
+      const prep = await s.post(`/r/${replyRef}/prepare`, { draft }).expect(200);
+      const confirm = () =>
+        s.post(`/r/${replyRef}/confirm`, {
+          draft,
+          display_hash: prep.body.display_hash,
+          confirm_nonce: prep.body.confirm_nonce,
+        });
+      const messageCount = () =>
+        prisma().message.count({ where: { roomId: s.room.id, authorKind: 'agent' } });
+
+      // No binding: the 035 read-only pass does not bypass the AI gate.
+      await prisma().agentRoomBinding.deleteMany({
+        where: { userId: s.userId, roomId: s.room.id },
+      });
+      const noBinding = await confirm();
+      expect(noBinding.status).toBe(403);
+      expect(noBinding.body).toEqual({
+        error: 'ai_connection_required',
+        message: 'AI 연결이 끊겨 지금은 읽기만 할 수 있어요. 다시 연결한 뒤 이용해 주세요.',
+        reconnect_url: '/settings/agents/connect',
+      });
+      expect(await messageCount()).toBe(0);
+
+      // No active grant either: still denied and nothing posted/consumed.
+      await prisma().agentGrant.deleteMany({ where: { userId: s.userId } });
+      const noGrant = await confirm();
+      expect(noGrant.status).toBe(403);
+      expect(noGrant.body).toEqual(noBinding.body);
+      expect(await messageCount()).toBe(0);
+
+      // Restoring an active grant + binding allows the explicit confirmation to post once.
+      await seedActiveConnection(t, s.userId);
+      await bindRoomsForUser(t, s.userId, [s.room.id]);
+      const ok = await confirm();
+      expect(ok.status).toBe(200);
+      expect(ok.body.status).toBe('posted');
+      expect(await messageCount()).toBe(1);
     });
 
     it('US4.5–US4.7 reply URL has no draft, owner-only, prepare/confirm once, tamper and concurrent tabs fail safely', async () => {

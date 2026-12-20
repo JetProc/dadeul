@@ -307,6 +307,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     requestId: string,
     candidateId: string,
     provider: string,
+    grantId?: string,
   ): Promise<{ ok: true; request: RequestView } | { ok: false; code: RequestVoteRefusal } | null> {
     const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
     if (!request || !(await this.isMember(userId, request.roomId))) return null;
@@ -321,6 +322,9 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     const now = this.clock.now();
     const outcome = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      await this.gate.assertAgentRoomAccess(tx, userId, request.roomId, now, {
+        ...(grantId ? { grantId } : {}),
+      });
       return this.agentVoteIn(tx, userId, request.roomId, requestId, candidate, provider, now);
     });
     if (outcome.code !== null) {
@@ -724,13 +728,22 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Reuse a valid request for identical content and invalidate earlier content under the room lock. */
-  async askApprovalForAgent(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null> {
+  async askApprovalForAgent(
+    userId: string,
+    input: ApprovalAskInput,
+    grantId?: string,
+  ): Promise<ApprovalView | null> {
     const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       if (!(await this.isMember(userId, roomId, tx))) return null;
       const now = this.clock.now();
-      if (!(await this.gate.canAccessAgentRoom(tx, userId, roomId, now))) return null;
+      if (
+        !(await this.gate.canAccessAgentRoom(tx, userId, roomId, now, {
+          ...(grantId ? { grantId } : {}),
+        }))
+      )
+        return null;
       const scope = { ownerId: userId, roomId, kind, requestId: requestId ?? null };
       const official = requestId !== undefined && kind === 'calendar.add';
       let effectiveSummary = summary;
@@ -928,15 +941,23 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    * `request.respond`: the member's opinion only (US3.2, S-05). Null when out of scope. The
    * response and the owner's audit reference commit together (spec 018 FR-001, fail closed).
    */
-  async respond(userId: string, requestId: string, answer: unknown): Promise<boolean> {
+  async respond(
+    userId: string,
+    requestId: string,
+    answer: unknown,
+    grantId?: string,
+  ): Promise<boolean> {
     const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
     if (!request || !(await this.isMember(userId, request.roomId))) return false;
-    if (
-      !(await this.gate.canAccessAgentRoom(this.prisma, userId, request.roomId, this.clock.now()))
-    )
+    const now = this.clock.now();
+    if (!(await this.gate.canAccessAgentRoom(this.prisma, userId, request.roomId, now)))
       return false;
     const data = { answer: answer as Prisma.InputJsonValue };
     await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, request.roomId);
+      await this.gate.assertAgentRoomAccess(tx, userId, request.roomId, now, {
+        ...(grantId ? { grantId } : {}),
+      });
       await tx.requestResponse.upsert({
         where: { requestId_userId: { requestId, userId } },
         create: { requestId, userId, ...data },

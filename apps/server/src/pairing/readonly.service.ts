@@ -12,6 +12,8 @@ import {
   hideMemoryText,
   memoryHiddenValues,
 } from '../memory/filter-memory-messages.js';
+import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
@@ -117,6 +119,7 @@ export class ReadonlyService {
     @Inject(AnomalyService) private readonly anomaly: AnomalyService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(MessagesService) private readonly messages: MessagesService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   async readOnlyDecision(
@@ -593,6 +596,17 @@ export class ReadonlyService {
       row.readOnlyExpiresAt <= now
     )
       throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
+    if (!(await this.gate.canAccessAgentRoom(this.prisma, userId, row.roomId!, now))) {
+      await this.events.record({
+        ownerId: userId,
+        kind: 'reply_denied',
+        reason: 'connection_required',
+        requestId: row.id,
+        roomId: row.roomId!,
+        transport: 'connection_link',
+      });
+      throw new AiConnectionRequiredException();
+    }
 
     let consumed: boolean;
     try {
@@ -669,11 +683,13 @@ export class ReadonlyService {
       await this.events.record({
         ownerId: userId,
         kind: 'reply_denied',
-        reason: 'unavailable',
+        reason:
+          error instanceof AiConnectionRequiredException ? 'connection_required' : 'unavailable',
         requestId: row.id,
         roomId: row.roomId!,
         transport: 'connection_link',
       });
+      if (error instanceof AiConnectionRequiredException) throw error;
       return {
         status: 'denied' as const,
         rule: 'unavailable',

@@ -450,6 +450,51 @@ export class TokensService {
     return result;
   }
 
+  /** Cancel pending link approvals in the same transaction as a connection revocation. */
+  private async cancelPendingLinksIn(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now: Date,
+  ): Promise<void> {
+    const links = await tx.connectionLink.findMany({
+      where: {
+        userId,
+        status: { in: ['issued', 'full_pending', 'full_approved', 'read_only_approved'] },
+      },
+      select: { id: true, status: true, provider: true, roomId: true },
+    });
+    if (links.length === 0) return;
+    const ids = links.map((link) => link.id);
+    await tx.connectionLink.updateMany({
+      where: { id: { in: ids }, status: { notIn: ['revoked', 'locked'] } },
+      data: {
+        status: 'revoked',
+        revokedAt: now,
+        claimKeyHash: null,
+        requestCodeNonce: null,
+        replyRefHash: null,
+        replyExpiresAt: null,
+      },
+    });
+    for (const link of links) {
+      await tx.replyPrepare.updateMany({
+        where: { linkId: link.id, consumedAt: null, invalidatedAt: null },
+        data: { invalidatedAt: now },
+      });
+      await tx.agentConnectionEvent.create({
+        data: {
+          ownerId: userId,
+          kind: link.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
+          reason: 'revoked',
+          requestId: link.id,
+          ...(link.provider ? { provider: link.provider } : {}),
+          ...(link.roomId ? { roomId: link.roomId } : {}),
+          transport: 'connection_link',
+        },
+      });
+    }
+  }
+
   /** RFC 7009: revoke a connection. Code connections accept only a currently usable token. */
   async revoke(
     token: string,
@@ -472,14 +517,19 @@ export class TokensService {
         where: { tokenHash, grant: { poppy: true, clientId: client.id } },
         select: { grantId: true, revokedAt: true, grant: { select: { userId: true } } },
       });
+      let poppyChanged = false;
       if (row && !row.revokedAt)
         await this.prisma.$transaction(async (tx) => {
           if (!(await lockAgentGrant(tx, row.grantId))) return;
-          await tx.agentGrant.deleteMany({
+          const deleted = await tx.agentGrant.deleteMany({
             where: { id: row.grantId, tokens: { some: { tokenHash, revokedAt: null } } },
           });
+          if (deleted.count > 0) {
+            await this.cancelPendingLinksIn(tx, row.grant.userId, this.clock.now());
+            poppyChanged = true;
+          }
         });
-      if (row && !row.revokedAt) await this.gate?.emitChanged(row.grant.userId);
+      if (poppyChanged && row) await this.gate?.emitChanged(row.grant.userId);
       return;
     }
     const row = await this.prisma.oAuthToken.findUnique({
@@ -508,6 +558,7 @@ export class TokensService {
           )
             return;
           await tx.agentGrant.delete({ where: { id: row.grantId } });
+          await this.cancelPendingLinksIn(tx, row.grant.userId, this.clock.now());
           changed = true;
         },
         { isolationLevel: 'ReadCommitted' },
@@ -515,8 +566,15 @@ export class TokensService {
       if (changed) await this.gate?.emitChanged(row.grant.userId);
       return;
     }
-    await this.prisma.agentGrant.deleteMany({ where: { id: row.grantId } });
-    await this.gate?.emitChanged(row.grant.userId);
+    let legacyChanged = false;
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.agentGrant.deleteMany({ where: { id: row.grantId } });
+      if (deleted.count > 0) {
+        await this.cancelPendingLinksIn(tx, row.grant.userId, this.clock.now());
+        legacyChanged = true;
+      }
+    });
+    if (legacyChanged) await this.gate?.emitChanged(row.grant.userId);
   }
 
   /** Resolve a bearer access token, or null if unknown, expired, revoked or not an access token. */

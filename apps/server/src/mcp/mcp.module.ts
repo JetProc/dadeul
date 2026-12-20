@@ -201,7 +201,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             return gate.canAccessAgentRoom(prisma, userId, roomId, clock.now(), { grantId });
           },
           // The agent is mentioned by its owner's id in M1 (spec 019 FR-002).
-          async updateCard(userId, input) {
+          async updateCard(userId, input, grantId) {
             if (!(await hasAccess(userId, input.room_id)))
               return { ok: false as const, code: 'not_found' };
             const [privacy, { roomName, ownerName }] = await Promise.all([
@@ -239,7 +239,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ],
             });
             if (verdict.verdict !== 'allow') await refuseTool(userId, input.room_id, verdict);
-            return cards.update(userId, input);
+            return cards.update(userId, input, grantId);
           },
           async listRequests(userId, input) {
             const roomIds = await boundRoomIds(userId);
@@ -269,7 +269,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             }
             return list;
           },
-          async respondRequest(userId, input) {
+          async respondRequest(userId, input, grantId) {
             const request = await prisma.schedulingRequest.findUnique({
               where: { id: input.id },
               select: { roomId: true, title: true, requesterId: true },
@@ -305,9 +305,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             if (outputVerdict.verdict !== 'allow')
               await refuseTool(userId, request.roomId, outputVerdict, input.id);
-            return scheduling.respond(userId, input.id, input.answer);
+            return scheduling.respond(userId, input.id, input.answer, grantId);
           },
-          async askApproval(userId, input) {
+          async askApproval(userId, input, grantId) {
             const roomId = input.action.room_id;
             if (!(await hasAccess(userId, roomId))) return null;
             const { roomName, ownerName } = await names(userId, roomId);
@@ -327,9 +327,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             if (verdict.verdict !== 'allow')
               await refuseTool(userId, roomId, verdict, input.action.request_id);
-            return scheduling.askApprovalForAgent(userId, input);
+            return scheduling.askApprovalForAgent(userId, input, grantId);
           },
-          async voteRequest(userId, input, provider) {
+          async voteRequest(userId, input, provider, grantId) {
             const request = await prisma.schedulingRequest.findUnique({
               where: { id: input.request_id },
               select: { roomId: true, title: true, requesterId: true },
@@ -370,7 +370,13 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             if (outputVerdict.verdict !== 'allow')
               await refuseTool(userId, request.roomId, outputVerdict, input.request_id);
-            return scheduling.agentVote(userId, input.request_id, input.candidate_id, provider);
+            return scheduling.agentVote(
+              userId,
+              input.request_id,
+              input.candidate_id,
+              provider,
+              grantId,
+            );
           },
           async readRoom(userId, roomId, cursor) {
             if (!(await hasAccess(userId, roomId))) return null;
@@ -403,7 +409,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
             return result;
           },
-          async post(userId, roomId, text, replyTo, provider) {
+          async post(userId, roomId, text, replyTo, provider, grantId) {
             if (!(await hasAccess(userId, roomId))) return null;
             let mentionReply = false;
             let bundleId: string | undefined;
@@ -462,6 +468,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               authorKind: 'agent',
               agentProvider: provider,
               text,
+              ...(grantId ? { grantId } : {}),
               ...(mentionReply ? { replyToId: replyTo } : {}),
               ...(bundleId ? { bundleId } : {}),
               guard: {

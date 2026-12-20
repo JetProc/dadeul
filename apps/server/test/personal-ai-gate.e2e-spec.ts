@@ -1,13 +1,20 @@
 import request from 'supertest';
 import { randomSecret, sha256 } from '../src/auth/crypto.js';
 import { SessionService } from '../src/auth/session.service.js';
+import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { VoteDelegationModule } from '../src/delegation/vote-delegation.module.js';
 import { mcpResource } from '../src/oauth/oauth.config.js';
 import { SUPPORTED_SCOPES } from '../src/oauth/scopes.js';
-import { AI_CONNECTION_REQUIRED_MESSAGE } from '../src/personal-ai-gate/personal-ai-gate.errors.js';
+import {
+  AI_CONNECTION_REQUIRED_MESSAGE,
+  AiConnectionRequiredException,
+} from '../src/personal-ai-gate/personal-ai-gate.errors.js';
+import { PersonalAiGateService } from '../src/personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
+import { SchedulingService } from '../src/scheduling/scheduling.service.js';
 import { directSituationReplyContext } from '../src/situation-card/direct-situation-reply.js';
 import {
   bindRoomsForUser,
@@ -291,9 +298,9 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
     expect(await prisma.agentGrant.count({ where: { id: grant.id } })).toBe(1);
     expect(await prisma.oAuthToken.count({ where: { grantId: grant.id } })).toBe(2);
 
-    // Revoked/superseded tokens are reported as revoked.
+    // A superseded-only token set is reported as revoked.
     await prisma.oAuthToken.updateMany({
-      where: { grantId: grant.id, kind: 'refresh' },
+      where: { grantId: grant.id },
       data: { pairingState: 'superseded' },
     });
     list = await http().get('/agent-connections').set('Authorization', `Bearer ${user.token}`);
@@ -877,6 +884,251 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
       expect(sent).toMatchObject({ ok: false, error: { code: 'ai_connection_required' } });
     } finally {
       deniedSocket.close();
+    }
+  });
+
+  it('US1.4 rotation history does not turn a natural expiry into revoked; binding survives renewal', async () => {
+    const user = await signIn(t, uniqueEmail('rotation-expiry'), '회전');
+    const room = await makeRoom(user.userId, '회전 방', [user.userId]);
+    const { grant, access } = await fixtureGrant(user.userId, 'pairing_code');
+    await bindRoomsForUser(t, user.userId, [room.id], grant.id);
+    const past = new Date(clock.now().getTime() - 60_000);
+    await prisma.oAuthToken.createMany({
+      data: [
+        {
+          tokenHash: sha256(randomSecret()),
+          grantId: grant.id,
+          kind: 'access',
+          familyId: randomSecret(12),
+          resource: mcpResource(),
+          expiresAt: past,
+          revokedAt: past,
+        },
+        {
+          tokenHash: sha256(randomSecret()),
+          grantId: grant.id,
+          kind: 'refresh',
+          familyId: randomSecret(12),
+          resource: mcpResource(),
+          expiresAt: past,
+          revokedAt: past,
+        },
+      ],
+    });
+    await prisma.oAuthToken.updateMany({
+      where: { grantId: grant.id, revokedAt: null },
+      data: { expiresAt: past },
+    });
+    await prisma.agentGrant.update({
+      where: { id: grant.id },
+      data: { pairingRefreshExpiresAt: past },
+    });
+    const list = await http()
+      .get('/agent-connections')
+      .set('Authorization', `Bearer ${user.token}`)
+      .expect(200);
+    expect(list.body[0]).toMatchObject({ active: false, status: 'expired' });
+    expect(
+      await prisma.agentRoomBinding.count({
+        where: { grantId: grant.id, roomId: room.id, revokedAt: null },
+      }),
+    ).toBe(1);
+    await http()
+      .get(`/agent/rooms/${room.id}/messages`)
+      .set('Authorization', `Bearer ${access}`)
+      .expect(401);
+    // A refresh/renewal of the current pair restores access without recreating the binding.
+    const future = new Date(clock.now().getTime() + 60 * 60 * 1000);
+    await prisma.oAuthToken.updateMany({
+      where: { grantId: grant.id, revokedAt: null },
+      data: { expiresAt: future },
+    });
+    await prisma.agentGrant.update({
+      where: { id: grant.id },
+      data: { pairingRefreshExpiresAt: future },
+    });
+    const me = await http()
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${user.token}`)
+      .expect(200);
+    expect(me.body.aiGate).toEqual({ connected: true, activeGrantCount: 1 });
+    const renewed = await http()
+      .get('/agent-connections')
+      .set('Authorization', `Bearer ${user.token}`)
+      .expect(200);
+    expect(renewed.body[0]).toMatchObject({ active: true, status: 'active' });
+    await http()
+      .get(`/agent/rooms/${room.id}/messages`)
+      .set('Authorization', `Bearer ${access}`)
+      .expect(200);
+  });
+
+  it('US2.9/US4.2 oauth revoke cancels pending links atomically with the grant', async () => {
+    const user = await signIn(t, uniqueEmail('oauth-revoke'), '철회');
+    const room = await makeRoom(user.userId, '철회 방', [user.userId]);
+    const { grant, access } = await fixtureGrant(user.userId, 'pairing_code');
+    await bindRoomsForUser(t, user.userId, [room.id], grant.id);
+    const s = await session(user.token);
+    const pending = await s.post('/pair/links', { room_id: room.id }).expect(201);
+    await http().post('/oauth/revoke').type('form').send({ token: access }).expect(200);
+    const link = await prisma.connectionLink.findUniqueOrThrow({
+      where: { id: pending.body.request_id },
+    });
+    expect(link).toMatchObject({ status: 'revoked' });
+    expect(link.revokedAt).not.toBeNull();
+    expect(await prisma.agentGrant.count({ where: { id: grant.id } })).toBe(0);
+    expect(await prisma.oAuthToken.count({ where: { grantId: grant.id } })).toBe(0);
+    expect(
+      await prisma.agentRoomBinding.count({ where: { grantId: grant.id, roomId: room.id } }),
+    ).toBe(0);
+    const events = await prisma.agentConnectionEvent.findMany({
+      where: { ownerId: user.userId, requestId: pending.body.request_id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(
+      events.some((event) => event.kind === 'link_cancelled' && event.reason === 'revoked'),
+    ).toBe(true);
+  });
+
+  it('US4.6 card, vote, respond and mention.retry fail closed when binding/connection races a revoke', async () => {
+    const owner = await signIn(t, uniqueEmail('race-owner'), '경합');
+    const room = await makeRoom(owner.userId, '경합 방', [owner.userId]);
+    const { grant } = await fixtureGrant(owner.userId, 'pairing_code');
+    await bindRoomsForUser(t, owner.userId, [room.id], grant.id);
+    const s = await session(owner.token);
+    const cards = t.app.get(CardsService);
+    const scheduling = t.app.get(SchedulingService);
+    const gate = t.app.get(PersonalAiGateService);
+    const cardInput = {
+      room_id: room.id,
+      card: {
+        room_id: room.id,
+        valid_until: new Date(clock.now().getTime() + 86_400_000).toISOString(),
+        availability: [
+          {
+            start: '2026-12-26T18:00:00+09:00',
+            end: '2026-12-26T20:00:00+09:00',
+            status: 'free' as const,
+          },
+        ],
+      },
+    };
+    // Card update after allowed:false (binding gone) must not store or audit.
+    await s.put(`/rooms/${room.id}/ai-access`, { allowed: false }).expect(200);
+    await expect(cards.update(owner.userId, cardInput, grant.id)).rejects.toBeInstanceOf(
+      AiConnectionRequiredException,
+    );
+    expect(
+      await prisma.delegationCard.count({ where: { roomId: room.id, userId: owner.userId } }),
+    ).toBe(0);
+
+    // Restore the binding and build a voting card so the AI vote/respond prechecks can pass.
+    await bindRoomsForUser(t, owner.userId, [room.id], grant.id);
+    const start = new Date(clock.now().getTime() + 60 * 60_000).toISOString();
+    const end = new Date(clock.now().getTime() + 2 * 60 * 60_000).toISOString();
+    const card = await cards.update(
+      owner.userId,
+      {
+        room_id: room.id,
+        card: {
+          room_id: room.id,
+          valid_until: new Date(clock.now().getTime() + 3 * 60 * 60_000).toISOString(),
+          availability: [{ start, end, status: 'free' }],
+          busy_reasons: [],
+          food: { like: [], avoid: [] },
+          standing_rules: [],
+        },
+      },
+      grant.id,
+    );
+    expect(card.ok).toBe(true);
+    const request = await prisma.schedulingRequest.create({
+      data: {
+        roomId: room.id,
+        requesterId: owner.userId,
+        title: '경합 약속',
+        dateFrom: start.slice(0, 10),
+        dateTo: end.slice(0, 10),
+        durationMinutes: 60,
+        timeZone: 'Asia/Seoul',
+        status: 'voting',
+      },
+    });
+    const candidate = await prisma.requestCandidate.create({
+      data: {
+        requestId: request.id,
+        rank: 0,
+        start,
+        end,
+        free: [owner.userId],
+        tentative: [],
+        unavailable: [],
+        unknown: [],
+      },
+    });
+    const original = gate.canAccessAgentRoom.bind(gate);
+    for (const action of ['vote', 'respond'] as const) {
+      await bindRoomsForUser(t, owner.userId, [room.id], grant.id);
+      let calls = 0;
+      const spy = vi.spyOn(gate, 'canAccessAgentRoom').mockImplementation(async (...args) => {
+        calls += 1;
+        const allowed = await original(...args);
+        if (calls === 1) {
+          await prisma.agentRoomBinding.deleteMany({
+            where: { userId: owner.userId, roomId: room.id },
+          });
+        }
+        return allowed;
+      });
+      try {
+        if (action === 'vote') {
+          await expect(
+            scheduling.agentVote(owner.userId, request.id, candidate.id, 'claude', grant.id),
+          ).rejects.toBeInstanceOf(AiConnectionRequiredException);
+        } else {
+          await expect(
+            scheduling.respond(owner.userId, request.id, { available: '저녁' }, grant.id),
+          ).rejects.toBeInstanceOf(AiConnectionRequiredException);
+        }
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await prisma.requestVote.count({ where: { requestId: request.id } })).toBe(0);
+      expect(await prisma.requestResponse.count({ where: { requestId: request.id } })).toBe(0);
+      expect(
+        await prisma.agentAuditEntry.count({
+          where: { ownerId: owner.userId, roomId: room.id },
+        }),
+      ).toBe(1); // only the card_update entry from setup
+    }
+
+    // mention.retry requires the target owner's live connection AND explicit binding before
+    // any proxy/model execution; no binding means no proxy call and no post.
+    const caller = await signInConnected(t, uniqueEmail('retry-caller'), '질문자');
+    const target = await signInConnected(t, uniqueEmail('retry-target'), '대상');
+    const retryRoom = await makeRoom(caller.userId, '재시도 방', [caller.userId, target.userId]);
+    const proxy = t.app.get(ProxyRuntime);
+    const proxySpy = vi.spyOn(proxy, 'onHumanMessage');
+    const socket = await connectChat(t.url, caller.token);
+    try {
+      const ack = await emitAck<unknown>(socket, 'mention.retry', {
+        roomId: retryRoom.id,
+        requestId: 'missing',
+        ownerId: target.userId,
+      });
+      expect(ack).toEqual({
+        ok: false,
+        error: {
+          code: 'ai_connection_required',
+          message: AI_CONNECTION_REQUIRED_MESSAGE,
+          reconnect_url: '/settings/agents/connect',
+        },
+      });
+      expect(proxySpy).not.toHaveBeenCalled();
+      expect(await prisma.message.count({ where: { roomId: retryRoom.id } })).toBe(0);
+    } finally {
+      socket.close();
+      proxySpy.mockRestore();
     }
   });
 
