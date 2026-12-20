@@ -1,4 +1,9 @@
-import { filterForScope, parseRoomPrivacySettings, resolveScope } from '@dadeul/privacy-guard';
+import {
+  checkMemoryInput,
+  filterForScope,
+  parseRoomPrivacySettings,
+  resolveScope,
+} from '@dadeul/privacy-guard';
 import {
   connectFailureMessage,
   JOIN_MESSAGES,
@@ -227,11 +232,36 @@ export class AgentRestController {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 100,
     });
-    const filtered = filterForScope(
+    const scoped = filterForScope(
       rows.map((m) => ({ ...m, kind: m.kind as import('@dadeul/privacy-guard').MessageKind })),
       scope,
       { userId: ownerId, agentId: ownerId },
     );
+    const owner = { memberships: { some: { roomId } } };
+    const [privateItems, candidates] = scoped.length
+      ? await Promise.all([
+          this.prisma.memoryItem.findMany({
+            where: { owner, visibility: 'owner_only' },
+            select: { content: true },
+          }),
+          this.prisma.memoryCandidate.findMany({
+            where: { owner, expiresAt: { gt: new Date() } },
+            select: { sourceMessage: { select: { text: true } } },
+          }),
+        ])
+      : [[], []];
+    const hiddenValues = [
+      ...privateItems.map((item) => item.content),
+      ...candidates.map(({ sourceMessage }) => sourceMessage.text),
+    ];
+    const filtered = hiddenValues.length
+      ? scoped.filter(
+          (row) =>
+            !checkMemoryInput(row.text, hiddenValues).matches.some(
+              ({ code }) => code === 'hidden_value',
+            ),
+        )
+      : scoped;
     const events = filtered.map((m) => {
       const type = m.mentions.includes(ownerId)
         ? 'mention'

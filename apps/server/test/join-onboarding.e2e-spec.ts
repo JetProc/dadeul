@@ -1,5 +1,6 @@
 import { JOIN_MESSAGES, joinSentence } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   createTestApp,
@@ -261,6 +262,48 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(events.body).toMatchObject({ data_untrusted: true, idle: true, events: [] });
     expect(events.body.cursor).toEqual(expect.any(String));
     expect(await prisma().message.count({ where: { roomId } })).toBe(before);
+    const candidateText = '나 요즘 커피 끊었어';
+    const privateText = '합성 비공개 선호';
+    await http()
+      .post('/memory/items')
+      .set('Authorization', `Bearer ${world.b.token}`)
+      .send({
+        category: 'food',
+        content: privateText,
+        public_field: 'none',
+        field_level: 'none',
+        source: 'manual',
+      })
+      .expect(201);
+    const speaker = t.app.get(MessagesService);
+    await speaker.post({
+      roomId,
+      userId: world.a.userId,
+      authorKind: 'human',
+      text: candidateText,
+    });
+    expect(
+      await prisma().memoryCandidate.count({ where: { roomId, ownerId: world.a.userId } }),
+    ).toBe(1);
+    await speaker.post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'human',
+      text: `다시 말하면 ${privateText}예요`,
+    });
+    await speaker.post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'human',
+      text: '공개 대화 확인',
+    });
+    const next = await agentGet(
+      `/agent/events?wait=0&cursor=${encodeURIComponent(events.body.cursor)}`,
+    ).expect(200);
+    expect(JSON.stringify(next.body.events)).not.toContain(candidateText);
+    expect(JSON.stringify(next.body.events)).not.toContain(privateText);
+    expect(JSON.stringify(next.body.events)).toContain('공개 대화 확인');
+
     // Query secrets on agent endpoints are refused.
     await agentGet(`/agent/whoami?token=${claimed.body.access_token}`).expect(400);
     await agentGet('/agent/whoami?pass=guess').expect(400);
