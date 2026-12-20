@@ -171,12 +171,12 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
 
 ```sh
 ./backup.sh                                     # deploy/backups/dadeul-<시각>.sql.gz
-crontab -e                                      # 매일 04:00 UTC
-0 4 * * * cd /home/ubuntu/dadeul/deploy && ./backup.sh >> backups/cron.log 2>&1
 
 # 복구
 ./restore.sh backups/<파일>.sql.gz
 ```
+
+팀 스테이징은 root crontab에 `backup.sh`를 매일 한 번 등록한다. 서버 시간대는 UTC이므로 KST 04:00은 `0 19 * * *`이다. `sudo crontab -e`로 `0 19 * * * /opt/dadeul/deploy/backup.sh >> /var/log/dadeul-backup.log 2>&1` 한 줄을 추가하고 `sudo crontab -l`로 확인한다. 스크립트가 자기 디렉터리로 이동하므로 작업 경로를 따로 지정하지 않는다. 같은 실행에서 7일이 지난 덤프를 지운다. 등록 직후 같은 명령을 한 번 수동 실행해 새 덤프와 로그의 `backup:` 줄을 확인한다.
 
 복구는 현 DB의 최신 삭제 대장을 보존하고 새 DB에서 마이그레이션과 삭제 재적용이 끝난 후 교체한다. 대장이 없으면 서비스는 중지 상태로 남는다. 호스트 전체 손실 시에는 최신 대장을 별도로 확보하기 전까지 공개하지 않는다. 새 복구 스크립트는 빈 DB에 적재할 수 있는 덤프를 요구한다.
 
