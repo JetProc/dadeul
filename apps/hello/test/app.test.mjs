@@ -73,7 +73,7 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.match(html, /친구·가족과 쓰는 단톡방에/);
+    assert.match(html, /친구, 가족과 쓰는 단톡방에/);
     assert.match(html, /각자의 AI 비서를 데려오세요/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /연결 문장 하나를/);
@@ -86,7 +86,7 @@ describe('page (US1)', () => {
     assert.match(html, /다들 출시 알림 받기/);
     assert.match(html, /class="btn secondary" href="#how"/);
     assert.match(html, /세 단계면 충분해요/);
-    assert.match(html, /이런 대화를 나눠요/);
+    assert.match(html, /aria-label="예시 채팅방"/);
     for (const room of ['여행 친구들', '가족 톡방', '친구 단톡방', '연인']) {
       assert.match(html, new RegExp(room));
     }
@@ -95,7 +95,10 @@ describe('page (US1)', () => {
     assert.ok(html.indexOf('data-room="couple"') < html.indexOf('<form id="signup"'));
     assert.equal((html.match(/type="email"/g) ?? []).length, 1);
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 2);
-    assert.match(html, /href="#signup"/);
+    assert.match(html, /class="btn primary" href="\/">다들 시작하기/);
+    assert.match(html, /class="top-cta" href="\/">다들 시작하기/);
+    assert.match(html, /aria-label="채팅 목록으로 돌아가기"/);
+    assert.equal((html.match(/<button type="button" data-room=/g) ?? []).length, 4);
     assert.doesNotMatch(html, /대리인|약속 시간 조율|MCP|OAuth|API|토큰|JSON|URL/);
     assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
     // Independent page: no app bundle, no API, no third-party hosts.
@@ -107,7 +110,7 @@ describe('page (US1)', () => {
     assert.match(html, /각자의 AI 비서를 데려오세요/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /세 단계면 충분해요/);
-    assert.match(html, /이런 대화를 나눠요/);
+    assert.match(html, /aria-label="예시 채팅방"/);
     assert.match(html, /비공개로 둔 정보는/);
     assert.match(html, /자주 묻는 질문/);
     const beforeApply = html.slice(0, html.indexOf('<section class="apply'));
@@ -131,7 +134,7 @@ describe('page (US1)', () => {
     const font = await fetch(`${app.base}${fontUrl}`);
     assert.equal(font.status, 200);
     assert.equal(font.headers.get('content-type'), 'font/woff2');
-    assert.match(html, /name="theme-color" content="#F2E7D3"/);
+    assert.match(html, /name="theme-color" content="#FCFAF7"/);
     const css = await (await fetch(`${app.base}/hello/assets/hello.css`)).text();
     assert.match(css, /--font-title: "Noto Sans KR"/);
     assert.match(css, /#signup\s*\{[^}]*scroll-margin-top:/);
@@ -140,18 +143,30 @@ describe('page (US1)', () => {
     assert.doesNotMatch(html, /Gaegu/i);
     assert.match(css, /font-size: 16px/);
     assert.match(css, /min-height: 44px/);
-    assert.match(css, /--bg:\s*#f2e7d3/);
-    assert.match(css, /--surface:\s*#fbf3e2/);
+    assert.match(css, /--bg:\s*#fcfaf7/);
+    assert.match(css, /--surface:\s*#ffffff/);
     assert.match(css, /--brand:\s*#b52462/);
     assert.match(css, /--ease-spring:\s*cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
-    assert.match(css, /--felt-texture:\s*url\("data:image\/svg\+xml,/);
-    assert.match(css, /feTurbulence/);
-    assert.match(css, /background-image:\s*var\(--felt-vignette\),\s*var\(--felt-texture\)/);
-    assert.match(css, /--on-brand:\s*#fbf3e2/);
-    assert.match(css, /border:\s*2px solid rgb\(138 117 96/);
-    assert.doesNotMatch(css, /dashed/);
+    assert.match(
+      html,
+      /<img class="brand-mark" src="\/hello\/assets\/icon\.svg" width="32" height="32"/,
+    );
+    assert.doesNotMatch(css, /gradient\(|feTurbulence|text-shadow:/);
+    assert.match(css, /@media \(hover: hover\)[^{]*\{[^}]*:hover[^}]*box-shadow:/);
+    assert.match(css, /:active[^{}]*\{[^}]*box-shadow:\s*inset/);
+    for (const rule of css.matchAll(/([^{}]+)\{[^{}]*box-shadow:/g)) {
+      assert.match(rule[1], /:hover|:active/);
+      assert.doesNotMatch(rule[1], /data-room/);
+    }
+    assert.match(css, /--on-brand:\s*#ffffff/);
+    assert.match(css, /--stitch:\s*1px dashed/);
+    assert.match(css, /#stories \[data-room\]\s*\{[^}]*border-bottom: var\(--stitch\)/);
     assert.doesNotMatch(html, /카카오|Google|로그인/);
-    assert.match(css, /border-radius:\s*9999px/);
+    const buttonStyle = css.match(
+      /\.top-cta,\s*\.btn,\s*\.field button,\s*\.retry\s*\{([^}]*)\}/,
+    )?.[1];
+    assert.match(buttonStyle, /min-height:\s*48px/);
+    assert.match(buttonStyle, /border-radius:\s*12px/);
     assert.match(css, /scale\(1\.02,\s*0\.97\)/);
     assert.match(css, /appearance:\s*none/);
     assert.match(

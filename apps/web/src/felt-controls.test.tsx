@@ -117,10 +117,9 @@ describe('shared felt control primitives (spec 038 US2)', () => {
 afterEach(removeAppStyles);
 
 describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
-  it('gives surfaces subtle felt fiber texture and soft diffused shadows with stitching only on the tab bar', () => {
-    expect(webCss).toContain('feTurbulence');
-    expect(webCss).toContain('data:image/svg+xml');
-    expect(webCss).toMatch(/--felt-texture:\s*url\("data:image\/svg\+xml,/);
+  it('keeps panels flat and separates rows with stitching', () => {
+    expect(webCss).not.toMatch(/feTurbulence|--felt-texture|gradient\(/);
+    expect(webCss).not.toMatch(/\.felt-tabbar\s*\{[^}]*box-shadow:/);
     expect(webCss).not.toMatch(/\.felt-surface::before/);
     expect(webCss).toMatch(/\.felt-tabbar::before[\s\S]*?border:\s*var\(--stitch\)/);
     expect(webCss).toMatch(/--stitch:\s*1\.5px dashed var\(--color-stitch\)/);
@@ -128,31 +127,29 @@ describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
     expect(webCss).not.toMatch(
       /\.felt-(?:surface|control|card|accordion|chip|toast|swatch)::before/,
     );
-    expect(webCss).toMatch(/\.felt-list > \* \+ \*\s*\{[\s\S]*?border-top:\s*1\.5px solid/);
-    expect(webCss).toMatch(/--felt-top-light:\s*linear-gradient\(180deg/);
-    expect(webCss).toMatch(/--felt-vignette:\s*radial-gradient\(/);
-    expect(webCss).toMatch(/box-shadow:\s*var\(--shadow-felt\)/);
-    expect(helloCss).toMatch(/--felt-texture:\s*url\("data:image\/svg\+xml,/);
-    expect(helloCss).toContain('feTurbulence');
-    expect(helloCss).not.toMatch(/dashed/);
+    expect(webCss).toMatch(/\.felt-list > \* \+ \*\s*\{[^}]*border-top:\s*var\(--divider\)/);
+    expect(helloCss).not.toMatch(/gradient\(|feTurbulence/);
   });
 
-  it('styles primary and secondary felt buttons with cream or ink stitching and pressed squash', () => {
+  it('gives text actions a shared size and distinct hover and press feedback', () => {
+    expect(webCss).toMatch(/min-height: 48px;\s*border-radius: var\(--radius-action\)/);
+    expect(webCss).toMatch(/@media \(hover: hover\)[\s\S]*?box-shadow: var\(--shadow-felt-lift\)/);
+    expect(webCss).toContain('box-shadow: var(--shadow-brand-pressed)');
     expect(webCss).toMatch(
       /\.felt-brand,\s*\.felt-primary\s*\{[\s\S]*?background-color:\s*var\(--color-brand\)/,
     );
     expect(webCss).toMatch(
-      /\.felt-brand,\s*\.felt-primary\s*\{[\s\S]*?border:\s*2px solid rgb\(143 25 76/,
+      /\.felt-brand,\s*\.felt-primary\s*\{[\s\S]*?border:\s*1px solid var\(--color-brand\)/,
     );
-    expect(webCss).toMatch(/\.felt-control\s*\{[\s\S]*?border:\s*2px solid rgb\(138 117 96/);
+    expect(webCss).toMatch(/\.felt-control\s*\{[^}]*border:\s*1px solid var\(--color-line\)/);
     expect(webCss).toMatch(
-      /\.felt-press:active:not\(:disabled\):not\(\[aria-disabled="true"\]\)\s*\{[\s\S]*?transform:\s*scale\(1\.02,\s*0\.97\)/,
+      /\.felt-press:active:not\(:disabled\):not\(\[aria-disabled="true"\]\)\s*\{[\s\S]*?transform:\s*scale\(0\.98\)/,
     );
     expect(webCss).toMatch(/transition:\s*transform 220ms var\(--ease-spring\)/);
     expect(webCss).toMatch(
       /\.felt-brand:disabled,[\s\S]*?opacity:\s*1;[\s\S]*?background-color:\s*var\(--color-fill\);[\s\S]*?color:\s*var\(--color-sub\);[\s\S]*?box-shadow:\s*none/,
     );
-    expect(helloCss).toMatch(/\.top-cta,\s*\.btn,[\s\S]*?border-radius:\s*9999px/);
+    expect(helloCss).toMatch(/\.top-cta,\s*\.btn,[\s\S]*?border-radius:\s*12px/);
     expect(helloCss).toMatch(/scale\(1\.02,\s*0\.97\)/);
   });
 
@@ -164,9 +161,7 @@ describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
     expect(webCss).toMatch(
       /\.felt-input:focus,\s*\.felt-input:focus-within\s*\{[\s\S]*?transform:\s*translateY\(-1px\)/,
     );
-    expect(webCss).toMatch(
-      /\.felt-input:focus,\s*\.felt-input:focus-within\s*\{[\s\S]*?var\(--shadow-felt-lift\)/,
-    );
+    expect(webCss).not.toMatch(/\.felt-input:focus-within\s*\{[^}]*--shadow-felt-lift/);
     expect(webCss).toMatch(
       /\.felt-input:focus,\s*\.felt-input:focus-within\s*\{[\s\S]*?0 0 0 3px var\(--color-brand\)/,
     );
@@ -213,7 +208,7 @@ describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
   it('uses reduced-motion fades and disables press transforms and tab-pill transitions', () => {
     expect(webCss).toMatch(/@keyframes felt-fade-in/);
     expect(webCss).toMatch(
-      /prefers-reduced-motion:\s*reduce[\s\S]*?\.mention-sheet\[open\]\s*\{[\s\S]*?felt-fade-in/,
+      /prefers-reduced-motion:\s*reduce[\s\S]*?\.mention-sheet\[data-state="open"\]\s*\{[\s\S]*?felt-fade-in/,
     );
     expect(webCss).toMatch(
       /prefers-reduced-motion:\s*reduce[\s\S]*?:root \.felt-press:active:not\(:disabled\):not\(\[aria-disabled="true"\]\)[\s\S]*?transform:\s*none/,
@@ -261,7 +256,7 @@ describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
     expect(contrast(themeColor('sub-chip'), themeColor('fill'))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(themeColor('brand-ink'), themeColor('brand-soft'))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(themeColor('on-brand'), themeColor('brand'))).toBeGreaterThanOrEqual(4.5);
-    expect(themeColor('on-brand')).toBe('#fbf3e2');
+    expect(themeColor('on-brand')).toBe('#ffffff');
     expect(contrast(themeColor('guard-chip'), themeColor('guard-soft'))).toBeGreaterThanOrEqual(
       4.5,
     );

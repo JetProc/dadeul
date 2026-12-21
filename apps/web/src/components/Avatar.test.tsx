@@ -2,10 +2,11 @@ import { render, screen } from '@testing-library/react';
 import { Avatar } from './Avatar';
 
 describe('Avatar', () => {
-  it('shows the initial with the person color and an accessible name', () => {
+  it('shows the felt person with the person color and an accessible name', () => {
     render(<Avatar name="준호" tone={2} />);
     const avatar = screen.getByRole('img', { name: '준호' });
-    expect(avatar).toHaveTextContent('준');
+    expect(avatar).toHaveTextContent('');
+    expect(avatar.querySelector('svg circle')).toBeInTheDocument();
     expect(avatar).toHaveClass('felt-person-avatar', 'bg-person-2');
   });
 

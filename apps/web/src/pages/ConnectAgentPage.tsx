@@ -3,7 +3,9 @@ import { useLocation, useNavigate } from 'react-router';
 import { decideConsent, useConsentDetails } from '../api/agents';
 import { useSignOut } from '../api/auth';
 import { ApiError } from '../api/http';
+import { MetaList } from '../components/MetaList';
 import { Notice } from '../components/Notice';
+import { usePageTitle } from './RootLayout';
 
 /** Leave the app for the agent's redirect URI. Replaced in tests. */
 export const navigation = {
@@ -31,6 +33,7 @@ function refusalMessage(error: unknown): string | null {
  * FR-011). No code is issued unless the user presses 허용.
  */
 export function ConnectAgentPage() {
+  usePageTitle('AI 비서 연결 허용');
   const location = useLocation();
   const search = location.search.replace(/^\?/, '');
   const navigate = useNavigate();
@@ -81,8 +84,7 @@ export function ConnectAgentPage() {
       <div className="my-auto w-full max-w-[384px]">
         <h1 className="mb-3 font-title text-title font-bold break-keep text-ink">{data.title}</h1>
         <p className="mb-1 text-sm text-sub">
-          {account.display_name ?? '이름 없음'}
-          {account.masked_email ? ` · ${account.masked_email}` : ''}
+          <MetaList items={[account.display_name ?? '이름 없음', account.masked_email]} />
         </p>
         <button
           type="button"

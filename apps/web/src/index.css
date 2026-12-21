@@ -1,26 +1,29 @@
 @import "tailwindcss";
 
-/*
- * 다들 (dadeul) stitched-felt patchwork design system (spec 038, .ui-skill/felt-brief.md).
- * Cream/ivory felt light mode only. Raspberry #B52462 is the accent (selected pill, primary
- * buttons, badges, focus stitching). Fiber texture uses a tiny inline SVG noise data URI.
- * Blue chip = the AI checked its owner's real context; green chip = the server protected info.
- * No emoji, no external icon fonts, no glass or blur, no dark mode.
- */
+/* Flat surfaces, raspberry actions and stitched separators. */
 @theme {
   --font-sans:
     "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
   --font-title: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 
-  /* Typography: title 28 (Noto Sans KR 700), body 16, sub 14, meta/chip 12. */
+  /* Typography mapped to iOS HIG / Material 3:
+     title 28 (title1 / headline-medium), headline 17 (sub-screen header),
+     body 16, label 14 (text-sm, every text button and form label),
+     footnote 13 (sender names, alerts, banners), meta/chip 12 (caption, body-small),
+     11 is the floor (caption2 / label-small) for timestamps and badges. */
   --text-meta: 12px;
   --text-meta--line-height: 1.5;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 1.45;
+  --text-headline: 17px;
+  --text-headline--line-height: 1.3;
   --text-title: 28px;
   --text-title--line-height: 1.25;
   --text-title--letter-spacing: -0.01em;
   --text-title--font-weight: 700;
 
   /* Generously rounded surfaces; pills for buttons, tags, bars and the sliding tab pill. */
+  --radius-action: 12px;
   --radius-chip: 9999px;
   --radius-sm: 14px;
   --radius-md: 18px;
@@ -46,19 +49,19 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spinner: linear;
 
-  --shadow-soft: 0 8px 18px rgb(74 52 32 / 0.14), 0 2px 4px rgb(74 52 32 / 0.1);
+  --shadow-soft: 0 4px 14px rgb(74 52 32 / 0.09);
 
   /* Cream/ivory felt palette (light only). */
-  --color-bg: #f2e7d3;
-  --color-surface: #fbf3e2;
+  --color-bg: #fcfaf7;
+  --color-surface: #ffffff;
   --color-ink: #2b2320;
   --color-sub: #5b4c44;
   --color-sub-chip: #6a5a50;
-  --color-line: #c9b69c;
+  --color-line: #e7dfd9;
   --color-stitch: #8a7560;
-  --color-fill: #e9dcc4;
+  --color-fill: #f6f2ef;
   --color-brand: #b52462;
-  --color-brand-soft: #f7dee8;
+  --color-brand-soft: #fceef4;
   --color-brand-ink: #8f194c;
   --color-dots: #10a37f;
   --color-duet: #d97757;
@@ -67,37 +70,31 @@
   --color-guard: #2f7d57;
   --color-guard-soft: #e3f1e8;
   --color-guard-chip: #245f43;
-  --color-on-brand: #fbf3e2;
+  --color-on-brand: #ffffff;
   --color-person-1: #6c58c9;
   --color-person-2: #2f6ac2;
   --color-person-3: #1c7450;
   --color-person-4: #a35a18;
+  --color-person-5: #17767c;
+  --color-person-6: #8d3d84;
+  --color-person-7: #ad4436;
+  --color-person-8: #4b5f70;
   --color-absent: #c9b69c;
-  --color-ai-surface: #ede3d0;
+  --color-ai-surface: #f6f3ef;
   --color-ai-line: #b7a389;
   --color-ai-accent: #6b594b;
   --color-moin-cream: #fff5e7;
   --color-moin-ink: #361625;
   --color-danger: #b3261e;
   --color-on-danger: #ffffff;
-
-  /* Felt fiber grain, speckles, top-light shading and background vignette. */
-  --felt-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='0 0.16'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23f)'/%3E%3Cg fill='%235b4c44' fill-opacity='.15'%3E%3Ccircle cx='18' cy='34' r='1.1'/%3E%3Ccircle cx='72' cy='12' r='.9'/%3E%3Ccircle cx='132' cy='48' r='1.2'/%3E%3Ccircle cx='48' cy='96' r='1'/%3E%3Ccircle cx='104' cy='118' r='1.1'/%3E%3Ccircle cx='146' cy='142' r='.9'/%3E%3Ccircle cx='22' cy='144' r='1'/%3E%3C/g%3E%3C/svg%3E");
-  --felt-top-light: linear-gradient(180deg, rgb(255 255 255 / 0.32), rgb(255 255 255 / 0) 42%);
-  --felt-vignette: radial-gradient(
-    ellipse at center,
-    rgb(255 255 255 / 0) 50%,
-    rgb(94 69 46 / 0.16) 100%
-  );
 }
 
 :root {
-  --color-stitch-cream: #fbf3e2;
-  --shadow-felt: 0 8px 18px rgb(74 52 32 / 0.16), 0 2px 5px rgb(74 52 32 / 0.1);
-  --shadow-felt-lift: 0 14px 28px rgb(74 52 32 / 0.2), 0 3px 7px rgb(74 52 32 / 0.12);
-  --shadow-felt-pill: 0 3px 8px rgb(74 52 32 / 0.24), 0 1px 2px rgb(74 52 32 / 0.18);
-  --shadow-brand: 0 6px 14px rgb(130 20 64 / 0.24), inset 0 1px 0 rgb(255 255 255 / 0.22);
-  --shadow-brand-pressed: 0 2px 5px rgb(130 20 64 / 0.2), inset 0 2px 4px rgb(80 10 40 / 0.24);
+  --color-stitch-cream: #ffffff;
+  --shadow-felt-lift: -2px -2px 5px rgb(255 255 255 / 0.85), 2px 3px 6px rgb(66 43 36 / 0.14);
+  --shadow-brand-pressed:
+    inset 2px 2px 4px rgb(60 30 28 / 0.2), inset -2px -2px 4px rgb(255 255 255 / 0.25);
+  --divider: 1px dashed #d9cec6;
   --stitch: 1.5px dashed var(--color-stitch);
   --stitch-cream: 1.5px dashed var(--color-stitch-cream);
 }
@@ -111,11 +108,6 @@ body,
 body {
   @apply bg-bg font-sans text-ink antialiased;
   background-color: var(--color-bg);
-  background-image: var(--felt-vignette), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
   font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
 }
@@ -134,7 +126,7 @@ b {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* ── Shared felt texture, patches and stitching ─────────────────────────────── */
+/* ── Shared surfaces and stitching ─────────────────────────────── */
 
 /* Page changes switch instantly so the bottom tab bar stays still. */
 
@@ -149,14 +141,8 @@ b {
 .felt-segmented,
 .felt-tabbar {
   background-color: var(--color-surface);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
-  border: 2px solid rgb(138 117 96 / 0.24);
+  border: 1px solid var(--color-line);
   color: var(--color-ink);
-  box-shadow: var(--shadow-felt);
 }
 
 /* Stitching sits just inside the felt patch outline and follows its rounded shape. */
@@ -174,6 +160,7 @@ b {
   border-radius: var(--radius-card);
 }
 
+.felt-social-login::before,
 .felt-tabbar::before {
   content: "";
   position: absolute;
@@ -190,22 +177,9 @@ b {
 }
 .felt-room-avatar {
   border-radius: 16px;
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
 }
 .felt-person-avatar {
   position: relative;
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.18),
-    0 2px 4px rgb(74 52 32 / 0.16);
 }
 
 .felt-round {
@@ -226,6 +200,12 @@ b {
   border-color: var(--color-brand);
   color: var(--color-brand-ink);
 }
+a.felt-soft-brand {
+  transition: background-color 140ms ease;
+}
+a.felt-soft-brand:hover {
+  background-color: color-mix(in srgb, var(--color-brand) 8%, var(--color-brand-soft));
+}
 .felt-guard {
   background-color: var(--color-guard-soft);
   border-color: rgb(47 125 87 / 0.45);
@@ -235,58 +215,42 @@ b {
 /* Strips (headers, banners, save bars) do not set position so sticky utilities win. */
 .felt-strip {
   background-color: var(--color-surface);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
   border-width: 0;
   border-bottom: 2px solid rgb(138 117 96 / 0.22);
-  box-shadow: 0 4px 12px rgb(74 52 32 / 0.12);
 }
 .felt-bottom-bar {
   border-bottom: 0;
   border-top: 2px solid rgb(138 117 96 / 0.22);
-  box-shadow: 0 -4px 12px rgb(74 52 32 / 0.12);
 }
 
 /* Felt speech bubbles and list rows. */
 .felt-bubble {
   position: relative;
   background-color: var(--color-surface);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
   border: 2px solid rgb(138 117 96 / 0.3);
-  box-shadow: 0 4px 10px rgb(74 52 32 / 0.12);
 }
 .felt-bubble-mine {
   background-color: var(--color-brand);
   border-color: var(--color-brand-ink);
   color: var(--color-on-brand);
-  box-shadow: 0 4px 10px rgb(130 20 64 / 0.22);
 }
 .felt-bubble-ai {
   background-color: var(--color-ai-surface);
-  border: 2px solid var(--color-ai-line);
-  border-left: 3px solid var(--color-ai-accent);
+  border: 1.5px solid var(--color-ai-line);
 }
 .felt-row {
   position: relative;
   border: 1.5px solid rgb(138 117 96 / 0.32);
   border-radius: 16px;
   background-color: var(--color-surface);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
 }
 .felt-row[data-selected="true"] {
   border-color: var(--color-brand);
   background-color: var(--color-brand-soft);
+}
+.felt-row[data-confirmed="true"] {
+  border-color: var(--color-guard);
+  background-color: var(--color-guard-soft);
 }
 
 /* Menus and sheets do not set position so absolute/fixed utilities win. */
@@ -297,16 +261,9 @@ b {
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background-color: var(--color-surface);
   border-top: 2px solid rgb(138 117 96 / 0.24);
-  box-shadow: 0 -10px 30px rgb(74 52 32 / 0.18);
 }
-.mention-sheet[open] {
-  box-shadow:
-    -10px 0 30px rgb(74 52 32 / 0.16),
-    10px 0 30px rgb(74 52 32 / 0.16),
-    0 45dvh 0 0 var(--color-surface);
-}
-.mention-sheet::backdrop {
-  background: rgb(43 35 32 / 0.34);
+.mention-sheet[data-state="open"] {
+  box-shadow: 0 45dvh 0 0 var(--color-surface);
 }
 
 .felt-menu-item {
@@ -321,19 +278,13 @@ b {
   color: var(--color-brand-ink);
 }
 
-/* Buttons: capsules with cream or ink stitching; pressed squash then spring back. */
+/* Keep compact icon controls round, with a separate radius for text actions. */
 .felt-brand,
 .felt-primary {
   border-radius: 9999px;
-  border: 2px solid rgb(143 25 76 / 0.92);
+  border: 1px solid var(--color-brand);
   background-color: var(--color-brand);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
   color: var(--color-on-brand);
-  box-shadow: var(--shadow-brand);
 }
 .felt-brand:hover:not(:disabled),
 .felt-primary:hover:not(:disabled) {
@@ -346,7 +297,6 @@ b {
   border-color: rgb(138 117 96 / 0.45);
   border-style: solid;
   background-color: var(--color-fill);
-  background-image: var(--felt-top-light), var(--felt-texture);
   color: var(--color-sub);
   box-shadow: none;
 }
@@ -354,7 +304,7 @@ b {
 .felt-control {
   position: relative;
   border-radius: var(--radius-md);
-  border: 2px solid rgb(138 117 96 / 0.28);
+  border: 1px solid var(--color-line);
 }
 .felt-control.felt-card {
   border-radius: var(--radius-card);
@@ -382,17 +332,32 @@ summary.felt-control {
     border-color 180ms ease,
     color 180ms ease;
 }
-.felt-press:hover:not(:disabled):not([aria-disabled="true"]) {
-  box-shadow: var(--shadow-felt-lift);
+@media (hover: hover) and (pointer: fine) {
+  .felt-press:where(.felt-brand, .felt-control):not(
+    .felt-round,
+    .felt-card,
+    .size-11,
+    :disabled,
+    [aria-disabled="true"]
+  ):hover {
+    box-shadow: var(--shadow-felt-lift);
+  }
+  .felt-control.felt-press:not(.felt-round, .felt-card, :disabled, [aria-disabled="true"]):hover {
+    box-shadow:
+      -2px -2px 5px rgb(255 255 255 / 0.55),
+      2px 3px 6px rgb(66 43 36 / 0.09);
+  }
 }
 .felt-press:active:not(:disabled):not([aria-disabled="true"]) {
-  transform: scale(1.02, 0.97);
+  transform: scale(0.98);
+}
+.felt-brand.felt-press:active:not(:disabled) {
   box-shadow: var(--shadow-brand-pressed);
 }
-.felt-control.felt-press:active:not(:disabled):not([aria-disabled="true"]) {
+.felt-control.felt-press:active:not(.felt-round, .felt-card, :disabled, [aria-disabled="true"]) {
   box-shadow:
-    0 2px 5px rgb(74 52 32 / 0.16),
-    inset 0 2px 3px rgb(74 52 32 / 0.12);
+    inset 2px 2px 4px rgb(60 30 28 / 0.13),
+    inset -2px -2px 4px rgb(255 255 255 / 0.16);
 }
 .felt-press:disabled,
 .felt-press[aria-disabled="true"],
@@ -421,7 +386,6 @@ summary.felt-control {
   border-radius: var(--radius-input);
   border: 2px solid rgb(138 117 96 / 0.38);
   background-color: var(--color-surface);
-  box-shadow: var(--shadow-felt);
   color: var(--color-ink);
   transition:
     transform 220ms var(--ease-spring),
@@ -435,10 +399,8 @@ summary.felt-control {
 .felt-input:focus,
 .felt-input:focus-within {
   border-color: var(--color-brand);
-  background-color: #fff9ef;
-  box-shadow:
-    var(--shadow-felt-lift),
-    0 0 0 3px var(--color-brand);
+  background-color: var(--color-surface);
+  box-shadow: 0 0 0 3px var(--color-brand);
   transform: translateY(-1px);
   outline: none;
 }
@@ -457,15 +419,9 @@ summary.felt-control {
 .felt-chip {
   position: relative;
   background-color: var(--color-surface);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
   border: 1.5px solid rgb(138 117 96 / 0.38);
   border-radius: 9999px;
   color: var(--color-ink);
-  box-shadow: 0 2px 5px rgb(74 52 32 / 0.12);
 }
 .felt-chip[data-variant="fact"],
 .felt-chip[data-tone="fact"] {
@@ -506,11 +462,10 @@ summary.felt-control {
 .felt-segmented {
   position: relative;
   border-radius: var(--radius-card);
-  border: 2px solid rgb(138 117 96 / 0.24);
+  border: 1px solid var(--color-line);
   display: flex;
   gap: 4px;
   padding: 4px;
-  box-shadow: inset 0 2px 4px rgb(74 52 32 / 0.1);
 }
 .felt-segment {
   position: relative;
@@ -518,13 +473,7 @@ summary.felt-control {
   border: 1.5px solid rgb(138 117 96 / 0.32);
   border-radius: 9999px;
   background-color: var(--color-surface);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
   color: var(--color-sub-chip);
-  box-shadow: 0 2px 4px rgb(74 52 32 / 0.1);
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
@@ -537,7 +486,6 @@ summary.felt-control {
   border-color: var(--color-brand);
   background-color: var(--color-brand-soft);
   color: var(--color-brand-ink);
-  box-shadow: inset 0 2px 4px rgb(143 25 76 / 0.16);
 }
 .felt-segment:active {
   transform: scale(1.02, 0.97);
@@ -552,7 +500,6 @@ summary.felt-control {
   border: 2px solid rgb(138 117 96 / 0.5);
   border-radius: 10px;
   background-color: var(--color-surface);
-  box-shadow: 0 2px 4px rgb(74 52 32 / 0.12);
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
@@ -579,7 +526,6 @@ summary.felt-control {
   border: 2px solid rgb(138 117 96 / 0.5);
   border-radius: 50%;
   background-color: var(--color-surface);
-  box-shadow: 0 2px 4px rgb(74 52 32 / 0.12);
 }
 .peer:checked + .felt-radio-dot {
   border-style: solid;
@@ -614,12 +560,6 @@ summary.felt-control {
 .felt-swatch {
   border: 2px solid rgb(138 117 96 / 0.5);
   border-radius: 9999px;
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
-  box-shadow: 0 2px 5px rgb(74 52 32 / 0.16);
 }
 .felt-swatch[aria-pressed="true"] {
   outline: 3px solid var(--color-brand-ink);
@@ -629,14 +569,50 @@ summary.felt-control {
 .felt-accordion {
   position: relative;
   border-radius: var(--radius-card);
-  border: 2px solid rgb(138 117 96 / 0.24);
+  border: 1px solid var(--color-line);
   padding: 0 12px;
 }
 .felt-accordion > summary {
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  list-style: none;
 }
-.felt-accordion[open] {
-  box-shadow: inset 0 2px 5px rgb(74 52 32 / 0.1);
+.felt-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+/* Chevron like the app's other disclosure rows, instead of the browser triangle. */
+.felt-accordion > summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-right: 2px solid var(--color-sub-chip);
+  border-bottom: 2px solid var(--color-sub-chip);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 180ms ease;
+}
+.felt-accordion[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+/* Inside a card: no second box, the dashed stitch above separates it. */
+.felt-accordion.felt-accordion-plain {
+  border: 0;
+  border-top: var(--divider);
+  border-radius: 0;
+  padding: 4px 0 0;
+}
+/* Destructive felt buttons (계정 탈퇴, 연결 해제, 사진 삭제): the base felt rule would repaint them ink. */
+.felt-control.text-danger {
+  color: var(--color-danger);
+}
+/* A step inside one card, separated by the felt stitch instead of a nested box. */
+.felt-step {
+  border-top: var(--divider);
+  padding-top: 16px;
 }
 
 .felt-divider {
@@ -648,7 +624,7 @@ summary.felt-control {
 
 /* Dashed stitch list dividers instead of solid hairlines. */
 .felt-list > * + * {
-  border-top: 1.5px solid rgb(138 117 96 / 0.18);
+  border-top: var(--divider);
 }
 .felt-list > li + li {
   margin-top: 8px;
@@ -679,6 +655,32 @@ summary.felt-control {
   color: var(--color-brand-ink);
 }
 
+/* Native-style floating toast pill: compact capsule, subtle elevation, spring enter/exit. */
+.native-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: min(calc(100vw - 32px), 380px);
+  padding: 10px 16px;
+  border-radius: 22px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  background-color: rgb(43 35 32 / 0.94);
+  color: var(--color-on-brand);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  box-shadow:
+    0 8px 24px rgb(43 35 32 / 0.2),
+    0 2px 6px rgb(43 35 32 / 0.12);
+  touch-action: none;
+  cursor: pointer;
+}
+.native-toast:active {
+  outline: none;
+}
+
 .felt-spinner {
   border-color: rgb(138 117 96 / 0.45);
   border-top-color: var(--color-brand);
@@ -689,8 +691,7 @@ summary.felt-control {
   position: relative;
   border-radius: 9999px;
   background-color: var(--color-surface);
-  border: 2px solid rgb(138 117 96 / 0.28);
-  box-shadow: 0 6px 16px rgb(74 52 32 / 0.16);
+  border: 1px solid var(--color-line);
 }
 .felt-tab-track {
   position: relative;
@@ -710,12 +711,6 @@ summary.felt-control {
   border-radius: 9999px;
   border: 2px solid rgb(143 25 76 / 0.9);
   background-color: var(--color-brand);
-  background-image: var(--felt-top-light), var(--felt-texture);
-  background-size:
-    100% 100%,
-    160px 160px;
-  background-repeat: no-repeat, repeat;
-  box-shadow: var(--shadow-felt-pill);
   transform: translateX(calc(var(--tab-index, 0) * 138.889% + 19.444%));
   transform-origin: center;
   will-change: transform;
@@ -802,32 +797,12 @@ summary.felt-control {
 
 /* ── Conventional chat room and clean room list ─────────────────────────────── */
 .chat-room {
-  background-color: #f5efe4;
-  background-image: none;
+  background-color: var(--color-bg);
   color: var(--color-ink);
-}
-.chat-room .felt-surface,
-.chat-room .felt-card,
-.chat-room .felt-control,
-.chat-room .felt-input,
-.chat-room .felt-menu,
-.chat-room .felt-sheet,
-.chat-room .felt-toast,
-.chat-room .felt-accordion,
-.chat-room .felt-segmented,
-.chat-room .felt-strip,
-.chat-room .felt-brand,
-.chat-room .felt-chip,
-.chat-room .felt-bubble,
-.chat-room .felt-bubble-ai,
-.chat-room .felt-bubble-mine,
-.chat-room .felt-person-avatar {
-  background-image: none;
 }
 .chat-room .room-header {
   background-color: var(--color-surface);
-  border-color: #e7dfd2;
-  box-shadow: 0 1px 2px rgb(43 35 32 / 0.05);
+  border-color: var(--color-line);
 }
 .chat-room .room-icon-button {
   border: 1px solid transparent;
@@ -835,7 +810,7 @@ summary.felt-control {
   transition: background-color 140ms ease;
 }
 .chat-room .room-icon-button:hover {
-  background-color: #f3ede2;
+  background-color: var(--color-fill);
 }
 .chat-room .room-header .felt-control {
   border-color: transparent;
@@ -846,15 +821,10 @@ summary.felt-control {
   transition: background-color 140ms ease;
 }
 .chat-room .room-info-summary:hover {
-  background-color: #f7f2e8;
+  background-color: var(--color-fill);
 }
-.chat-room .room-members-panel {
-  border: 1px solid #e7dfd2;
-  background-color: var(--color-surface);
-  box-shadow: 0 12px 30px rgb(43 35 32 / 0.16);
-}
-.chat-room .room-member-row:hover {
-  background-color: #f7f2e8;
+.room-member-row:hover {
+  background-color: var(--color-fill);
 }
 .room-tag {
   display: inline-flex;
@@ -877,15 +847,13 @@ summary.felt-control {
 }
 .chat-room .felt-surface,
 .chat-room .felt-card {
-  border: 1px solid #e7dfd2;
+  border: 1px solid var(--color-line);
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgb(43 35 32 / 0.05);
 }
 .chat-room .felt-control {
-  border: 1px solid #e7dfd2;
+  border: 1px solid var(--color-line);
   background-color: var(--color-surface);
   border-radius: 14px;
-  box-shadow: 0 1px 2px rgb(43 35 32 / 0.04);
 }
 .chat-room .felt-control.felt-card {
   border-radius: 16px;
@@ -904,16 +872,12 @@ summary.felt-control {
 }
 .chat-room .felt-brand {
   border: 1px solid var(--color-brand);
-  box-shadow: 0 1px 2px rgb(181 36 98 / 0.2);
 }
 .chat-room .felt-input {
-  border: 1px solid #e2d9cb;
+  border: 1px solid var(--color-line);
   border-radius: 9999px;
   background-color: var(--color-surface);
   box-shadow: none;
-}
-.chat-room .room-composer-card {
-  border-radius: 28px;
 }
 .chat-room .felt-input:focus,
 .chat-room .felt-input:focus-within {
@@ -923,78 +887,113 @@ summary.felt-control {
   transform: none;
 }
 .chat-room .felt-chip {
-  border: 1px solid #e7dfd2;
+  border: 1px solid var(--color-line);
   box-shadow: none;
 }
 .chat-room .felt-menu {
-  border: 1px solid #e7dfd2;
+  border: 1px solid var(--color-line);
   background-color: var(--color-surface);
   border-radius: 16px;
-  box-shadow: 0 12px 30px rgb(43 35 32 / 0.16);
 }
 .chat-room .felt-sheet {
-  border: 1px solid #e7dfd2;
+  border: 1px solid var(--color-line);
   border-bottom: 0;
   background-color: var(--color-surface);
   border-radius: 24px 24px 0 0;
-  box-shadow: 0 -10px 30px rgb(43 35 32 / 0.14);
 }
 .chat-room .felt-strip {
   background-color: var(--color-surface);
-  border-color: #e7dfd2;
+  border-color: var(--color-line);
   box-shadow: none;
 }
+.room-composer .felt-chip[data-tone="brand"] {
+  color: var(--color-brand-ink);
+  background-color: var(--color-brand-soft);
+  border-color: transparent;
+}
 .chat-room .room-composer {
-  border-top: 1px solid #e7dfd2;
+  border-top: 1px solid var(--color-line);
   background-color: var(--color-surface);
 }
 .chat-room .felt-bubble {
+  border-radius: 14px;
+  border-top-left-radius: 4px;
   background-color: var(--color-surface);
-  border: 1px solid #e7dfd2;
-  box-shadow: 0 1px 2px rgb(43 35 32 / 0.05);
+  border: 1px solid var(--color-line);
 }
 .chat-room .felt-bubble-mine {
+  border-top-left-radius: 14px;
+  border-top-right-radius: 4px;
   background-color: var(--color-brand);
   border-color: var(--color-brand);
   color: var(--color-on-brand);
-  box-shadow: 0 1px 2px rgb(181 36 98 / 0.18);
 }
 .chat-room .felt-bubble-ai {
-  background-color: #f4eee3;
-  border: 1px solid #e2d8c9;
-  border-left: 3px solid var(--color-ai-accent);
+  background-color: var(--color-ai-surface);
+  border: 1px solid var(--color-ai-line);
 }
 .chat-room .felt-person-avatar {
   box-shadow: none;
 }
 .chat-room .day-divider,
 .chat-room .system-line {
-  background-color: #ece4d8;
+  background-color: var(--color-fill);
   color: var(--color-sub);
   font-size: 12px;
 }
 .chat-room .room-log {
   scrollbar-width: thin;
 }
-.chat-room .mention-sheet::backdrop {
-  background: rgb(43 35 32 / 0.28);
+/* Text actions share the landing page geometry. Keep icons, tags and segmented controls distinct. */
+:is(button, a):is(.felt-brand, .felt-control).felt-press:not(
+  .felt-card,
+  .felt-pill,
+  .felt-round,
+  .size-11,
+  .felt-inner-control,
+  .felt-compact
+) {
+  min-height: 48px;
+  border-radius: var(--radius-action);
+}
+/* Inline secondary buttons (수정·취소·저장): 40px visible like M3 buttons, 48px+ touch area. */
+:is(button, a):is(.felt-brand, .felt-control).felt-compact {
+  min-height: 40px;
+  border-radius: var(--radius-action);
+}
+:is(button, a).felt-compact::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+.felt-screen p,
+.settings-shell p,
+.plan-card p {
+  max-inline-size: 65ch;
+  word-break: keep-all;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.felt-screen h1,
+.settings-shell h1,
+.settings-shell h2 {
+  text-wrap: balance;
+  word-break: keep-all;
 }
 .room-list {
-  background-color: var(--color-surface);
-  box-shadow: 0 1px 3px rgb(43 35 32 / 0.06);
+  background-color: var(--color-bg);
 }
 .room-list-item + .room-list-item {
-  border-top: 1px solid #eee6da;
+  border-top: var(--divider);
 }
 .room-list-header {
-  background-color: var(--color-surface);
-  box-shadow: 0 1px 2px rgb(43 35 32 / 0.05);
+  background-color: var(--color-bg);
 }
 .room-list-header .felt-control {
-  background-image: none;
-  border: 1px solid #e7dfd2;
-  background-color: var(--color-surface);
-  box-shadow: 0 1px 2px rgb(43 35 32 / 0.04);
+  border: 0;
+  background: transparent;
+  width: 48px;
+  height: 48px;
 }
 .room-list-header .felt-brand {
   border-color: var(--color-brand);
@@ -1018,8 +1017,42 @@ summary.felt-control {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .mention-sheet[open] {
+  .mention-sheet[data-state="open"] {
     animation: sheet-up var(--duration-sheet-up, 190ms) var(--ease-spring);
+  }
+  .native-toast[data-state="open"] {
+    animation: toast-in 320ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  }
+  .native-toast[data-state="closing"] {
+    animation: toast-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+@keyframes felt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 @keyframes sheet-up {
@@ -1045,10 +1078,7 @@ summary.felt-control {
 /* Press feedback stays immediate for repeated chat and keyboard actions. */
 :where(button, summary, a) {
   touch-action: manipulation;
-}
-:where(button:enabled, summary, a):active {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
+  -webkit-tap-highlight-color: transparent;
 }
 :where(button, summary, a, input, select, textarea):focus-visible {
   outline: 3px solid var(--color-brand-ink);
@@ -1058,7 +1088,8 @@ summary.felt-control {
 .felt-input input:focus-visible,
 .felt-input select:focus-visible,
 .felt-input textarea:focus-visible,
-.room-composer input:focus-visible {
+.mention-search input:focus-visible,
+.room-message-field textarea:focus-visible {
   outline: none;
 }
 
@@ -1076,8 +1107,14 @@ textarea {
   html {
     scroll-behavior: auto;
   }
-  .mention-sheet[open] {
+  .mention-sheet[data-state="open"] {
     animation: felt-fade-in 180ms ease both;
+  }
+  .native-toast[data-state="open"] {
+    animation: felt-fade-in 160ms ease both;
+  }
+  .native-toast[data-state="closing"] {
+    animation: felt-fade-out 140ms ease both;
   }
   .felt-press,
   .felt-segment,
@@ -1106,4 +1143,19 @@ textarea {
     transition: none !important;
     transform: translateX(calc(var(--tab-index, 0) * 138.889% + 19.444%)) !important;
   }
+}
+
+/* Headings receive focus on route changes only to announce the new screen; they are not controls. */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* Divider between short facts (MetaList): a thin rule instead of a middle dot. */
+.meta-sep {
+  flex: none;
+  width: 1px;
+  height: 0.85em;
+  margin-inline: 6px;
+  background-color: currentColor;
+  opacity: 0.35;
 }

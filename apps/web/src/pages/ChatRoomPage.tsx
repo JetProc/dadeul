@@ -1,13 +1,7 @@
+import * as Menu from '@radix-ui/react-dropdown-menu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   forgetRoom,
   type Member,
@@ -28,13 +22,15 @@ import { useAgentConnections } from '../api/agents';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
-import { AiAvatar, AiBadge, aiName, hasAi } from '../components/AiAvatar';
+import { ActionSheet } from '../components/ActionSheet';
+import { AiAvatar, aiName, hasAi } from '../components/AiAvatar';
 import { Avatar } from '../components/Avatar';
 import { CandidateVoteCard } from '../components/CandidateVoteCard';
 import { Composer } from '../components/Composer';
 import { ConfirmationCard } from '../components/ConfirmationCard';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ConnectionBanner } from '../components/ConnectionBanner';
-import { FeltMenu, FeltSelect } from '../components/FeltControls';
+import { FeltSelect } from '../components/FeltControls';
 import { Icon } from '../components/Icon';
 import { InvitePanel } from '../components/InvitePanel';
 import { MentionHandoff } from '../components/MentionHandoff';
@@ -47,14 +43,16 @@ import {
   SystemLine,
 } from '../components/MessageRow';
 import { DayDivider } from '../components/MessageTime';
+import { MetaList } from '../components/MetaList';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
 import { PendingReplies, useReplies } from '../components/PendingReplies';
 import { RequestCard } from '../components/RequestCard';
-import { RequestForm } from '../components/RequestForm';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
+import { type FromState, fromState, popOverlay } from '../lib/navigation';
+import { usePageTitle } from './RootLayout';
 
 const unknownMember = (id: string): Member => ({ id, name: UNKNOWN_NAME, tone: 1 });
 
@@ -127,6 +125,7 @@ function ChatRoom({ roomId }: { roomId: string }) {
   const queryClient = useQueryClient();
   const [denied, setDenied] = useState(false);
   const room = useRoom(roomId, !denied);
+  usePageTitle(denied ? '채팅방을 찾을 수 없어요' : (room.data?.name ?? '채팅방'));
   const timeline = useRoomTimeline(roomId, !denied);
   const accessLost =
     denied || room.error instanceof RoomAccessError || timeline.status === 'denied';
@@ -201,6 +200,7 @@ function RoomView({
 }) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
+  const location = useLocation();
   const navigate = useNavigate();
   const me = useCurrentUser();
   const connection = useConnection();
@@ -216,20 +216,17 @@ function RoomView({
     Record<string, { pending: number; done: boolean }>
   >({});
   const [leave, setLeave] = useState<LeaveState>('idle');
-  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const sending = useRef(false);
   const alive = useRef(true);
   const logRef = useRef<HTMLDivElement>(null);
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
-  const cancelLeaveRef = useRef<HTMLButtonElement>(null);
-  const returnFocusToLeave = useRef(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const roomId = room.id;
   const replies = useReplies(api, roomId, timeline.messages);
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [requestOpen, setRequestOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [hasChips, setHasChips] = useState(false);
   const memberId = room.members.find((member) => member.id === me.data?.id)?.id;
   const mentioned = (message: Message) =>
     memberId !== undefined &&
@@ -291,91 +288,34 @@ function RoomView({
     };
   }, []);
 
-  // The leave confirmation is modal: focus moves into it on open and back to
-  // the trigger when it is cancelled (spec 009 FR-005).
+  // Keep the last message visible when the draft grows or late cards (votes, confirmations)
+  // finish loading, without moving readers who scrolled up into history.
   useEffect(() => {
-    if (leave === 'confirming') cancelLeaveRef.current?.focus();
-    else if (leave === 'idle' && returnFocusToLeave.current) {
-      returnFocusToLeave.current = false;
-      leaveButtonRef.current?.focus();
-    }
-  }, [leave]);
-
-  const cancelLeave = () => {
-    returnFocusToLeave.current = true;
-    setLeave('idle');
-  };
-  // Close the room menu on an outside tap or Escape, returning focus to its trigger.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (menuRef.current?.contains(event.target as Node)) return;
-      setMenuOpen(false);
+    const log = logRef.current;
+    if (!log || typeof ResizeObserver === 'undefined') return;
+    let pinned = true;
+    const onScroll = () => {
+      pinned = log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
     };
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setMenuOpen(false);
-      leaveButtonRef.current?.focus();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    const observer = new ResizeObserver(() => {
+      if (pinned) log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    for (const child of Array.from(log.children)) observer.observe(child);
+    const added = new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of Array.from(r.addedNodes)) {
+          if (n instanceof Element) observer.observe(n);
+        }
+    });
+    added.observe(log, { childList: true });
+    log.addEventListener('scroll', onScroll, { passive: true });
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      observer.disconnect();
+      added.disconnect();
+      log.removeEventListener('scroll', onScroll);
     };
-  }, [menuOpen]);
-
-  // WAI-ARIA menu button: focus the first item whenever the menu opens.
-  useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-  }, [menuOpen]);
-
-  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
-    );
-    if (!items.length) return;
-    if (event.key === 'Tab') {
-      event.preventDefault();
-      setMenuOpen(false);
-      leaveButtonRef.current?.focus();
-      return;
-    }
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    let next: number | undefined;
-    if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
-    else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = items.length - 1;
-    if (next === undefined) return;
-    event.preventDefault();
-    items[next]?.focus();
-  };
-
-  const onLeaveDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      if (leave === 'confirming') cancelLeave();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    const buttons = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>(
-        'button:not(:disabled),select:not(:disabled)',
-      ),
-    ];
-    const first = buttons[0];
-    const last = buttons.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
+  }, []);
 
   const messageCount = timeline.messages.length;
   useEffect(() => {
@@ -566,7 +506,13 @@ function RoomView({
     setLeave('leaving');
     const left = () => {
       forgetRoom(queryClient, api, roomId);
-      if (alive.current) navigate('/', { replace: true });
+      if (!alive.current) return;
+      // Drop the confirm dialog's history step, then return to the list without leaving the left
+      // room behind in system back.
+      void popOverlay().then(() => {
+        if ((location.state as FromState | null)?.from === '/') navigate(-1);
+        else navigate('/', { replace: true });
+      });
     };
     (successor && ownership.data?.isOwner
       ? api.leaveRoom(roomId, successor)
@@ -614,7 +560,8 @@ function RoomView({
 
   const members = room.members;
   const memberById = (id: string) => members.find((m) => m.id === id) ?? unknownMember(id);
-  const suggestion = suggestionDismissed ? undefined : room.suggestion;
+  const suggestion = me.data && timeline.status === 'ready' ? room.suggestion : undefined;
+  const suggestionId = JSON.stringify([me.data?.id, roomId, suggestion?.id]);
   const ready = connection.status === 'ready';
 
   const renderMessage = (message: Message) => {
@@ -762,153 +709,158 @@ function RoomView({
     <div className="chat-room mx-auto flex h-full w-full max-w-[640px] flex-col text-sm tracking-[-0.1px]">
       <RoomHeader
         info={
-          <details className="room-members relative min-w-0">
-            <summary className="room-info-summary flex min-h-11 cursor-pointer list-none flex-col justify-center rounded-lg px-1 text-left [&::-webkit-details-marker]:hidden">
-              <h1 className="truncate text-[17px] leading-tight font-semibold text-ink">
+          <div className="min-w-0">
+            <h1 className="sr-only">{room.name}</h1>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={`참가자 목록 열기, ${room.members.length}명${room.agentCount !== undefined ? `, AI ${room.agentCount}` : ''}`}
+              onClick={() => setMembersOpen(true)}
+              className="room-info-summary flex min-h-11 w-full min-w-0 flex-col justify-center rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+            >
+              <span
+                aria-hidden="true"
+                className="block w-full truncate text-headline leading-tight font-semibold text-ink"
+              >
                 {room.name}
-              </h1>
-              <span className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-meta text-sub-chip tabular-nums">
-                {room.status ? (
-                  <>
-                    <span className="truncate">{room.status}</span>
-                    <span aria-hidden="true"> · </span>
-                  </>
-                ) : null}
-                <span className="shrink-0">
-                  {room.members.length}명
-                  {room.agentCount !== undefined && ` · AI ${room.agentCount}`}
-                </span>
-                <Icon name="chevron-down" size={12} className="shrink-0 text-sub-chip" />
-                <span className="sr-only"> 참가자 목록 열기</span>
               </span>
-            </summary>
-            <div className="room-members-panel absolute top-full left-0 z-30 mt-2 w-[min(20rem,calc(100vw-4rem))] overflow-hidden rounded-2xl">
-              <div className="flex items-center justify-between border-b border-line px-3 py-2">
-                <p className="text-meta font-semibold text-sub-chip">참가자</p>
-                <span className="text-meta text-sub-chip tabular-nums">
-                  {room.members.length}명 · AI {room.agentCount ?? 0}
-                </span>
-              </div>
-              <ul className="max-h-72 overflow-y-auto p-1.5">
-                {room.members.map((m) => (
-                  <li
-                    key={m.id}
-                    className="room-member-row flex items-center gap-3 rounded-xl px-2 py-2"
-                  >
-                    <Avatar name={m.name} tone={m.tone} size="sm" decorative />
-                    <div className="min-w-0 flex-1">
-                      <p className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold text-ink">{m.name}</span>
-                        {m.id === me.data?.id ? <span className="room-tag">나</span> : null}
-                      </p>
-                      {hasAi(m) ? (
-                        <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-meta text-sub">
-                          <AiAvatar profile={m.profile} size={18} />
-                          <AiBadge />
-                          <span className="truncate">{aiName(m)}</span>
-                          {m.id === me.data?.id ? (
-                            <span className="room-tag room-tag-ai">내 AI</span>
-                          ) : null}
-                        </p>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="border-t border-line p-1.5">
-                <Link
-                  to={`/rooms/${roomId}/privacy`}
-                  className="room-panel-link flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-sm font-semibold text-brand-ink"
-                >
-                  <span>방 정보·공개 설정</span>
-                  <Icon name="chevron-right" size={16} />
-                </Link>
-              </div>
-            </div>
-          </details>
+              <span
+                aria-hidden="true"
+                className="mt-0.5 flex min-w-0 items-center gap-1 text-meta text-sub-chip tabular-nums"
+              >
+                <MetaList
+                  items={[
+                    room.status ? (
+                      <span key="status" className="truncate">
+                        {room.status}
+                      </span>
+                    ) : null,
+                    <span key="people" className="shrink-0">
+                      {room.members.length}명
+                    </span>,
+                    room.agentCount !== undefined ? (
+                      <span key="ai" className="shrink-0">
+                        AI {room.agentCount}
+                      </span>
+                    ) : null,
+                  ]}
+                />
+                <Icon name="chevron-down" size={12} className="shrink-0 text-sub-chip" />
+              </span>
+            </button>
+          </div>
         }
         menu={
-          <div className="relative shrink-0">
-            <button
+          <Menu.Root open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
+            <Menu.Trigger
               ref={leaveButtonRef}
-              type="button"
               aria-label="채팅방 메뉴"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-controls="room-menu"
-              onClick={() => setMenuOpen((open) => !open)}
               className="room-icon-button inline-flex size-11 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
               <Icon name="menu" size={20} />
-            </button>
-            {menuOpen ? (
-              <FeltMenu
-                ref={menuRef}
-                id="room-menu"
-                role="menu"
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content
                 aria-label="채팅방 메뉴"
-                onKeyDown={onMenuKeyDown}
-                className="absolute top-full right-0 z-30 mt-1 w-48 rounded-card p-2 shadow-soft"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="felt-menu-item flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
-                  onClick={() => {
-                    setInviteOpen((open) => !open);
+                align="end"
+                sideOffset={4}
+                collisionPadding={8}
+                loop
+                className="felt-menu z-30 w-48 p-1.5 shadow-soft outline-none"
+                onFocus={(event) => {
+                  if (event.target === event.currentTarget)
+                    event.currentTarget.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                }}
+                onCloseAutoFocus={(event) => {
+                  if (leave === 'confirming') event.preventDefault();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Tab') {
+                    event.preventDefault();
                     setMenuOpen(false);
-                  }}
+                    leaveButtonRef.current?.focus();
+                  }
+                }}
+              >
+                <Menu.Item
+                  className="room-menu-action"
+                  onSelect={() => setInviteOpen((open) => !open)}
                 >
                   초대하기
-                </button>
-                <Link
-                  role="menuitem"
-                  to={`/rooms/${roomId}/privacy`}
-                  className="felt-menu-item flex min-h-11 w-full items-center rounded-md px-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  공개 설정
-                </Link>
-                <button
-                  type="button"
-                  role="menuitem"
+                </Menu.Item>
+                <Menu.Item asChild>
+                  <Link
+                    className="room-menu-action"
+                    to={`/rooms/${roomId}/privacy`}
+                    state={fromState(`/rooms/${roomId}`)}
+                  >
+                    공개 설정
+                  </Link>
+                </Menu.Item>
+                <Menu.Separator className="my-1 h-px bg-line" />
+                <Menu.Item
+                  className="room-menu-action room-menu-action-danger"
                   disabled={leave !== 'idle' && leave !== 'failed'}
-                  className="felt-menu-item flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50"
-                  onClick={() => {
-                    setMenuOpen(false);
+                  onSelect={() => {
                     setSuccessor('');
                     setLeave('confirming');
                   }}
                 >
                   나가기
-                </button>
-              </FeltMenu>
-            ) : null}
-          </div>
+                </Menu.Item>
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
         }
       />
+      {membersOpen ? (
+        <ActionSheet title="참가자" busy={false} onDismiss={() => setMembersOpen(false)}>
+          <p className="-mt-2 mb-3 text-footnote text-sub tabular-nums">
+            <MetaList items={[`${room.members.length}명`, `AI ${room.agentCount ?? 0}`]} />
+          </p>
+          <ul aria-label="참가자" className="room-members-panel -mx-2 max-h-[60vh] overflow-y-auto">
+            {room.members.map((m) => (
+              <li
+                key={m.id}
+                className="room-member-row flex min-h-12 items-center justify-between gap-2 rounded-xl px-2 py-2"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar name={m.name} photoId={m.photoId} tone={m.tone} size="sm" decorative />
+                  <span className="truncate text-sm font-semibold text-ink">{m.name}</span>
+                  {m.id === me.data?.id ? <span className="room-tag">나</span> : null}
+                </div>
+                {hasAi(m) ? (
+                  <span className="inline-flex max-w-[48%] shrink-0 items-center gap-1.5 rounded-full border border-ai-line/70 bg-ai-surface py-0.5 pl-1 pr-2.5 text-meta font-medium text-sub">
+                    <AiAvatar profile={m.profile} size={18} />
+                    <span className="truncate">{aiName(m)}</span>
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </ActionSheet>
+      ) : null}
       <main className="flex min-h-0 flex-1 flex-col">
         {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
-        {requestOpen ? <RequestForm roomId={roomId} onDone={() => setRequestOpen(false)} /> : null}
         {inviteOpen ? <InvitePanel roomId={roomId} onClose={() => setInviteOpen(false)} /> : null}
         <ConnectionBanner />
         {leave === 'confirming' || leave === 'leaving' ? (
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="leave-title"
-            onKeyDown={onLeaveDialogKeyDown}
-            className="felt-strip flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-sm text-ink"
+          <ConfirmDialog
+            title="이 방에서 나갈까요?"
+            description="모든 기기에서 대화를 더 볼 수 없어요."
+            action={leave === 'leaving' ? '나가는 중' : '나가기'}
+            busy={leave === 'leaving'}
+            destructive
+            onCancel={() => setLeave('idle')}
+            onConfirm={confirmLeave}
+            returnFocus={() => leaveButtonRef.current?.focus()}
           >
-            <p id="leave-title" className="flex-1">
-              이 방에서 나갈까요? 모든 기기에서 대화를 더 볼 수 없어요.
-            </p>
             {ownership.data?.isOwner && (
-              <label htmlFor="leave-successor" className="w-full text-meta text-sub">
+              <label htmlFor="leave-successor" className="w-full text-sm text-sub">
                 다음 방장{' '}
                 <FeltSelect
                   id="leave-successor"
-                  className="mt-1"
+                  className="mt-1 rounded-action"
                   value={successor}
                   disabled={leave === 'leaving'}
                   onChange={(e) => setSuccessor(e.target.value)}
@@ -924,37 +876,20 @@ function RoomView({
                 </FeltSelect>
               </label>
             )}
-            <button
-              ref={cancelLeaveRef}
-              type="button"
-              onClick={cancelLeave}
-              disabled={leave === 'leaving'}
-              className="felt-control felt-press min-h-11 rounded-md px-3 text-sm text-sub-chip"
-            >
-              취소
-            </button>
-            <button
-              type="button"
-              onClick={confirmLeave}
-              disabled={leave === 'leaving'}
-              className="felt-brand felt-press min-h-11 rounded-md bg-brand px-3 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
-            >
-              {leave === 'leaving' ? '나가는 중' : '나가기'}
-            </button>
-          </div>
+          </ConfirmDialog>
         ) : null}
         {leave === 'failed' ? (
-          <p role="alert" className="bg-fill px-4 py-2 text-meta">
+          <p role="alert" className="bg-fill px-4 py-2 text-footnote">
             아직 이 방에 있어요. 나가지 못했으니 다시 시도해 주세요.
           </p>
         ) : null}
         {timeline.recovery === 'recovering' ? (
-          <p role="status" className="bg-fill px-4 py-2 text-meta">
+          <p role="status" className="bg-fill px-4 py-2 text-footnote">
             놓친 대화를 불러오는 중이에요.
           </p>
         ) : null}
         {timeline.recovery === 'failed' ? (
-          <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta">
+          <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-footnote">
             놓친 대화를 불러오지 못했어요.
             <button
               type="button"
@@ -975,22 +910,19 @@ function RoomView({
           {log}
         </div>
 
-        {suggestion ? (
+        {suggestion && !hasChips ? (
           <SuggestionBar
-            text={suggestion}
-            onStart={() => {
-              setDraft((d) => (d.startsWith('@다들') ? d : `@다들 ${d}`));
-              setSuggestionDismissed(true);
-            }}
-            onDismiss={() => setSuggestionDismissed(true)}
+            key={suggestionId}
+            id={suggestionId}
+            task={suggestion.task}
+            question={suggestion.question}
           />
         ) : null}
         <Composer
           sentCount={sentCount}
-          expanded={requestOpen}
-          onAdd={() => setRequestOpen((open) => !open)}
           members={members}
           value={draft}
+          onChipsChange={setHasChips}
           onChange={(value) => {
             setDraft(value);
             if (send === 'invalid' || send === 'failed' || send === 'offline') setSend('idle');

@@ -6,7 +6,7 @@ const me = { id: 'u_gaon', displayName: '가온', email: null };
 const options = { providers: ['kakao', 'google'], migration: false };
 
 describe('AccountSettingsPage (내 정보)', () => {
-  it('shows profile, withdrawal and logout at the bottom with no sign-in or link UI', async () => {
+  it('shows profile, then logout and withdrawal at the bottom with no sign-in or link UI', async () => {
     mockApi({
       'GET /auth/me': () => ({ status: 200, body: me }),
       'GET /auth/public-options': () => ({ status: 200, body: options }),
@@ -26,11 +26,13 @@ describe('AccountSettingsPage (내 정보)', () => {
     const withdraw = screen.getByRole('button', { name: '계정 탈퇴' });
     expect(logout).toHaveAttribute('href', '/sign-out');
     expect(logout).toHaveClass('min-h-12');
+    // The irreversible action comes last and in the danger color (screen review 2026-12-21).
     expect(
-      withdraw.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING,
+      logout.compareDocumentPosition(withdraw) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(withdraw).toHaveClass('text-danger');
     const interactive = [...screen.getByRole('main').querySelectorAll('a, button')];
-    expect(interactive.at(-1)).toBe(logout);
+    expect(interactive.at(-1)).toBe(withdraw);
     expect(screen.queryByText(/안읽음/)).not.toBeInTheDocument();
   });
 
@@ -42,12 +44,16 @@ describe('AccountSettingsPage (내 정보)', () => {
       'GET /agent-connections': () => ({ status: 200, body: [] }),
       'DELETE /auth/me': remove,
     });
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderAt('/settings/account?social=failed');
     expect(await screen.findByText('가온')).toBeInTheDocument();
     expect(screen.queryByText('계정을 연결하지 못했어요.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /카카오|Google/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '계정 탈퇴' }));
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName(/계정을 영구 삭제/);
+    const cancel = screen.getByRole('button', { name: '취소' });
+    expect(cancel).toHaveFocus();
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
   });
 });
@@ -83,7 +89,7 @@ describe('AccountSettingsPage Stitch design (spec 034 US6)', () => {
     expect(summary).toHaveAttribute('href', '/settings/agents');
     expect(summary).toHaveTextContent('AI');
     expect(summary).toHaveTextContent('연결됨');
-    expect(summary).toHaveTextContent('피클와 연동 중 · 내 AI 연결에서 꾸미기');
+    expect(summary).toHaveTextContent('피클과 연동 중');
     expect(screen.getByRole('link', { name: /다들 소개/ })).toHaveAttribute('href', '/hello');
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     expect(screen.queryByText('새 방 일정 공개')).not.toBeInTheDocument();
@@ -118,5 +124,22 @@ describe('AccountSettingsPage Stitch design (spec 034 US6)', () => {
     fireEvent.submit(input.closest('form') as HTMLFormElement);
     await screen.findByText('가온이');
     expect(patch).toHaveBeenCalledWith({ displayName: '가온이' });
+  });
+
+  it('uses compact inline buttons and hides 수정 while editing, keeping focus in the form', async () => {
+    mockApi({
+      'GET /auth/me': () => ({ status: 200, body: me }),
+      'GET /auth/public-options': () => ({ status: 200, body: options }),
+      'GET /agent-connections': () => ({ status: 200, body: [] }),
+    });
+    renderAt('/settings/account');
+    const edit = await screen.findByRole('button', { name: '수정' });
+    expect(edit).toHaveClass('felt-compact');
+    fireEvent.click(edit);
+    expect(screen.queryByRole('button', { name: '수정' })).toBeNull();
+    expect(screen.getByLabelText('표시 이름')).toHaveFocus();
+    expect(screen.getByRole('button', { name: '저장' })).toHaveClass('felt-compact');
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(screen.getByRole('button', { name: '수정' })).toHaveFocus();
   });
 });

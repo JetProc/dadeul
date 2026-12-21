@@ -17,7 +17,7 @@ export function WatchBar({ members, rulesHref = PRIVACY_RULES_URL }: WatchBarPro
   return (
     <section
       aria-label="이 방을 보는 AI"
-      className="felt-strip flex items-center gap-2 border-b border-line px-4 text-meta text-sub-chip"
+      className="felt-strip flex items-center gap-2 border-b border-line px-4 text-footnote text-sub-chip"
     >
       <span aria-hidden>이 방을 보는 AI</span>
       <ul className="flex items-center gap-2">

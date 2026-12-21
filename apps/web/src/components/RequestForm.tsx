@@ -1,12 +1,14 @@
 import { CreateRequestInput } from '@dadeul/room-protocol';
 import { type FormEvent, useId, useState } from 'react';
 import { useRoomApi } from '../api';
-import { FeltCheckbox, FeltInput, FeltSelect } from './FeltControls';
+import { ActionSheet } from './ActionSheet';
+import { FeltInput, FeltSegment } from './FeltControls';
 
 const DURATIONS = [60, 90, 120, 180] as const;
 
 function today(offsetDays = 0): string {
-  const d = new Date(Date.now() + offsetDays * 86_400_000);
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -41,6 +43,10 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
       setError('제목과 날짜를 확인해 주세요.');
       return;
     }
+    if (Date.parse(to) - Date.parse(from) >= 31 * 86_400_000) {
+      setError('날짜 범위는 31일 이내로 선택해 주세요.');
+      return;
+    }
     setError(null);
     setPending(true);
     api.createRequest(roomId, parsed.data).then(
@@ -50,80 +56,113 @@ export function RequestForm({ roomId, onDone }: { roomId: string; onDone: () => 
       },
       () => {
         setPending(false);
-        setError('요청을 만들지 못했어요. 날짜 범위는 31일까지예요.');
+        setError('후보를 찾지 못했어요. 잠시 후 다시 시도해 주세요.');
       },
     );
   };
 
   return (
-    <form
-      onSubmit={submit}
-      noValidate
-      aria-label="약속 잡기"
-      className="felt-surface grid max-h-[60dvh] grid-cols-2 gap-3 overflow-y-auto border-b border-line px-4 py-4 text-meta"
-    >
-      <label htmlFor={ids.title} className="col-span-2 text-sub">
-        무엇을 할까요
-      </label>
-      <FeltInput
-        id={ids.title}
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="예: 송년회"
-        className="col-span-2 placeholder:text-sub-chip"
-      />
-      <label htmlFor={ids.from} className="text-sub">
-        시작 날짜
-      </label>
-      <label htmlFor={ids.to} className="text-sub">
-        끝 날짜
-      </label>
-      <FeltInput id={ids.from} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-      <FeltInput id={ids.to} type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-      <label htmlFor={ids.len} className="text-sub">
-        길이
-      </label>
-      <span aria-hidden />
-      <FeltSelect
-        id={ids.len}
-        value={duration}
-        onChange={(e) => setDuration(Number(e.target.value))}
+    <ActionSheet title="약속 잡기" focusTitle busy={pending} onDismiss={onDone}>
+      <form
+        onSubmit={submit}
+        noValidate
+        aria-label="약속 잡기"
+        className="schedule-form text-ink"
+        onChange={() => setError(null)}
       >
-        {DURATIONS.map((m) => (
-          <option key={m} value={m}>
-            {m % 60 ? `${Math.floor(m / 60)}시간 30분` : `${m / 60}시간`}
-          </option>
-        ))}
-      </FeltSelect>
-      <div className="col-span-2">
-        <FeltCheckbox
-          id={ids.win}
-          label="저녁(18–23시)만"
-          checked={evening}
-          onChange={(e) => setEvening(e.target.checked)}
-        />
-      </div>
-      {error ? (
-        <p role="alert" className="col-span-2 text-meta text-brand-ink">
-          {error}
-        </p>
-      ) : null}
-      <div className="col-span-2 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onDone}
-          className="felt-control felt-press min-h-11 px-3 text-sm text-sub-chip"
-        >
-          취소
-        </button>
+        <fieldset disabled={pending} className="min-w-0">
+          <label htmlFor={ids.title} className="mb-2 block text-sm font-semibold">
+            무엇을 할까요
+          </label>
+          <FeltInput
+            id={ids.title}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={60}
+            placeholder="예: 서울숲 산책"
+            enterKeyHint="done"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <div className="my-3 divide-y divide-line [@media(max-height:620px)]:my-1">
+            <label htmlFor={ids.from} className="schedule-date">
+              시작 날짜
+              <input
+                id={ids.from}
+                type="date"
+                value={from}
+                onChange={(e) => {
+                  const date = e.target.value;
+                  setFrom(date);
+                  if (date > to) setTo(date);
+                }}
+              />
+            </label>
+            <label htmlFor={ids.to} className="schedule-date">
+              끝 날짜
+              <input
+                id={ids.to}
+                type="date"
+                min={from}
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+          </div>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold">소요 시간</legend>
+            <div className="flex gap-1 rounded-action bg-fill p-1">
+              {DURATIONS.map((m) => (
+                <FeltSegment
+                  key={m}
+                  name={ids.len}
+                  value={String(m)}
+                  label={m === 90 ? '90분' : `${m / 60}시간`}
+                  checked={duration === m}
+                  onChange={() => setDuration(m)}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <label
+            htmlFor={ids.win}
+            className="mt-2 flex min-h-12 cursor-pointer items-center justify-between gap-2 text-sm font-medium"
+          >
+            <span>
+              저녁 시간만 <span className="text-sub-chip">18:00–23:00</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={evening}
+              id={ids.win}
+              checked={evening}
+              onChange={(e) => setEvening(e.target.checked)}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden
+              className="h-7 w-12 shrink-0 rounded-full bg-stitch p-1 transition-colors peer-checked:bg-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-ink after:block after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-5 motion-reduce:after:transition-none"
+            />
+          </label>
+        </fieldset>
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-brand-ink">
+            {error}
+          </p>
+        )}
         <button
           type="submit"
-          disabled={pending}
-          className="felt-brand felt-press min-h-11 rounded-md bg-brand px-4 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
+          disabled={pending || !title.trim()}
+          className="felt-brand felt-press mt-3 min-h-12 w-full font-semibold"
         >
           {pending ? '후보를 찾는 중' : '후보 찾기'}
         </button>
-      </div>
-    </form>
+      </form>
+    </ActionSheet>
   );
 }

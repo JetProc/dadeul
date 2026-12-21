@@ -41,8 +41,12 @@ import type {
 /** Shown for members without a display name and for authors who left the room. */
 export const UNKNOWN_NAME = '알 수 없음';
 
-/** A stable avatar color per user id, so the same person keeps the same color everywhere. */
-export function toneFor(userId: string): PersonTone {
+/**
+ * The color the user picked, or a stable default per user id, so the same person keeps the
+ * same color everywhere.
+ */
+export function toneFor(userId: string, picked?: number): PersonTone {
+  if (picked && picked >= 1 && picked <= 8) return picked as PersonTone;
   let hash = 0;
   for (let i = 0; i < userId.length; i++) hash = (hash * 31 + userId.charCodeAt(i)) >>> 0;
   return ((hash % 4) + 1) as PersonTone;
@@ -54,6 +58,12 @@ export function toRoomSummary(room: WireRoomSummary): RoomSummary {
     id: room.id,
     name: room.name,
     memberCount: room.member_count,
+    previewMembers: room.preview_members?.map((m) => ({
+      id: m.user_id,
+      name: m.display_name ?? UNKNOWN_NAME,
+      tone: toneFor(m.user_id, m.avatar_color),
+      photoId: m.photo_id,
+    })),
     lastMessage: room.last_message?.text,
     lastMessageAt: room.last_message?.created_at,
   };
@@ -71,7 +81,8 @@ export function toRoom(room: RoomDetail): Room {
       (m): Member => ({
         id: m.user_id,
         name: m.display_name ?? UNKNOWN_NAME,
-        tone: toneFor(m.user_id),
+        tone: toneFor(m.user_id, m.avatar_color),
+        photoId: m.photo_id,
         ...(m.ai_profile !== undefined ? { profile: m.ai_profile } : {}),
       }),
     ),
@@ -93,7 +104,8 @@ export function toMessage(message: ChatMessage): Message {
       sentAt: message.created_at,
     };
   }
-  if (message.author_kind === 'system') {
+  // A scheduling request is announced as a room notice, not as the requester's chat bubble.
+  if (message.author_kind === 'system' || message.kind === 'request') {
     return { kind: 'system', id: message.id, text: message.text, sentAt: message.created_at };
   }
   return {
@@ -278,7 +290,19 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
 
     listRooms: () => call(async () => (await rest.listRooms()).map(toRoomSummary)),
 
-    getRoom: (roomId) => call(async () => toRoom(await rest.getRoom(roomId)), roomId),
+    getRoom: (roomId) =>
+      call(async () => {
+        const room = toRoom(await rest.getRoom(roomId));
+        // Only the local walkthrough account receives the synthetic suggestion.
+        if (import.meta.env.DEV && room.id === 'room1' && options.user.id === 'demo1') {
+          room.suggestion = {
+            id: 'walk-preview-20',
+            question: '토요일 준비물, 알림 드릴까요?',
+            task: '돗자리와 필름 카메라 챙기기',
+          };
+        }
+        return room;
+      }, roomId),
 
     listMentionAllHandoffs: (roomId) => call(() => rest.listMentionAllHandoffs(roomId), roomId),
 

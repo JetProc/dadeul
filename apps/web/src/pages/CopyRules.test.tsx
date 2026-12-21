@@ -36,29 +36,13 @@ describe('screen copy rules across the seven screens (spec 034 FR-008)', () => {
   it('keeps the mention sheet and its candidates clean', async () => {
     renderChatAt('/rooms/r_classmates');
     await screen.findByRole('heading', { name: '대학 동기' });
-    const proto = HTMLDialogElement.prototype;
-    const modal = proto.showModal,
-      close = proto.close;
-    proto.showModal = function () {
-      this.open = true;
-    };
-    proto.close = function () {
-      this.open = false;
-    };
-    try {
-      fireEvent.click(screen.getByRole('button', { name: '멘션' }));
-      const dialog = await screen.findByRole('dialog', { name: '멘션' });
-      expect(
-        within(dialog).getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' }),
-      ).toBeVisible();
-      expect(within(dialog).getByRole('button', { name: '준호' })).toBeVisible();
-      expect(within(dialog).getByText('AI 0/3 선택')).toBeVisible();
-      expectCleanCopy();
-      fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
-    } finally {
-      proto.showModal = modal;
-      proto.close = close;
-    }
+    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+    const dialog = await screen.findByRole('dialog', { name: '멘션' });
+    expect(within(dialog).getByRole('button', { name: '@모두 이 방의 AI에게 묻기' })).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: '준호' })).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: '준호의 AI' })).toBeVisible();
+    expectCleanCopy();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
   });
 
   it('keeps account, privacy and agent screens clean', async () => {

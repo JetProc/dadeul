@@ -1,9 +1,8 @@
-// dadeul.app/hello (spec 025): chat preview tabs and the email pre-signup form. No dependencies.
+// dadeul.app/hello (spec 025): interactive example rooms and the email pre-signup form. No dependencies.
 
 // Example conversations only; none of this is real usage. `ai` marks an assistant message.
 const ROOMS = {
   trip: {
-    name: '여행 가는 친구들',
     messages: [
       { from: '지수', text: '우리 내일 뭐 챙겨 가면 돼?' },
       { from: '나', text: '다들 자기 비서한테 물어보자', mine: true },
@@ -16,7 +15,6 @@ const ROOMS = {
     ],
   },
   family: {
-    name: '우리 가족',
     messages: [
       { from: '엄마', text: '집에 올 때 우유랑 계란 좀 사 와' },
       { from: '나', text: '내 장보기 목록에 추가해 줘', mine: true, mention: '@카나나' },
@@ -29,7 +27,6 @@ const ROOMS = {
     ],
   },
   friends: {
-    name: '대학 친구들',
     messages: [
       { from: '하린', text: '아까 보내준 여행 영상 어디 갔지' },
       { from: '나', text: '찾아서 다시 올려줘', mine: true, mention: '@닷' },
@@ -37,12 +34,11 @@ const ROOMS = {
         from: '내 닷',
         ai: 'dots',
         text: '지난주에 공유한 영상이에요.',
-        card: { kind: 'link', title: '제주 여행 브이로그', meta: '영상 · 지난주 대화' },
+        card: { kind: 'link', title: '제주 여행 브이로그', meta: ['영상', '지난주 대화'] },
       },
     ],
   },
   couple: {
-    name: '둘만의 대화',
     messages: [
       { from: '윤', text: '저번에 먹었던 파스타 또 먹고 싶다' },
       { from: '나', text: '어디였지', mine: true, mention: '@에이닷' },
@@ -50,11 +46,27 @@ const ROOMS = {
         from: '내 에이닷',
         ai: 'adot',
         text: '지난달 성수동 식당이에요.',
-        card: { kind: 'map', title: '성수동 파스타집', meta: '지도 · 지난달 대화' },
+        card: { kind: 'map', title: '성수동 파스타집', meta: ['지도', '지난달 대화'] },
       },
     ],
   },
 };
+
+/** Thin rule between short facts (instead of a middle dot); screen readers hear a comma. */
+function metaSep() {
+  const rule = el('span', 'meta-sep');
+  rule.setAttribute('aria-hidden', 'true');
+  return [rule, el('span', 'sr-only', ', ')];
+}
+
+function metaLine(tag, className, parts) {
+  const node = el(tag, className);
+  parts.forEach((part, index) => {
+    if (index > 0) node.append(...metaSep());
+    node.append(part);
+  });
+  return node;
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -74,14 +86,13 @@ function renderCard(card) {
     for (const item of card.items) ul.append(el('li', '', item));
     body.append(ul);
   }
-  if (card.meta) body.append(el('p', 'card-meta', card.meta));
+  if (card.meta) body.append(metaLine('p', 'card-meta', card.meta));
   box.append(body);
   return box;
 }
 
-function renderRoom(section) {
-  const key = section.dataset.room;
-  const chat = section.querySelector('.chat');
+function renderRoom(chat, key) {
+  chat.replaceChildren();
   ROOMS[key].messages.forEach((m) => {
     const li = el('li', `msg${m.mine ? ' mine' : ''}${m.ai ? ' ai' : ''}`);
     const who = el('p', 'who');
@@ -101,23 +112,36 @@ function renderRoom(section) {
 }
 
 function setupStories() {
-  for (const section of document.querySelectorAll('.story')) renderRoom(section);
-  if (!('IntersectionObserver' in window)) return;
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          entry.target.classList.remove('pending');
-          observer.unobserve(entry.target);
-        }
-      }
-    },
-    { rootMargin: '0px 0px -12% 0px' },
-  );
-  for (const message of document.querySelectorAll('.msg')) {
-    message.classList.add('pending');
-    observer.observe(message);
+  const preview = document.getElementById('stories');
+  const buttons = preview.querySelectorAll('[data-room]');
+  const title = document.getElementById('try-title');
+  const chat = preview.querySelector('.chat');
+  const back = preview.querySelector('.try-back');
+  const wide = window.matchMedia('(min-width: 760px)');
+  let selected = buttons[0];
+
+  function show(button) {
+    selected = button;
+    for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+    title.textContent = button.querySelector('b').textContent;
+    renderRoom(chat, button.dataset.room);
   }
+
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      show(button);
+      if (!wide.matches) {
+        preview.classList.add('reading');
+        back.focus({ preventScroll: true });
+        preview.scrollIntoView({ block: 'start' });
+      }
+    });
+  }
+  back.addEventListener('click', () => {
+    preview.classList.remove('reading');
+    selected.focus({ preventScroll: true });
+  });
+  show(selected);
 }
 
 const EMAIL_RE =
@@ -166,9 +190,12 @@ async function setupSignup() {
     return;
   }
 
+  form.closest('.apply').hidden = false;
   document.getElementById('policy-operator').textContent = info.policy.operator;
   document.getElementById('policy-contact').append(mailLink(info.policy.contact));
-  document.getElementById('foot-operator').textContent = `운영 ${info.policy.operator}`;
+  document
+    .getElementById('foot-operator')
+    .replaceChildren(...metaSep(), `운영 ${info.policy.operator}`);
   document.getElementById('foot-contact').append(mailLink(info.policy.contact));
   document.getElementById('foot-contact-line').hidden = false;
   // The legal name appears only in the privacy policy (controller and officer), nowhere else.
@@ -248,6 +275,18 @@ async function setupSignup() {
     send();
   });
   retry.addEventListener('click', send);
+}
+
+// Mobile browsers can defer :active until a tap has already finished.
+for (const control of document.querySelectorAll(
+  '.top-cta, .btn, .field button, .retry, [data-room]',
+)) {
+  control.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch' && event.isPrimary) control.dataset.pressed = '';
+  });
+  const release = () => delete control.dataset.pressed;
+  control.addEventListener('pointerup', release);
+  control.addEventListener('pointercancel', release);
 }
 
 setupStories();

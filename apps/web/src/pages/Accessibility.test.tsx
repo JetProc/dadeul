@@ -25,14 +25,14 @@ describe('text contrast on brand colors (WCAG AA 4.5:1)', () => {
     expect(color).toMatch(/^rgb\(/);
     expect(backgroundColor).toMatch(/^rgb\(/);
     expect(backgroundColor).toBe('rgb(181, 36, 98)');
-    expect(color).toBe('rgb(251, 243, 226)');
+    expect(color).toBe('rgb(255, 255, 255)');
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('the room list avatar letter is 4.5:1 or more on its tint', async () => {
+  it('the room member initial is 4.5:1 or more on its avatar', async () => {
     renderAt('/');
     const link = await screen.findByRole('link', { name: /대학 동기/ });
-    const avatar = link.querySelector('[aria-hidden]') as HTMLElement;
+    const avatar = link.querySelector('.felt-person-avatar') as HTMLElement;
     await applyAppStyles(avatar);
     const { color, backgroundColor } = getComputedStyle(avatar);
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
@@ -65,7 +65,7 @@ describe('room screen landmarks and leave dialog', () => {
     renderAt('/rooms/r_classmates');
     await screen.findByRole('heading', { name: '대학 동기' });
     const menu = screen.getByRole('button', { name: '채팅방 메뉴' });
-    fireEvent.click(menu);
+    fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
     const trigger = screen.getByRole('menuitem', { name: '나가기' });
     trigger.focus();
     fireEvent.click(trigger);

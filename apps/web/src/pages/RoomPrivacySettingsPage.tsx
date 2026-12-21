@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { apiFetch } from '../api/http';
+import { BackLink } from '../components/BackLink';
 import {
   FeltCheckbox,
   FeltPanel,
@@ -11,12 +12,13 @@ import {
 } from '../components/FeltControls';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
+import { usePageTitle } from './RootLayout';
 
 const fields = [
   ['time', '시간', { none: '비공개', availability: '가능 여부만', details: '제목까지' }],
   ['location', '출발지', { none: '비공개', station: '출발역 이름' }],
   ['budget', '예산', { none: '비공개', amount: '정확한 금액' }],
-  ['food', '음식 취향', { none: '비공개', preferences: '좋아·피하는 음식' }],
+  ['food', '음식 취향', { none: '비공개', preferences: '좋아하거나 피하는 음식' }],
 ] as const;
 interface Privacy {
   levels: Record<(typeof fields)[number][0], string>;
@@ -26,6 +28,7 @@ interface Privacy {
 }
 
 export function RoomPrivacySettingsPage() {
+  usePageTitle('이 방의 공개 설정');
   const { roomId } = useParams();
   const room = `/rooms/${encodeURIComponent(roomId ?? '')}`;
   const client = useQueryClient();
@@ -44,14 +47,8 @@ export function RoomPrivacySettingsPage() {
   return (
     <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col">
       <header className="felt-strip sticky top-0 z-10 flex min-h-14 items-center gap-1 border-b border-line px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
-        <Link
-          to={room}
-          aria-label="대화로 돌아가기"
-          className="felt-control felt-round felt-press inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
-        >
-          <Icon name="chevron-left" size={22} strokeWidth={2.2} />
-        </Link>
-        <h1 className="min-w-0 flex-1 truncate font-title text-title font-bold text-ink">
+        <BackLink to={room} label="대화로 돌아가기" />
+        <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">
           이 방의 공개 설정
         </h1>
       </header>
@@ -131,34 +128,32 @@ function PrivacyForm({
           <legend className="px-1 pb-1 font-title text-[20px] leading-tight font-bold text-ink">
             내 AI가 이 방에 공개할 정보
           </legend>
-          {fields.map(([key, label, options]) => (
-            <fieldset key={key} className="felt-surface min-w-0 rounded-card border border-line">
-              <legend className="sr-only">{label}</legend>
-              <div className="flex items-baseline justify-between gap-2 border-b border-line px-4 py-2">
-                <span className="text-base font-semibold text-ink">{label}</span>
-                <span className="text-meta text-brand-ink">
-                  {options[levels[key] as keyof typeof options] ?? ''}
-                </span>
-              </div>
-              <div className="felt-segmented mx-2 mt-2 mb-2">
-                {Object.entries(options).map(([value, text]) => (
-                  <FeltSegment
-                    key={value}
-                    name={key}
-                    value={value}
-                    label={text}
-                    checked={levels[key] === value}
-                    onChange={() =>
-                      setLevels((old) => ({
-                        ...old,
-                        [key]: value,
-                      }))
-                    }
-                  />
-                ))}
-              </div>
-            </fieldset>
-          ))}
+          <div className="felt-surface flex flex-col divide-y divide-dashed divide-line rounded-card border border-line">
+            {fields.map(([key, label, options]) => (
+              <fieldset key={key} className="min-w-0 px-3 pt-3 pb-3">
+                <legend className="float-left w-full px-1 pb-2 text-base font-semibold text-ink">
+                  {label}
+                </legend>
+                <div className="felt-segmented clear-both">
+                  {Object.entries(options).map(([value, text]) => (
+                    <FeltSegment
+                      key={value}
+                      name={key}
+                      value={value}
+                      label={text}
+                      checked={levels[key] === value}
+                      onChange={() =>
+                        setLevels((old) => ({
+                          ...old,
+                          [key]: value,
+                        }))
+                      }
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+          </div>
         </fieldset>
 
         <section aria-labelledby="scope-title" className="flex flex-col gap-2">
@@ -172,7 +167,7 @@ function PrivacyForm({
             {(
               [
                 ['mentions', '나와 내 AI를 멘션한 메시지만', undefined],
-                ['schedule_signals', '일정 요청·투표·확정, 공지와 멘션', undefined],
+                ['schedule_signals', '일정 요청과 투표, 확정, 공지, 멘션', undefined],
                 ['full_room', '전체 대화', '켜면 모든 구성원에게 알림이 가요'],
               ] as const
             ).map(([value, text, hint]) => (
@@ -243,7 +238,7 @@ function PrivacyForm({
         )}
         <div className="felt-strip felt-bottom-bar sticky bottom-0 z-10 -mx-4 mt-auto border-t border-line px-4 py-3">
           <button
-            className="felt-brand felt-press inline-flex min-h-11 w-full items-center justify-center rounded-md bg-brand px-4 py-2 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
+            className="felt-brand felt-press inline-flex min-h-12 w-full items-center justify-center rounded-action bg-brand px-4 py-2 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
             type="submit"
             disabled={pending || (activating && !consent)}
           >

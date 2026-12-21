@@ -12,7 +12,7 @@ describe('sign-in', () => {
       }),
     });
     const router = renderAt('/');
-    expect(await screen.findByRole('button', { name: '카카오로 계속하기' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '카카오 로그인' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/sign-in');
   });
 
@@ -33,10 +33,45 @@ describe('sign-in', () => {
       }),
     });
     renderAt('/sign-in');
-    expect(await screen.findByRole('button', { name: 'Google로 계속하기' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '카카오로 계속하기' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Google로 로그인' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '카카오 로그인' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /이미 이메일로 가입/ })).not.toBeInTheDocument();
+  });
+
+  it.each([200, 503])('retries unavailable sign-in methods (status %i)', async (status) => {
+    let ready = false;
+    mockApi({
+      'GET /auth/me': () => ({ status: 401 }),
+      'GET /auth/public-options': () => ({
+        status: ready ? 200 : status,
+        body: { providers: ready ? ['google'] : [], migration: false },
+      }),
+    });
+    renderAt('/sign-in');
+    expect(await screen.findByRole('alert')).toHaveTextContent('로그인');
+    expect(screen.queryByRole('button', { name: /카카오|Google/ })).not.toBeInTheDocument();
+    ready = true;
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByRole('button', { name: 'Google로 로그인' })).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /카카오/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the available method after a failed login start', async () => {
+    mockApi({
+      'GET /auth/me': () => ({ status: 401 }),
+      'GET /auth/public-options': () => ({
+        status: 200,
+        body: { providers: ['kakao'], migration: false },
+      }),
+      'POST /auth/kakao/start': () => ({ status: 503 }),
+    });
+    renderAt('/sign-in');
+    const button = await screen.findByRole('button', { name: '카카오 로그인' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('카카오');
+    expect(button).toBeEnabled();
   });
 
   it('offers account linking after the migration code without signing in', async () => {
@@ -154,6 +189,6 @@ describe('sign-in', () => {
     });
     const router = renderAt('/sign-out');
     await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
-    expect(await screen.findByRole('button', { name: '카카오로 계속하기' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '카카오 로그인' })).toBeInTheDocument();
   });
 });

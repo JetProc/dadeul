@@ -1,12 +1,19 @@
+import { UserRound } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
-import { useRooms } from '../api';
+import { type RoomSummary, useRooms } from '../api';
+import { useMe } from '../api/auth';
+import { toneFor } from '../api/live-room-api';
 import { AppTabs } from '../components/AppTabs';
+import { Avatar } from '../components/Avatar';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { Icon } from '../components/Icon';
+import { MetaList } from '../components/MetaList';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
+import { fromState } from '../lib/navigation';
+import { usePageTitle } from './RootLayout';
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 
@@ -24,9 +31,59 @@ export function formatActivity(iso: string, now = new Date()): string {
 }
 
 const iconButton =
-  'felt-control felt-round felt-press inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+  'felt-press inline-flex size-12 shrink-0 items-center justify-center rounded-full hover:bg-fill active:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+
+function SoloAvatar({ name }: { name: string }) {
+  const { data: me } = useMe();
+  return (
+    <Avatar
+      name={name}
+      photoId={me?.photoId}
+      tone={me ? toneFor(me.id, me.avatarColor) : 1}
+      size="room"
+      decorative
+    />
+  );
+}
+
+function RoomAvatar({ room }: { room: RoomSummary }) {
+  const members = room.previewMembers ?? [];
+  if (!members.length) {
+    // Only the viewer is in the room: show their own felt avatar like any other room.
+    return <SoloAvatar name={room.name} />;
+  }
+  const pair = members.length === 2;
+  return (
+    <span
+      aria-hidden
+      className={`relative grid size-12 shrink-0 ${members.length > 2 ? 'grid-cols-2 gap-0.5' : ''}`}
+    >
+      {members.map((member, index) => (
+        <span
+          key={member.id}
+          className={
+            pair
+              ? `absolute rounded-[9px] ring-2 ring-bg ${index === 0 ? 'left-0 top-0' : 'right-0 bottom-0'}`
+              : members.length === 3 && index === 0
+                ? 'col-span-2 justify-self-center'
+                : ''
+          }
+        >
+          <Avatar
+            name={member.name}
+            photoId={member.photoId}
+            tone={member.tone}
+            size={members.length === 1 ? 'room' : pair ? 'pair' : 'tile'}
+            decorative
+          />
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function ChatListPage() {
+  usePageTitle('채팅');
   const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
   const [entry, setEntry] = useState<RoomEntryMode | null>(null);
 
@@ -53,28 +110,30 @@ export function ChatListPage() {
     );
   } else {
     content = (
-      <ul className="room-list mx-3 mt-3 overflow-hidden rounded-card border border-line bg-surface">
+      <ul className="room-list">
         {rooms.map((room) => (
           <li key={room.id} className="room-list-item">
             <Link
               to={`/rooms/${encodeURIComponent(room.id)}`}
+              state={fromState('/')}
               aria-label={`${room.name}, 멤버 ${room.memberCount}명${room.agentCount === undefined ? '' : `, AI ${room.agentCount}개`}`}
-              className="flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-fill/60 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-ink"
+              className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-fill active:bg-brand-soft focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand-ink"
             >
-              <span
-                aria-hidden
-                className="felt-room-avatar felt-soft-brand flex size-12 flex-none items-center justify-center rounded-card border border-line bg-brand-soft text-base font-semibold text-brand-ink"
-              >
-                {room.name.slice(0, 1)}
-              </span>
+              <RoomAvatar room={room} />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="flex min-w-0 items-baseline gap-1">
                     <span className="truncate text-base font-semibold text-ink">{room.name}</span>
-                    <span className="shrink-0 text-meta text-sub-chip tabular-nums">
-                      {room.memberCount}
-                      {room.agentCount === undefined ? '' : ` · AI ${room.agentCount}`}
-                    </span>
+                    <MetaList
+                      className="shrink-0 self-center text-meta text-sub-chip tabular-nums"
+                      items={[
+                        <span key="people" className="inline-flex items-center gap-0.5">
+                          <UserRound aria-hidden size={12} strokeWidth={2.4} />
+                          {room.memberCount}
+                        </span>,
+                        room.agentCount === undefined ? null : `AI ${room.agentCount}`,
+                      ]}
+                    />
                   </span>
                   {room.lastMessageAt ? (
                     <time
@@ -97,37 +156,40 @@ export function ChatListPage() {
   }
 
   return (
-    <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col">
-      <header className="room-list-header sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line px-4 pt-[max(env(safe-area-inset-top),12px)] pb-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Moin variant="mark" size={36} />
+    <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col bg-bg">
+      <header className="room-list-header sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line px-2 pt-[max(env(safe-area-inset-top),12px)] pb-3">
+        <div className="flex min-w-0 items-center gap-1">
+          <Moin variant="mark" size={32} />
           <h1 className="truncate font-title text-title font-bold text-ink">채팅</h1>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center">
           <button
             type="button"
             aria-label="방 만들기"
-            aria-pressed={entry === 'create'}
-            onClick={() => setEntry(entry === 'create' ? null : 'create')}
-            className={`${iconButton} ${entry === 'create' ? 'felt-brand text-on-brand' : 'text-ink'}`}
+            aria-haspopup="dialog"
+            onClick={() => setEntry('create')}
+            className={iconButton}
           >
-            <Icon name="plus" size={20} />
+            <Icon name="plus" size={24} />
           </button>
           <button
             type="button"
             aria-label="코드로 참여"
-            aria-pressed={entry === 'join'}
-            onClick={() => setEntry(entry === 'join' ? null : 'join')}
-            className={`${iconButton} ${entry === 'join' ? 'felt-brand text-on-brand' : 'text-ink'}`}
+            aria-haspopup="dialog"
+            onClick={() => setEntry('join')}
+            className={iconButton}
           >
-            <Icon name="link" size={19} />
+            <Icon name="link" size={22} />
           </button>
         </div>
       </header>
       {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
       <ConnectionBanner />
       {rooms && isError ? (
-        <p role="alert" className="flex items-center gap-2 bg-fill px-4 py-1 text-meta text-ink">
+        <p
+          role="alert"
+          className="flex items-center gap-2 bg-fill px-4 py-1 text-footnote text-ink"
+        >
           최신 목록을 불러오지 못했어요.
           <button
             type="button"

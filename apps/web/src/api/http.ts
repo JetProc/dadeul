@@ -71,7 +71,8 @@ export async function apiFetch<T>(
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
-  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  const form = init.body instanceof FormData ? init.body : undefined;
+  if (!form && init.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = await getSessionToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const method = init.method ?? 'GET';
@@ -83,7 +84,7 @@ export async function apiFetch<T>(
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: form ?? JSON.stringify(init.body),
     credentials: 'include',
   });
   if (res.status === 204) return undefined as T;

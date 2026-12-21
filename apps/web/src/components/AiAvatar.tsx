@@ -1,5 +1,6 @@
 import type { AiProfile } from '@dadeul/room-protocol';
 import type { Member } from '../api';
+import { ServiceIcon, serviceIconKey } from '../features/connect/ServiceIcon';
 
 export const colors = [
     '#B52462',
@@ -81,13 +82,16 @@ export function AiBadge({ className = '' }: { className?: string }) {
 export function AiAvatar({
   profile,
   size = 36,
+  service,
 }: {
   profile?: Pick<AiProfile, 'face' | 'color'> | null | undefined;
   size?: number;
+  /** Provider id or display name ("Claude"); adds that service's app icon at the corner. */
+  service?: string | undefined;
 }) {
   const bg = profile ? colors[profile.color] : '#EDE3D0';
   const face = profile?.face ?? 0;
-  return (
+  const portrait = (
     <svg
       aria-hidden="true"
       className="shrink-0 rounded-full border border-ai-line"
@@ -99,5 +103,14 @@ export function AiAvatar({
       <path fill="#FFF5E7" stroke="#361625" strokeWidth="2" strokeLinejoin="round" d={bubble} />
       <g fill="#361625">{faces[face] ?? faces[0]}</g>
     </svg>
+  );
+  if (!service || !serviceIconKey(service)) return portrait;
+  return (
+    <span className="relative inline-flex shrink-0" data-ai-service={serviceIconKey(service)}>
+      {portrait}
+      <span className="absolute -right-1 -bottom-1 rounded-[5px] ring-2 ring-bg">
+        <ServiceIcon service={service} size={Math.max(14, Math.round(size * 0.44))} />
+      </span>
+    </span>
   );
 }

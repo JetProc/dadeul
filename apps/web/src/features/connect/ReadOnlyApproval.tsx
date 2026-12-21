@@ -26,19 +26,32 @@ export function ReadOnlyApproval({
   onCancel,
   showCancel = true,
 }: ReadOnlyApprovalProps) {
-  const button =
-    'inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
+  const focus =
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
+  const approve = (
+    <button
+      type="button"
+      className={`felt-brand felt-press inline-flex w-full items-center justify-center bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink ${focus}`}
+      disabled={busy || (!includePlan && !includeMessages)}
+      onClick={onApprove}
+    >
+      {JOIN_MESSAGES.read_only_approve}
+    </button>
+  );
   return (
-    <div className="felt-control felt-card flex flex-col gap-3 border border-ai-line p-4">
-      <p className="text-sm text-sub-chip">대상 방: {link.room_name}</p>
-      <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
+    <div className="flex flex-col gap-3">
+      <p className="flex flex-col">
+        <span className="text-meta text-sub-chip">대상 방</span>
+        <span className="text-base font-semibold break-keep text-ink">{link.room_name}</span>
+      </p>
+      <p className="text-sm break-keep text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
       <fieldset
         aria-label="4자리 숫자"
         className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums text-brand-ink"
       >
         {link.user_code}
       </fieldset>
-      <fieldset className="flex flex-col gap-1">
+      <fieldset className="flex flex-col">
         <legend className="text-sm font-semibold text-ink">
           {JOIN_MESSAGES.read_only_approve}
         </legend>
@@ -53,28 +66,25 @@ export function ReadOnlyApproval({
           onChange={(event) => onToggleMessages(event.target.checked)}
         />
       </fieldset>
-      <p className="text-sm leading-relaxed text-sub-chip">{JOIN_CAPABILITIES_READ_ONLY}</p>
-      <p className="text-sm font-semibold text-ink">{JOIN_MESSAGES.approve_prompt_b}</p>
-      <div className="flex flex-wrap gap-2">
-        {showCancel ? (
+      <p className="text-sm leading-relaxed break-keep text-sub-chip">
+        {JOIN_CAPABILITIES_READ_ONLY}
+      </p>
+      <p className="text-sm font-semibold break-keep text-ink">{JOIN_MESSAGES.approve_prompt_b}</p>
+      {showCancel ? (
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            className={`${button} felt-control felt-press border border-ai-line text-ink`}
+            className={`felt-control felt-press inline-flex items-center justify-center bg-surface px-4 text-base font-semibold text-ink hover:bg-fill ${focus}`}
             disabled={busy}
             onClick={onCancel}
           >
-            {JOIN_MESSAGES.cancel_link}
+            {JOIN_MESSAGES.reject}
           </button>
-        ) : null}
-        <button
-          type="button"
-          className={`${button} felt-brand felt-press bg-brand text-on-brand hover:bg-brand-ink`}
-          disabled={busy || (!includePlan && !includeMessages)}
-          onClick={onApprove}
-        >
-          {JOIN_MESSAGES.read_only_approve}
-        </button>
-      </div>
+          {approve}
+        </div>
+      ) : (
+        approve
+      )}
     </div>
   );
 }

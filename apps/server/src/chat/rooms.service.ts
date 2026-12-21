@@ -31,6 +31,17 @@ export class RoomsService {
       where: { members: { some: { userId } } },
       include: {
         _count: { select: { members: true } },
+        members: {
+          where: { userId: { not: userId } },
+          orderBy: [{ joinedAt: 'asc' }, { userId: 'asc' }],
+          take: 4,
+          select: {
+            userId: true,
+            user: {
+              select: { displayName: true, avatarColor: true, photo: { select: { id: true } } },
+            },
+          },
+        },
         messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
       },
     });
@@ -38,6 +49,12 @@ export class RoomsService {
       id: room.id,
       name: room.name,
       member_count: room._count.members,
+      preview_members: room.members.map((m) => ({
+        user_id: m.userId,
+        display_name: m.user.displayName,
+        ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
+        ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
+      })),
       last_message: room.messages[0] ? toChatMessage(room.messages[0]) : null,
       activeAt: (room.messages[0]?.createdAt ?? room.createdAt).getTime(),
     }));
@@ -55,6 +72,8 @@ export class RoomsService {
             user: {
               select: {
                 displayName: true,
+                avatarColor: true,
+                photo: { select: { id: true } },
                 agentGrants: {
                   where: { tokens: { some: { revokedAt: null, expiresAt: { gt: new Date() } } } },
                   select: { profile: true },
@@ -74,6 +93,8 @@ export class RoomsService {
       members: room.members.map((m) => ({
         user_id: m.userId,
         display_name: m.user.displayName,
+        ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
+        ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
         ...(m.user.agentGrants[0]
           ? { ai_profile: AiProfile.nullable().parse(m.user.agentGrants[0].profile) }
           : {}),

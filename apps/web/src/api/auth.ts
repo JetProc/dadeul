@@ -7,6 +7,9 @@ export interface Me {
   id: string;
   /** Null until the user picks a name after their first sign-in. */
   displayName: string | null;
+  photoId?: string;
+  /** Felt avatar color (1–8); absent until the user picks one. */
+  avatarColor?: number;
   email: string | null;
   csrf_token?: string;
 }
@@ -84,6 +87,22 @@ export function useUpdateDisplayName() {
   return useMutation({
     mutationFn: updateDisplayName,
     onSuccess: (me) => queryClient.setQueryData(meQueryKey, me),
+  });
+}
+
+export function updateProfile(body: { displayName?: string; avatarColor?: number }): Promise<Me> {
+  return apiFetch<Me>('/auth/me', { method: 'PATCH', body });
+}
+
+/** Saves name and/or felt color, then refreshes rooms so members see the new avatar. */
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateProfile,
+    onSuccess: (me) => {
+      queryClient.setQueryData(meQueryKey, me);
+      void queryClient.invalidateQueries({ queryKey: ['chat'] });
+    },
   });
 }
 

@@ -13,7 +13,7 @@ const classmates: Room = {
     { id: 'u_haeun', name: '하은', tone: 4, service: 'duet' },
   ],
   status: '약속 잡기 진행 중',
-  suggestion: '약속 잡기를 시작할까요?',
+  suggestion: { id: 'meeting', question: '준비물 알림을 드릴까요?', task: '모임 준비물 챙기기' },
 };
 
 const club: Room = {

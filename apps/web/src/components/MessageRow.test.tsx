@@ -34,7 +34,7 @@ describe('speech bubbles (spec 034 US3.2–US3.4, US1.6)', () => {
       'text-base',
     );
     expect(within(row).getByText('엄마')).toHaveClass('text-sub-chip');
-    expect(within(row).getByText('엄마').parentElement).toHaveClass('text-meta');
+    expect(within(row).getByText('엄마').parentElement).toHaveClass('text-footnote');
     expect(row.querySelector('.rounded-md')).not.toBeNull();
     expect(within(row).queryByText('AI')).toBeNull();
   });
@@ -79,8 +79,6 @@ describe('speech bubbles (spec 034 US3.2–US3.4, US1.6)', () => {
     expect(row.querySelector('.bg-ai-surface')).not.toBeNull();
     expect(row.querySelector('.rounded-bubble')).toHaveClass(
       'border-ai-line',
-      'border-l-2',
-      'border-l-ai-accent',
       'bg-ai-surface',
       'rounded-tl-[4px]',
     );

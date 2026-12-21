@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render';
 import { navigation } from './ConnectAgentPage';
@@ -35,7 +35,7 @@ describe('connect agent consent (spec 013 US1.3)', () => {
       }),
     });
     const router = renderAt(`/connect-agent?${query}`);
-    await screen.findByRole('button', { name: '카카오로 계속하기' });
+    await screen.findByRole('button', { name: '카카오 로그인' });
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(new URLSearchParams(router.state.location.search).get('next')).toBe(
       `/connect-agent?${query}`,
@@ -193,7 +193,7 @@ describe('connect agent consent (spec 013 US1.3)', () => {
 });
 
 describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
-  it('shows the provider, when it was connected and last used, and disconnects', async () => {
+  it('names the provider and disconnects from the change page', async () => {
     let connections = [
       {
         id: 'g1',
@@ -212,17 +212,20 @@ describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
         return { status: 204 };
       },
     });
-    renderAt('/settings/agents');
-    expect(await screen.findByRole('heading', { name: 'Claude' })).toBeInTheDocument();
-    expect(screen.getByText('연결')).toBeInTheDocument();
-    expect(screen.getByText('사용 기록 없음')).toBeInTheDocument();
+    renderAt('/settings/agents/change');
+    expect(await screen.findByRole('heading', { name: 'Claude와 연결됨' })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/시험 에이전트|Claude Code|agent\.example/);
     fireEvent.click(screen.getByRole('button', { name: 'Claude 연결 해제' }));
-    expect(await screen.findByText('연결된 AI 비서가 없어요')).toBeInTheDocument();
+    fireEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: '연결 해제' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Claude와 연결됨' })).not.toBeInTheDocument(),
+    );
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
   });
 
-  it('shows the last use time when the connection was used', async () => {
+  it('keeps connection and last-use times off the card', async () => {
     mockApi({
       'GET /auth/me': () => ({ status: 200, body: me }),
       'GET /agent-connections': () => ({
@@ -240,7 +243,8 @@ describe('agent connections (spec 013 US3.1, 022 US4.3)', () => {
       }),
     });
     renderAt('/settings/agents');
-    expect(await screen.findByText('마지막 사용')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Claude와 연결됨' })).toBeInTheDocument();
+    expect(screen.queryByText('마지막 사용')).not.toBeInTheDocument();
     expect(screen.queryByText('사용 기록 없음')).not.toBeInTheDocument();
   });
 });

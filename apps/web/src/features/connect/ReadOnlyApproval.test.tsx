@@ -31,8 +31,10 @@ describe('ReadOnlyApproval (spec 035 US4.2)', () => {
         onCancel={cancel}
       />,
     );
-    expect(screen.getByText('대상 방: 가족 모임')).toBeVisible();
-    expect(screen.getByText('대상 방: 가족 모임').closest('.felt-card')).toBeTruthy();
+    expect(screen.getByText('가족 모임')).toBeVisible();
+    expect(screen.getByText('대상 방')).toBeVisible();
+    // Sits inside the connect card as a stitched step, not as another nested card.
+    expect(screen.getByText('가족 모임').closest('.felt-card')).toBeNull();
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
     expect(screen.getByRole('button', { name: JOIN_MESSAGES.read_only_approve })).toHaveClass(
       'felt-brand',
@@ -45,7 +47,7 @@ describe('ReadOnlyApproval (spec 035 US4.2)', () => {
     expect(toggleMessages).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
     expect(approve).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link }));
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.reject }));
     expect(cancel).toHaveBeenCalled();
   });
 
@@ -78,6 +80,6 @@ it('shows the server room name and hides cancel when asked (used in the real app
       onCancel={() => {}}
     />,
   );
-  expect(screen.getByText('대상 방: 가족 모임')).toBeVisible();
-  expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link })).not.toBeInTheDocument();
+  expect(screen.getByText('가족 모임')).toBeVisible();
+  expect(screen.queryByRole('button', { name: JOIN_MESSAGES.reject })).not.toBeInTheDocument();
 });

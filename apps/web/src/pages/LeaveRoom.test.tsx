@@ -17,7 +17,10 @@ async function inRoom(roomId = 'r_both') {
 
 function leaveButton() {
   if (!screen.queryByRole('menu', { name: '채팅방 메뉴' }))
-    fireEvent.click(screen.getByRole('button', { name: '채팅방 메뉴' }));
+    fireEvent.pointerDown(screen.getByRole('button', { name: '채팅방 메뉴' }), {
+      button: 0,
+      ctrlKey: false,
+    });
   return screen.getByRole('menuitem', { name: '나가기' });
 }
 const confirm = () =>

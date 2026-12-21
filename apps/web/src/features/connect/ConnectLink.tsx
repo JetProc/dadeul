@@ -19,12 +19,18 @@ import { ApiError } from '../../api/http';
 import { FeltAccordion, FeltToast } from '../../components/FeltControls';
 import { Notice } from '../../components/Notice';
 import { ReadOnlyApproval } from './ReadOnlyApproval';
+import { ServiceIcon } from './ServiceIcon';
 
-const button =
-  'inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
-const primary = `${button} felt-brand felt-press bg-brand text-on-brand hover:bg-brand-ink`;
-const secondary = `${button} felt-control felt-press border border-ai-line text-ink`;
-const panel = 'felt-control felt-card flex flex-col gap-3 rounded-card border border-ai-line p-4';
+const focus =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
+/** The one main action of a step: full width, 48px. */
+const primary = `felt-brand felt-press inline-flex w-full items-center justify-center bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink ${focus}`;
+/** Paired choice (거절 · 승인): 48px, half width each. */
+const choice = `felt-control felt-press inline-flex items-center justify-center bg-surface px-4 text-base font-semibold text-ink hover:bg-fill ${focus}`;
+/** Quiet inline actions (다시 만들기 · 링크 취소): 40px visible, 48px+ touch area. */
+const quiet = `felt-control felt-press felt-compact inline-flex shrink-0 items-center justify-center bg-surface px-4 text-sm font-semibold text-ink hover:bg-fill ${focus}`;
+/** A step inside the single connect card, separated by a dashed stitch instead of a nested box. */
+const step = 'felt-step flex flex-col gap-3';
 const copyBox =
   'min-h-11 rounded-2xl border border-line bg-bg p-3 text-sm leading-relaxed text-ink select-all [overflow-wrap:anywhere]';
 
@@ -67,7 +73,6 @@ export function ConnectLink() {
   const [summaryCopied, setSummaryCopied] = useState(false);
   const [includePlan, setIncludePlan] = useState(true);
   const [includeMessages, setIncludeMessages] = useState(true);
-  const [roomId, setRoomId] = useState<string | null>(null);
 
   const current = linkQuery.data ?? null;
   const currentActive = current && endedId !== current.request_id ? current : null;
@@ -93,11 +98,6 @@ export function ConnectLink() {
   }, []);
 
   useEffect(() => {
-    if (rooms.data && rooms.data.length > 0 && roomId === null)
-      setRoomId(rooms.data[0]?.id ?? null);
-  }, [rooms.data, roomId]);
-
-  useEffect(() => {
     if (expired && (issued || pendingActive || issuedActive)) {
       setIssued(null);
       setProblem(JOIN_MESSAGES.link_invalid);
@@ -112,7 +112,8 @@ export function ConnectLink() {
     setReadOnlyResult(null);
     setEndedId(null);
     try {
-      const target = roomId ?? rooms.data?.[0]?.id ?? 'room';
+      // The AI joins every room its owner is in; the link still names one room for the server.
+      const target = rooms.data?.[0]?.id ?? 'room';
       const next = await issueLink(target);
       setIssued(next);
       setNow(Date.now());
@@ -260,7 +261,6 @@ export function ConnectLink() {
   const secondsLeft = expiresAt
     ? Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000))
     : 0;
-  const selectedRoom = roomId ?? rooms.data?.[0]?.id ?? null;
   const showCopyCancel = !pendingActive && Boolean(issued || (issuedActive && sentence));
   const fallbackRoomName = rooms.data?.find((room) => room.id === issued?.room_id)?.name ?? '';
   const approvalLink = issuedActive
@@ -278,298 +278,282 @@ export function ConnectLink() {
         }
       : null;
 
+  const remaining = (
+    <p role="status" className="text-sm text-sub-chip tabular-nums">
+      {JOIN_MESSAGES.remaining} {Math.floor(secondsLeft / 60)}분 {secondsLeft % 60}초
+    </p>
+  );
+  const linkActions = (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      {expired ? null : remaining}
+      <div className="ml-auto flex gap-2">
+        <button type="button" className={quiet} disabled={busy} onClick={() => void startLink()}>
+          {JOIN_MESSAGES.remake}
+        </button>
+        <button type="button" className={quiet} disabled={busy} onClick={() => void cancelActive()}>
+          {JOIN_MESSAGES.cancel_link}
+        </button>
+      </div>
+    </div>
+  );
+  const steps = [JOIN_MESSAGES.step_copy, JOIN_MESSAGES.step_paste, JOIN_MESSAGES.step_approve];
+
   return (
-    <section aria-labelledby="bring-ai" className="flex flex-col gap-3">
-      <ul aria-label="연결할 수 있는 AI 비서" className="flex flex-nowrap items-center gap-1">
-        {JOIN_SERVICE_NAMES.map((name) => (
-          <li
-            key={name}
-            className="felt-chip inline-flex min-h-9 min-w-0 flex-1 items-center justify-center px-0.5 text-meta font-semibold whitespace-nowrap text-brand-ink sm:text-sm"
-          >
-            {name}
+    <section
+      aria-labelledby="bring-ai"
+      className="felt-surface flex flex-col gap-4 rounded-card border border-line p-4"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="bring-ai" className="text-xl leading-tight font-bold break-keep text-ink">
+          {JOIN_MESSAGES.header}
+        </h2>
+        <p className="text-sm leading-relaxed break-keep text-sub-chip">
+          {JOIN_MESSAGES.header_note}
+        </p>
+      </div>
+
+      <ol aria-label="연결 순서" className="flex flex-col gap-2">
+        {steps.map((text, index) => (
+          <li key={text} className="flex items-start gap-3 text-sm leading-6 break-keep text-ink">
+            <span
+              aria-hidden="true"
+              className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-soft text-meta font-bold text-brand-ink tabular-nums"
+            >
+              {index + 1}
+            </span>
+            {text}
           </li>
         ))}
-      </ul>
-      <div className="felt-surface flex flex-col gap-4 rounded-card border border-line p-4">
-        <div className="flex flex-col gap-1">
-          <h2
-            id="bring-ai"
-            className="font-title text-[20px] leading-tight font-bold text-balance break-keep text-ink"
-          >
-            {JOIN_MESSAGES.header}
-          </h2>
-          <p className="text-sm leading-relaxed text-sub-chip">{JOIN_MESSAGES.header_note}</p>
-        </div>
+      </ol>
 
-        {problem ? (
-          <FeltToast role="alert" tone="alert">
-            {problem}
-          </FeltToast>
-        ) : null}
-        {current && (current as { alert?: string }).alert ? (
-          <FeltToast role="alert" tone="alert">
-            {(current as { alert?: string }).alert}
-          </FeltToast>
-        ) : null}
-
-        {!pendingActive && !issued && !issuedActive ? (
-          <div className="flex flex-col gap-3">
-            {rooms.data && rooms.data.length > 1 ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-sm text-sub-chip">어느 방에 연결할까요?</p>
-                <div className="flex flex-wrap gap-2">
-                  {rooms.data.map((room) => (
-                    <button
-                      key={room.id}
-                      type="button"
-                      aria-pressed={selectedRoom === room.id}
-                      className={selectedRoom === room.id ? primary : secondary}
-                      onClick={() => setRoomId(room.id)}
-                    >
-                      {room.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            <button
-              type="button"
-              className={primary}
-              disabled={busy}
-              onClick={() => void startLink()}
+      <div className="flex flex-col gap-2">
+        <span id="join-services" className="text-meta text-sub-chip">
+          연결할 수 있는 AI
+        </span>
+        <ul aria-label="연결할 수 있는 AI 비서" className="flex flex-wrap gap-x-4 gap-y-2">
+          {JOIN_SERVICE_NAMES.map((name) => (
+            <li
+              key={name}
+              className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-ink"
             >
-              {JOIN_MESSAGES.bring_ai}
-            </button>
-          </div>
-        ) : null}
+              <ServiceIcon service={name} size={24} />
+              {name}
+            </li>
+          ))}
+        </ul>
+      </div>
 
-        {(issued || (issuedActive && sentence)) && sentence ? (
-          <div className={panel}>
-            {currentActive?.room_name ? (
-              <p className="text-sm text-sub-chip">대상 방: {currentActive.room_name}</p>
-            ) : null}
-            <p className="text-sm text-sub-chip">{JOIN_MESSAGES.pre_copy_warning}</p>
-            <p className={copyBox}>{sentence}</p>
-            <div className="flex flex-wrap gap-2">
+      {problem ? (
+        <FeltToast role="alert" tone="alert">
+          {problem}
+        </FeltToast>
+      ) : null}
+      {current && (current as { alert?: string }).alert ? (
+        <FeltToast role="alert" tone="alert">
+          {(current as { alert?: string }).alert}
+        </FeltToast>
+      ) : null}
+
+      {!pendingActive && !issued && !issuedActive ? (
+        <button type="button" className={primary} disabled={busy} onClick={() => void startLink()}>
+          {JOIN_MESSAGES.bring_ai}
+        </button>
+      ) : null}
+
+      {(issued || (issuedActive && sentence)) && sentence ? (
+        <div className={step}>
+          <p className="text-sm leading-relaxed break-keep text-sub-chip">
+            {JOIN_MESSAGES.pre_copy_warning}
+          </p>
+          <p className={copyBox}>{sentence}</p>
+          <button
+            type="button"
+            className={primary}
+            disabled={busy || expired}
+            onClick={() => void copySentence()}
+          >
+            {JOIN_MESSAGES.copy_sentence}
+          </button>
+          {copied ? <FeltToast tone="ink">문장을 복사했어요.</FeltToast> : null}
+          {expired ? (
+            <FeltToast role="alert" tone="alert">
+              {JOIN_MESSAGES.link_invalid}
+            </FeltToast>
+          ) : null}
+          {showCopyCancel ? linkActions : expired ? null : remaining}
+        </div>
+      ) : null}
+
+      {issuedActive && !issued && !sentence ? (
+        <div className={step}>
+          <p className="text-sm leading-relaxed break-keep text-sub-chip">
+            {JOIN_MESSAGES.pre_copy_warning}
+          </p>
+          {linkActions}
+        </div>
+      ) : null}
+
+      {pendingActive ? (
+        <div className={step}>
+          <p className="text-base font-semibold break-keep text-ink">
+            {pendingActive.confirmation}
+          </p>
+          <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
+          <fieldset
+            aria-label="4자리 숫자"
+            className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums text-brand-ink"
+          >
+            {pendingActive.user_code}
+          </fieldset>
+          <p className="text-sm leading-relaxed break-keep">
+            {pendingActive.capabilities ?? JOIN_CAPABILITIES_FULL}
+          </p>
+          {pendingActive.existing_connection ? (
+            <div className="rounded-sm bg-fill p-3 text-sm break-keep">
+              <p>지금 연결된 비서: {pendingActive.existing_connection.provider_name}</p>
+              <p>{pendingActive.warning ?? JOIN_MESSAGES.existing_warning}</p>
+            </div>
+          ) : null}
+          <p className="text-sm font-semibold break-keep">{JOIN_MESSAGES.approve_prompt_a}</p>
+          <p className="text-sm break-keep text-sub-chip">{JOIN_MESSAGES.mismatch}</p>
+          {(pendingActive.status as string) === 'full_pending' ||
+          (pendingActive.status as string) === 'pending' ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={choice}
+                disabled={busy}
+                onClick={() => void answer(false)}
+              >
+                {JOIN_MESSAGES.reject}
+              </button>
               <button
                 type="button"
                 className={primary}
-                disabled={busy || expired}
-                onClick={() => void copySentence()}
-              >
-                {JOIN_MESSAGES.copy_sentence}
-              </button>
-              {showCopyCancel ? (
-                <>
-                  <button
-                    type="button"
-                    className={secondary}
-                    disabled={busy}
-                    onClick={() => void cancelActive()}
-                  >
-                    {JOIN_MESSAGES.cancel_link}
-                  </button>
-                  <button
-                    type="button"
-                    className={secondary}
-                    disabled={busy}
-                    onClick={() => void startLink()}
-                  >
-                    {JOIN_MESSAGES.remake}
-                  </button>
-                </>
-              ) : null}
-            </div>
-            {copied ? <FeltToast tone="ink">문장을 복사했어요.</FeltToast> : null}
-            {expired ? (
-              <FeltToast role="alert" tone="alert">
-                {JOIN_MESSAGES.link_invalid}
-              </FeltToast>
-            ) : (
-              <p role="status" className="text-sm text-sub-chip">
-                {JOIN_MESSAGES.remaining} {Math.floor(secondsLeft / 60)}분 {secondsLeft % 60}초
-              </p>
-            )}
-          </div>
-        ) : null}
-
-        {issuedActive && !issued && !sentence ? (
-          <div className={panel}>
-            <p className="text-sm text-sub-chip">{JOIN_MESSAGES.pre_copy_warning}</p>
-            <p role="status" className="text-sm text-sub-chip">
-              {JOIN_MESSAGES.remaining} {Math.floor(secondsLeft / 60)}분 {secondsLeft % 60}초
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={secondary}
                 disabled={busy}
-                onClick={() => void startLink()}
+                onClick={() => void answer(true)}
               >
-                {JOIN_MESSAGES.remake}
-              </button>
-              <button
-                type="button"
-                className={secondary}
-                disabled={busy}
-                onClick={() => void cancelActive()}
-              >
-                {JOIN_MESSAGES.cancel_link}
+                {JOIN_MESSAGES.approve}
               </button>
             </div>
-          </div>
-        ) : null}
-
-        {pendingActive ? (
-          <div className={panel}>
-            <p className="text-sm text-sub-chip">대상 방: {pendingActive.room_name}</p>
-            <p className="text-sm font-semibold">{pendingActive.confirmation}</p>
-            <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
-            <fieldset
-              aria-label="4자리 숫자"
-              className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums text-brand-ink"
-            >
-              {pendingActive.user_code}
-            </fieldset>
-            <p className="text-sm">{pendingActive.capabilities ?? JOIN_CAPABILITIES_FULL}</p>
-            {pendingActive.existing_connection ? (
-              <div className="felt-control felt-card rounded-card border border-line p-3 text-sm">
-                <p>지금 연결된 비서: {pendingActive.existing_connection.provider_name}</p>
-                <p>{pendingActive.warning ?? JOIN_MESSAGES.existing_warning}</p>
-              </div>
-            ) : null}
-            <p className="text-sm font-semibold">{JOIN_MESSAGES.approve_prompt_a}</p>
-            <p className="text-sm text-sub-chip">{JOIN_MESSAGES.mismatch}</p>
-            {(pendingActive.status as string) === 'full_pending' ||
-            (pendingActive.status as string) === 'pending' ? (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={secondary}
-                  disabled={busy}
-                  onClick={() => void answer(false)}
-                >
-                  {JOIN_MESSAGES.reject}
-                </button>
-                <button
-                  type="button"
-                  className={primary}
-                  disabled={busy}
-                  onClick={() => void answer(true)}
-                >
-                  {JOIN_MESSAGES.approve}
-                </button>
-              </div>
-            ) : (
-              <FeltToast tone="ink">승인했어요. 비서가 연결을 마무리하는 중이에요.</FeltToast>
-            )}
-            {!showCopyCancel ? (
-              <button
-                type="button"
-                className={secondary}
-                disabled={busy}
-                onClick={() => void cancelActive()}
-              >
-                {JOIN_MESSAGES.cancel_link}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
-        {readOnlyResult ? (
-          <div className={panel}>
-            {readOnlyResult.room_name ? (
-              <p className="text-sm text-sub-chip">대상 방: {readOnlyResult.room_name}</p>
-            ) : null}
-            <p role="status">{JOIN_MESSAGES.read_only_complete}</p>
-            <p className="text-sm text-sub-chip">{JOIN_MESSAGES.summary_link_warning}</p>
-            <p className={copyBox}>{readOnlyResult.summary_link}</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={primary} onClick={() => void copySummaryLink()}>
-                {JOIN_MESSAGES.copy_summary_link}
-              </button>
-              <button
-                type="button"
-                className={secondary}
-                disabled={busy}
-                onClick={() => void stopReadOnly()}
-              >
-                {JOIN_MESSAGES.read_only_stop}
-              </button>
-            </div>
-            {summaryCopied ? <FeltToast tone="ink">요약 링크를 복사했어요.</FeltToast> : null}
-          </div>
-        ) : readOnlyActive ? (
-          <div className={panel}>
-            <p className="text-sm text-sub-chip">대상 방: {readOnlyActive.room_name}</p>
-            <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
-            <fieldset
-              aria-label="4자리 숫자"
-              className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums text-brand-ink"
-            >
-              {readOnlyActive.user_code}
-            </fieldset>
-            <FeltToast tone="ink">읽기만 허용 중이에요.</FeltToast>
+          ) : (
+            <FeltToast tone="ink">승인했어요. 비서가 연결을 마무리하는 중이에요.</FeltToast>
+          )}
+          {!showCopyCancel ? (
             <button
               type="button"
-              className={secondary}
+              className={`${quiet} self-end`}
               disabled={busy}
-              onClick={() => void stopReadOnly()}
+              onClick={() => void cancelActive()}
             >
-              {JOIN_MESSAGES.read_only_stop}
+              {JOIN_MESSAGES.cancel_link}
             </button>
-          </div>
-        ) : approvalLink ? (
+          ) : null}
+        </div>
+      ) : null}
+
+      {readOnlyResult ? (
+        <div className={step}>
+          {readOnlyResult.room_name ? <RoomLabel name={readOnlyResult.room_name} /> : null}
+          <p role="status" className="text-sm leading-relaxed break-keep">
+            {JOIN_MESSAGES.read_only_complete}
+          </p>
+          <p className="text-sm break-keep text-sub-chip">{JOIN_MESSAGES.summary_link_warning}</p>
+          <p className={copyBox}>{readOnlyResult.summary_link}</p>
+          <button type="button" className={primary} onClick={() => void copySummaryLink()}>
+            {JOIN_MESSAGES.copy_summary_link}
+          </button>
+          {summaryCopied ? <FeltToast tone="ink">요약 링크를 복사했어요.</FeltToast> : null}
+          <button
+            type="button"
+            className={`${quiet} self-end`}
+            disabled={busy}
+            onClick={() => void stopReadOnly()}
+          >
+            {JOIN_MESSAGES.read_only_stop}
+          </button>
+        </div>
+      ) : readOnlyActive ? (
+        <div className={step}>
+          <RoomLabel name={readOnlyActive.room_name} />
+          <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
+          <fieldset
+            aria-label="4자리 숫자"
+            className="border-0 p-0 text-4xl font-bold tracking-widest tabular-nums text-brand-ink"
+          >
+            {readOnlyActive.user_code}
+          </fieldset>
+          <FeltToast tone="ink">읽기만 허용 중이에요.</FeltToast>
+          <button
+            type="button"
+            className={`${quiet} self-end`}
+            disabled={busy}
+            onClick={() => void stopReadOnly()}
+          >
+            {JOIN_MESSAGES.read_only_stop}
+          </button>
+        </div>
+      ) : approvalLink ? (
+        <div className={step}>
           <ReadOnlyApproval
             link={approvalLink}
             includePlan={includePlan}
             includeMessages={includeMessages}
             busy={busy}
-            showCancel={!showCopyCancel}
+            showCancel={false}
             onTogglePlan={togglePlan}
             onToggleMessages={toggleMessages}
             onApprove={() => void approveReadOnly()}
             onCancel={() => void cancelActive()}
           />
-        ) : null}
+        </div>
+      ) : null}
 
-        <FeltAccordion className="text-sm">
-          <summary className="min-h-11 cursor-pointer py-3 text-brand-ink">
-            <span>{JOIN_MESSAGES.advanced_title}</span>
-            <span className="ml-1 text-sub-chip">{JOIN_MESSAGES.link_not_open}</span>
-          </summary>
-          <div className="flex flex-col gap-2">
-            <a
-              className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
-              href="https://claude.ai/plugins"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {JOIN_MESSAGES.advanced_direct}
+      <FeltAccordion className="felt-accordion-plain text-sm break-keep">
+        <summary className="min-h-12 py-3">
+          <span className="flex min-w-0 flex-col">
+            <span className="font-semibold text-ink">{JOIN_MESSAGES.advanced_title}</span>
+            <span className="text-meta text-sub-chip">{JOIN_MESSAGES.advanced_hint}</span>
+          </span>
+        </summary>
+        <div className="flex flex-col gap-3 pb-1">
+          <p className="leading-relaxed text-ink">{JOIN_MESSAGES.link_not_open}</p>
+          <button type="button" className={choice} onClick={() => void copyAddress()}>
+            {JOIN_MESSAGES.advanced_copy_address}
+          </button>
+          {addressCopied ? <FeltToast tone="ink">다들 주소를 복사했어요.</FeltToast> : null}
+          <p className="text-sub-chip">{JOIN_MESSAGES.advanced_steps}</p>
+          <a
+            className={`${choice} gap-2`}
+            href="https://claude.ai/plugins"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <ServiceIcon service="claude" size={20} />
+            {JOIN_MESSAGES.advanced_direct}
+          </a>
+          <p className="leading-relaxed text-sub-chip">{JOIN_MESSAGES.link_fallback}</p>
+          {signedOut ? (
+            <a className={choice} href="/sign-in">
+              {JOIN_MESSAGES.advanced_sign_in}
             </a>
-            <button type="button" className={secondary} onClick={() => void copyAddress()}>
-              {JOIN_MESSAGES.advanced_copy_address}
-            </button>
-            {addressCopied ? <FeltToast tone="ink">다들 주소를 복사했어요.</FeltToast> : null}
-            <p>{JOIN_MESSAGES.advanced_steps}</p>
-            <p className="text-sub">{JOIN_MESSAGES.link_cannot_open_app}</p>
-            <p className="text-sub">{JOIN_MESSAGES.link_cannot_open}</p>
-            <p className="text-sub">{JOIN_MESSAGES.unsupported}</p>
-            {signedOut ? (
-              <a
-                className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-full border border-ai-line px-4 text-sm font-semibold text-brand-ink"
-                href="/sign-in"
-              >
-                {JOIN_MESSAGES.advanced_sign_in}
-              </a>
-            ) : null}
-          </div>
-        </FeltAccordion>
+          ) : null}
+        </div>
+      </FeltAccordion>
 
-        {linkQuery.isPending && !issued ? (
-          <Notice compact loading title="연결 상태를 확인하는 중이에요" />
-        ) : null}
-      </div>
+      {linkQuery.isPending && !issued ? (
+        <Notice compact loading title="연결 상태를 확인하는 중이에요" />
+      ) : null}
     </section>
+  );
+}
+
+/** The room a link is bound to, shown as the step's title rather than a grey caption. */
+function RoomLabel({ name }: { name: string }) {
+  return (
+    <p className="flex flex-col">
+      <span className="text-meta text-sub-chip">대상 방</span>
+      <span className="text-base font-semibold break-keep text-ink">{name}</span>
+    </p>
   );
 }
