@@ -1,123 +1,8 @@
-// dadeul.app/hello (spec 025): chat preview tabs and the email pre-signup form. No dependencies.
-
-// Example conversations only; none of this is real usage. `ai` marks an assistant message.
-const ROOMS = {
-  trip: {
-    name: '여행 가는 친구들',
-    messages: [
-      { from: '지수', text: '우리 내일 뭐 챙겨 가면 돼?' },
-      { from: '나', text: '다들 자기 비서한테 물어보자', mine: true },
-      {
-        from: '민수의 피클',
-        ai: 'pickle',
-        text: '민수가 보조배터리를 챙긴대요. 멀티탭도 필요할까요?',
-      },
-      { from: '지수의 뮤즈', ai: 'muse', text: '그럼 멀티탭은 지수가 챙길게요.' },
-    ],
-  },
-  family: {
-    name: '우리 가족',
-    messages: [
-      { from: '엄마', text: '집에 올 때 우유랑 계란 좀 사 와' },
-      { from: '나', text: '내 장보기 목록에 추가해 줘', mine: true, mention: '@카나나' },
-      {
-        from: '내 카나나',
-        ai: 'kanana',
-        text: '추가했어요.',
-        card: { kind: 'list', title: '장보기 목록', items: ['우유', '계란'] },
-      },
-    ],
-  },
-  friends: {
-    name: '대학 친구들',
-    messages: [
-      { from: '하린', text: '아까 보내준 여행 영상 어디 갔지' },
-      { from: '나', text: '찾아서 다시 올려줘', mine: true, mention: '@닷' },
-      {
-        from: '내 닷',
-        ai: 'dots',
-        text: '지난주에 공유한 영상이에요.',
-        card: { kind: 'link', title: '제주 여행 브이로그', meta: '영상 · 지난주 대화' },
-      },
-    ],
-  },
-  couple: {
-    name: '둘만의 대화',
-    messages: [
-      { from: '윤', text: '저번에 먹었던 파스타 또 먹고 싶다' },
-      { from: '나', text: '어디였지', mine: true, mention: '@에이닷' },
-      {
-        from: '내 에이닷',
-        ai: 'adot',
-        text: '지난달 성수동 식당이에요.',
-        card: { kind: 'map', title: '성수동 파스타집', meta: '지도 · 지난달 대화' },
-      },
-    ],
-  },
-};
-
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function renderCard(card) {
-  const box = el('div', `card card-${card.kind}`);
-  if (card.kind === 'map') box.append(el('div', 'map-art'));
-  if (card.kind === 'link') box.append(el('div', 'video-art'));
-  const body = el('div', 'card-body');
-  body.append(el('p', 'card-title', card.title));
-  if (card.items) {
-    const ul = el('ul', 'card-list');
-    for (const item of card.items) ul.append(el('li', '', item));
-    body.append(ul);
-  }
-  if (card.meta) body.append(el('p', 'card-meta', card.meta));
-  box.append(body);
-  return box;
-}
-
-function renderRoom(section) {
-  const key = section.dataset.room;
-  const chat = section.querySelector('.chat');
-  ROOMS[key].messages.forEach((m) => {
-    const li = el('li', `msg${m.mine ? ' mine' : ''}${m.ai ? ' ai' : ''}`);
-    const who = el('p', 'who');
-    const avatar = el('img', 'avatar');
-    const portrait = m.mine || key === 'couple' ? 'partner' : 'friend';
-    avatar.src = `/hello/assets/${m.ai || portrait}.jpg`;
-    avatar.alt = '';
-    who.append(avatar, document.createTextNode(m.from));
-    li.append(who);
-    const bubble = el('div', 'bubble');
-    if (m.mention) bubble.append(el('span', 'mention', `${m.mention} `));
-    bubble.append(document.createTextNode(m.text));
-    li.append(bubble);
-    if (m.card) li.append(renderCard(m.card));
-    chat.append(li);
-  });
-}
-
-function setupStories() {
-  for (const section of document.querySelectorAll('.story')) renderRoom(section);
-  if (!('IntersectionObserver' in window)) return;
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          entry.target.classList.remove('pending');
-          observer.unobserve(entry.target);
-        }
-      }
-    },
-    { rootMargin: '0px 0px -12% 0px' },
-  );
-  for (const message of document.querySelectorAll('.msg')) {
-    message.classList.add('pending');
-    observer.observe(message);
-  }
 }
 
 const EMAIL_RE =
@@ -250,5 +135,4 @@ async function setupSignup() {
   retry.addEventListener('click', send);
 }
 
-setupStories();
 setupSignup();
