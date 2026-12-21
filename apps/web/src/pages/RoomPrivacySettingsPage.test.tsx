@@ -66,18 +66,18 @@ describe('RoomPrivacySettingsPage Stitch design (spec 034 US5)', () => {
     );
   });
 
-  it('shows the Gaegu header, server protection banner, sketched fields and a sticky save bar', async () => {
+  it('shows the room-style header, server protection banner, sketched fields and a sticky save bar', async () => {
     setup();
-    expect(await screen.findByRole('heading', { name: '이 방의 공개 설정' })).toHaveClass(
-      'font-title',
-      'text-title',
-    );
+    // Sub-screen header matches the room header, not the tab-root large title (2026-12-21).
+    const heading = await screen.findByRole('heading', { name: '이 방의 공개 설정' });
+    expect(heading).toHaveClass('text-headline', 'font-semibold');
+    expect(heading).not.toHaveClass('font-title');
     expect(screen.getByRole('link', { name: '대화로 돌아가기' })).toHaveClass('size-11');
     expect(await screen.findByText('비공개 정보는 AI에 전달되지 않아요')).toBeVisible();
-    for (const label of ['가능 여부만', '출발역 이름', '정확한 금액', '좋아·피하는 음식'])
+    for (const label of ['가능 여부만', '출발역 이름', '정확한 금액', '좋아하거나 피하는 음식'])
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     const save = screen.getByText('저장');
-    expect(save).toHaveClass('min-h-11', 'bg-brand', 'text-on-brand');
+    expect(save).toHaveClass('min-h-12', 'rounded-action', 'bg-brand', 'text-on-brand');
     for (const fieldset of screen.getAllByRole('group')) {
       const controls = within(fieldset).queryAllByRole('radio');
       for (const control of controls) expect(control.closest('label')).toHaveClass('min-w-0');

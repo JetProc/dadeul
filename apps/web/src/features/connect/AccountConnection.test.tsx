@@ -63,7 +63,7 @@ describe('account-level connection (spec 046 US2.6)', () => {
     });
     renderAt('/settings/agents/connect');
     await screen.findByRole('heading', { name: JOIN_MESSAGES.header });
-    screen.getByText(JOIN_MESSAGES.link_not_open).click();
+    screen.getByText(JOIN_MESSAGES.advanced_title).click();
     screen.getByRole('button', { name: '연결 코드 만들기' }).click();
     expect(await screen.findByText('ABCD-1234')).toBeVisible();
     expect(screen.getByRole('link', { name: '연결 코드 열기' })).toHaveAttribute(
@@ -114,10 +114,8 @@ describe('account-level connection (spec 046 US2.6)', () => {
     renderAt('/settings/agents/connect');
     expect(await screen.findByText('연결이 만료됐어요.')).toBeVisible();
     expect(screen.getByText('연결이 해제됐어요.')).toBeVisible();
-    expect(screen.getByRole('link', { name: '다시 연결하기' })).toHaveAttribute(
-      'href',
-      '/settings/agents/connect',
-    );
+    // Reconnecting happens right below with a new connect sentence.
+    expect(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai })).toBeVisible();
     expect(screen.queryByText(/와 연동됨/)).not.toBeInTheDocument();
     expect(screen.queryByText('피클 · 연결 코드로 연결됨')).not.toBeInTheDocument();
   });
@@ -141,7 +139,7 @@ it('hides read-only approval for an account-level (room_id null) link and keeps 
     'GET /rooms': () => ({ status: 200, body: [] }),
   });
   renderAt('/settings/agents/connect');
-  expect(await screen.findByText('대상: 내 계정')).toBeVisible();
+  expect(await screen.findByText('내 계정')).toBeVisible();
   expect(
     screen.queryByRole('button', { name: JOIN_MESSAGES.read_only_approve }),
   ).not.toBeInTheDocument();
@@ -159,7 +157,7 @@ it('hides read-only approval for an account-level (room_id null) link and keeps 
         status: 'full_pending',
         provider: 'claude',
         provider_name: 'Claude',
-        confirmation: 'Claude 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+        confirmation: 'Claude 연결 요청이에요. 비서 종류는 직접 확인해 주세요.',
       },
     }),
     'GET /rooms': () => ({ status: 200, body: [] }),
@@ -182,7 +180,7 @@ it('refetches the auth gate after owner link approval and after disconnect', asy
     provider: 'claude',
     provider_name: 'Claude',
     provider_verified: true,
-    confirmation: 'Claude 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+    confirmation: 'Claude 연결 요청이에요. 비서 종류는 직접 확인해 주세요.',
     capabilities: '허용한 대화를 읽고 답할 수 있어요.',
     existing_connection: null,
   };
@@ -233,11 +231,13 @@ it('refetches the auth gate after owner link approval and after disconnect', asy
     'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
     'DELETE /agent-connections/g1': () => ({ status: 204 }),
   });
-  renderAt('/settings/agents/connect');
+  // Disconnecting lives on the change page behind a confirmation dialog.
+  renderAt('/settings/agents/change');
   expect(await screen.findByRole('button', { name: 'Claude 연결 해제' })).toBeVisible();
   const meReads2 = () =>
     fetch2.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/auth/me').length;
   const before2 = meReads2();
   screen.getByRole('button', { name: 'Claude 연결 해제' }).click();
+  (await screen.findByRole('button', { name: '연결 해제' })).click();
   await waitFor(() => expect(meReads2()).toBeGreaterThan(before2));
 });

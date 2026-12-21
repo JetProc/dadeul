@@ -59,6 +59,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
                   <Avatar
                     key={m.id}
                     name={m.name}
+                    photoId={m.photoId}
                     tone={m.tone}
                     size="xs"
                     absent={!option.availableMemberIds.includes(m.id)}

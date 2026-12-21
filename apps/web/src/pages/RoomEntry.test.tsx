@@ -5,6 +5,22 @@ import { renderAt } from '../test/render-chat';
 
 // Spec 020: create a room, see its invite code, join by code.
 describe('room create and join (spec 020)', () => {
+  it.each([
+    ['방 만들기', '채팅방 만들기', '방 이름', '만들기'],
+    ['코드로 참여', '채팅방 참여하기', '초대 코드', '참여하기'],
+  ])('opens %s in a dismissible dialog', async (trigger, title, label, submit) => {
+    renderAt('/');
+    fireEvent.click(await screen.findByRole('button', { name: trigger }));
+    const dialog = screen.getByRole('dialog', { name: title });
+    const input = screen.getByLabelText(label);
+    expect(dialog).toContainElement(input);
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(screen.getByRole('button', { name: submit })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('US1.1 creates a room once and opens it; it shows up in the list', async () => {
     const api = createMockRoomApi();
     const create = vi.spyOn(api, 'createRoom');
@@ -25,11 +41,10 @@ describe('room create and join (spec 020)', () => {
     const create = vi.spyOn(api, 'createRoom');
     renderAt('/', api);
     fireEvent.click(await screen.findByRole('button', { name: '방 만들기' }));
-    fireEvent.click(screen.getByRole('button', { name: '만들기' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('방 이름을');
+    expect(screen.getByRole('button', { name: '만들기' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('방 이름'), { target: { value: 'x'.repeat(200) } });
     fireEvent.click(screen.getByRole('button', { name: '만들기' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('방 이름을');
+    expect(screen.getByRole('alert')).toHaveTextContent('방 이름은');
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -50,12 +65,15 @@ describe('room create and join (spec 020)', () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const { router } = renderAt('/rooms/r_classmates');
-    fireEvent.click(await screen.findByRole('button', { name: '채팅방 메뉴' }));
+    fireEvent.pointerDown(await screen.findByRole('button', { name: '채팅방 메뉴' }), {
+      button: 0,
+      ctrlKey: false,
+    });
     fireEvent.click(await screen.findByRole('menuitem', { name: '초대하기' }));
     expect(await screen.findByText('code-r_classmates')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '복사' }));
+    fireEvent.click(screen.getByRole('button', { name: '초대 코드 복사' }));
     expect(writeText).toHaveBeenCalledWith('code-r_classmates');
-    expect(await screen.findByText('복사했어요')).toBeInTheDocument();
+    expect(await screen.findByText('초대 코드를 복사했어요.')).toBeInTheDocument();
     // US2.2: the code is not in the address or browser storage.
     expect(router.state.location.pathname + router.state.location.search).not.toContain('code-');
     expect(JSON.stringify({ ...localStorage })).not.toContain('code-');

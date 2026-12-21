@@ -189,7 +189,7 @@ export function FeltSegment({ label, name, value, checked, onChange, disabled }:
       />
       <span
         data-selected={checked ? 'true' : undefined}
-        className={`felt-segment flex min-h-11 w-full items-center justify-center gap-0.5 px-1 text-center text-meta whitespace-nowrap ${
+        className={`felt-segment flex min-h-11 w-full items-center justify-center gap-0.5 px-1 text-center text-footnote whitespace-nowrap ${
           checked ? 'font-semibold text-brand-ink' : 'font-medium text-sub-chip'
         }`}
       >

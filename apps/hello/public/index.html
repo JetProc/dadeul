@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>다들 — 친구·가족 단톡방에 각자의 AI 비서를</title>
+    <title>다들 — 친구, 가족 단톡방에 각자의 AI 비서를</title>
     <meta
       name="description"
       content="각자 개인 AI를 연결해 함께 쓰는 메신저 다들. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
     />
-    <meta property="og:title" content="다들 — 친구·가족 단톡방에 각자의 AI 비서를" />
+    <meta property="og:title" content="다들 — 친구, 가족 단톡방에 각자의 AI 비서를" />
     <meta property="og:image" content="https://dadeul.app/moin-1024.png" />
     <meta property="og:image:alt" content="다들 모인" />
     <meta
@@ -94,7 +94,7 @@
                   <path d="m15 5-7 7 7 7" />
                 </svg>
               </button>
-              <b>내 AI 연결 · 가상 예시</b>
+              <b>내 AI 연결<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>가상 예시</b>
               <button type="button" id="close" aria-label="닫기">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path d="M6 6l12 12M6 18 18 6" />
@@ -126,7 +126,7 @@
           </div>
           <div class="rooms">
             <details data-room="friends">
-              <summary><small>친구 단톡방 · 민지</small>내가 빌린 책, 누구 거였지?</summary>
+              <summary><small>친구 단톡방<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>민지</small>내가 빌린 책, 누구 거였지?</summary>
               <div class="reply">
                 <img src="/hello/assets/dots.jpg" alt="" />
                 <div><b class="name">민지의 닷츠 <small>AI</small></b>
@@ -135,7 +135,7 @@
               </div>
             </details>
             <details data-room="family">
-              <summary><small>가족 톡방 · 아빠</small>집에 오는 길에 뭐 사 갈까?</summary>
+              <summary><small>가족 톡방<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>아빠</small>집에 오는 길에 뭐 사 갈까?</summary>
               <div class="reply">
                 <img src="/hello/assets/muse.jpg" alt="" />
                 <div><b class="name">엄마의 뮤즈 <small>AI</small></b>
@@ -144,7 +144,7 @@
               </div>
             </details>
             <details data-room="couple">
-              <summary><small>연인 · 수아</small>우리 처음 만난 식당이 어디였지?</summary>
+              <summary><small>연인<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>수아</small>우리 처음 만난 식당이 어디였지?</summary>
               <div class="reply">
                 <img src="/hello/assets/pickle.jpg" alt="" />
                 <div><b class="name">현우의 피클 <small>AI</small></b>
@@ -153,7 +153,7 @@
               </div>
             </details>
             <details data-room="group">
-              <summary><small>모임 · 지수</small>내일 캠핑 갈 때 뭐 더 챙길까?</summary>
+              <summary><small>모임<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>지수</small>내일 캠핑 갈 때 뭐 더 챙길까?</summary>
               <div class="reply">
                 <img src="/hello/assets/duet.jpg" alt="" />
                 <div><b class="name">민수의 듀엣 <small>AI</small></b>
@@ -191,7 +191,7 @@
             <p>예약이나 결제도 주인이 건별로 직접 승인해야 진행돼요.</p>
           </div>
           <div class="protection">
-            <b>우리 가족 · 개인정보 보호 예시</b>
+            <b>우리 가족<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>개인정보 보호 예시</b>
             <p>공유한 음식 취향 <span class="fact">AI가 확인</span></p>
             <p>비공개 구매 금액 <span class="guard">다들이 보호</span></p>
           </div>
@@ -246,7 +246,7 @@
               <label class="check">
                 <input id="consent" type="checkbox" required />
                 <span
-                  ><b>(필수)</b> 만 14세 이상이며, 출시 안내를 위한 이메일 수집·이용에
+                  ><b>(필수)</b> 만 14세 이상이며, 출시 안내를 위한 이메일 수집과 이용에
                   동의합니다.</span
                 >
               </label>
@@ -268,7 +268,7 @@
                   <dd>안내 메일 발송 직후 또는 신청 후 1년 중 빠른 시점에 삭제</dd>
                   <dt>운영자</dt>
                   <dd id="policy-operator"></dd>
-                  <dt>문의·철회</dt>
+                  <dt>문의와 철회</dt>
                   <dd>
                     <span id="policy-contact"></span>로 요청하면 바로 삭제합니다. 동의하지 않을 수
                     있으며, 그 경우 출시 알림을 받을 수 없습니다. 자세한 내용은 아래 개인정보
@@ -290,7 +290,7 @@
       </main>
 
       <footer class="foot">
-        <p>다들 (dadeul) · 오픈소스 메신저 · <span id="foot-operator">출시 준비 중</span></p>
+        <p>다들 (dadeul)<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>오픈소스 메신저<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span><span id="foot-operator">출시 준비 중</span></p>
         <p id="foot-contact-line" hidden>문의 <span id="foot-contact"></span></p>
         <details id="privacy" class="privacy" hidden>
           <summary>개인정보 처리방침</summary>
@@ -318,7 +318,7 @@
                 않습니다.
               </li>
               <li>
-                <b>개인정보 보호책임자</b> <span class="officer-name"></span> ·
+                <b>개인정보 보호책임자</b> <span class="officer-name"></span>,
                 <span class="contact-link"></span>
               </li>
             </ol>

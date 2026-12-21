@@ -9,17 +9,18 @@ const members: Member[] = ['다온', '윤서', '민재', '지우', '한결'].map
   tone: 1,
   ...(index ? { profile: { name: `보리${index}`, color: index, face: index } } : {}),
 }));
-it('places the mention trigger and 72px-min input inside one rounded field', () => {
+it('keeps the composer in a single field with unframed controls', () => {
   render(<Composer onAdd={vi.fn()} members={members} onSend={vi.fn()} />);
   const mention = screen.getByRole('button', { name: '멘션' });
   const input = screen.getByRole('textbox', { name: '메시지 입력' });
-  expect(mention).toHaveClass('size-11');
+  expect(mention).toHaveClass('size-12');
   expect(mention.parentElement).toContainElement(input);
-  expect(mention.parentElement).toHaveClass('rounded-full', 'items-center');
-  expect(mention.parentElement?.parentElement).toHaveClass('items-center');
-  expect(screen.getByRole('button', { name: '보내기' })).toHaveClass('size-11');
-  expect(input).toHaveClass('min-h-11', 'text-base');
-  expect(input).toHaveClass('min-w-[72px]');
+  expect(mention.parentElement).toHaveClass('room-message-field');
+  expect(input.closest('.felt-card')).toBeNull();
+  expect(mention.parentElement?.parentElement).toHaveClass('items-end');
+  expect(screen.getByRole('button', { name: '보내기' })).toHaveClass('size-12');
+  expect(input).toHaveClass('text-base');
+  expect(input.tagName).toBe('TEXTAREA');
 });
 it('puts mention chips on a full-width row above the input with a 44px delete target', () => {
   render(<Composer members={members} onSend={vi.fn()} />);
@@ -70,7 +71,7 @@ it('limits individual AI chips to three but keeps people selectable', () => {
   }
   fireEvent.change(input, { target: { value: '@' } });
   expect(screen.getByRole('button', { name: /보리4/ })).toBeDisabled();
-  expect(screen.getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '@모두 이 방의 AI에게 묻기' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '한결' })).toBeEnabled();
 });
 it('shows a slow hint only after 30 seconds and retries only the failed row', () => {
@@ -103,127 +104,69 @@ it('shows a slow hint only after 30 seconds and retries only the failed row', ()
     vi.useRealTimers();
   }
 });
-it('opens the modal over the composer, expands it and restores focus', async () => {
-  const proto = HTMLDialogElement.prototype;
-  const modal = proto.showModal,
-    close = proto.close;
-  proto.showModal = function () {
-    this.open = true;
-  };
-  proto.close = function () {
-    this.open = false;
-  };
-  try {
-    render(<Composer members={members} onSend={vi.fn()} />);
-    const trigger = screen.getByRole('button', { name: '멘션' });
-    fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog');
-    const expand = within(dialog).getByRole('button', { name: '전체 보기' });
-    expect(expand).toHaveFocus();
-    fireEvent.click(expand);
-    expect(dialog.style.height).toBe('95dvh');
-    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
-    await waitFor(() => expect(trigger).toHaveFocus());
-  } finally {
-    proto.showModal = modal;
-    proto.close = close;
-  }
+it('opens the modal over the composer without extra chrome and restores keyboard focus on Escape', async () => {
+  render(<Composer members={members} onSend={vi.fn()} />);
+  const trigger = screen.getByRole('button', { name: '멘션' });
+  fireEvent.click(trigger, { detail: 0 });
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).queryByRole('button', { name: '전체 보기' })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('button', { name: '닫기' })).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole('textbox', { name: '멘션 메시지 입력' }),
+  ).not.toBeInTheDocument();
+  expect(dialog).toHaveFocus();
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(trigger).toHaveFocus());
 });
 
-it('keeps the half sheet on pointer cancellation and expands only past the drag threshold', () => {
-  const proto = HTMLDialogElement.prototype;
-  const modal = proto.showModal,
-    close = proto.close;
-  proto.showModal = function () {
-    this.open = true;
-  };
-  proto.close = function () {
-    this.open = false;
-  };
-  try {
-    render(<Composer members={members} onSend={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
-    const dialog = screen.getByRole('dialog');
-    const expand = within(dialog).getByRole('button', { name: '전체 보기' });
-    const handle = within(dialog).getByText('멘션');
-    // jsdom does not register synthetic events as active pointers.
-    Object.defineProperty(handle.parentElement, 'setPointerCapture', { value: vi.fn() });
-    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 410, button: 0 });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 320 });
-    fireEvent.pointerCancel(handle, { pointerId: 1 });
-    expect(dialog.style.height).toBe('50dvh');
-    fireEvent.pointerDown(handle, { pointerId: 2, clientY: 410, button: 0 });
-    fireEvent.pointerUp(handle, { pointerId: 2, clientY: 360 });
-    expect(dialog.style.height).toBe('95dvh');
-    fireEvent.click(expand);
-    expect(dialog.style.height).toBe('50dvh');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
-  } finally {
-    proto.showModal = modal;
-    proto.close = close;
-  }
+it('keeps the half sheet on pointer cancellation, expands upward and dismisses downward', () => {
+  render(<Composer members={members} onSend={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+  const dialog = screen.getByRole('dialog');
+  const handle = within(dialog).getByText('멘션');
+  const dragRegion = dialog.querySelector('.touch-none') as HTMLElement;
+  // jsdom does not register synthetic events as active pointers.
+  Object.defineProperty(dragRegion, 'setPointerCapture', { value: vi.fn() });
+  fireEvent.pointerDown(handle, { pointerId: 1, clientY: 410, button: 0 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientY: 320 });
+  fireEvent.pointerCancel(handle, { pointerId: 1 });
+  expect(dialog.style.height).toBe('50dvh');
+  fireEvent.pointerDown(handle, { pointerId: 2, clientY: 410, button: 0 });
+  fireEvent.pointerUp(handle, { pointerId: 2, clientY: 360 });
+  expect(dialog.style.height).toBe('95dvh');
+  fireEvent.pointerDown(handle, { pointerId: 3, clientY: 120, button: 0 });
+  fireEvent.pointerUp(handle, { pointerId: 3, clientY: 200 });
+  expect(dialog.style.height).toBe('50dvh');
+  fireEvent.pointerDown(handle, { pointerId: 4, clientY: 410, button: 0 });
+  fireEvent.pointerUp(handle, { pointerId: 4, clientY: 480 });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('shows the Stitch mention sheet chrome and the integrated composer preview', () => {
-  const proto = HTMLDialogElement.prototype;
-  const modal = proto.showModal,
-    close = proto.close;
-  proto.showModal = function () {
-    this.open = true;
-  };
-  proto.close = function () {
-    this.open = false;
-  };
-  try {
-    render(<Composer members={members} onSend={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: '멘션' })).toHaveClass(
-      'font-title',
-      'text-title',
-    );
-    expect(within(dialog).getByText('AI 0/3 선택')).toHaveClass('tabular-nums');
-    expect(within(dialog).getByRole('searchbox', { name: '사람 또는 AI 이름 검색' })).toHaveClass(
-      'text-base',
-    );
-    expect(
-      within(dialog).getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' }),
-    ).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: '전체 보기' })).toHaveClass('min-h-11');
-    expect(within(dialog).getByRole('button', { name: '닫기' })).toHaveClass('min-h-11');
-    expect(dialog.querySelector('.touch-none')).toHaveClass('pb-2');
-    const input = within(dialog).getByRole('textbox', { name: '멘션 메시지 입력' });
-    expect(input).toHaveClass('min-h-11', 'text-base');
-    expect(within(dialog).getByRole('button', { name: '보내기' })).toBeDisabled();
-    const aiOption = within(dialog).getByRole('button', { name: '보리1' });
-    expect(aiOption).toHaveClass('felt-card');
-    expect(aiOption).not.toHaveClass('felt-surface');
-    fireEvent.click(aiOption);
-    fireEvent.click(screen.getByRole('button', { name: '멘션' }));
-    const again = screen.getByRole('dialog');
-    expect(within(again).getByText('AI 1/3 선택')).toBeVisible();
-    expect(within(again).getByText('@보리1')).toBeVisible();
-    expect(within(again).getByRole('button', { name: 'AI 보리1 멘션 삭제' })).toHaveClass(
-      'size-11',
-    );
-    fireEvent.click(within(again).getByRole('button', { name: '닫기' }));
-  } finally {
-    proto.showModal = modal;
-    proto.close = close;
-  }
+it('shows clean sheet header, pill search, consistent person column width and AI counter only after selection', () => {
+  render(<Composer members={members} onSend={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByRole('heading', { name: '멘션' })).toBeVisible();
+  expect(within(dialog).queryByText(/AI \d\/3/)).not.toBeInTheDocument();
+  expect(within(dialog).getByRole('searchbox', { name: '사람 또는 AI 이름 검색' })).toHaveClass(
+    'text-base',
+  );
+  expect(within(dialog).getByRole('button', { name: '@모두 이 방의 AI에게 묻기' })).toBeVisible();
+  // Person buttons keep a consistent 5-column width whether or not the member has a connected AI.
+  expect(within(dialog).getByRole('button', { name: '다온' })).toHaveClass('col-span-5');
+  expect(within(dialog).getByRole('button', { name: '윤서' })).toHaveClass('col-span-5');
+  const aiOption = within(dialog).getByRole('button', { name: '보리1' });
+  expect(aiOption).toHaveClass('felt-card');
+  expect(aiOption).not.toHaveClass('felt-surface');
+  fireEvent.click(aiOption);
+  expect(screen.getByText('@보리1')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '멘션' }));
+  const again = screen.getByRole('dialog');
+  expect(within(again).getByText('AI 1/3')).toBeVisible();
+  fireEvent.keyDown(again, { key: 'Escape' });
 });
 
 it('tracks the finger with transform and settles in 190ms, skipping motion when reduced', () => {
-  const proto = HTMLDialogElement.prototype;
-  const modal = proto.showModal,
-    close = proto.close;
-  proto.showModal = function () {
-    this.open = true;
-  };
-  proto.close = function () {
-    this.open = false;
-  };
   const restoreMatchMedia = window.matchMedia;
   const restoreAnimate = Element.prototype.animate;
   try {
@@ -250,12 +193,12 @@ it('tracks the finger with transform and settles in 190ms, skipping motion when 
         toJSON: () => ({}),
       }),
     });
-    const handle = within(dialog).getByText('멘션');
-    Object.defineProperty(handle.parentElement, 'setPointerCapture', { value: vi.fn() });
-    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 300, button: 0 });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 340 });
+    const dragRegion = dialog.querySelector('.touch-none') as HTMLElement;
+    Object.defineProperty(dragRegion, 'setPointerCapture', { value: vi.fn() });
+    fireEvent.pointerDown(dragRegion, { pointerId: 1, clientY: 300, button: 0 });
+    fireEvent.pointerMove(dragRegion, { pointerId: 1, clientY: 340 });
     expect(dialog.style.transform).toBe('translateY(40px)');
-    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 340 });
+    fireEvent.pointerUp(dragRegion, { pointerId: 1, clientY: 340 });
     expect(dialog.style.height).toBe('50dvh');
     expect(dialog.style.transform).toBe('');
     expect(animate).toHaveBeenCalledWith(
@@ -268,28 +211,18 @@ it('tracks the finger with transform and settles in 190ms, skipping motion when 
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }) as unknown as typeof window.matchMedia;
-    fireEvent.click(within(dialog).getByRole('button', { name: '전체 보기' }), { detail: 1 });
+    fireEvent.pointerDown(dragRegion, { pointerId: 2, clientY: 300, button: 0 });
+    fireEvent.pointerUp(dragRegion, { pointerId: 2, clientY: 220 });
     expect(dialog.style.height).toBe('95dvh');
     expect(animate).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
   } finally {
-    proto.showModal = modal;
-    proto.close = close;
     window.matchMedia = restoreMatchMedia;
     Element.prototype.animate = restoreAnimate;
   }
 });
 
 it('starts dragging from the visible drag handle itself', () => {
-  const proto = HTMLDialogElement.prototype;
-  const modal = proto.showModal,
-    close = proto.close;
-  proto.showModal = function () {
-    this.open = true;
-  };
-  proto.close = function () {
-    this.open = false;
-  };
   const restoreAnimate = Element.prototype.animate;
   try {
     Element.prototype.animate = vi.fn();
@@ -309,7 +242,7 @@ it('starts dragging from the visible drag handle itself', () => {
         toJSON: () => ({}),
       }),
     });
-    const handle = dialog.querySelector('.bg-absent');
+    const handle = dialog.querySelector('.bg-line');
     expect(handle).not.toBeNull();
     const dragRegion = dialog.querySelector('.touch-none');
     expect(dragRegion).not.toBeNull();
@@ -319,10 +252,8 @@ it('starts dragging from the visible drag handle itself', () => {
     expect(dialog.style.transform).toBe('translateY(40px)');
     fireEvent.pointerUp(handle as HTMLElement, { pointerId: 7, clientY: 340 });
     expect(dialog.style.height).toBe('50dvh');
-    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
   } finally {
-    proto.showModal = modal;
-    proto.close = close;
     Element.prototype.animate = restoreAnimate;
   }
 });
@@ -354,4 +285,16 @@ it('styles pending replies as an AI sketch bubble with Moin avatar and progress 
   expect(within(status).getByText('일정 확인 중')).toBeVisible();
   expect(status.querySelector('.bg-ai-surface')).toBeNull();
   expect(container.querySelector('button[aria-label="모인 톡 건드리기"]')).toBeInTheDocument();
+});
+
+it('sends with Enter but preserves Shift+Enter and Korean composition', () => {
+  const send = vi.fn();
+  render(<Composer members={members} onSend={send} />);
+  const box = screen.getByRole('textbox', { name: '메시지 입력' });
+  fireEvent.change(box, { target: { value: '토요일에\n만나요' } });
+  fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+  fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(send).toHaveBeenCalledWith('토요일에\n만나요');
 });

@@ -10,7 +10,14 @@ export const MigrationVerifyInput = z.object({
 });
 export type MigrationVerifyInput = z.infer<typeof MigrationVerifyInput>;
 
-export const UpdateMeInput = z.object({ displayName: z.string().trim().min(1).max(40) });
+export const UpdateMeInput = z
+  .object({
+    displayName: z.string().trim().min(1).max(40).optional(),
+    avatarColor: z.number().int().min(1).max(8).optional(),
+  })
+  .refine((v) => v.displayName !== undefined || v.avatarColor !== undefined, {
+    message: 'displayName or avatarColor is required',
+  });
 export type UpdateMeInput = z.infer<typeof UpdateMeInput>;
 
 /** base64url, as produced by `base64url(sha256(verifier))` or 32+ random bytes. */

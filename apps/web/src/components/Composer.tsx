@@ -1,5 +1,6 @@
 import { MESSAGE_MAX_LENGTH } from '@dadeul/room-protocol';
-import { type FormEvent, Fragment, useId, useRef, useState } from 'react';
+import { AtSign } from 'lucide-react';
+import { type FormEvent, Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { Member } from '../api';
 import { Icon } from './Icon';
 import { MentionPicker, navigate, type Target } from './MentionPicker';
@@ -19,6 +20,8 @@ export interface ComposerProps {
   readOnly?: boolean;
   value?: string;
   onChange?: (value: string) => void;
+  /** Called whenever mention chips are added or cleared. */
+  onChipsChange?: (hasChips: boolean) => void;
   /** Result of the last send, read out to screen readers. */
   error?: string | null;
 }
@@ -37,18 +40,15 @@ function ChipLabel({
   const person = chip.kind === 'person';
   return (
     <span
-      data-tone={person ? 'brand' : 'ai'}
-      className={`felt-chip inline-flex min-h-8 max-w-full items-center gap-1 border px-2 py-1 text-meta font-semibold ${
+      data-tone={person ? 'person' : 'ai'}
+      className={`felt-chip inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border text-sm font-semibold ${
         person
-          ? 'felt-pill rounded-full border-brand bg-brand-soft text-brand-ink'
-          : 'felt-ai rounded-card border-ai-line bg-ai-surface text-ink'
+          ? 'border-brand/35 bg-brand-soft pl-3 pr-1 text-brand-ink'
+          : 'border-ai-line/80 bg-ai-surface pl-2 pr-1 text-ink'
       }`}
     >
       {!person && (
-        <span
-          data-tone="ai"
-          className="felt-chip rounded-chip border border-ai-line px-1 py-0.5 text-meta leading-none font-medium text-ink"
-        >
+        <span className="inline-flex shrink-0 items-center rounded-full border border-ai-line/60 bg-surface px-1.5 py-0.5 text-[11px] leading-none font-semibold text-sub">
           AI
         </span>
       )}
@@ -57,7 +57,7 @@ function ChipLabel({
         type="button"
         disabled={disabled}
         aria-label={`${person ? '사람 ' : 'AI '}${chip.label} 멘션 삭제`}
-        className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-fill disabled:opacity-50"
+        className="-my-1.5 -mr-1.5 grid size-11 shrink-0 place-items-center rounded-full opacity-70 hover:opacity-100 disabled:opacity-40"
         onClick={onRemove}
       >
         <Icon name="close" size={12} strokeWidth={2.5} />
@@ -78,6 +78,7 @@ export function Composer({
   readOnly = false,
   value,
   onChange,
+  onChipsChange,
   error,
 }: ComposerProps) {
   const [ownValue, setOwnValue] = useState('');
@@ -87,7 +88,7 @@ export function Composer({
   const text = value ?? ownValue;
   const setText = onChange ?? setOwnValue;
 
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
   const [chips, setChips] = useState<(Target & { before: string; uid: number })[]>([]);
   const nextChipUid = useRef(0);
@@ -100,13 +101,20 @@ export function Composer({
     setCaret(0);
     dismiss(false);
   }
+  useEffect(() => {
+    onChipsChange?.(chips.length > 0);
+  }, [chips.length, onChipsChange]);
   const trigger = useRef<HTMLButtonElement>(null);
+  const openedByKeyboard = useRef(false);
   const token = dismissed ? null : /(?:^|\s)@([^@\n]*)$/u.exec(text.slice(0, caret));
   const query = token?.[1] ?? '';
   const close = () => {
+    const restoreTrigger = sheet && openedByKeyboard.current;
+    openedByKeyboard.current = false;
     open(false);
     dismiss(true);
-    requestAnimationFrame(() => (sheet ? trigger : input).current?.focus());
+    if (!sheet) requestAnimationFrame(() => input.current?.focus());
+    else if (restoreTrigger) requestAnimationFrame(() => trigger.current?.focus());
   };
   const choose = (target: Target) => {
     const pos = token && !sheet ? caret - query.length - 1 : caret;
@@ -146,11 +154,11 @@ export function Composer({
   const composed = [...chips.flatMap((c) => [c.before.trim(), `@${c.label}`]), text.trim()]
     .filter(Boolean)
     .join(' ');
+  const canSend = Boolean(composed) && (chips.length > 0 || composed !== '@');
   const plain = [...chips.map((c) => c.before), text].join(' ');
   const sendDraft = () => {
-    if (disabled || sending || readOnly) return;
+    if (disabled || sending || readOnly || !canSend) return;
     const trimmed = composed;
-    if (!trimmed) return;
     if (trimmed.length > MESSAGE_MAX_LENGTH) {
       setLengthError(true);
       return;
@@ -165,68 +173,18 @@ export function Composer({
   };
 
   const message = lengthError ? tooLong : (error ?? null);
-  const footer = (
-    <div className="room-composer-card felt-control felt-card mt-1 shrink-0 rounded-card border border-ai-line px-2 py-1 focus-within:ring-2 focus-within:ring-brand-ink">
-      {chips.length ? (
-        <div className="flex flex-wrap items-center gap-1 px-1 pt-1">
-          {chips.map((chip, index) => (
-            <ChipLabel
-              key={chip.uid}
-              chip={chip}
-              disabled={sending || readOnly}
-              onRemove={() => remove(index)}
-            />
-          ))}
-        </div>
-      ) : null}
-      <div className="flex items-center gap-1 px-1">
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">멘션 메시지 입력</span>
-          <input
-            aria-label="멘션 메시지 입력"
-            type="text"
-            placeholder="부탁할 내용을 적어 주세요"
-            enterKeyHint="send"
-            value={text}
-            readOnly={sending || readOnly}
-            onChange={(e) => {
-              if (readOnly) return;
-              dismiss(false);
-              setText(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                sendDraft();
-              }
-            }}
-            className="min-h-11 w-full min-w-0 border-0 bg-transparent px-1 py-2 text-base text-ink outline-none placeholder:text-sub-chip"
-          />
-        </label>
-        <button
-          type="button"
-          aria-label={sending ? '보내는 중' : '보내기'}
-          disabled={disabled || sending || readOnly || !composed}
-          onClick={sendDraft}
-          className="felt-brand felt-press grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand disabled:bg-fill disabled:text-sub-chip"
-        >
-          <Icon name="send" size={20} strokeWidth={2.2} />
-        </button>
-      </div>
-    </div>
-  );
 
   return (
     <form
       onSubmit={submit}
       aria-busy={sending}
-      className="room-composer felt-strip felt-bottom-bar relative shrink-0 border-t border-line px-3 pt-2 pb-[max(env(safe-area-inset-bottom),10px)]"
+      className={`room-composer relative shrink-0 ${onAdd ? 'pl-1 pr-3' : 'px-3'} pt-2 pb-[max(env(safe-area-inset-bottom),8px)]`}
     >
-      <p id={errorId} role="alert" className="empty:hidden mb-2 text-meta text-brand-ink">
+      <p id={errorId} role="alert" className="empty:hidden mb-2 text-footnote text-brand-ink">
         {message}
       </p>
       {readOnly ? (
-        <p id={readOnlyId} role="status" className="mb-2 text-meta text-sub-chip">
+        <p id={readOnlyId} role="status" className="mb-2 text-footnote text-sub-chip">
           AI를 다시 연결하면 새 메시지를 보낼 수 있어요.
         </p>
       ) : null}
@@ -242,12 +200,11 @@ export function Composer({
           selected={chips}
           choose={choose}
           close={close}
-          footer={sheet ? footer : undefined}
         />
       )}
-      <div className="room-composer-card felt-control felt-card flex flex-col gap-1 rounded-card border border-ai-line p-2">
+      <div className="flex min-w-0 flex-col gap-1">
         {chips.length ? (
-          <div className="flex flex-wrap items-center gap-1 px-1 pb-1">
+          <div className="flex max-h-[20dvh] flex-wrap items-center gap-1.5 overflow-y-auto px-1 pb-1.5">
             {chips.map((chip, index) => (
               <Fragment key={chip.kind + chip.id}>
                 {chip.before && (
@@ -273,35 +230,31 @@ export function Composer({
             ))}
           </div>
         ) : null}
-        <div className="flex items-center gap-1">
+        <div className="flex items-end">
           {onAdd && (
             <button
               type="button"
               aria-label="약속 잡기"
+              aria-haspopup="dialog"
               aria-expanded={expanded}
               disabled={readOnly}
               onClick={onAdd}
-              className="felt-control felt-inner-control felt-round felt-press grid size-11 shrink-0 place-items-center rounded-full text-ink disabled:opacity-50"
+              className="felt-press grid size-12 shrink-0 place-items-center rounded-full text-sub hover:bg-fill disabled:opacity-50 aria-expanded:bg-brand-soft aria-expanded:text-brand-ink"
             >
-              <Icon name="plus" size={20} />
+              <Icon name="plus" size={24} />
             </button>
           )}
-          <div className="felt-input flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-full px-1">
-            <button
-              type="button"
-              ref={trigger}
-              aria-label="멘션"
-              aria-haspopup="dialog"
-              className="felt-control felt-inner-control felt-round felt-press flex size-11 shrink-0 items-center justify-center rounded-full text-base font-semibold text-brand disabled:opacity-50"
-              disabled={sending || readOnly}
-              onClick={() => open(true)}
-            >
-              @
-            </button>
-            <input
+          <div className="room-message-field flex min-w-0 flex-1 items-end rounded-[24px] bg-fill pl-4 has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-brand">
+            <textarea
+              rows={1}
               ref={input}
               onKeyDown={(e) => {
-                if (sending || readOnly || e.nativeEvent.isComposing) return;
+                if (sending || readOnly || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  sendDraft();
+                  return;
+                }
                 if (
                   e.key === 'Backspace' &&
                   e.currentTarget.selectionStart === 0 &&
@@ -336,18 +289,35 @@ export function Composer({
                 }
               }}
               enterKeyHint="send"
-              className="min-h-11 w-0 min-w-[72px] flex-1 bg-transparent px-2 py-2 text-base text-ink outline-none placeholder:text-sub-chip"
+              className="max-h-[144px] min-h-12 min-w-0 flex-1 resize-none bg-transparent py-3 text-base leading-6 text-ink outline-none placeholder:text-sub-chip [field-sizing:content]"
             />
+            <button
+              type="button"
+              ref={trigger}
+              aria-label="멘션"
+              aria-haspopup="dialog"
+              className="felt-press grid size-12 shrink-0 place-items-center rounded-full text-sub hover:text-brand-ink disabled:opacity-50"
+              disabled={sending || readOnly}
+              onClick={(event) => {
+                openedByKeyboard.current =
+                  event.detail === 0 || (trigger.current?.matches?.(':focus-visible') ?? false);
+                open(true);
+              }}
+            >
+              <AtSign size={21} aria-hidden="true" />
+            </button>
+            <button
+              aria-label={sending ? '보내는 중' : '보내기'}
+              aria-describedby={readOnly ? readOnlyId : undefined}
+              type="submit"
+              disabled={disabled || sending || readOnly || !canSend}
+              className="group grid size-12 shrink-0 place-items-center rounded-full disabled:cursor-default enabled:cursor-pointer"
+            >
+              <span className="grid size-9 place-items-center rounded-full bg-brand text-on-brand group-enabled:active:scale-95 group-disabled:bg-transparent group-disabled:text-sub-chip">
+                <Icon name="send" size={22} strokeWidth={2.2} />
+              </span>
+            </button>
           </div>
-          <button
-            aria-label={sending ? '보내는 중' : '보내기'}
-            aria-describedby={readOnly ? readOnlyId : undefined}
-            type="submit"
-            disabled={disabled || sending || readOnly || !composed}
-            className="felt-brand felt-press grid size-11 shrink-0 place-items-center rounded-full bg-brand text-on-brand disabled:bg-fill disabled:text-sub-chip"
-          >
-            <Icon name="send" size={20} strokeWidth={2.2} />
-          </button>
         </div>
       </div>
     </form>

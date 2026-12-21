@@ -49,7 +49,7 @@ export function ProfileEditor({
         </div>
         <button
           type="button"
-          className="felt-control felt-press ml-auto inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-ai-line px-3 text-meta font-semibold text-brand-ink"
+          className="felt-control felt-press felt-compact ml-auto inline-flex shrink-0 items-center justify-center border border-ai-line px-4 text-sm font-semibold text-brand-ink"
           onClick={() => setStep(1)}
         >
           프로필 수정
@@ -58,7 +58,13 @@ export function ProfileEditor({
     );
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-meta font-semibold text-brand tabular-nums">연동 완료 · {step} / 3</p>
+      <p className="flex items-center gap-2 text-meta font-semibold text-brand tabular-nums">
+        <span>연동 완료</span>
+        <span className="room-tag room-tag-ai">
+          <span className="sr-only">단계 </span>
+          {step} / 3
+        </span>
+      </p>
       <h2 className="font-title text-title font-bold break-keep text-ink">
         {['', '연동한 AI의 프로필 만들기', '어떤 이름으로 부를까요?', '이 모습으로 보여요'][step]}
       </h2>

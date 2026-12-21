@@ -90,6 +90,9 @@ export const RoomMember = z.object({
   user_id: z.string().min(1),
   ai_profile: AiProfile.nullable().optional(),
   display_name: z.string().nullable(),
+  photo_id: z.uuid().optional(),
+  /** Felt avatar color the member picked (1–8). Unset means the default color for the id. */
+  avatar_color: z.number().int().min(1).max(8).optional(),
 });
 export type RoomMember = z.infer<typeof RoomMember>;
 
@@ -98,6 +101,12 @@ export const RoomSummary = z.object({
   id: z.string().min(1),
   name: z.string(),
   member_count: z.number().int().nonnegative(),
+  preview_members: z
+    .array(
+      RoomMember.pick({ user_id: true, display_name: true, photo_id: true, avatar_color: true }),
+    )
+    .max(4)
+    .optional(),
   last_message: ChatMessage.nullable(),
 });
 export type RoomSummary = z.infer<typeof RoomSummary>;

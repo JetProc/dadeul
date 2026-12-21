@@ -8,13 +8,13 @@ import { MessageText } from './MessageText';
 import { MessageTime } from './MessageTime';
 
 const bubbleBase =
-  'min-w-0 max-w-[min(78%,420px)] whitespace-pre-wrap break-keep rounded-bubble px-4 py-2 text-base leading-[1.5] [overflow-wrap:anywhere]';
+  'min-w-0 max-w-[min(100%,420px)] whitespace-pre-wrap break-keep rounded-bubble px-3 py-2 text-base leading-[1.4] [overflow-wrap:anywhere]';
 const aiBubble =
-  'felt-bubble felt-bubble-ai min-w-0 max-w-[min(82%,420px)] whitespace-pre-wrap break-keep rounded-bubble rounded-tl-[4px] border border-ai-line border-l-2 border-l-ai-accent bg-ai-surface px-4 py-3 text-base leading-[1.5] text-on-ai-surface [overflow-wrap:anywhere]';
+  'felt-bubble felt-bubble-ai min-w-0 max-w-[min(100%,420px)] whitespace-pre-wrap break-keep rounded-bubble rounded-tl-[4px] border border-ai-line bg-ai-surface px-3 py-2.5 text-base leading-[1.45] text-on-ai-surface [overflow-wrap:anywhere]';
 
 function SenderLabel({ name, ai = false }: { name: string; ai?: boolean }) {
   return (
-    <div className="mb-1 flex flex-wrap items-center gap-1 text-meta font-semibold [overflow-wrap:anywhere]">
+    <div className="mb-1 flex flex-wrap items-center gap-1 text-footnote font-semibold [overflow-wrap:anywhere]">
       <span className={ai ? 'text-ink' : 'text-sub-chip'}>{name}</span>
       {ai ? <AiBadge /> : null}
     </div>
@@ -25,10 +25,10 @@ function SenderLabel({ name, ai = false }: { name: string; ai?: boolean }) {
 export function PersonMessageRow({ message, sender }: { message: TextMessage; sender: Member }) {
   return (
     <article aria-label={`${sender.name}의 메시지`} className="flex items-start gap-2">
-      <Avatar name={sender.name} tone={sender.tone} decorative />
-      <div className="min-w-0">
+      <Avatar name={sender.name} photoId={sender.photoId} tone={sender.tone} decorative />
+      <div className="min-w-0 flex-1">
         <SenderLabel name={sender.name} />
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-1.5">
           <p
             className={`${bubbleBase} felt-bubble rounded-tl-[4px] border border-line bg-surface text-ink`}
           >
@@ -44,7 +44,7 @@ export function PersonMessageRow({ message, sender }: { message: TextMessage; se
 /** A message the current user sent: right-aligned raspberry bubble, no avatar. */
 export function MyMessageRow({ message }: { message: TextMessage }) {
   return (
-    <article aria-label="내 메시지" className="flex items-end justify-end gap-2">
+    <article aria-label="내 메시지" className="flex items-end justify-end gap-1.5 pl-10">
       <MessageTime sentAt={message.sentAt} />
       <p
         className={`${bubbleBase} felt-bubble felt-bubble-mine rounded-tr-[4px] bg-brand text-on-brand`}
@@ -85,9 +85,9 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
       className="flex items-start gap-2"
     >
       <AiAvatar profile={owner.profile} />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <SenderLabel name={speaker} ai />
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-1.5">
           <div className={aiBubble}>
             <p>
               <MessageText text={message.text} />
@@ -127,8 +127,10 @@ export function aiSourceLabel(
   owner: Member,
   message: { answeredBy: 'proxy' | 'agent'; providerName?: string; replyTo?: string },
 ): string {
-  if (message.answeredBy === 'proxy') return `${owner.name}의 AI · 바로 답변`;
-  const speaker = `${owner.name}의 ${message.providerName ?? 'AI'}`;
+  const custom = owner.profile?.name;
+  if (message.answeredBy === 'proxy')
+    return `${withKoreanParticle(custom ?? `${owner.name}의 AI`, '이/가')} 바로 답변`;
+  const speaker = custom ?? `${owner.name}의 ${message.providerName ?? 'AI'}`;
   return message.replyTo ? `${withKoreanParticle(speaker, '이/가')} 대신 전함` : speaker;
 }
 
@@ -139,10 +141,12 @@ export function AiTextRow({
   message: TextMessage & { answeredBy: 'proxy' | 'agent' };
   owner: Member;
 }) {
+  const custom = owner.profile?.name;
   const speaker =
-    message.answeredBy === 'proxy'
+    custom ??
+    (message.answeredBy === 'proxy'
       ? `${owner.name}의 AI`
-      : `${owner.name}의 ${message.providerName ?? 'AI'}`;
+      : `${owner.name}의 ${message.providerName ?? 'AI'}`);
   const label = aiSourceLabel(owner, message);
   return (
     <article
@@ -150,10 +154,13 @@ export function AiTextRow({
       data-answered-by={message.answeredBy}
       className="flex items-start gap-2"
     >
-      <AiAvatar profile={owner.profile} />
-      <div className="min-w-0">
+      <AiAvatar
+        profile={owner.profile}
+        service={message.answeredBy === 'agent' ? message.providerName : undefined}
+      />
+      <div className="min-w-0 flex-1">
         <SenderLabel name={label} ai />
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-1.5">
           <p className={aiBubble}>
             <MessageText text={message.text} />
           </p>
@@ -167,7 +174,7 @@ export function AiTextRow({
 
 export function SystemLine({ text }: { text: string }) {
   return (
-    <p className="system-line mx-auto w-fit max-w-full rounded-full bg-fill px-3 py-1 text-center text-meta text-sub-chip">
+    <p className="system-line mx-auto w-fit max-w-full rounded-full bg-fill px-3 py-1 text-center text-footnote break-keep text-sub-chip">
       {text}
     </p>
   );

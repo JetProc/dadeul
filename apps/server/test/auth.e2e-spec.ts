@@ -7,6 +7,7 @@ import {
   createTestApp,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
@@ -89,6 +90,18 @@ describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
     expect(typeof reply.at).toBe('string');
     socket.close();
     await expect(connectSocket(t.url, 'not-a-real-token')).rejects.toThrow('unauthorized');
+  });
+
+  it('saves the picked felt avatar color and shows it to room members', async () => {
+    const { token } = await signInConnected(t);
+    const auth = { Authorization: `Bearer ${token}` };
+    const me = await http().patch('/auth/me').set(auth).send({ avatarColor: 5 }).expect(200);
+    expect(me.body.avatarColor).toBe(5);
+    await http().patch('/auth/me').set(auth).send({ avatarColor: 9 }).expect(400);
+    await http().patch('/auth/me').set(auth).send({}).expect(400);
+    const room = await http().post('/rooms').set(auth).send({ name: '색 확인' }).expect(201);
+    const detail = await http().get(`/rooms/${room.body.id}`).set(auth).expect(200);
+    expect(detail.body.members[0].avatar_color).toBe(5);
   });
 
   it('rejects cookie-authenticated writes from a foreign origin', async () => {

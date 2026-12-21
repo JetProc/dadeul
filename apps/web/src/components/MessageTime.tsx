@@ -12,7 +12,7 @@ export function MessageTime({ sentAt }: { sentAt: string }) {
   return (
     <time
       dateTime={sentAt}
-      className="mb-1 flex-none text-meta whitespace-nowrap text-sub-chip tabular-nums"
+      className="mb-0.5 flex-none text-[11px] leading-4 whitespace-nowrap text-sub-chip tabular-nums"
     >
       {clock.format(at)}
     </time>

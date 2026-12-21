@@ -96,9 +96,9 @@ export function PendingReplies({
                 type="button"
                 disabled={disabled}
                 onClick={() => retry(row)}
-                className="min-h-11 px-1 text-meta font-semibold text-brand-ink disabled:opacity-50"
+                className="min-h-11 px-1 text-sm font-semibold text-brand-ink disabled:opacity-50"
               >
-                · 다시 요청
+                다시 요청
               </button>
             ) : row.stage === 'handoff' ? null : (
               <Delay since={row.since} />

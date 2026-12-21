@@ -41,7 +41,7 @@ describe('@모두 mention all (spec 036)', () => {
     const input = screen.getByRole('textbox', { name: '메시지 입력' });
     fireEvent.change(input, { target: { value: '@' } });
     const picker = screen.getByRole('navigation', { name: '멘션 후보' });
-    const all = within(picker).getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' });
+    const all = within(picker).getByRole('button', { name: '@모두 이 방의 AI에게 묻기' });
     expect(all).toBeEnabled();
     fireEvent.click(all);
     fireEvent.change(input, { target: { value: '토요일 저녁 어때?' } });
@@ -64,7 +64,7 @@ describe('@모두 mention all (spec 036)', () => {
     const input = screen.getByRole('textbox', { name: '메시지 입력' });
     fireEvent.change(input, { target: { value: '@' } });
     const picker = screen.getByRole('navigation', { name: '멘션 후보' });
-    fireEvent.click(within(picker).getByRole('button', { name: '@모두 · 이 방의 AI에게 묻기' }));
+    fireEvent.click(within(picker).getByRole('button', { name: '@모두 이 방의 AI에게 묻기' }));
     fireEvent.change(input, { target: { value: '@' } });
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '멘션 후보' })).getByRole('button', {
@@ -92,9 +92,9 @@ describe('@모두 mention all (spec 036)', () => {
     fireEvent.click(summary);
     expect(details.open).toBe(true);
     const text = details.textContent ?? '';
-    expect(within(details).getByText('나래의 AI · 바로 답변')).toBeVisible();
+    expect(within(details).getByText('나래의 AI가 바로 답변')).toBeVisible();
     expect(within(details).getByText('가온의 Claude')).toBeVisible();
-    expect(text.indexOf('나래의 AI · 바로 답변')).toBeLessThan(text.indexOf('가온의 Claude'));
+    expect(text.indexOf('나래의 AI가 바로 답변')).toBeLessThan(text.indexOf('가온의 Claude'));
     // One bundle only; answers are not duplicated outside it.
     expect(screen.getAllByText('저는 돼요')).toHaveLength(1);
     expect(screen.getAllByText('저도 돼요')).toHaveLength(1);
@@ -232,7 +232,7 @@ describe('@모두 mention all (spec 036)', () => {
       fireEvent.change(input, { target: { value: '@' } });
       fireEvent.click(
         within(screen.getByRole('navigation', { name: '멘션 후보' })).getByRole('button', {
-          name: '@모두 · 이 방의 AI에게 묻기',
+          name: '@모두 이 방의 AI에게 묻기',
         }),
       );
       fireEvent.change(input, { target: { value: '대답 없으면?' } });

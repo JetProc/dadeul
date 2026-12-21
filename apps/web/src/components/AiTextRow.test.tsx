@@ -27,7 +27,7 @@ it('labels a proxy answer, an actual assistant answer, and a relayed request dis
   const { rerender } = render(
     <AiTextRow message={{ ...base, answeredBy: 'proxy' }} owner={owner} />,
   );
-  expect(screen.getByText('가온의 AI · 바로 답변')).toBeVisible();
+  expect(screen.getByText('가온의 AI가 바로 답변')).toBeVisible();
   expect(screen.getByRole('article', { name: '가온의 AI의 메시지' })).toBeVisible();
   rerender(
     <AiTextRow

@@ -1,14 +1,26 @@
 import type { ReactNode } from 'react';
+import { BackLink } from '../components/BackLink';
+import { MetaList } from '../components/MetaList';
+import { usePageTitle } from './RootLayout';
 
 function PublicPage({ title, children }: { title: string; children: ReactNode }) {
+  usePageTitle(title);
   return (
-    <main className="felt-screen mx-auto max-w-[576px] px-4 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+    <main className="felt-screen mx-auto max-w-[576px] px-4 pt-[max(env(safe-area-inset-top),8px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+      <header className="mb-2 -ml-2 flex min-h-14 items-center">
+        <BackLink to="/" label="이전 화면으로" />
+      </header>
       <h1 className="mb-4 font-title text-title font-bold text-ink">{title}</h1>
       <div className="flex flex-col gap-4 text-ink [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:text-sm [&_li]:leading-relaxed [&_p]:text-sm [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5">
         {children}
       </div>
       <footer className="mt-8 border-t border-line pt-4 text-sm text-sub">
-        <p>게시자 다들 · 문의 담당 파라디 · official@dadeul.app</p>
+        <p>
+          <MetaList
+            items={['게시자 다들', '문의 담당 파라디', 'official@dadeul.app']}
+            className="flex-wrap"
+          />
+        </p>
         <nav aria-label="서비스 안내" className="mt-2 flex flex-wrap gap-x-4">
           <a
             className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
@@ -69,7 +81,7 @@ export function PrivacyPage() {
         이용을 중단하고 탈퇴할 수 있습니다. 이 경우 로그인과 방 대화를 이용할 수 없습니다.
       </p>
       <h3 className="text-sm font-semibold">아마존 웹 서비스</h3>
-      <p>한국 계정 계약사 Amazon Web Services Korea LLC · aws-korea-privacy@amazon.com</p>
+      <p>한국 계정 계약사 Amazon Web Services Korea LLC, 문의 aws-korea-privacy@amazon.com</p>
       <p>
         가입하거나 대화할 때 계정 정보와 방 참여 내역, 메시지 등 위 정보를 호주 시드니 서버에 전송해
         아래 보관 기간 동안 저장합니다.
@@ -80,11 +92,11 @@ export function PrivacyPage() {
       </p>
       <p>
         AI 입력과 답변을 검사할 때 베드록 가드레일 표준 등급은 호주 시드니를 포함한 아시아태평양
-        지역(한국 서울, 일본 도쿄·오사카, 인도 뭄바이, 싱가포르)에서 검사할 수 있습니다. 검사 요청과
-        응답은 보관하지 않습니다.
+        지역(한국 서울, 일본 도쿄와 오사카, 인도 뭄바이, 싱가포르)에서 검사할 수 있습니다. 검사
+        요청과 응답은 보관하지 않습니다.
       </p>
       <h3 className="text-sm font-semibold">OpenAI OpCo, LLC</h3>
-      <p>개인정보 문의 · privacy@openai.com</p>
+      <p>개인정보 문의 privacy@openai.com</p>
       <p>
         비서가 답변을 생성할 때 표시 이름과 대화 내용, 방 이름과 공개한 카드 내용을 외부 AI 서비스에
         전송합니다. 유해성 검사 때는 검사 대상 문구를 보냅니다.
@@ -109,6 +121,10 @@ export function PrivacyPage() {
           비서의 방 접근을 확인하는 감사 기록은 최대 30일 보관하며, 방에서 퇴장하면 해당 이용자의 그
           방 감사 기록을 즉시 삭제합니다.
         </li>
+        <li>
+          선택한 프로필 사진은 본인과 같은 방의 참여자에게 표시합니다. 사진을 바꾸거나 지우면 기존
+          사진과 썸네일을 삭제하며, 탈퇴 시에도 삭제합니다.
+        </li>
         <li>공개 보류 중인 발언 원문은 처리 또는 만료 즉시 삭제합니다.</li>
         <li>사전 신청 정보는 안내 발송 직후와 신청 후 1년 중 먼저 도래하는 시점에 삭제합니다.</li>
         <li>
@@ -130,7 +146,7 @@ export function PrivacyPage() {
       </p>
       <h2>개인정보 보호책임자와 문의 방법</h2>
       <p>
-        다들 운영자 권순재가 개인정보 처리자이자 보호책임자입니다. 개인정보 열람·정정·삭제·처리
+        다들 운영자 권순재가 개인정보 처리자이자 보호책임자입니다. 개인정보 열람, 정정, 삭제, 처리
         정지는 official@dadeul.app으로 요청해 주세요.
       </p>
     </PublicPage>
@@ -169,7 +185,7 @@ export function SupportPage() {
   return (
     <PublicPage title="고객지원">
       <p>
-        서비스 오류, 비서 연결 문제, 탈퇴 또는 개인정보 열람·정정·삭제 요청을 아래 이메일로 보내
+        서비스 오류, 비서 연결 문제, 탈퇴 또는 개인정보 열람, 정정, 삭제 요청을 아래 이메일로 보내
         주세요. 오류 문의에는 문제가 발생한 시점과 화면을 알려 주세요. 비밀번호와 연결 코드는 보내지
         마세요.
       </p>

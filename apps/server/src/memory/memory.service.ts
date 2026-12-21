@@ -18,14 +18,14 @@ import { knowledgeLevel } from './knowledge-level.js';
 import { mayReadFoodUtterance } from './utterance-candidate.js';
 
 const categoryNames = {
-  schedule: '시간·일정',
+  schedule: '시간과 일정',
   food: '먹는 것',
   favorites: '좋아하는 것',
   dates: '챙길 날',
-  errands: '심부름·집안일',
-  places: '장소·이동',
-  contact: '연락·말투',
-  health: '건강·주의',
+  errands: '심부름과 집안일',
+  places: '장소와 이동',
+  contact: '연락과 말투',
+  health: '건강과 주의',
 };
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
