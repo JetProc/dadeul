@@ -7,6 +7,13 @@ import { randomSecret, safeEqual, sha256 } from '../auth/crypto.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { ConnectionLink } from '../generated/prisma/client.js';
+import {
+  filterMemoryMessages,
+  hideMemoryText,
+  memoryHiddenValues,
+} from '../memory/filter-memory-messages.js';
+import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
@@ -112,6 +119,7 @@ export class ReadonlyService {
     @Inject(AnomalyService) private readonly anomaly: AnomalyService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(MessagesService) private readonly messages: MessagesService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   async readOnlyDecision(
@@ -124,6 +132,7 @@ export class ReadonlyService {
   ) {
     const row = await this.prisma.connectionLink.findUnique({ where: { id: requestId } });
     if (!row || row.userId !== userId) throw new ReplyNotFound();
+    if (row.roomId === null) throw new ReadOnlyFailure('link_invalid', 400);
     const now = this.clock.now();
     if (!approve) {
       if (
@@ -152,7 +161,7 @@ export class ReadonlyService {
               kind: 'read_only_rejected',
               reason: 'rejected',
               requestId: row.id,
-              roomId: row.roomId,
+              roomId: row.roomId!,
               transport: 'connection_link',
             },
             tx,
@@ -212,12 +221,12 @@ export class ReadonlyService {
     }
 
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId } },
+      where: { roomId_userId: { roomId: row.roomId!, userId } },
       select: { roomId: true },
     });
     if (!member) throw new ReadOnlyFailure('link_invalid', 400);
     const room = await this.prisma.room.findUnique({
-      where: { id: row.roomId },
+      where: { id: row.roomId! },
       select: { name: true },
     });
 
@@ -232,7 +241,7 @@ export class ReadonlyService {
     const ref = createReplyRef({
       linkId: row.id,
       ownerId: userId,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       approvalVersion: version,
       exp: expiresAt.getTime(),
     });
@@ -265,7 +274,7 @@ export class ReadonlyService {
           kind: 'read_only_approved',
           reason: cleaned.join(','),
           requestId: row.id,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           transport: 'connection_link',
         },
         tx,
@@ -308,7 +317,7 @@ export class ReadonlyService {
             kind: row.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
             reason: 'revoked',
             requestId: row.id,
-            roomId: row.roomId,
+            roomId: row.roomId!,
             transport: 'connection_link',
           },
           tx,
@@ -324,6 +333,7 @@ export class ReadonlyService {
       where: { viewPassHash: sha256(pass) },
     });
     if (!row) throw new ReadOnlyFailure('pass_required', 403, 'pass_required');
+    if (row.roomId === null) throw new ReadOnlyFailure('summary_invalid', 404, 'summary_invalid');
     const now = this.clock.now();
     if (
       row.status === 'read_only_approved' &&
@@ -353,7 +363,7 @@ export class ReadonlyService {
     if (!this.anomaly.hasEstablished(row.id, 'assistant'))
       this.anomaly.establish({ linkId: row.id, role: 'assistant', signals });
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId: row.userId } },
+      where: { roomId_userId: { roomId: row.roomId!, userId: row.userId } },
       select: { roomId: true },
     });
     if (!member) throw new ReadOnlyFailure('summary_invalid', 404, 'summary_invalid');
@@ -363,7 +373,7 @@ export class ReadonlyService {
     const replyRef = createReplyRef({
       linkId: row.id,
       ownerId: row.userId,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       approvalVersion: row.approvalVersion,
       exp: row.replyExpiresAt.getTime(),
     });
@@ -371,17 +381,19 @@ export class ReadonlyService {
       throw new ReadOnlyFailure('summary_invalid', 404, 'summary_invalid');
 
     const data = await this.prisma.$transaction(async (tx) => {
-      await lockRoom(tx, row.roomId);
-      const { settings, policy } = await memberPrivacy(tx, row.roomId, row.userId);
+      await lockRoom(tx, row.roomId!);
+      const { settings, policy } = await memberPrivacy(tx, row.roomId!, row.userId);
       const room = await tx.room.findUniqueOrThrow({
-        where: { id: row.roomId },
+        where: { id: row.roomId! },
         select: { id: true, name: true },
       });
+      const hiddenValues = await memoryHiddenValues(tx, row.roomId!, this.clock.now());
+      const roomName = hideMemoryText(room.name, hiddenValues);
       const summary: Record<string, unknown> = {};
       let auditMessageIds: string[] = [];
       if (row.include.includes('plan')) {
         const request = await tx.schedulingRequest.findFirst({
-          where: { roomId: row.roomId, status: { in: ['open', 'voting'] } },
+          where: { roomId: row.roomId!, status: { in: ['open', 'voting'] } },
           orderBy: { createdAt: 'desc' },
           include: { candidates: { orderBy: { rank: 'asc' } } },
         });
@@ -392,7 +404,7 @@ export class ReadonlyService {
       }
       if (row.include.includes('messages')) {
         const rows = await tx.message.findMany({
-          where: { roomId: row.roomId, kind: { not: 'system' } },
+          where: { roomId: row.roomId!, kind: { not: 'system' } },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 80,
           include: { user: { select: { displayName: true } } },
@@ -406,7 +418,9 @@ export class ReadonlyService {
           scope,
           { userId: row.userId, agentId: row.userId },
         );
-        const visible = filtered.reverse().slice(-MAX_SUMMARY_MESSAGES);
+        const visible = (await filterMemoryMessages(tx, row.roomId!, filtered))
+          .reverse()
+          .slice(-MAX_SUMMARY_MESSAGES);
         const messages = visible.map((m) => ({
           id: m.id,
           author: m.user?.displayName ?? '알 수 없음',
@@ -420,7 +434,7 @@ export class ReadonlyService {
         await this.audit.record(
           {
             kind: 'read',
-            roomId: row.roomId,
+            roomId: row.roomId!,
             ownerId: row.userId,
             answerer: 'agent',
             messageIds: auditMessageIds,
@@ -428,14 +442,14 @@ export class ReadonlyService {
           tx,
         );
       }
-      return { room, summary, auditMessageIds };
+      return { room: { id: room.id, name: roomName }, summary, auditMessageIds };
     });
     await this.events.record({
       ownerId: row.userId,
       kind: 'summary_read',
       reason: row.include.join(','),
       requestId: row.id,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       ...(data.auditMessageIds[0] ? { messageId: data.auditMessageIds[0] } : {}),
       transport: 'connection_link',
     });
@@ -456,7 +470,7 @@ export class ReadonlyService {
   async viewReply(userId: string, rawRef: string): Promise<ReplyView> {
     const { row, payload } = await this.resolveReply(userId, rawRef);
     const room = await this.prisma.room.findUnique({
-      where: { id: row.roomId },
+      where: { id: row.roomId! },
       select: { name: true },
     });
     return {
@@ -502,7 +516,7 @@ export class ReadonlyService {
           replyRefHash: hashedRef,
           sessionId,
           ownerId: userId,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           approvalVersion: payload.approvalVersion,
           displayHash,
           nonceHash,
@@ -515,7 +529,7 @@ export class ReadonlyService {
           kind: 'reply_prepared',
           reason: 'prepared',
           requestId: row.id,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           transport: 'connection_link',
         },
         tx,
@@ -561,7 +575,7 @@ export class ReadonlyService {
       prep.linkId !== row.id ||
       prep.sessionId !== sessionId ||
       prep.ownerId !== userId ||
-      prep.roomId !== row.roomId ||
+      prep.roomId !== row.roomId! ||
       prep.approvalVersion !== payload.approvalVersion ||
       prep.displayHash !== rawDisplayHash ||
       prep.replyRefHash !== replyRefHash(rawRef) ||
@@ -572,7 +586,7 @@ export class ReadonlyService {
       throw new ReadOnlyFailure('reply_invalid', 409, 'reply_invalid');
 
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId: row.roomId, userId } },
+      where: { roomId_userId: { roomId: row.roomId!, userId } },
       select: { roomId: true },
     });
     if (!member) throw new ReadOnlyFailure('reply_invalid', 403, 'reply_invalid');
@@ -582,70 +596,46 @@ export class ReadonlyService {
       row.readOnlyExpiresAt <= now
     )
       throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
-
-    let consumed: boolean;
-    try {
-      consumed = await this.prisma.$transaction(async (tx) => {
-        const marked = await tx.connectionLink.updateMany({
-          where: {
-            id: row.id,
-            status: 'read_only_approved',
-            replyConsumedAt: null,
-            replyRefHash: replyRefHash(rawRef),
-            approvalVersion: payload.approvalVersion,
-            readOnlyExpiresAt: { gt: now },
-          },
-          data: { replyConsumedAt: now },
-        });
-        if (marked.count !== 1) return false;
-        await tx.replyConsumption.create({
-          data: { replyRefHash: replyRefHash(rawRef), draftHash, result: 'pending' },
-        });
-        await tx.replyPrepare.update({
-          where: { id: prep.id },
-          data: { consumedAt: now },
-        });
-        return true;
-      });
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'P2002') consumed = false;
-      else throw error;
-    }
-    if (!consumed) {
-      throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
-    }
-
-    // Re-check revocation right before posting (closed failure).
-    const active = await this.prisma.connectionLink.findUnique({
-      where: { id: row.id },
-      select: { status: true, readOnlyExpiresAt: true, provider: true },
-    });
-    const activeExpired =
-      active?.status !== 'read_only_approved' ||
-      !active.readOnlyExpiresAt ||
-      active.readOnlyExpiresAt <= this.clock.now();
-    if (!active || activeExpired) {
-      await this.finishConsumption(rawRef, draftHash, 'denied');
+    if (!(await this.gate.canAccessAgentRoom(this.prisma, userId, row.roomId!, now))) {
       await this.events.record({
         ownerId: userId,
         kind: 'reply_denied',
-        reason: 'reply_expired',
+        reason: 'connection_required',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         transport: 'connection_link',
       });
-      throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
+      throw new AiConnectionRequiredException();
     }
 
+    let lockedConsumed = false;
+    let consumptionCommitted = false;
     let result: Awaited<ReturnType<MessagesService['post']>>;
     try {
       result = await this.messages.post({
-        roomId: row.roomId,
+        roomId: row.roomId!,
         userId,
         authorKind: 'agent',
-        agentProvider: active.provider ?? 'other',
+        agentProvider: row.provider ?? 'other',
         text: draft,
+        readOnlyLinkId: row.id,
+        onLocked: async (tx, lockedNow) => {
+          await this.consumeReplyInTx(tx, {
+            rowId: row.id,
+            rawRef,
+            approvalVersion: payload.approvalVersion,
+            userId,
+            sessionId,
+            prepId: prep.id,
+            rawNonce,
+            displayHash: rawDisplayHash,
+            draftHash,
+            now: lockedNow,
+          });
+          lockedConsumed = true;
+        },
       });
+      consumptionCommitted = lockedConsumed;
     } catch (error) {
       this.logger.warn(
         JSON.stringify({
@@ -653,13 +643,27 @@ export class ReadonlyService {
           reason: error instanceof Error ? error.name : 'unknown',
         }),
       );
+      if (error instanceof ReadOnlyFailure) throw error;
+      if (isUniqueViolation(error)) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+      if (error instanceof AiConnectionRequiredException) {
+        // The locked posting transaction rolled back, so the reply preparation is unconsumed.
+        await this.events.record({
+          ownerId: userId,
+          kind: 'reply_denied',
+          reason: 'connection_required',
+          requestId: row.id,
+          roomId: row.roomId!,
+          transport: 'connection_link',
+        });
+        throw error;
+      }
       await this.finishConsumption(rawRef, draftHash, 'denied');
       await this.events.record({
         ownerId: userId,
         kind: 'reply_denied',
         reason: 'unavailable',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         transport: 'connection_link',
       });
       return {
@@ -676,7 +680,7 @@ export class ReadonlyService {
         kind: 'reply_posted',
         reason: 'posted',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         messageId: result.message.id,
         transport: 'connection_link',
       });
@@ -689,7 +693,7 @@ export class ReadonlyService {
         kind: 'reply_held',
         reason: 'held',
         requestId: row.id,
-        roomId: row.roomId,
+        roomId: row.roomId!,
         transport: 'connection_link',
       });
       return { status: 'held' as const };
@@ -704,13 +708,49 @@ export class ReadonlyService {
             : result.reason === 'card_expired'
               ? 'expired'
               : 'empty';
+    if (!consumptionCommitted) {
+      await this.prisma
+        .$transaction(async (tx) => {
+          await lockRoom(tx, row.roomId!);
+          const lockedNow = this.clock.now();
+          if (!(await this.gate.canAccessAgentRoom(tx, userId, row.roomId!, lockedNow)))
+            throw new AiConnectionRequiredException();
+          await this.consumeReplyInTx(tx, {
+            rowId: row.id,
+            rawRef,
+            approvalVersion: payload.approvalVersion,
+            userId,
+            sessionId,
+            prepId: prep.id,
+            rawNonce,
+            displayHash: rawDisplayHash,
+            draftHash,
+            now: lockedNow,
+          });
+        })
+        .catch(async (error: unknown) => {
+          if (error instanceof ReadOnlyFailure) throw error;
+          if (isUniqueViolation(error)) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+          if (error instanceof AiConnectionRequiredException) {
+            await this.events.record({
+              ownerId: userId,
+              kind: 'reply_denied',
+              reason: 'connection_required',
+              requestId: row.id,
+              roomId: row.roomId!,
+              transport: 'connection_link',
+            });
+          }
+          throw error;
+        });
+    }
     await this.finishConsumption(rawRef, draftHash, 'denied');
     await this.events.record({
       ownerId: userId,
       kind: 'reply_denied',
       reason: rule,
       requestId: row.id,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       transport: 'connection_link',
     });
     const retryAfter = 'retryAfter' in result ? result.retryAfter.toISOString() : undefined;
@@ -732,7 +772,7 @@ export class ReadonlyService {
     if (
       !row ||
       row.userId !== userId ||
-      row.roomId !== payload.roomId ||
+      row.roomId! !== payload.roomId ||
       row.approvalVersion !== payload.approvalVersion
     )
       throw new ReadOnlyFailure('reply_invalid', 404);
@@ -786,6 +826,68 @@ export class ReadonlyService {
     this.prepares.set(key, times);
   }
 
+  private async consumeReplyInTx(
+    tx: import('../generated/prisma/client.js').Prisma.TransactionClient,
+    input: {
+      rowId: string;
+      rawRef: string;
+      approvalVersion: number;
+      userId: string;
+      sessionId: string;
+      prepId: string;
+      rawNonce: string;
+      displayHash: string;
+      draftHash: string;
+      now: Date;
+    },
+  ): Promise<void> {
+    const refHash = replyRefHash(input.rawRef);
+    const link = await tx.connectionLink.findUnique({
+      where: { id: input.rowId },
+      select: { status: true, readOnlyExpiresAt: true, replyConsumedAt: true },
+    });
+    if (
+      !link ||
+      link.status !== 'read_only_approved' ||
+      !link.readOnlyExpiresAt ||
+      link.readOnlyExpiresAt <= input.now
+    )
+      throw new ReadOnlyFailure('reply_expired', 410, 'reply_expired');
+    if (link.replyConsumedAt) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+    const marked = await tx.connectionLink.updateMany({
+      where: {
+        id: input.rowId,
+        status: 'read_only_approved',
+        replyConsumedAt: null,
+        replyRefHash: refHash,
+        approvalVersion: input.approvalVersion,
+        readOnlyExpiresAt: { gt: input.now },
+      },
+      data: { replyConsumedAt: input.now },
+    });
+    if (marked.count !== 1) throw new ReadOnlyFailure('reply_used', 409, 'reply_used');
+    const prepared = await tx.replyPrepare.updateMany({
+      where: {
+        id: input.prepId,
+        linkId: input.rowId,
+        sessionId: input.sessionId,
+        ownerId: input.userId,
+        consumedAt: null,
+        invalidatedAt: null,
+        expiresAt: { gt: input.now },
+        replyRefHash: refHash,
+        approvalVersion: input.approvalVersion,
+        displayHash: input.displayHash,
+        nonceHash: sha256(input.rawNonce),
+      },
+      data: { consumedAt: input.now },
+    });
+    if (prepared.count !== 1) throw new ReadOnlyFailure('reply_invalid', 409, 'reply_invalid');
+    await tx.replyConsumption.create({
+      data: { replyRefHash: refHash, draftHash: input.draftHash, result: 'pending' },
+    });
+  }
+
   private async finishConsumption(
     rawRef: string,
     draftHash: string,
@@ -811,7 +913,7 @@ export class ReadonlyService {
           kind: 'link_code_mismatch',
           reason: 'code_mismatch',
           requestId: row.id,
-          roomId: row.roomId,
+          roomId: row.roomId!,
           transport: 'connection_link',
         },
         tx,
@@ -845,7 +947,7 @@ export class ReadonlyService {
       kind: 'tier_conflict',
       reason,
       requestId: row.id,
-      roomId: row.roomId,
+      roomId: row.roomId!,
       transport: 'connection_link',
     });
   }
@@ -868,7 +970,7 @@ export class ReadonlyService {
             kind: 'link_expired',
             reason: 'expired',
             requestId: row.id,
-            roomId: row.roomId,
+            roomId: row.roomId!,
             transport: 'connection_link',
           },
           tx,
@@ -894,7 +996,7 @@ export class ReadonlyService {
             kind: 'read_only_expired',
             reason: 'expired',
             requestId: row.id,
-            roomId: row.roomId,
+            roomId: row.roomId!,
             transport: 'connection_link',
           },
           tx,
@@ -922,4 +1024,8 @@ function cleanExcerpt(text: string): string {
   return cleaned.length > MAX_EXCERPT_CHARS
     ? `${cleaned.slice(0, MAX_EXCERPT_CHARS - 1)}…`
     : cleaned;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'P2002';
 }

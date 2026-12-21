@@ -7,6 +7,7 @@ import {
   createTestApp,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
@@ -142,7 +143,7 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
   });
   it('does not let another member take over a ban, even after departure', async () => {
     const { A, B, api, id, db } = await setup();
-    const c = await signIn(t, undefined, '마바');
+    const c = await signInConnected(t, undefined, '마바');
     await db.roomMember.create({ data: { roomId: id, userId: c.userId } });
     await A.post({}, 'leave').expect(204);
     await B.ban(true).expect(200);

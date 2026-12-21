@@ -59,7 +59,7 @@ export class ReviewLoginController {
     const userId = account?.userId;
     const roomId = account?.roomId;
     const stored = /^scrypt-16384-8-1:([0-9a-f]{32}):([0-9a-f]{64})$/.exec(account?.hash ?? '');
-    if (!userId || !roomId || !stored?.[1] || !stored[2]) throw new NotFoundException();
+    if (!account || !userId || !roomId || !stored?.[1] || !stored[2]) throw new NotFoundException();
     if (this.attempts.take('review')) {
       this.audit.warn('limited');
       throw new HttpException('Too many attempts', 429);
@@ -71,7 +71,7 @@ export class ReviewLoginController {
         select: { roomId: true },
       });
       if (memberships.length === 1 && memberships[0]?.roomId === roomId) {
-        const session = await this.sessions.create(userId);
+        const session = await this.sessions.create(userId, account.portal);
         res.append('Set-Cookie', sessionCookie(session.token, SESSION_TTL_SECONDS));
         res.append('Set-Cookie', csrfCookie(csrfTokenFor(session.token), SESSION_TTL_SECONDS));
         this.audit.log('success');

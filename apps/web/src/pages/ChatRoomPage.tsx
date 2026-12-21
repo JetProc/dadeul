@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
+  AiConnectionRequiredError,
   forgetRoom,
   type Member,
   type Message,
@@ -47,10 +48,12 @@ import { MetaList } from '../components/MetaList';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
 import { PendingReplies, useReplies } from '../components/PendingReplies';
+import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
 import { RequestCard } from '../components/RequestCard';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { type FromState, fromState, popOverlay } from '../lib/navigation';
 import { usePageTitle } from './RootLayout';
 
@@ -203,6 +206,8 @@ function RoomView({
   const location = useLocation();
   const navigate = useNavigate();
   const me = useCurrentUser();
+  const gate = useRoomAiGate(room.id);
+  const readOnly = gate.readOnly;
   const connection = useConnection();
   const [sentCount, markSent] = useState(0);
   const [draft, setDraft] = useState('');
@@ -222,6 +227,7 @@ function RoomView({
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const roomId = room.id;
   const replies = useReplies(api, roomId, timeline.messages);
+  const wasReadOnly = useRef(false);
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -287,6 +293,18 @@ function RoomView({
       alive.current = false;
     };
   }, []);
+
+  // Leaving read-only (AI reconnected) drops replies queued against the old connection.
+  useEffect(() => {
+    if (readOnly) {
+      wasReadOnly.current = true;
+      return;
+    }
+    if (wasReadOnly.current) {
+      wasReadOnly.current = false;
+      replies.clear();
+    }
+  }, [readOnly, replies.clear]);
 
   // Keep the last message visible when the draft grows or late cards (votes, confirmations)
   // finish loading, without moving readers who scrolled up into history.
@@ -488,7 +506,10 @@ function RoomView({
       (error: unknown) => {
         sending.current = false;
         if (!alive.current) return;
-        if (error instanceof SendRefusedError) {
+        if (error instanceof AiConnectionRequiredError) {
+          setSend('idle');
+          gate.refresh();
+        } else if (error instanceof SendRefusedError) {
           if (error.reason === 'access') return loseAccess();
           setSend(error.reason);
         } else if (error instanceof NotConnectedError) setSend('offline');
@@ -595,6 +616,7 @@ function RoomView({
             roomId={roomId}
             members={members}
             card={message.card}
+            readOnly={readOnly}
           />
         );
     }
@@ -696,7 +718,7 @@ function RoomView({
           <PendingReplies
             rows={replies.rows.filter((r) => r.requestId === message.id)}
             member={memberById}
-            disabled={!ready || send === 'sending' || !!draft}
+            disabled={!ready || readOnly || send === 'sending' || !!draft}
             retry={replies.retry}
           />
         )}
@@ -842,6 +864,7 @@ function RoomView({
       ) : null}
       <main className="flex min-h-0 flex-1 flex-col">
         {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
+        {readOnly ? <ReadOnlyBanner /> : null}
         {inviteOpen ? <InvitePanel roomId={roomId} onClose={() => setInviteOpen(false)} /> : null}
         <ConnectionBanner />
         {leave === 'confirming' || leave === 'leaving' ? (
@@ -920,6 +943,7 @@ function RoomView({
         ) : null}
         <Composer
           sentCount={sentCount}
+          readOnly={readOnly}
           members={members}
           value={draft}
           onChipsChange={setHasChips}

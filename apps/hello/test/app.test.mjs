@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import {
   createHandler,
   createLimiter,
@@ -73,8 +74,8 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.match(html, /친구, 가족과 쓰는 단톡방에/);
-    assert.match(html, /각자의 AI 비서를 데려오세요/);
+    assert.match(html, /각자의 AI가/);
+    assert.match(html, /우리 사정을 알고 와요/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /연결 문장 하나를/);
     assert.match(html, /친구 단톡방/);
@@ -84,21 +85,18 @@ describe('page (US1)', () => {
     assert.match(html, /비공개로 둔 정보는/);
     assert.match(html, /자주 묻는 질문/);
     assert.match(html, /다들 출시 알림 받기/);
-    assert.match(html, /class="btn secondary" href="#how"/);
+    assert.match(html, /id="connect" aria-haspopup="dialog"/);
     assert.match(html, /세 단계면 충분해요/);
-    assert.match(html, /aria-label="예시 채팅방"/);
-    for (const room of ['여행 친구들', '가족 톡방', '친구 단톡방', '연인']) {
+    assert.match(html, /이런 대화를 나눠요/);
+    for (const room of ['모임', '가족 톡방', '친구 단톡방', '연인']) {
       assert.match(html, new RegExp(room));
     }
     const rooms = Array.from(html.matchAll(/data-room="([^"]+)"/g), (match) => match[1]);
-    assert.deepEqual(rooms, ['trip', 'family', 'friends', 'couple']);
+    assert.deepEqual(rooms, ['friends', 'family', 'couple', 'group']);
     assert.ok(html.indexOf('data-room="couple"') < html.indexOf('<form id="signup"'));
     assert.equal((html.match(/type="email"/g) ?? []).length, 1);
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 2);
-    assert.match(html, /class="btn primary" href="\/">다들 시작하기/);
-    assert.match(html, /class="top-cta" href="\/">다들 시작하기/);
-    assert.match(html, /aria-label="채팅 목록으로 돌아가기"/);
-    assert.equal((html.match(/<button type="button" data-room=/g) ?? []).length, 4);
+    assert.match(html, /href="#signup"/);
     assert.doesNotMatch(html, /대리인|약속 시간 조율|MCP|OAuth|API|토큰|JSON|URL/);
     assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
     // Independent page: no app bundle, no API, no third-party hosts.
@@ -107,16 +105,16 @@ describe('page (US1)', () => {
 
   test('US7.1–US7.2 follows the Stitch design system with self-hosted fonts and hand-drawn marks', async () => {
     const html = await (await fetch(`${app.base}/hello`)).text();
-    assert.match(html, /각자의 AI 비서를 데려오세요/);
+    assert.match(html, /우리 사정을 알고 와요/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /세 단계면 충분해요/);
-    assert.match(html, /aria-label="예시 채팅방"/);
+    assert.match(html, /이런 대화를 나눠요/);
     assert.match(html, /비공개로 둔 정보는/);
     assert.match(html, /자주 묻는 질문/);
     const beforeApply = html.slice(0, html.indexOf('<section class="apply'));
     assert.deepEqual(
       Array.from(beforeApply.matchAll(/data-room="([^"]+)"/g), (m) => m[1]),
-      ['trip', 'family', 'friends', 'couple'],
+      ['friends', 'family', 'couple', 'group'],
     );
     assert.ok(html.includes('rel="stylesheet" href="/hello/assets/fonts.css"'));
     assert.ok(html.includes('href="#how"'));
@@ -144,29 +142,19 @@ describe('page (US1)', () => {
     assert.match(css, /font-size: 16px/);
     assert.match(css, /min-height: 44px/);
     assert.match(css, /--bg:\s*#fcfaf7/);
-    assert.match(css, /--surface:\s*#ffffff/);
+    assert.match(css, /--surface:\s*#fff/);
+    assert.match(css, /--ai-surface:\s*#f6f3ef/);
+    assert.match(css, /--ai-line:\s*#b7a389/);
     assert.match(css, /--brand:\s*#b52462/);
     assert.match(css, /--ease-spring:\s*cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
-    assert.match(
-      html,
-      /<img class="brand-mark" src="\/hello\/assets\/icon\.svg" width="32" height="32"/,
-    );
-    assert.doesNotMatch(css, /gradient\(|feTurbulence|text-shadow:/);
-    assert.match(css, /@media \(hover: hover\)[^{]*\{[^}]*:hover[^}]*box-shadow:/);
-    assert.match(css, /:active[^{}]*\{[^}]*box-shadow:\s*inset/);
-    for (const rule of css.matchAll(/([^{}]+)\{[^{}]*box-shadow:/g)) {
-      assert.match(rule[1], /:hover|:active/);
-      assert.doesNotMatch(rule[1], /data-room/);
-    }
-    assert.match(css, /--on-brand:\s*#ffffff/);
-    assert.match(css, /--stitch:\s*1px dashed/);
-    assert.match(css, /#stories \[data-room\]\s*\{[^}]*border-bottom: var\(--stitch\)/);
+    assert.match(css, /--felt-texture:\s*url\("data:image\/svg\+xml,/);
+    assert.match(css, /feTurbulence/);
+    assert.match(css, /background-image:\s*var\(--felt-vignette\),\s*var\(--felt-texture\)/);
+    assert.match(css, /--on-brand:\s*#fff/);
+    assert.match(css, /border:\s*2px solid rgb\(138 117 96/);
+    assert.doesNotMatch(css, /dashed/);
     assert.doesNotMatch(html, /카카오|Google|로그인/);
-    const buttonStyle = css.match(
-      /\.top-cta,\s*\.btn,\s*\.field button,\s*\.retry\s*\{([^}]*)\}/,
-    )?.[1];
-    assert.match(buttonStyle, /min-height:\s*48px/);
-    assert.match(buttonStyle, /border-radius:\s*12px/);
+    assert.match(css, /border-radius:\s*9999px/);
     assert.match(css, /scale\(1\.02,\s*0\.97\)/);
     assert.match(css, /appearance:\s*none/);
     assert.match(
@@ -193,13 +181,7 @@ describe('page (US1)', () => {
     assert.equal((await fetch(`${app.base}/other`)).status, 404);
   });
 
-  test('serves the six official assistant portraits used by the hero and example rooms', async () => {
-    const html = await (await fetch(`${app.base}/hello`)).text();
-    const js = await (await fetch(`${app.base}/hello/assets/hello.js`)).text();
-    for (const key of ['pickle', 'duet', 'muse'])
-      assert.ok(html.includes(`/hello/assets/${key}.jpg`));
-    for (const key of ['pickle', 'muse', 'kanana', 'dots', 'adot'])
-      assert.ok(js.includes(`ai: '${key}'`));
+  test('serves all six local assistant portraits', async () => {
     for (const key of ['pickle', 'duet', 'muse', 'kanana', 'dots', 'adot']) {
       const response = await fetch(`${app.base}/hello/assets/${key}.jpg`);
       assert.equal(response.status, 200);
@@ -207,16 +189,24 @@ describe('page (US1)', () => {
     }
   });
 
-  test('preview script holds the four example rooms with the two-assistant trip first', () => {
-    const js = readFileSync(new URL('../public/assets/hello.js', import.meta.url), 'utf8');
-    assert.match(js, /mail-link/);
-    assert.match(js, /우리 내일 뭐 챙겨 가면 돼\?/);
-    assert.match(js, /민수가 보조배터리를 챙긴대요\. 멀티탭도 필요할까요\?/);
-    assert.match(js, /그럼 멀티탭은 지수가 챙길게요\./);
-    assert.match(js, /집에 올 때 우유랑 계란 좀 사 와/);
-    assert.match(js, /지난주에 공유한 영상이에요/);
-    assert.match(js, /지난달 성수동 식당이에요/);
-    assert.ok(js.indexOf('trip:') < js.indexOf('family:'));
+  test('047 keeps four expandable examples and checks generated copy against 026', () => {
+    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    const reel = readFileSync(new URL('../public/assets/reel.js', import.meta.url), 'utf8');
+    const signup = readFileSync(new URL('../public/assets/hello.js', import.meta.url), 'utf8');
+    assert.equal(html.match(/<details data-room=/g)?.length, 4);
+    for (const phrase of ['빌린', '장보기', '성수동', '준비물']) assert.ok(html.includes(phrase));
+    for (const content of [html, reel, signup.replace('JSON.stringify(', '')]) {
+      assert.doesNotMatch(
+        content,
+        /대리인|약속\s*시간을?\s*조율|MCP|OAuth|API|토큰|JSON|URL|\p{Extended_Pictographic}/u,
+      );
+      assert.doesNotMatch(content, /AI(?: 비서)?(?:가 없어도| 없이도)|기본\s*비서|카드만 만들면/);
+    }
+    assert.match(reel, /락토프리/);
+    assert.match(reel, /우유 한 팩/);
+    assert.match(reel, /공유한 취향/);
+    assert.match(reel, /장보기 기록/);
+    assert.match(signup, /mail-link/);
   });
 });
 
@@ -388,5 +378,131 @@ describe('retention and withdrawal (US5)', () => {
     assert.equal(store.removeAll(), 1);
     assert.equal(store.count(), 0);
     store.close();
+  });
+});
+
+// Exercise the production event handlers without a network, clipboard or browser dependency.
+function mountReel(reducedMotion = true) {
+  const elements = new Map();
+  const select = (name) => {
+    if (!elements.has(name)) elements.set(name, element());
+    return elements.get(name);
+  };
+  const controls = ['prev', 'play', 'next'];
+  function element() {
+    return {
+      style: { removeProperty() {}, setProperty() {} },
+      classList: { add() {}, remove() {} },
+      setAttribute(key, value) {
+        this[key] = value;
+      },
+      querySelector: select,
+      querySelectorAll: (selector) => (selector === 'nav button' ? controls.map(select) : []),
+      append() {},
+      focus() {
+        this.focused = true;
+      },
+      scrollIntoView() {},
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+      },
+      offsetWidth: 300,
+      offsetHeight: 300,
+      clientWidth: 390,
+      clientHeight: 360,
+    };
+  }
+  const script = readFileSync(new URL('../public/assets/reel.js', import.meta.url), 'utf8');
+  runInNewContext(script, {
+    document: { querySelector: select, createElement: element },
+    window: { addEventListener() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => '12px' }),
+    matchMedia: () => ({ matches: reducedMotion }),
+    performance,
+    cancelAnimationFrame() {},
+    setTimeout() {},
+    clearTimeout() {},
+  });
+  return select;
+}
+
+describe('043 Reelmark', () => {
+  test('047 requires personal AI in metadata and copy, keeping both links and one form', () => {
+    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    assert.equal(html.match(/content="[^"]*개인 AI를 연결/g)?.length, 2);
+    assert.match(html, /각자 개인 AI를 연결해야/);
+    assert.match(html, /가상 예시/);
+    assert.deepEqual(
+      Array.from(html.matchAll(/href="#signup">([^<]+)/g), (m) => m[1]),
+      ['출시 알림 받기', '출시 알림 받기'],
+    );
+    assert.equal(html.match(/<form id="signup"/g)?.length, 1);
+    for (const id of ['consent', 'notice'])
+      assert.ok(html.includes('id="' + id + '" type="checkbox" required'));
+    assert.match(html, /id="faq"/);
+    assert.match(html, /id="privacy"/);
+    assert.match(html, /실제 복사나 연결이 없는 가상 예시/);
+  });
+
+  test('US1.2 starts paused with reduced motion and wraps both ways', () => {
+    const get = mountReel();
+    assert.equal(get('play')['aria-label'], '재생');
+    get('prev').onclick();
+    assert.match(get('#position').textContent, /동네 친구들/);
+    get('next').onclick();
+    assert.match(get('#position').textContent, /우리 가족/);
+    get('play').onclick();
+    assert.equal(get('play')['aria-label'], '일시정지');
+  });
+
+  test('US2.1 compare both codes before returning to the family conversation', () => {
+    const get = mountReel();
+    get('next').onclick();
+    get('#connect').onclick();
+    const advance = get('#advance').onclick;
+    assert.match(get('#guideTitle').textContent, /복사/);
+    advance();
+    assert.match(get('#example').innerHTML, /요청을 보냈어요.*4826/);
+    advance();
+    assert.match(get('#example').innerHTML, /피클<b>4826.*다들<b>4826/);
+    assert.match(get('#explain').textContent, /다르면 승인하지/);
+    advance();
+    assert.match(get('#explain').textContent, /따로 확인/);
+    advance();
+    assert.equal(get('#guide').open, false);
+    assert.match(get('#position').textContent, /우리 가족/);
+  });
+
+  test('US2.2 returns focus on Escape and close, but completes on the deck', () => {
+    const get = mountReel();
+    get('#connect').onclick();
+    get('#guide').oncancel({ preventDefault() {} });
+    assert.equal(get('#guide').open, false);
+    assert.equal(get('#connect').focused, true);
+    get('#connect').focused = false;
+    get('#connect').onclick();
+    get('#close').onclick();
+    assert.equal(get('#connect').focused, true);
+    get('#connect').onclick();
+    for (let i = 0; i < 4; i++) get('#advance').onclick();
+    assert.equal(get('#deck').focused, true);
+  });
+
+  test('US2.2 opening pauses playback and reopening resets the guide', () => {
+    const get = mountReel(false);
+    assert.equal(get('play')['aria-label'], '일시정지');
+    get('#connect').onclick();
+    assert.equal(get('play')['aria-label'], '재생');
+    get('#advance').onclick();
+    get('#back').onclick();
+    assert.match(get('#guideTitle').textContent, /복사/);
+    get('#advance').onclick();
+    get('#close').onclick();
+    assert.equal(get('#guide').open, false);
+    get('#connect').onclick();
+    assert.match(get('#guideTitle').textContent, /복사/);
   });
 });

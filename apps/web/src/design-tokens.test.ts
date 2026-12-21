@@ -83,12 +83,10 @@ describe('stitched-felt design tokens (spec 038 US1.1, US1.5, US1.6)', () => {
 });
 
 describe('flat surfaces, stitching and motion', () => {
-  it('uses the same flat canvas and readable measure on the app and landing page', () => {
-    for (const sheet of [css, helloCss]) {
-      expect(sheet).not.toMatch(/--felt-texture|feTurbulence|gradient\(/);
-      expect(sheet).toContain('max-inline-size: 65ch');
-    }
-    expect(helloCss).toContain(`--bg: ${token('color-bg')};`);
+  it('uses a flat canvas and readable measure in the app', () => {
+    // The Hello landing has its own reel design (spec 047); only the app canvas is flat here.
+    expect(css).not.toMatch(/--felt-texture|feTurbulence|gradient\(/);
+    expect(css).toContain('max-inline-size: 65ch');
     expect(token('radius-action')).toBe('12px');
     expect(css).not.toMatch(/url\(["']?https?:/);
     expect(helloCss).not.toMatch(/url\(["']?https?:/);
@@ -111,7 +109,6 @@ describe('flat surfaces, stitching and motion', () => {
     expect(css).toMatch(
       /\.room-list-item \+ \.room-list-item\s*\{[^}]*border-top:\s*var\(--divider\)/,
     );
-    expect(helloCss).toContain(`--stitch: ${token('divider')};`);
   });
 
   it('keeps the canvas clear and preserves focus and navigation affordances', () => {

@@ -28,7 +28,7 @@ export function AgentChangePage() {
   return (
     <div className="settings-shell felt-screen">
       <header className="felt-strip sticky top-0 z-10 mx-auto flex min-h-14 w-full max-w-[640px] items-center gap-1 px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
-        <BackLink to="/settings/agents" label="내 AI 연결로 돌아가기" />
+        <BackLink to="/settings/agents/connect" label="내 AI 연결로 돌아가기" />
         <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">
           AI 비서 변경
         </h1>
@@ -104,7 +104,7 @@ export function AgentChangePage() {
                   void popOverlay().then(() => {
                     setFlash('연결을 해제했어요.');
                     if ((location.state as FromState | null)?.from) navigate(-1);
-                    else navigate('/settings/agents', { replace: true });
+                    else navigate('/settings/agents/connect', { replace: true });
                   }),
               })
             }

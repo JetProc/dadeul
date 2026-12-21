@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { createTestApp, hasDatabase, signIn, type TestApp } from './helpers.js';
+import { createTestApp, hasDatabase, signInConnected, type TestApp } from './helpers.js';
 
 describe.skipIf(!hasDatabase)('private profile photos', () => {
   let t: TestApp;
@@ -24,8 +24,8 @@ describe.skipIf(!hasDatabase)('private profile photos', () => {
       .toBuffer();
 
   it('re-encodes both sizes, limits access to shared rooms and expires previous versions', async () => {
-    const owner = await signIn(t, undefined, '봄');
-    const peer = await signIn(t, undefined, '여름');
+    const owner = await signInConnected(t, undefined, '봄');
+    const peer = await signInConnected(t, undefined, '여름');
     const a = `Bearer ${owner.token}`,
       b = `Bearer ${peer.token}`;
     const bytes = await image();
@@ -69,7 +69,7 @@ describe.skipIf(!hasDatabase)('private profile photos', () => {
   });
 
   it('rejects invalid and oversized uploads and removes the photo on withdrawal', async () => {
-    const owner = await signIn(t);
+    const owner = await signInConnected(t);
     await upload(owner.token, Buffer.from('not an image')).expect(400);
     await upload(
       owner.token,

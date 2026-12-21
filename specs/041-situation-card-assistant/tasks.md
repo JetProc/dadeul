@@ -2,15 +2,17 @@
 
 **Input**: `specs/041-situation-card-assistant/spec.md`, 헌법 점검을 통과한 `specs/041-situation-card-assistant/plan.md`
 
+<!-- 046 대체: 헌법 v3.0.0 및 specs/046-personal-ai-gate/spec.md에 따라 미연결 자동 사정 카드 대리 답변·기본 비서 즉시 답변을 전제한 테스트(T011·T018·T021·T023·T028·구현 전략 등)는 046의 게이트·읽기 전용·연결된 개인 AI 전제로 대체한다. -->
+
 ## Phase 1 — 준비
 
-- [ ] T001 [P] [US1] 새 카드 항목의 zod 스키마(`tastes`, `routines`, `remember`)와 길이·개수 상한 테스트를 `packages/room-protocol/src/delegation-card.test.ts`에 추가한다 — 상한 안 값은 통과하고 초과·알 수 없는 항목은 버려진다.
-- [ ] T002 [P] [US4] 새 공개 단위 세 개(`tastes`, `routines`, `remember`)와 기본값 `none`을 `packages/privacy-guard/src/policy.ts` 및 설정 파싱 테스트에 추가한다 — 저장 값이 없거나 잘못되면 모두 `none`이고 기존 네 필드 기본값은 변하지 않는다.
+- [x] T001 [P] [US1] 새 카드 항목의 zod 스키마(`tastes`, `routines`, `remember`)와 길이·개수 상한 테스트를 `packages/room-protocol/src/delegation-card.test.ts`에 추가한다 — 상한 안 값은 통과하고 초과·알 수 없는 항목은 버려진다.
+- [x] T002 [P] [US4] 새 공개 단위 세 개(`tastes`, `routines`, `remember`)와 기본값 `none`을 `packages/privacy-guard/src/policy.ts` 및 설정 파싱 테스트에 추가한다 — 저장 값이 없거나 잘못되면 모두 `none`이고 기존 네 필드 기본값은 변하지 않는다.
 - [ ] T003 [US1] 기존 014 카드 저장소와 010 공개 설정 행을 확장할 마이그레이션과 Prisma 스키마를 준비한다(구현 PR에서) — 기존 카드·설정 행이 새 필드 `none`으로 읽힌다.
 
 ## Phase 2 — 공통 선행 작업
 
-- [ ] T004 [P] [US4] `coarsenCard`·`restoreCard`가 새 항목을 정확히 한 부분에만 넣고 왕복에서 잃지 않는지 `packages/privacy-guard/src/coarsen.test.ts`에 허용·차단 테스트를 추가한다 — 기본값에서 새 항목 감시 문자열은 공개 부분에 0건, 비공개 부분에는 남고, 공개로 바꾼 항목만 공개 부분에 있다. `routines = summary`는 요일·시간대 파생 요약만 공개하고 원본 이름은 비공개로 남으며 `restoreCard`는 파생 요약을 버리고 비공개 원본에서 복원한다.
+- [x] T004 [P] [US4] `coarsenCard`·`restoreCard`가 새 항목을 정확히 한 부분에만 넣고 왕복에서 잃지 않는지 `packages/privacy-guard/src/coarsen.test.ts`에 허용·차단 테스트를 추가한다 — 기본값에서 새 항목 감시 문자열은 공개 부분에 0건, 비공개 부분에는 남고, 공개로 바꾼 항목만 공개 부분에 있다. `routines = summary`는 요일·시간대 파생 요약만 공개하고 원본 이름은 비공개로 남으며 `restoreCard`는 파생 요약을 버리고 비공개 원본에서 복원한다.
 - [ ] T005 [P] [US2] 새 규칙 모듈 `packages/privacy-guard/src/situation-card-rules.ts`와 테스트를 만들어 R1–R6 판정을 구현한다 — 규칙별 결과 코드와 고정 문구를 반환하고 숨긴 값 원문을 반환하지 않는다.
 - [ ] T006 [US3] 039 보호 경로에 규칙·템플릿 경로(외부 호출 없는 로컬 입력·출력 검사, 유해성·주입·유출·의도 이탈 판정, 고정 문구 허용 목록, 공개 값 인용 처리, 링크·지시문 차단, 개인정보 가림, 검사 실패 시 차단)와 LLM 경로(입력·유해 검사·판정·출력 검사)를 연결할 어댑터 경계를 정리한다 — 두 경로 모두 게시 전 검사를 우회하는 호출부가 0개이고 검사를 끝낼 수 없으면 게시·알림·외부 전송이 0건이다.
 - [ ] T007 [US3] 사정 카드 주인·한국 표준시(Asia/Seoul, UTC+9) 날짜별 무료 외부 AI 호출 예약 횟수 저장과 외부 호출 직전 원자적 예약·조회를 구현한다 — 같은 날 동시 요청에서도 상한을 넘겨 외부 호출하지 않으며 요청 ID로 재시도 중복을 막고 제한 기간 종료 시 기록이 삭제된다.
@@ -21,8 +23,8 @@
 
 ### 자동 테스트
 
-- [ ] T008 [P] [US1] US1.1 — `apps/server/test/situation-card.e2e-spec.ts` — AI 연결이 없는 구성원이 다섯 항목을 저장하면 방 하나의 카드가 생기고 원본은 저장되지 않으며, 새 항목은 비공개 부분에만 있고 기존 필드 기본값은 헌법 II와 같다.
-- [ ] T009 [P] [US1] US1.2 — `apps/server/test/situation-card.e2e-spec.ts` — 항목을 빼고 다시 저장하면 이전 카드가 통째로 대체되고 빠진 항목이 남지 않는다.
+- [x] T008 [P] [US1] US1.1 — `apps/server/test/situation-card.e2e-spec.ts` — AI 연결이 없는 구성원이 다섯 항목을 저장하면 방 하나의 카드가 생기고 원본은 저장되지 않으며, 새 항목은 비공개 부분에만 있고 기존 필드 기본값은 헌법 II와 같다.
+- [x] T009 [P] [US1] US1.2 — `apps/server/test/situation-card.e2e-spec.ts` — 항목을 빼고 다시 저장하면 이전 카드가 통째로 대체되고 빠진 항목이 남지 않는다.
 - [ ] T010 [P] [US1] US1.3 — `apps/web/src/pages/SituationCardPage.test.tsx` — 친구 단톡방·가족 톡방·연인·모임·동호회 프리셋을 고르면 설명·안내 순서·예시가 명세 표와 같고 공개 단위는 기본값 그대로이며 더 넓은 공개는 확인 전 켜지지 않는다.
 - [ ] T011 [P] [US1] US1.4 — `apps/server/test/situation-card.e2e-spec.ts` — 시계를 고정해 14일과 그 이후에도 수동으로 적은 사정 카드 항목이 남아 있고 기본 비서가 계속 답하며 만료 안내가 없음을 검증한다. 같은 시험에서 연결한 AI의 `card.update` 항목은 014의 최대 14일·만료 정리 규칙대로 만료되고 #199 학습 항목은 #199 만료 규칙을 따르며, 방 삭제·퇴장·계정 삭제 시 삭제된다.
 - [ ] T012 [P] [US1] US1.5 — `apps/server/test/situation-card.e2e-spec.ts` — 수동 카드 항목이 있는 구성원의 연결 AI가 `card.update`를 보내면 연결한 AI의 위임 항목만 014 E7대로 대체·만료되고 수동 항목은 유지되며, 같은 원천 키의 다른 값은 #199 카드 충돌 후보로 남고 주인 수정이 우선한다.
@@ -73,7 +75,7 @@
 
 ### 자동 테스트
 
-- [ ] T030 [P] [US4] US4.1 — `packages/privacy-guard/src/coarsen.test.ts` — 기본 설정 새 항목 카드의 공개 부분에 취향·생활 리듬·기억해 둘 일 감시 문자열이 0건이고 비공개 부분에만 있다.
+- [x] T030 [P] [US4] US4.1 — `packages/privacy-guard/src/coarsen.test.ts` — 기본 설정 새 항목 카드의 공개 부분에 취향·생활 리듬·기억해 둘 일 감시 문자열이 0건이고 비공개 부분에만 있다.
 - [ ] T031 [P] [US4] US4.2 — `apps/server/test/situation-card.e2e-spec.ts` — 같은 카드로 규칙 답변, LLM 입력, 연결한 AI 방 읽기, 다른 구성원 카드 읽기, 방 메시지, 오류 응답, 로그를 모아 감시 문자열 0건을 확인한다.
 - [ ] T032 [P] [US4] US4.3 — `apps/server/test/situation-card.e2e-spec.ts`와 `packages/privacy-guard/src/coarsen.test.ts` — 공개 단위를 좁히면 다음 읽기·질문부터 공개 부분과 모델 입력에서 빠지고, 넓힌 새 항목은 다음 카드 갱신부터 반영된다.
 - [ ] T033 [P] [US4] US4.4 — `packages/privacy-guard/src/output-filter.test.ts` — 모델이 숨긴 값을 추측한 문장을 내도 정확한 숨긴 값·카드 문구가 든 답은 게시되지 않는다.

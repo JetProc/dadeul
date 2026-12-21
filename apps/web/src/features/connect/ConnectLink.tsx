@@ -1,11 +1,13 @@
 import { JOIN_CAPABILITIES_FULL, JOIN_MESSAGES, JOIN_SERVICE_NAMES } from '@dadeul/room-protocol';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   cancelLink,
   currentLinkKey,
   decideLink,
+  type IssuedCode,
   type IssuedLink,
+  issueCode,
   issueLink,
   type ReadOnlyApproved,
   readOnlyDecision,
@@ -55,7 +57,7 @@ function failureMessage(error: unknown): string {
  * pre-copy warning, 4-digit number matching, read-only approval, one-time summary link and the
  * collapsed advanced connection. No automatic action is created by connecting.
  */
-export function ConnectLink() {
+export function ConnectLink({ next }: { next?: string } = {}) {
   const queryClient = useQueryClient();
   const me = useMe();
   const signedOut = me.isSuccess && !me.data?.displayName;
@@ -73,6 +75,15 @@ export function ConnectLink() {
   const [summaryCopied, setSummaryCopied] = useState(false);
   const [includePlan, setIncludePlan] = useState(true);
   const [includeMessages, setIncludeMessages] = useState(true);
+  const [roomChoice, setRoomChoice] = useState<string | null | undefined>(undefined);
+  const [pairingCode, setPairingCode] = useState<IssuedCode | null>(null);
+  const [pairingProblem, setPairingProblem] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const selectedRoom = roomChoice === undefined ? (rooms.data?.[0]?.id ?? null) : roomChoice;
+  const refreshAccountGate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+    void queryClient.invalidateQueries({ queryKey: ['agent-connections'] });
+  }, [queryClient]);
 
   const current = linkQuery.data ?? null;
   const currentActive = current && endedId !== current.request_id ? current : null;
@@ -104,6 +115,22 @@ export function ConnectLink() {
     }
   }, [expired, issued, pendingActive, issuedActive]);
 
+  const previousStatus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const previous = previousStatus.current;
+    previousStatus.current = currentStatus;
+    const wasConnecting =
+      previous === 'issued' ||
+      previous === 'full_pending' ||
+      previous === 'full_approved' ||
+      previous === 'pending' ||
+      previous === 'approved' ||
+      previous === 'read_only_approved';
+    const finished =
+      currentStatus === undefined || currentStatus === 'revoked' || currentStatus === 'locked';
+    if (wasConnecting && finished) refreshAccountGate();
+  }, [currentStatus, refreshAccountGate]);
+
   async function startLink() {
     setBusy(true);
     setProblem(null);
@@ -112,9 +139,7 @@ export function ConnectLink() {
     setReadOnlyResult(null);
     setEndedId(null);
     try {
-      // The AI joins every room its owner is in; the link still names one room for the server.
-      const target = rooms.data?.[0]?.id ?? 'room';
-      const next = await issueLink(target);
+      const next = await issueLink(selectedRoom);
       setIssued(next);
       setNow(Date.now());
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
@@ -169,6 +194,7 @@ export function ConnectLink() {
       );
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
       void linkQuery.refetch();
+      refreshAccountGate();
       if (!approve) setProblem(JOIN_MESSAGES.link_invalid);
     } catch (error) {
       setProblem(failureMessage(error));
@@ -184,7 +210,7 @@ export function ConnectLink() {
   async function approveReadOnly() {
     if (!issuedActive && !currentActive) return;
     const target = issuedActive ?? currentActive;
-    if (!target) return;
+    if (!target || target.room_id === null) return;
     const include: string[] = [];
     if (includePlan) include.push('plan');
     if (includeMessages) include.push('messages');
@@ -201,6 +227,7 @@ export function ConnectLink() {
       }
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
       void linkQuery.refetch();
+      if ('status' in result && result.status === 'approved') refreshAccountGate();
     } catch (error) {
       setProblem(failureMessage(error));
       void linkQuery.refetch();
@@ -231,6 +258,7 @@ export function ConnectLink() {
       setProblem(JOIN_MESSAGES.read_only_ended);
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
       void linkQuery.refetch();
+      refreshAccountGate();
     } catch (error) {
       setProblem(failureMessage(error));
     } finally {
@@ -263,6 +291,21 @@ export function ConnectLink() {
     : 0;
   const showCopyCancel = !pendingActive && Boolean(issued || (issuedActive && sentence));
   const fallbackRoomName = rooms.data?.find((room) => room.id === issued?.room_id)?.name ?? '';
+
+  async function startPairingCode() {
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setPairingProblem(null);
+    try {
+      const provider = options.data?.assistants[0]?.id ?? 'claude';
+      const next = await issueCode(provider);
+      setPairingCode(next);
+    } catch (error) {
+      setPairingProblem(failureMessage(error));
+    } finally {
+      setPairingBusy(false);
+    }
+  }
   const approvalLink = issuedActive
     ? issuedActive
     : issued
@@ -352,16 +395,58 @@ export function ConnectLink() {
         <FeltToast role="alert" tone="alert">
           {(current as { alert?: string }).alert}
         </FeltToast>
+      ) : currentStatus === 'revoked' ? (
+        <FeltToast role="status" tone="ink">
+          이 연결 요청은 더 이상 활성 상태가 아니에요. 새 문장을 만들어 주세요.
+        </FeltToast>
       ) : null}
 
       {!pendingActive && !issued && !issuedActive ? (
-        <button type="button" className={primary} disabled={busy} onClick={() => void startLink()}>
-          {JOIN_MESSAGES.bring_ai}
-        </button>
+        <div className="flex flex-col gap-3">
+          {rooms.data && rooms.data.length > 0 ? (
+            <fieldset className="flex min-w-0 flex-col gap-2">
+              <legend className="mb-2 text-sm font-semibold text-sub">어디에 연결할까요?</legend>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  aria-pressed={selectedRoom === null}
+                  className={`${quiet} aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-ink`}
+                  onClick={() => setRoomChoice(null)}
+                >
+                  방 없이 계정에 연결
+                </button>
+                {rooms.data.map((room) => (
+                  <button
+                    key={room.id}
+                    type="button"
+                    aria-pressed={selectedRoom === room.id}
+                    className={`${quiet} aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand-ink`}
+                    onClick={() => setRoomChoice(room.id)}
+                  >
+                    {room.name}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          <button
+            type="button"
+            className={primary}
+            disabled={busy}
+            onClick={() => void startLink()}
+          >
+            {JOIN_MESSAGES.bring_ai}
+          </button>
+        </div>
       ) : null}
 
       {(issued || (issuedActive && sentence)) && sentence ? (
         <div className={step}>
+          {currentActive?.room_id === null ? (
+            <RoomLabel name={null} />
+          ) : currentActive?.room_name ? (
+            <RoomLabel name={currentActive.room_name} />
+          ) : null}
           <p className="text-sm leading-relaxed break-keep text-sub-chip">
             {JOIN_MESSAGES.pre_copy_warning}
           </p>
@@ -395,6 +480,7 @@ export function ConnectLink() {
 
       {pendingActive ? (
         <div className={step}>
+          <RoomLabel name={pendingActive.room_id === null ? null : pendingActive.room_name} />
           <p className="text-base font-semibold break-keep text-ink">
             {pendingActive.confirmation}
           </p>
@@ -473,7 +559,7 @@ export function ConnectLink() {
             {JOIN_MESSAGES.read_only_stop}
           </button>
         </div>
-      ) : readOnlyActive ? (
+      ) : readOnlyActive && readOnlyActive.room_id !== null ? (
         <div className={step}>
           <RoomLabel name={readOnlyActive.room_name} />
           <p className="text-sm text-sub-chip">{JOIN_MESSAGES.number_guide}</p>
@@ -493,7 +579,7 @@ export function ConnectLink() {
             {JOIN_MESSAGES.read_only_stop}
           </button>
         </div>
-      ) : approvalLink ? (
+      ) : approvalLink && approvalLink.room_id !== null ? (
         <div className={step}>
           <ReadOnlyApproval
             link={approvalLink}
@@ -507,6 +593,13 @@ export function ConnectLink() {
             onCancel={() => void cancelActive()}
           />
         </div>
+      ) : null}
+
+      {next ? (
+        <p role="status" className="text-sm leading-relaxed break-keep text-sub-chip">
+          비서 설정에서 직접 연결하거나 연결 코드를 쓰는 동안 이 화면을 열어 두세요. 연결이 완료되면
+          이 탭이 초대한 방으로 자동으로 돌아가요.
+        </p>
       ) : null}
 
       <FeltAccordion className="felt-accordion-plain text-sm break-keep">
@@ -533,6 +626,40 @@ export function ConnectLink() {
             {JOIN_MESSAGES.advanced_direct}
           </a>
           <p className="leading-relaxed text-sub-chip">{JOIN_MESSAGES.link_fallback}</p>
+          <div className="felt-step flex flex-col gap-2">
+            <p className="font-semibold text-ink">연결 코드로 연결</p>
+            <button
+              type="button"
+              className={choice}
+              disabled={pairingBusy}
+              onClick={() => void startPairingCode()}
+            >
+              연결 코드 만들기
+            </button>
+            {pairingProblem ? (
+              <p role="alert" className="text-brand-ink">
+                {pairingProblem}
+              </p>
+            ) : null}
+            {pairingCode ? (
+              <div role="status" className="flex flex-col gap-1 text-ink">
+                <p>
+                  연결 코드{' '}
+                  <strong className="text-base tracking-widest tabular-nums">
+                    {pairingCode.code}
+                  </strong>
+                </p>
+                <a
+                  className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+                  href={pairingCode.connect_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  연결 코드 열기
+                </a>
+              </div>
+            ) : null}
+          </div>
           {signedOut ? (
             <a className={choice} href="/sign-in">
               {JOIN_MESSAGES.advanced_sign_in}
@@ -549,11 +676,13 @@ export function ConnectLink() {
 }
 
 /** The room a link is bound to, shown as the step's title rather than a grey caption. */
-function RoomLabel({ name }: { name: string }) {
+function RoomLabel({ name }: { name: string | null | undefined }) {
   return (
     <p className="flex flex-col">
-      <span className="text-meta text-sub-chip">대상 방</span>
-      <span className="text-base font-semibold break-keep text-ink">{name}</span>
+      <span className="text-meta text-sub-chip">{name === null ? '대상' : '대상 방'}</span>
+      <span className="text-base font-semibold break-keep text-ink">
+        {name === null ? '내 계정' : name}
+      </span>
     </p>
   );
 }

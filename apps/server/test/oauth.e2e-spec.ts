@@ -8,6 +8,7 @@ import { ConnectionConflict, TokensService } from '../src/oauth/tokens.service.j
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   authorizeQuery,
+  bindRoomsForUser,
   type CimdFixture,
   connectAgent,
   createTestApp,
@@ -114,7 +115,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('registers a CIMD client only when its document matches', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const good = `${fx.base}/clients/good.json`;
       fx.routes.set('/clients/good.json', {
         body: JSON.stringify({
@@ -181,7 +182,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('FR-003a keeps a once-connected registration after disconnect, until 90 days unused', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       const prisma = t.app.get(PrismaService);
       const client = await prisma.oAuthClient.findUniqueOrThrow({
@@ -221,7 +222,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('FR-003a refreshing tokens marks the client as used', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       const prisma = t.app.get(PrismaService);
       const old = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
@@ -338,7 +339,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('issues a code only on approval; denial returns access_denied without a code', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const clientId = await registerAgent(t);
       const { challenge } = pkcePair();
       const query = authorizeQuery(t, clientId, challenge);
@@ -362,7 +363,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       const callback = 'https://chatgpt.com/connector/oauth/_directoryTest';
       const clientId = await registerAgent(t, [callback], 'ChatGPT');
       const { challenge, verifier } = pkcePair();
-      const user = await signIn(t);
+      const user = await signIn(t, undefined, undefined, { connected: false });
       const query = new URLSearchParams(
         authorizeQuery(t, clientId, challenge, { redirect_uri: callback }),
       );
@@ -466,7 +467,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
           ],
         }),
       });
-      const user = await signIn(t, undefined, '서명');
+      const user = await signIn(t, undefined, '서명', { connected: false });
       const pair = pkcePair();
       const back = await decide(t, user.token, authorizeQuery(t, clientId, pair.challenge), true);
       const exchange = {
@@ -515,7 +516,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('exchanges a code once with the right verifier, redirect URI and resource', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const clientId = await registerAgent(t);
       const newCode = async () => {
         const pair = pkcePair();
@@ -567,7 +568,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('rejects an expired code', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const clientId = await registerAgent(t);
       const pair = pkcePair();
       const back = await decide(t, a.token, authorizeQuery(t, clientId, pair.challenge), true);
@@ -583,7 +584,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('stores only hashes of codes and tokens', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       const prisma = t.app.get(PrismaService);
       const stored = await prisma.oAuthToken.findMany({ where: { grant: { userId: a.userId } } });
@@ -595,7 +596,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
 
   describe('US3 disconnect and permission changes', () => {
     it('US3.1 owner disconnect rejects the access and refresh tokens at once', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       const list = await http()
         .get('/agent-connections')
@@ -604,7 +605,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       expect(list.body).toHaveLength(1);
       expect(list.body[0]).toMatchObject({ provider: 'claude', provider_name: 'Claude' });
 
-      const b = await signIn(t, undefined, '다라');
+      const b = await signIn(t, undefined, '다라', { connected: false });
       await http()
         .delete(`/agent-connections/${list.body[0].id}`)
         .set('Authorization', `Bearer ${b.token}`)
@@ -622,7 +623,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US3.1 client revocation ends the connection; unknown tokens still get 200', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       await http().post('/oauth/revoke').type('form').send({ token: 'not-a-token' }).expect(200);
       await http()
@@ -639,6 +640,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     it('US3.2 leaving a room removes it from the next call', async () => {
       const { a, rooms } = await twoUsersThreeRooms(t);
       const tokens = await connectAgent(t, a.token);
+      await bindRoomsForUser(t, a.userId, [rooms.shared, rooms.onlyA]);
       const list = async () =>
         rpcResult(
           await http()
@@ -667,7 +669,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US3.3 reusing a rotated refresh token revokes every token of the connection', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const first = await connectAgent(t, a.token);
       const second = await tokenRequest({
         grant_type: 'refresh_token',
@@ -693,7 +695,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US3.4 an expired access token gets 401 with the metadata location, then refresh works', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       clock.advance(15 * 60 * 1000 + 1000);
       const res = await callMcp(tokens.access).expect(401);
@@ -709,7 +711,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('reconnecting the same client replaces the earlier connection as soon as it is approved (022 FR-001)', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const first = await connectAgent(t, a.token);
       await decide(t, a.token, authorizeQuery(t, first.clientId, pkcePair().challenge), true);
       await callMcp(first.access).expect(401);
@@ -742,7 +744,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         .set('Authorization', `Bearer ${sessionToken}`);
 
     it('US1.1 approving with Claude creates one claude connection (US2.2: no external id)', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       await connectAgent(t, a.token);
       const grants = await grantsOf(a.userId);
       expect(grants).toHaveLength(1);
@@ -755,7 +757,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US1.2 reconnecting with Claude rejects the old access and refresh tokens at once', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const first = await connectAgent(t, a.token);
       const second = await connectAgent(t, a.token);
       await callMcp(first.access).expect(401);
@@ -765,7 +767,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US1.3 a ChatGPT approval is refused while Claude is connected; Claude keeps working', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const claude = await connectAgent(t, a.token);
       const chatgpt = await registerAgent(t, [TEST_REDIRECT_URI], 'ChatGPT 시험');
       const details = await consent(a.token, chatgpt).expect(200);
@@ -785,7 +787,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US1.5 Claude on the web, Duet and Claude Code are all claude and replace each other', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const web = await registerAgent(
         t,
         [TEST_REDIRECT_URI, 'https://claude.ai/api/mcp/auth_callback'],
@@ -806,7 +808,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US1.4 two simultaneous approvals leave one connection; the loser cannot get tokens', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const clientId = await registerAgent(t);
       const pairs = [pkcePair(), pkcePair()];
       const answers = await Promise.all(
@@ -839,7 +841,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('edge case: a client whose provider cannot be told is refused and issues no code', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const unknown = await registerAgent(t, [TEST_REDIRECT_URI], '알 수 없는 비서');
       expect((await consent(a.token, unknown).expect(400)).body).toMatchObject({
         error: 'unknown_provider',
@@ -866,8 +868,8 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         redirectUri: TEST_REDIRECT_URI,
         resource: `${t.url}/mcp`,
       });
-      const a = await signIn(t, undefined, '가나');
-      const b = await signIn(t, undefined, '다라');
+      const a = await signIn(t, undefined, '가나', { connected: false });
+      const b = await signIn(t, undefined, '다라', { connected: false });
       // Unique per run so other runs' rows do not interfere.
       const ext = `ext-1-${Date.now()}-${Math.random()}`;
       await tokens.approve({ ...input(a.userId), externalAccountId: ext });
@@ -889,7 +891,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
 
     it('US4.1, US4.2 the consent title names the account and Claude; reconnecting shows the notice', async () => {
       const email = `abcd-${Date.now()}@example.test`;
-      const a = await signIn(t, email, '가나');
+      const a = await signIn(t, email, '가나', { connected: false });
       const clientId = await registerAgent(t);
       const first = await consent(a.token, clientId).expect(200);
       expect(first.body).toMatchObject({
@@ -909,7 +911,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('US4.3 the list shows provider, connection and last use, and disconnecting removes it', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       const tokens = await connectAgent(t, a.token);
       const list = async () =>
         (
@@ -921,6 +923,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       const [unused] = await list();
       expect(Object.keys(unused).sort()).toEqual(
         [
+          'active',
           'created_at',
           'id',
           'last_used_at',
@@ -928,6 +931,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
           'provider_name',
           'provider_verified',
           'scopes',
+          'status',
           'transport',
         ].sort(),
       );
@@ -937,6 +941,8 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
         transport: 'mcp_oauth',
         provider_verified: true,
         last_used_at: null,
+        active: true,
+        status: 'active',
       });
       await callMcp(tokens.access).expect(200);
       const [used] = await list();
@@ -951,7 +957,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
     });
 
     it('edge case: deleting the account deletes its connection and external account id', async () => {
-      const a = await signIn(t, undefined, '가나');
+      const a = await signIn(t, undefined, '가나', { connected: false });
       await connectAgent(t, a.token);
       await prisma().agentGrant.update({
         where: { userId: a.userId },
@@ -970,7 +976,7 @@ describe.skipIf(!hasDatabase)('agent OAuth (e2e, database)', () => {
       );
       try {
         const email = `logcheck-${Date.now()}@example.test`;
-        const a = await signIn(t, email, '가나');
+        const a = await signIn(t, email, '가나', { connected: false });
         const ext = `ext-log-${Date.now()}`;
         const clientRowId = (
           await prisma().oAuthClient.findUniqueOrThrow({

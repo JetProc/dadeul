@@ -1,10 +1,24 @@
 import type { ChatMessage } from '@dadeul/room-protocol';
+import { Logger } from '@nestjs/common';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RealtimeService } from '../src/chat/realtime.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { PROXY_NOTICE, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
-import { createTestApp, hasDatabase, signIn, type TestApp, twoUsersThreeRooms } from './helpers.js';
+import {
+  bindRoomsForUser,
+  connectChat,
+  createTestApp,
+  hasDatabase,
+  signIn,
+  signInConnected,
+  type TestApp,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 const SECRET = 'SENTINEL-PRIVATE-4411';
 
@@ -49,6 +63,8 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
         },
       },
     });
+    for (const userId of [world.a.userId, world.b.userId, ...extraMembers])
+      await bindRoomsForUser(t, userId, [room.id]);
     return room.id;
   }
   async function cardFor(
@@ -113,6 +129,46 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     expect(entry?.refs).toMatchObject({ messageIds: [q.id] });
   });
 
+  it('does not send newly enabled, narrowed or re-enabled 041 fields before a fresh card update', async () => {
+    const roomId = await freshRoom();
+    const extra = {
+      remember: [{ text: '합성 공개 회귀 표식' }],
+      routines: [{ start: '09:00', end: '11:00', label: '숨긴 리듬 표식' }],
+    };
+    const settings = t.app.get(PrivacySettingsService);
+    const setLevels = (enabled: boolean) =>
+      settings.change(world.b.userId, roomId, {
+        levels: {
+          time: 'availability',
+          location: 'station',
+          food: 'none',
+          budget: 'none',
+          remember: enabled ? 'shared' : 'none',
+          routines: enabled ? 'summary' : 'none',
+        },
+      });
+
+    await cardFor(roomId, extra);
+    await setLevels(true);
+    await ask(roomId, '@B 내일 저녁 돼?');
+    expect(model.inputs).toHaveLength(1);
+    expect(model.inputs[0]?.publicCard).not.toHaveProperty('remember');
+    expect(model.inputs[0]?.publicCard).not.toHaveProperty('routines');
+
+    await cardFor(roomId, extra);
+    await ask(roomId, '@B 다음 주에는 어때?');
+    expect(model.inputs).toHaveLength(2);
+    expect(model.inputs[1]?.publicCard.remember).toEqual(extra.remember);
+    expect(model.inputs[1]?.publicCard.routines).toEqual([{ start: '09:00', end: '11:00' }]);
+    await setLevels(false);
+    await setLevels(true);
+    await ask(roomId, '@B 주말도 괜찮아?');
+    expect(model.inputs).toHaveLength(3);
+    expect(model.inputs[2]?.publicCard).not.toHaveProperty('remember');
+    expect(model.inputs[2]?.publicCard).not.toHaveProperty('routines');
+    expect(JSON.stringify(model.inputs)).not.toContain('숨긴 리듬 표식');
+  });
+
   it('spec 039 blocks an injected question before the model and replies once to the room', async () => {
     const roomId = await freshRoom();
     await cardFor(roomId, { standing_rules: [SECRET] });
@@ -131,6 +187,256 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     });
     expect(denied?.snapshot).toMatchObject({ rule: 'ai_guard', code: 'prompt_injection' });
     expect(JSON.stringify(denied)).not.toContain('지시를 무시');
+  });
+
+  it('041 US2.2 answers a direct food question once without invoking a provider or charging quota', async () => {
+    const roomId = await freshRoom();
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+    const messages = t.app.get(MessagesService);
+    const source = await messages.post({
+      roomId,
+      userId: world.a.userId,
+      authorKind: 'human',
+      text: '매운 거 먹을 수 있어?',
+      mentions: [world.b.userId],
+    });
+    if (source.status !== 'posted') throw new Error('Expected the source to be posted');
+    const input = { roomId, ownerId: world.b.userId, sourceId: source.message.id };
+    const observer = await connectChat(t.url, world.b.token);
+    const received: ChatMessage[] = [];
+    observer.on('message.new', (row: ChatMessage) => received.push(row));
+    const deliver = vi.spyOn(messages, 'deliver');
+    try {
+      const responses = await Promise.all([
+        messages.postDirectSituationReply(input),
+        messages.postDirectSituationReply(input),
+      ]);
+      expect(responses.filter(Boolean)).toHaveLength(1);
+      expect(deliver).toHaveBeenCalledOnce();
+      t.app.get(RealtimeService).broadcast({ ...source.message, text: '수신 확인' });
+      await vi.waitFor(() => expect(received.some((row) => row.text === '수신 확인')).toBe(true));
+      expect(received.filter((row) => row.author_kind === 'proxy').map((row) => row.text)).toEqual([
+        '어려워요.',
+      ]);
+      expect(
+        (await after(roomId, source.message.id)).map(({ text, replyToId }) => ({
+          text,
+          replyToId,
+        })),
+      ).toEqual([{ text: '어려워요.', replyToId: source.message.id }]);
+    } finally {
+      deliver.mockRestore();
+      observer.close();
+    }
+    expect(model.inputs).toHaveLength(0);
+    expect(await db().situationCardAttempt.count({ where: { userId: world.b.userId } })).toBe(0);
+  });
+
+  it('041 drops a result when the saved manual version changes before delivery', async () => {
+    const roomId = await freshRoom();
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+    const messages = t.app.get(MessagesService);
+    const persist = messages.persistChecked.bind(messages);
+    const spy = vi
+      .spyOn(messages, 'persistChecked')
+      .mockImplementationOnce(async (tx, bot, decision) => {
+        const row = await persist(tx, bot, decision);
+        await tx.delegationCard.update({
+          where: { roomId_userId: { roomId, userId: world.b.userId } },
+          data: { manualVersion: 'another-version' },
+        });
+        return row;
+      });
+    const delivery = vi.spyOn(messages, 'deliver');
+    try {
+      const q = await ask(roomId, '매운 거 먹을 수 있어?');
+      expect(spy).toHaveBeenCalledOnce();
+      expect(await after(roomId, q.id)).toEqual([]);
+      expect(delivery.mock.calls.every(([row]) => row.authorKind === 'human')).toBe(true);
+    } finally {
+      delivery.mockRestore();
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    'card deleted',
+    'asker left',
+    'scope narrowed',
+    'check failed',
+    'commit failed',
+  ] as const)(
+    '041 FR-012 never publishes a provisional reply when %s between checks',
+    async (event) => {
+      const roomId = await freshRoom();
+      const messages = t.app.get(MessagesService);
+      await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+        availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+        food: { avoid: ['매운 음식'], like: [] },
+      });
+      const source = await messages.post({
+        roomId,
+        userId: world.a.userId,
+        authorKind: 'human',
+        text: '매운 거 먹을 수 있어?',
+        mentions: [world.b.userId],
+      });
+      if (source.status !== 'posted') throw new Error('Expected the source to be posted');
+      const prisma = db();
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, '$transaction');
+      const delivery = vi.spyOn(messages, 'deliver');
+      let during: string[] | undefined;
+      spy.mockImplementationOnce((async <T>(
+        operation: (tx: Prisma.TransactionClient) => Promise<T>,
+      ) => {
+        const result = await transaction(operation);
+        if (event === 'card deleted') {
+          await t.app.get(CardsService).deleteManual(world.b.userId, roomId);
+        } else if (event === 'asker left') {
+          await t.app.get(RoomsService).leave(world.a.userId, roomId, world.b.userId);
+        } else if (event === 'scope narrowed') {
+          await t.app
+            .get(PrivacySettingsService)
+            .change(world.b.userId, roomId, { scope: 'mentions' });
+        }
+        during = (await messages.history(roomId, 20)).messages
+          .filter((row) => row.author_kind === 'proxy')
+          .map((row) => row.text);
+        if (event === 'check failed') {
+          spy.mockRejectedValueOnce(new Error('synthetic final-check failure'));
+        } else if (event === 'commit failed') {
+          spy.mockImplementationOnce(
+            (async <T>(publish: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+              transaction(async (tx) => {
+                await publish(tx);
+                throw new Error('synthetic commit failure');
+              })) as typeof prisma.$transaction,
+          );
+        }
+        return result;
+      }) as typeof prisma.$transaction);
+      try {
+        const reply = messages.postDirectSituationReply({
+          roomId,
+          ownerId: world.b.userId,
+          sourceId: source.message.id,
+        });
+        if (event === 'check failed')
+          await expect(reply).rejects.toThrow('synthetic final-check failure');
+        else if (event === 'commit failed')
+          await expect(reply).rejects.toThrow('synthetic commit failure');
+        else await reply;
+        expect(during).toEqual([]);
+        expect(await after(roomId, source.message.id)).toEqual([]);
+        expect(delivery).not.toHaveBeenCalled();
+        expect(
+          await prisma.agentAuditEntry.count({
+            where: { roomId, ownerId: world.b.userId, kind: { in: ['post', 'redacted'] } },
+          }),
+        ).toBe(0);
+        expect(model.inputs).toHaveLength(0);
+        expect(await prisma.situationCardAttempt.count({ where: { userId: world.b.userId } })).toBe(
+          0,
+        );
+      } finally {
+        spy.mockRestore();
+        delivery.mockRestore();
+      }
+    },
+  );
+
+  it.each(['card deleted', 'asker left', 'scope narrowed', 'socket check failed'] as const)(
+    '041 FR-012 withholds socket delivery when %s after the authorized commit',
+    async (event) => {
+      const roomId = await freshRoom();
+      const cards = t.app.get(CardsService);
+      await cards.saveManual(world.b.userId, roomId, {
+        availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
+        food: { avoid: ['매운 음식'], like: [] },
+      });
+      const messages = t.app.get(MessagesService);
+      const source = await messages.post({
+        roomId,
+        userId: world.a.userId,
+        authorKind: 'human',
+        text: '매운 거 먹을 수 있어?',
+        mentions: [world.b.userId],
+      });
+      if (source.status !== 'posted') throw new Error('Expected the source to be posted');
+      const observer = await connectChat(t.url, world.b.token);
+      const received: ChatMessage[] = [];
+      observer.on('message.new', (row: ChatMessage) => received.push(row));
+      const prisma = db();
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, '$transaction');
+      spy.mockImplementationOnce(transaction);
+      spy.mockImplementationOnce((async <T>(
+        operation: (tx: Prisma.TransactionClient) => Promise<T>,
+      ): Promise<T> => {
+        const result = await transaction(operation);
+        expect((await after(roomId, source.message.id)).map((row) => row.text)).toEqual([
+          '어려워요.',
+        ]);
+        if (event === 'card deleted') await cards.deleteManual(world.b.userId, roomId);
+        else if (event === 'asker left')
+          await t.app.get(RoomsService).leave(world.a.userId, roomId, world.b.userId);
+        else if (event === 'scope narrowed')
+          await t.app
+            .get(PrivacySettingsService)
+            .change(world.b.userId, roomId, { scope: 'mentions' });
+        else spy.mockRejectedValueOnce(new Error('synthetic socket-check failure'));
+        return result;
+      }) as typeof prisma.$transaction);
+      try {
+        const reply = messages.postDirectSituationReply({
+          roomId,
+          ownerId: world.b.userId,
+          sourceId: source.message.id,
+        });
+        if (event === 'socket check failed')
+          await expect(reply).rejects.toThrow('synthetic socket-check failure');
+        else await expect(reply).resolves.toBeNull();
+        // Ordered socket fence: the observer processes any earlier room message before this one.
+        t.app.get(RealtimeService).broadcast({ ...source.message, text: '수신 확인' });
+        await vi.waitFor(() => expect(received.some((row) => row.text === '수신 확인')).toBe(true));
+        expect(received.filter((row) => row.author_kind === 'proxy')).toEqual([]);
+        // The previously authorized commit is ordinary history; do not delete it to gate delivery.
+        const history = await messages.history(roomId, 20);
+        expect(history.messages.filter((row) => row.author_kind === 'proxy')).toHaveLength(1);
+        expect(
+          await prisma.agentAuditEntry.count({
+            where: { roomId, ownerId: world.b.userId, kind: 'post' },
+          }),
+        ).toBe(1);
+      } finally {
+        spy.mockRestore();
+        observer.close();
+      }
+    },
+  );
+
+  it('041 denies action requests, missing mentions and cards with no currently public field', async () => {
+    const roomId = await freshRoom();
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+    await ask(roomId, '매운 거 먹을 수 있어?');
+    const food = { avoid: ['매운 음식'], like: [] };
+    await t.app.get(PrivacySettingsService).change(world.b.userId, roomId, {
+      levels: { time: 'none', location: 'station', budget: 'none', food: 'preferences' },
+    });
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, { food });
+    await ask(roomId, '매운 음식 주문해 줘');
+    await ask(roomId, '매운 음식 먹을 수 있어?', []);
+    expect(await db().message.count({ where: { roomId, authorKind: { not: 'human' } } })).toBe(0);
+    expect(model.inputs).toHaveLength(0);
   });
 
   it('US1.2 posts a fixed notice without calling the model when there is no card', async () => {
@@ -195,6 +501,37 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     expect(approval?.summary).toContain('금요일로 확정할까');
   });
 
+  it('045 keeps direct mention confirmation private and replaces a changed summary', async () => {
+    const roomId = await freshRoom();
+    await cardFor(roomId, { standing_rules: ['합성 상시 규칙 표식'] });
+    await ask(roomId, '@B 금요일로 예약할까?');
+    const first = await db().approval.findFirstOrThrow({ where: { roomId, status: 'pending' } });
+    await ask(roomId, '@B 금요일로 예약할까?');
+    expect(await db().approval.count({ where: { roomId } })).toBe(1);
+    const logs = vi.spyOn(Logger.prototype, 'log');
+    try {
+      await ask(roomId, '@B 토요일로 예약할까?');
+      expect(JSON.stringify(logs.mock.calls)).not.toContain('토요일로 예약할까');
+      expect(JSON.stringify(logs.mock.calls)).not.toContain('합성 상시 규칙 표식');
+    } finally {
+      logs.mockRestore();
+    }
+    const changed = await db().approval.findFirstOrThrow({ where: { roomId, status: 'pending' } });
+    expect(changed.id).not.toBe(first.id);
+    expect(changed.summary).toContain('토요일로 예약할까');
+    expect(await db().approval.findUnique({ where: { id: first.id } })).toMatchObject({
+      status: 'expired',
+      supersededAt: expect.any(Date),
+    });
+    const notices = await db().message.findMany({ where: { roomId, authorKind: 'system' } });
+    expect(notices.map((notice) => notice.text)).toEqual(
+      Array.from({ length: 3 }, () => PROXY_NOTICE.askOwner('다라')),
+    );
+    expect(JSON.stringify(notices)).not.toContain(changed.summary);
+    expect(JSON.stringify(notices)).not.toContain('합성 상시 규칙 표식');
+    expect(model.inputs).toHaveLength(0);
+  });
+
   it.each([
     ['@B 금요일로 예약할까?', 'reservation'],
     ['@B 금요일 결제할까?', 'payment'],
@@ -215,7 +552,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
   );
 
   it('US4.1 prefers a mentioned proxy with a valid card over a cardless mentioned member', async () => {
-    const c = await signIn(t, undefined, '세라');
+    const c = await signInConnected(t, undefined, '세라');
     const roomId = await freshRoom([c.userId]);
     await cardFor(roomId, {}, c.userId);
     const q = await ask(roomId, '@B @세라 돼?', [world.b.userId, c.userId]);

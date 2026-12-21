@@ -16,8 +16,10 @@ import {
 } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
+import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
@@ -92,6 +94,7 @@ export class MentionAllService implements OnModuleDestroy {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   onModuleDestroy(): void {
@@ -109,11 +112,16 @@ export class MentionAllService implements OnModuleDestroy {
     text: string,
     mentions: string[],
     clientId: string | undefined,
+    auth?: AuthUser,
   ): Promise<MentionAllCreated | null> {
     const now = this.clock.now();
     try {
       const outcome = await this.prisma.$transaction(async (tx) => {
         await lockRoom(tx, roomId);
+        await this.gate.assertAccountGate(tx, requesterId, now, {
+          ...(auth ? { auth } : {}),
+          roomId,
+        });
         const member = await tx.roomMember.findUnique({
           where: { roomId_userId: { roomId, userId: requesterId } },
           select: { userId: true },
@@ -357,6 +365,13 @@ export class MentionAllService implements OnModuleDestroy {
       },
     });
     if (!member) return { ok: false, reason: 'closed', rule: 'left_room' };
+    if (
+      !target.grantId ||
+      !(await this.gate.canAccessAgentRoom(tx, input.ownerId, input.roomId, input.now, {
+        grantId: target.grantId,
+      }))
+    )
+      return { ok: false, reason: 'connection_changed', rule: 'connection_changed' };
     const settings = parseRoomPrivacySettings({
       ...member.privacy,
       fullRoomConsentAt: member.privacy?.fullRoomConsentAt?.toISOString(),
@@ -671,6 +686,10 @@ export class MentionAllService implements OnModuleDestroy {
     for (const member of members) {
       const grant = member.user.agentGrants[0];
       if (!grant) continue;
+      if (
+        !(await this.gate.canAccessAgentRoom(tx, member.userId, roomId, now, { grantId: grant.id }))
+      )
+        continue;
       const settings = parseRoomPrivacySettings({
         ...member.privacy,
         fullRoomConsentAt: member.privacy?.fullRoomConsentAt?.toISOString(),
@@ -685,10 +704,11 @@ export class MentionAllService implements OnModuleDestroy {
         where: { roomId_userId: { roomId, userId: member.userId } },
         select: { publicPart: true, validUntil: true },
       });
-      const publicInfo =
-        card !== null &&
-        !isCardExpired({ valid_until: card.validUntil.toISOString() }, now) &&
-        hasPublicInfo(card.publicPart);
+      const publicInfo = Boolean(
+        card?.validUntil &&
+          !isCardExpired({ valid_until: card.validUntil.toISOString() }, now) &&
+          hasPublicInfo(card.publicPart),
+      );
       snapshot.push({
         ownerId: member.userId,
         grantId: grant.id,

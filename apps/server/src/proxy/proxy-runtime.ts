@@ -18,7 +18,9 @@ import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import {
   DEFAULT_OPENAI_MODEL,
@@ -31,6 +33,11 @@ type Progress = (
   ownerId: string,
   stage: import('@dadeul/room-protocol').ReplyProgress['stage'],
 ) => void;
+
+export interface ReplyAuthContext {
+  callerUserId?: string;
+  targetGrantId?: string;
+}
 /** Model calls allowed per room per day (spec 015 P-03). */
 export const PROXY_DAILY_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -71,6 +78,7 @@ export class ProxyRuntime {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(AiGuardService) private readonly guard: AiGuardService,
     @Inject(MentionAllService) private readonly mentionAll: MentionAllService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
     @Optional()
     @Inject(PROXY_MODEL)
     private readonly model: ProxyModel | null = null,
@@ -105,6 +113,7 @@ export class ProxyRuntime {
     message: ChatMessage,
     progress?: Progress,
     path: AiGuardPath = 'proxy',
+    context?: ReplyAuthContext,
   ): Promise<void> {
     let owner: string | null = null;
     let completed = false;
@@ -114,7 +123,7 @@ export class ProxyRuntime {
     };
     try {
       owner = await this.chooseRepresentative(message.room_id, message.mentions, message.user_id);
-      await this.answer(message, owner, update, path);
+      await this.answer(message, owner, update, path, undefined, context);
     } catch {
       this.logger.error(
         JSON.stringify({
@@ -151,6 +160,7 @@ export class ProxyRuntime {
           publicPart: true,
           privatePart: true,
           validUntil: true,
+          manualVersion: true,
           updatedAt: true,
         },
       }),
@@ -284,6 +294,10 @@ export class ProxyRuntime {
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null) return;
     const roomId = trigger.room_id;
+    if (!(await this.gate.canAccessAgentRoom(this.prisma, ownerId, roomId, this.clock.now()))) {
+      finish('handoff');
+      return;
+    }
     const bot = {
       roomId,
       userId: ownerId,
@@ -308,7 +322,7 @@ export class ProxyRuntime {
       return;
     }
     const now = this.clock.now();
-    if (!card) {
+    if (!card?.validUntil) {
       await this.denyMentionAll(roomId, ownerId, 'no_card');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
       finish('handoff');
@@ -431,21 +445,48 @@ export class ProxyRuntime {
     finish('handoff');
   }
 
+  private async replyAccessOk(
+    roomId: string,
+    ownerId: string,
+    context?: ReplyAuthContext,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const now = this.clock.now();
+      if (
+        context?.callerUserId !== undefined &&
+        !(await this.gate.canAccessHumanRoom(tx, context.callerUserId, roomId, now))
+      )
+        return false;
+      return this.gate.canAccessAgentRoom(
+        tx,
+        ownerId,
+        roomId,
+        now,
+        context?.targetGrantId ? { grantId: context.targetGrantId } : {},
+      );
+    });
+  }
+
   private async answer(
     trigger: ChatMessage,
     ownerId: string | null,
     progress: Progress,
     path: AiGuardPath,
     precheck?: { inputChecked?: boolean; canary?: string; combined?: boolean },
+    context?: ReplyAuthContext,
   ): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null || !ownerId) return;
     const roomId = trigger.room_id;
+    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     const bot = {
       roomId,
       userId: ownerId,
       authorKind: 'proxy' as const,
       text: '',
       replyToId: trigger.id,
+      ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+      ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
     };
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
@@ -456,7 +497,19 @@ export class ProxyRuntime {
     );
     if (!room) return;
     const now = this.clock.now();
-    if (!card || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+    if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) {
+      const reply = await this.messages.postDirectSituationReply({
+        roomId,
+        ownerId,
+        sourceId: trigger.id,
+        ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+        ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
+      });
+      if (reply) progress(ownerId, 'done');
+      return;
+    }
+    if (card && !card.validUntil) return;
+    if (!card?.validUntil || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));
     }
     // Standing rules are never read by the model; with any rule, confirmation talk becomes an
@@ -489,21 +542,31 @@ export class ProxyRuntime {
       }
     }
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
-      await this.scheduling.askApprovalForAgent(ownerId, {
-        action: {
-          kind: approvalKindFor(trigger.text),
-          room_id: roomId,
-          summary: `${ownerName} 확인 필요: ${trigger.text}`.slice(0, 300),
-          ...(trigger.request_id ? { request_id: trigger.request_id } : {}),
+      const approval = await this.scheduling.askApprovalForAgentWithNotice(
+        ownerId,
+        {
+          action: {
+            kind: approvalKindFor(trigger.text),
+            room_id: roomId,
+            summary: `${ownerName} 확인 필요: ${trigger.text}`.slice(0, 300),
+            ...(trigger.request_id ? { request_id: trigger.request_id } : {}),
+          },
         },
-      });
-      return this.notice(roomId, PROXY_NOTICE.askOwner(ownerName));
+        {
+          ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+          ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
+          notice: PROXY_NOTICE.askOwner(ownerName),
+        },
+      );
+      if (approval.notice) this.messages.deliver(approval.notice);
+      return;
     }
     if (!this.model) return this.notice(roomId, PROXY_NOTICE.noModel);
     if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {
       return this.notice(roomId, PROXY_NOTICE.later);
     }
 
+    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     // What the model sees, by reference (018): the trigger and the card version.
     await this.audit.record({
       kind: 'proxy_input',
@@ -518,6 +581,7 @@ export class ProxyRuntime {
       await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
       return;
     }
+    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     progress(ownerId, 'writing');
     const reply = await this.replyWithBudget(
       {

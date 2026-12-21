@@ -8,6 +8,8 @@ const SENSITIVE_PATHS = [
   '/llms.txt',
   '/sign-in',
   '/auth/reply-intent',
+  '/invite',
+  '/api/invite',
 ];
 
 export function isSensitiveLinkPath(path: string): boolean {
@@ -34,6 +36,9 @@ export function redactSensitiveUrl(raw: string): string {
   if (pathOnly === '/llms.txt') return '/llms.txt';
   if (pathOnly === '/sign-in' || pathOnly.startsWith('/sign-in/')) return pathOnly;
   if (pathOnly === '/auth/reply-intent') return pathOnly;
+  if (pathOnly === '/invite' || pathOnly.startsWith('/invite/')) return '/invite/[redacted]';
+  if (pathOnly === '/api/invite' || pathOnly.startsWith('/api/invite/'))
+    return '/api/invite/[redacted]';
   if (pathOnly.startsWith('/pair/links/')) return '/pair/links/[redacted]';
   return pathOnly;
 }

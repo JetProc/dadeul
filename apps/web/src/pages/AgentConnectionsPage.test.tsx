@@ -28,7 +28,7 @@ it('shows the AI and its service on the card and sends changes to a separate pag
     'GET /pair/links/current': () => ({ status: 200, body: null }),
     'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   expect(await screen.findByRole('heading', { name: 'Claude와 연결됨' })).toBeVisible();
   for (const gone of ['사용 기록 없음', '마지막 사용', '연결 해제', '어느 방에 연결할까요?'])
     expect(screen.queryByText(gone)).toBeNull();
@@ -92,7 +92,7 @@ it('saves a three-step profile on the existing connection only', async () => {
     'GET /rooms': () => ({ status: 200, body: [{ id: 'r1', name: '가족 모임' }] }),
     'PUT /agent-connections/g1/profile': save,
   });
-  renderAt('/settings/agents');
+  renderAt('/settings/agents/connect');
   fireEvent.click(await screen.findByRole('button', { name: '민트' }));
   fireEvent.click(screen.getByRole('button', { name: '윙크' }));
   fireEvent.click(screen.getByRole('button', { name: '이름 정하기' }));

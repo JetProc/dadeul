@@ -1,11 +1,13 @@
 import { JOIN_MESSAGES, joinSentence } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   createTestApp,
   FakeClock,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
   uniqueEmail,
@@ -53,7 +55,7 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
   }
 
   async function owner(name = '민지') {
-    const user = await signIn(t, uniqueEmail('join'), name);
+    const user = await signInConnected(t, uniqueEmail('join'), name);
     const room = await http()
       .post('/rooms')
       .set('Authorization', `Bearer ${user.token}`)
@@ -106,6 +108,16 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(doc).not.toContain('민지');
     expect(doc).not.toContain('가족 모임');
     expect(doc).not.toMatch(/!\[|<script|<img/i);
+    expect(doc).toContain('GET /agent/events?wait=25&cursor=<cursor>');
+    expect(doc).toContain('{ cursor, idle, events }');
+    expect(doc).toContain('401 token_expired');
+    expect(doc).toContain('400 invalid_grant');
+    expect(doc).toContain('Retry-After');
+    expect(doc).toContain('백그라운드');
+    expect(doc).toContain('방별 권한');
+    expect(doc).toContain('기억·사정 카드 분리');
+    expect(doc).toContain('명시적 행동 승인');
+    expect(doc).not.toContain('약속을 정하는');
 
     const head = await http().head(`/join?token=${token}`).expect(200);
     expect(head.text).toBeFalsy();
@@ -125,6 +137,12 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(llms.text).toContain('다들');
     expect(llms.text).toContain(JOIN_MESSAGES.host_mismatch);
     expect(llms.text).not.toContain(token);
+    expect(llms.text).toContain('GET /agent/events?wait=25&cursor=<cursor>');
+    expect(llms.text).toContain('401 token_expired');
+    expect(llms.text).toContain('Retry-After');
+    expect(llms.text).toContain('일상 대화');
+    expect(llms.text).toContain('기억·사정 카드 분리');
+    expect(llms.text).not.toContain('약속을 정하는');
   }, 20_000);
 
   it('US2.3 self-reported service hints only change tip emphasis, never the token or permissions', async () => {
@@ -153,6 +171,7 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
 
   it('US2.4–US2.6 exchange, number matching, claim, bound room read/write and pending error copy', async () => {
     const world = await twoUsersThreeRooms(t);
+    await prisma().agentGrant.deleteMany({ where: { userId: world.a.userId } });
     const s = await session(world.a.token);
     const roomId = world.rooms.shared;
     const issued = await s.post('/pair/links', { room_id: roomId }).expect(201);
@@ -199,7 +218,11 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
       message: '아직 승인되지 않았어요. 두 숫자가 같을 때만 다들에서 ‘내 AI 맞아요’를 눌러 주세요.',
     });
     // Before approval no agent access exists.
-    expect(await prisma().agentGrant.count({ where: { userId: world.a.userId } })).toBe(0);
+    expect(
+      await prisma().agentGrant.count({
+        where: { userId: world.a.userId, transport: 'connection_link' },
+      }),
+    ).toBe(0);
     expect((await s.get('/pair/links/current').expect(200)).body.user_code).toBe(
       exchanged.body.user_code,
     );
@@ -261,6 +284,52 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(events.body).toMatchObject({ data_untrusted: true, idle: true, events: [] });
     expect(events.body.cursor).toEqual(expect.any(String));
     expect(await prisma().message.count({ where: { roomId } })).toBe(before);
+    const candidateText = '나 요즘 커피 끊었어';
+    const privateText = '합성 비공개 선호';
+    await http()
+      .post('/memory/items')
+      .set('Authorization', `Bearer ${world.b.token}`)
+      .send({
+        category: 'food',
+        content: privateText,
+        public_field: 'none',
+        field_level: 'none',
+        source: 'manual',
+      })
+      .expect(201);
+    const speaker = t.app.get(MessagesService);
+    await speaker.post({
+      roomId,
+      userId: world.a.userId,
+      authorKind: 'human',
+      text: candidateText,
+    });
+    expect(
+      await prisma().memoryCandidate.count({ where: { roomId, ownerId: world.a.userId } }),
+    ).toBe(1);
+    await speaker.post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'human',
+      text: `다시 말하면 ${privateText}예요`,
+    });
+    await speaker.post({
+      roomId,
+      userId: world.b.userId,
+      authorKind: 'human',
+      text: '공개 대화 확인',
+    });
+    const next = await agentGet(
+      `/agent/events?wait=0&cursor=${encodeURIComponent(events.body.cursor)}`,
+    ).expect(200);
+    expect(JSON.stringify(next.body.events)).not.toContain(candidateText);
+    expect(JSON.stringify(next.body.events)).not.toContain(privateText);
+    expect(JSON.stringify(next.body.events)).toContain('공개 대화 확인');
+
+    const restRead = await agentGet(`/agent/rooms/${roomId}/messages`).expect(200);
+    expect.soft(JSON.stringify(restRead.body)).not.toContain(candidateText);
+    expect.soft(JSON.stringify(restRead.body)).not.toContain(privateText);
+    expect.soft(JSON.stringify(restRead.body)).toContain('공개 대화 확인');
     // Query secrets on agent endpoints are refused.
     await agentGet(`/agent/whoami?token=${claimed.body.access_token}`).expect(400);
     await agentGet('/agent/whoami?pass=guess').expect(400);
@@ -310,7 +379,11 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     clock.advance(600_000);
     const expired = await http().post('/join/exchange').send({ token: lateLink.token }).expect(400);
     expect(expired.body.message).toBe(JOIN_MESSAGES.link_invalid);
-    expect(await prisma().agentGrant.count({ where: { userId: late.userId } })).toBe(0);
+    expect(
+      await prisma().agentGrant.count({
+        where: { userId: late.userId, transport: 'connection_link' },
+      }),
+    ).toBe(0);
     const row = await prisma().connectionLink.findUniqueOrThrow({
       where: { secretHash: (await import('../src/auth/crypto.js')).sha256(lateLink.token) },
     });

@@ -123,8 +123,9 @@ export class McpController {
       return;
     }
 
-    // Link-bound credentials get the same role-separated anomaly check as the REST agent API.
-    if (principal.roomId) {
+    // Link-derived credentials get the same role-separated anomaly check as the REST agent API,
+    // whether the link was issued for a room or for the account (spec 046).
+    {
       const link = await this.prisma.connectionLink.findFirst({
         where: { grantId: principal.grantId },
         select: { id: true, userId: true },

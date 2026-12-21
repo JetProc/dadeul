@@ -16,6 +16,6 @@ export class RoomPolicyController {
     @Param('roomId') id: string,
     @Body(new ZodValidationPipe(Policy)) input: z.infer<typeof Policy>,
   ) {
-    return this.service.setPolicy(auth.userId, id, input.fullRoomForbidden);
+    return this.service.setPolicy(auth.userId, id, input.fullRoomForbidden, auth);
   }
 }

@@ -7,7 +7,7 @@
 - [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues`·`checkMemoryInput` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
 - [ ] T002 [P] `apps/server/src/memory/knowledge-level.spec.ts` — US9.1·US9.2 경계값 0·1·2·3·4·5·6·7·8·9·20, 제외 항목, 나만 항목 포함, `owner_id+source_card_room_id+source_field` 안정된 키 중복 한 번 계산을 검증한다. 기대: 0→0칸, 1–2→1칸, 3–4→2칸, 5–6→3칸, 7–8→4칸, 9 이상→5칸과 이름 표.
 - [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `memory_card_candidate`, `card_field_override`, `memory_audit_entry`, `messages.version`, `RoomPrivacySetting.levels` 새 기억 분야 기본 `none`을 [data-model.md](./data-model.md)대로 추가한다. 기대: `db:check` 통과, `DelegationCard` 구조 유지, `memory_card_candidate`에 사람 메시지 FK 없음.
-- [ ] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 `{ stitches, label, confirmed_items, active_rules }` 구현.
+- [x] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 `{ stitches, label, confirmed_items, active_rules }` 구현.
 - [ ] T005 [P] `packages/privacy-guard/src/memory.ts`, `policy.ts`, `index.ts` — T001 함수와 새 방 공개 단계 파싱·기본값 구현. 기대: 패키지 테스트 통과, 기존 공개 함수 동작 불변.
 
 ## Phase 2 — 공통 서버 기반
@@ -93,7 +93,7 @@
 ## Phase 11 — User Story 9: 서버 계산 아는 정도 (Priority: P1)
 
 - [ ] T059 [P] [US9] US9.1 — `knowledge-level.spec.ts`·`memory.e2e-spec.ts` — 확인 항목+활성 규칙, 후보·거절·만료·철회·삭제 제외, 나만 항목 포함·값 미전송, 안정된 키 카드 중복 1회.
-- [ ] T060 [P] [US9] US9.2 — `knowledge-level.spec.ts` — 경계값 0·1·2·3·4·5·6·7·8·9·20과 이름 표.
+- [x] T060 [P] [US9] US9.2 — `knowledge-level.spec.ts` — 경계값 0·1·2·3·4·5·6·7·8·9·20과 이름 표.
 - [ ] T061 [P] [US9] US9.3 — `MemoryHomePage.test.tsx`·`memory.e2e-spec.ts` — 서버 칸·이름·개수 그대로, 단순 5칸만·퍼센트/그래프/바느질 0건, 데이터 변경 뒤 재계산.
 - [ ] T062 [P] [US9] US9.4 — `memory.e2e-spec.ts`·`MemoryCategoryPage.test.tsx` — 활성 규칙 요약, 없을 때 문구, 요약이 다른 구성원·AI에 0건.
 - [ ] T063 [US9] `knowledge-level.ts`·카테고리 요약·홈/카테고리 연결 구현. T059–T062 통과.

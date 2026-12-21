@@ -9,6 +9,7 @@
 기본 연결 경로를 “문장 하나 복사 → 사용자가 쓰는 아무 AI 대화에 붙여 넣기”로 단순화한다. 복사 문장에는 동적으로 만든 `https://dadeul.app/join?token=...` 링크만 들어가고 별도 코드 블록은 없다. 링크는 **Markdown 온보딩 문서**를 돌려주며, GET/HEAD 미리보기(카카오톡 unfurl·안전 스캐너·브라우저)는 토큰을 소비하지 않는다. Markdown은 먼저 능력별 길(a 직접 POST 가능, b GET만 가능, c 링크 못 엶)을 안내하고, 다음에 자기 신고 서비스별 팁(피클·키링·닷츠·뮤즈·듀엣·Spark·기타)을 덧붙인다. 신고 이름은 팁에만 쓰고 권한·자격 범위를 바꾸지 않는다.
 
 - **길 A**: `POST /join/exchange`로 토큰을 1회 소비하고 4자리 숫자·수령 키를 받는다. 주인 앱에도 같은 숫자가 보이며 숫자가 일치할 때만 승인한다. 승인 뒤 `POST /join/claim`으로 취소 가능한 구성원 자격을 받는다. 자격은 발급한 주인과 그 방 하나에 묶인다. 같은 토큰으로 두 번째 POST가 오면 링크·요청·파생 자격을 철회하고 주인에게 알린다.
+  <!-- 046 대체: 방 없는 계정 단위 링크(room_id: null)를 허용하고 자격을 계정 단위 AgentGrant와 방별 AgentRoomBinding으로 분리한다. 헌법 v3.0.0 및 specs/046-personal-ai-gate/spec.md 참조. -->
 - **길 B**: GET만 하는 비서는 주인이 앱에서 같은 4자리 숫자를 확인하고 두 숫자가 같을 때만 “읽기만 허용”을 누른 뒤, **원래 링크와 분리된 별도 요약 열쇠**를 앱에서 복사해 비서 대화에 붙여 넣는다. 앱의 한 번 표시는 재표시하지 않는다는 뜻이고, 복사 직전에 링크 보유자가 5분 동안 선택한 내용을 반복 열람할 수 있음을 경고한다. 원래 링크·숫자만으로는 승인 뒤에도 요약을 못 본다. 별도 열쇠로 요약과 불투명한 답장 참조를 읽고, 답장 링크에는 초안 원문을 넣지 않는다. 주인이 링크를 열고 초안을 붙여 넣어 준비·확인한 뒤에만 1회 게시된다.
 - **길 C**: 링크를 못 여는 비서는 앱의 접힌 “고급 연결 · 링크가 열리지 않을 때”(MCP/커넥터와 한 줄 대체 안내)를 쓴다.
 - **화면**(2026-12-21 갱신): “새 AI 비서 연결” 머리말, 지원 차이 안내, 번호 붙은 연결 순서 세 단계, 여섯 서비스 앱 아이콘+이름(테두리 없음), 하나의 카드 안 점선 단계로 나눈 큰 복사 상자, “문장 복사”, 복사 전 경고, 4자리 숫자 맞춤 단계. 회사 선택·개발 용어 0개.
@@ -81,8 +82,10 @@
 ### 데이터 모델
 
 - **연결 링크**: 기존 `connection_links`에 `room_id`(필수, 발급 주인·방 바인딩), `status`(`issued`/`full_pending`/`full_approved`/`full_claimed`/`read_only_approved`/`revoked`/`locked`), `approval_version`, `tier`, `link_code_nonce`, `request_code_nonce`·`code_attempts`·`code_expires_at`, `read_only_approved_at`, `read_only_expires_at`, `view_pass_hash`, `view_pass_nonce`, `reply_ref_hash`/서명 버전을 추가. 토큰·수령 키·별도 열쇠·답장 참조·4자리 숫자 원문은 저장하지 않고 해시 또는 파생 난수만 저장. 사용·만료·폐기 뒤 24시간 안에 삭제.
+  <!-- 046 대체: `room_id`를 nullable로 확장해 계정 단위 링크를 허용하고, 방 한정 링크는 해당 방 AgentRoomBinding만 만든다. -->
 - **답장 준비/소비**: `reply_prepares`(reply_ref, session_hash, owner_id, room_id, approval_version, display_hash, nonce_hash, expires_at, used_at/consumed)와 `reply_consumptions`(reply_ref unique, draft_hash, result, consumed_at) 최소 행. 초안 원문은 저장하지 않는다. 해시·결과·nonce 해시만 24시간.
 - **연결(`agent_grants`)**: 기존 모델 그대로. 링크 자격은 `transport = connection_link`, `provider`, `version`, 토큰 해시·회전 정보를 022·023과 공유한다. 계정당 하나·교체·해제 즉시 무효. 자격은 추가로 `room_id`에 묶는다.
+  <!-- 046 대체: 계정 단위 AgentGrant와 방별 AgentRoomBinding으로 권한을 분리하고, 방을 나가도 계정 단위 grant를 삭제하지 않는다. -->
 - **감사**: 기존 018에 새 이벤트 종류·결과 코드만 추가한다. 방 ID·메시지 ID·요청 ID·시각·주인 ID·이유 코드만 저장, 최대 30일, 주인 삭제.
 - **이상 징후 신호**: 역할별(assistant/owner) IP 해시·/24·/48·ASN·국가·거친 지역, 요청 수·시간 창, 링크/자격 ID를 메모리·캐시에 24시간 이내 보관. 정밀 위치·이동 경로 저장 안 함. 신뢰 프록시에서만 발신지 산출. 안내용 GET/HEAD(`/join`, `/llms.txt`)만 세지 않고 요약 GET은 `assistant` 역할로 집계.
 

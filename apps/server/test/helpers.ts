@@ -18,11 +18,14 @@ import {
   type ModerationResult,
 } from '../src/ai-guard/ai-guard.types.js';
 import { AppModule } from '../src/app.module.js';
+import { randomSecret, sha256 } from '../src/auth/crypto.js';
 import { DevOutboxMailer, MAILER, type Mailer } from '../src/auth/mailer.js';
 import { SessionService } from '../src/auth/session.service.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { configureHttp } from '../src/http-setup.js';
 import { CIMD_FETCHER_OPTIONS, type CimdFetcherOptions } from '../src/oauth/cimd-fetcher.js';
+import { mcpResource } from '../src/oauth/oauth.config.js';
+import { SUPPORTED_SCOPES } from '../src/oauth/scopes.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PROXY_MODEL, type ProxyModel } from '../src/proxy/proxy-model.js';
 
@@ -153,8 +156,8 @@ export class FakeClock implements Clock {
 /** Two synthetic users, a room they share, and one room each that the other is not in. */
 export async function twoUsersThreeRooms(t: TestApp) {
   const http = request(t.app.getHttpServer());
-  const a = await signIn(t, uniqueEmail('owner-a'), '가나');
-  const b = await signIn(t, uniqueEmail('owner-b'), '다라');
+  const a = await signInConnected(t, uniqueEmail('owner-a'), '가나');
+  const b = await signInConnected(t, uniqueEmail('owner-b'), '다라');
   const room = async (token: string, name: string): Promise<string> =>
     (await http.post('/rooms').set('Authorization', `Bearer ${token}`).send({ name }).expect(201))
       .body.id;
@@ -170,6 +173,8 @@ export async function twoUsersThreeRooms(t: TestApp) {
     .expect(200);
   const onlyA = await room(a.token, 'A 단독 방');
   const onlyB = await room(b.token, 'B 단독 방');
+  await bindRoomsForUser(t, a.userId, [shared, onlyA]);
+  await bindRoomsForUser(t, b.userId, [shared, onlyB]);
   return { a, b, rooms: { shared, onlyA, onlyB } };
 }
 
@@ -274,6 +279,7 @@ export async function signIn(
   t: TestApp,
   email = uniqueEmail(),
   displayName?: string,
+  options: { connected?: boolean; provider?: string } = {},
 ): Promise<{ token: string; userId: string; email: string }> {
   const prisma = t.app.get(PrismaService);
   const providerSubject = { provider: 'email', subject: email };
@@ -285,8 +291,124 @@ export async function signIn(
   if (displayName) {
     await prisma.user.update({ where: { id: identity.userId }, data: { displayName } });
   }
+  if (options.connected === true) {
+    const now = t.app.get(CLOCK).now();
+    const access = randomSecret();
+    const refresh = randomSecret();
+    const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const existing = await prisma.agentGrant.findUnique({ where: { userId: identity.userId } });
+    if (!existing) {
+      await prisma.agentGrant.create({
+        data: {
+          userId: identity.userId,
+          provider: options.provider ?? 'claude',
+          transport: 'pairing_code',
+          providerVerified: false,
+          scopes: [...SUPPORTED_SCOPES],
+          pairingRefreshExpiresAt: expires,
+          tokens: {
+            createMany: {
+              data: [
+                {
+                  tokenHash: sha256(access),
+                  kind: 'access',
+                  familyId: randomSecret(12),
+                  resource: mcpResource(),
+                  expiresAt: expires,
+                },
+                {
+                  tokenHash: sha256(refresh),
+                  kind: 'refresh',
+                  familyId: randomSecret(12),
+                  resource: mcpResource(),
+                  expiresAt: expires,
+                },
+              ],
+            },
+          },
+        },
+      });
+    }
+  }
   const { token } = await t.app.get(SessionService).create(identity.userId);
   return { token, userId: identity.userId, email };
+}
+
+/** Explicitly seed an active personal AI connection for an existing user fixture. */
+export async function seedActiveConnection(
+  t: TestApp,
+  userId: string,
+  provider = 'claude',
+): Promise<void> {
+  const prisma = t.app.get(PrismaService);
+  const existing = await prisma.agentGrant.findUnique({ where: { userId } });
+  if (existing) return;
+  const now = t.app.get(CLOCK).now();
+  const access = randomSecret();
+  const refresh = randomSecret();
+  const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  await prisma.agentGrant.create({
+    data: {
+      userId,
+      provider,
+      transport: 'pairing_code',
+      providerVerified: false,
+      scopes: [...SUPPORTED_SCOPES],
+      pairingRefreshExpiresAt: expires,
+      tokens: {
+        createMany: {
+          data: [
+            {
+              tokenHash: sha256(access),
+              kind: 'access',
+              familyId: randomSecret(12),
+              resource: mcpResource(),
+              expiresAt: expires,
+            },
+            {
+              tokenHash: sha256(refresh),
+              kind: 'refresh',
+              familyId: randomSecret(12),
+              resource: mcpResource(),
+              expiresAt: expires,
+            },
+          ],
+        },
+      },
+    },
+  });
+}
+
+/** A signed-in fixture user with an active personal AI connection. */
+export function signInConnected(
+  t: TestApp,
+  email = uniqueEmail(),
+  displayName?: string,
+  options: { provider?: string } = {},
+): Promise<{ token: string; userId: string; email: string }> {
+  return signIn(t, email, displayName, { connected: true, ...options });
+}
+
+/** Explicitly create room AI bindings for test fixtures (spec 046, T002). */
+export async function bindRoomsForUser(
+  t: TestApp,
+  userId: string,
+  roomIds: string[],
+  grantId?: string,
+): Promise<void> {
+  const prisma = t.app.get(PrismaService);
+  const grant =
+    grantId !== undefined
+      ? { id: grantId }
+      : await prisma.agentGrant.findUnique({ where: { userId }, select: { id: true } });
+  if (!grant) return;
+  for (const roomId of roomIds) {
+    await prisma.agentRoomBinding.upsert({
+      where: { grantId_roomId: { grantId: grant.id, roomId } },
+      create: { grantId: grant.id, userId, roomId },
+      update: { revokedAt: null },
+    });
+  }
 }
 
 /** Connect a socket.io client with a bearer token; resolves once connected. */
@@ -398,7 +520,7 @@ export interface AgentTokens {
 export async function connectAgent(
   t: TestApp,
   sessionToken: string,
-  options: { clientId?: string; scope?: string } = {},
+  options: { clientId?: string; scope?: string; bindRooms?: string[] | 'all' | 'none' } = {},
 ): Promise<AgentTokens> {
   const clientId = options.clientId ?? (await registerAgent(t));
   const { verifier, challenge } = pkcePair();
@@ -423,7 +545,44 @@ export async function connectAgent(
       client_id: clientId,
     })
     .expect(200);
-  return { clientId, access: res.body.access_token, refresh: res.body.refresh_token };
+  const tokens = {
+    clientId,
+    access: res.body.access_token,
+    refresh: res.body.refresh_token,
+  };
+  if (options.bindRooms === 'all' || Array.isArray(options.bindRooms)) {
+    const prisma = t.app.get(PrismaService);
+    const session = await prisma.session.findUnique({
+      where: { tokenHash: sha256(sessionToken) },
+      select: { userId: true },
+    });
+    if (session) {
+      const grant = await prisma.agentGrant.findUnique({
+        where: { userId: session.userId },
+        select: { id: true },
+      });
+      const roomIds =
+        options.bindRooms === 'all'
+          ? (
+              await prisma.roomMember.findMany({
+                where: { userId: session.userId },
+                select: { roomId: true },
+              })
+            ).map((row) => row.roomId)
+          : (options.bindRooms ?? []);
+      if (grant) await bindRoomsForUser(t, session.userId, roomIds, grant.id);
+    }
+  }
+  return tokens;
+}
+
+/** Legacy test fixture: connect and explicitly allow the rooms the user is already in. */
+export function connectAgentWithAccess(
+  t: TestApp,
+  sessionToken: string,
+  options: { clientId?: string; scope?: string } = {},
+): Promise<AgentTokens> {
+  return connectAgent(t, sessionToken, { ...options, bindRooms: 'all' });
 }
 
 /** The JSON-RPC message in an MCP response, whether sent as JSON or as one SSE event. */

@@ -7,6 +7,7 @@ import {
   createTestApp,
   hasDatabase,
   signIn,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
@@ -92,7 +93,7 @@ describe.skipIf(!hasDatabase)('accounts and sessions (e2e, database)', () => {
   });
 
   it('saves the picked felt avatar color and shows it to room members', async () => {
-    const { token } = await signIn(t);
+    const { token } = await signInConnected(t);
     const auth = { Authorization: `Bearer ${token}` };
     const me = await http().patch('/auth/me').set(auth).send({ avatarColor: 5 }).expect(200);
     expect(me.body.avatarColor).toBe(5);

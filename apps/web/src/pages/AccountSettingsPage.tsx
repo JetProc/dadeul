@@ -147,7 +147,7 @@ export function AccountSettingsPage() {
 
         {current ? (
           <Link
-            to="/settings/agents"
+            to="/settings/agents/connect"
             className="felt-surface felt-soft-brand felt-press flex items-center justify-between gap-3 rounded-card border p-4 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
           >
             <span className="flex min-w-0 items-center gap-3">
@@ -170,15 +170,6 @@ export function AccountSettingsPage() {
             <Icon name="chevron-right" size={18} className="text-ink" />
           </Link>
         ) : null}
-
-        {/* The introduction is a separate site, so load it as a page, not an in-app route. */}
-        <a
-          href="/hello"
-          className="felt-control felt-card felt-press flex min-h-12 w-full items-center justify-between gap-3 rounded-card border border-line px-4 text-base text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
-        >
-          <span>다들 소개와 오픈소스 안내</span>
-          <Icon name="chevron-right" size={18} className="text-sub-chip" />
-        </a>
 
         <section
           aria-labelledby="sign-out-title"

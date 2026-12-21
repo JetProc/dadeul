@@ -28,6 +28,8 @@ model User {
   handoffs         NativeHandoff[]
   auditEntries     AgentAuditEntry[]
   agentGrants      AgentGrant[]
+  roomBindings     AgentRoomBinding[]
+  inviteIntents    InviteIntent[]
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
   heldMessages     HeldMessage[]
@@ -36,6 +38,12 @@ model User {
   voteNotices      AgentVoteNotice[]
   mentionAllTargets MentionAllTarget[]
   connectionLinks  ConnectionLink[]
+  situationCardAttempts SituationCardAttempt[]
+  manualSituationCards DelegationCard[]
+  memoryItems MemoryItem[]
+  memoryCandidates MemoryCandidate[]
+  memorySuppressions MemoryCandidateSuppression[]
+  memoryAuditEntries MemoryAuditEntry[]
 
   @@map("users")
 }
@@ -67,14 +75,20 @@ model AuthIdentity {
   @@map("auth_identities")
 }
 
+enum DirectoryReviewPortal {
+  claude
+  chatgpt
+}
+
 /// A signed-in device. Only a SHA-256 hash of the bearer token is stored.
 model Session {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  tokenHash String   @unique @map("token_hash")
-  createdAt DateTime @default(now()) @map("created_at")
-  expiresAt DateTime @map("expires_at")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String                 @id @default(cuid())
+  userId       String                 @map("user_id")
+  tokenHash    String                 @unique @map("token_hash")
+  createdAt    DateTime               @default(now()) @map("created_at")
+  expiresAt    DateTime               @map("expires_at")
+  reviewPortal DirectoryReviewPortal? @map("review_portal")
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("sessions")
@@ -155,8 +169,12 @@ model Room {
   requests          SchedulingRequest[]
   approvals         Approval[]
   mentionAllRequests MentionAllRequest[]
+  connectionLinks  ConnectionLink[]
+  agentRoomBindings AgentRoomBinding[]
   delegationMembershipVersion Int @default(0) @map("delegation_membership_version")
 
+  memoryCandidates MemoryCandidate[]
+  memorySuppressions MemoryCandidateSuppression[]
   @@map("rooms")
 }
 
@@ -175,6 +193,7 @@ model RoomPrivacySetting {
 model RoomMember {
   privacy  RoomPrivacySetting?
   voteDelegations VoteDelegation[]
+  memoryCandidates MemoryCandidate[]
   roomId   String              @map("room_id")
   userId   String              @map("user_id")
   joinedAt DateTime            @default(now()) @map("joined_at")
@@ -209,6 +228,9 @@ model Message {
   /// Who actually spoke: the person, their proxy, their real agent, or the server.
   authorKind       MessageAuthorKind @map("author_kind")
   kind             MessageKind       @default(chat)
+  version          Int               @default(1)
+  memoryCandidates MemoryCandidate[]
+  memorySuppressions MemoryCandidateSuppression[]
   text             String
   /// User (and later agent) ids this message mentions.
   mentions         String[]          @default([])
@@ -249,12 +271,18 @@ model DelegationCard {
   publicPart  Json     @map("public_part")
   /// Server-side computation only. Must never be output.
   privatePart Json     @map("private_part")
-  validUntil  DateTime @map("valid_until")
+  validUntil  DateTime? @map("valid_until")
+  manualPublicPart Json? @map("manual_public_part")
+  manualPrivatePart Json? @map("manual_private_part")
+  manualOwnerId String? @map("manual_owner_id")
+  manualVersion String? @map("manual_version")
+  manualOwner User? @relation(fields: [manualOwnerId], references: [id], onDelete: Cascade)
   updatedAt   DateTime @updatedAt @map("updated_at")
   room        Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@id([roomId, userId])
   @@index([validUntil])
+  @@index([manualOwnerId])
   @@map("delegation_cards")
 }
 
@@ -377,6 +405,7 @@ model AgentGrant {
   client                  OAuthClient?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   codes                   OAuthCode[]
   tokens                  OAuthToken[]
+  roomBindings            AgentRoomBinding[]
 
   @@unique([provider, externalAccountId])
   @@index([clientId])
@@ -676,6 +705,10 @@ model Approval {
   createdAt DateTime       @default(now()) @map("created_at")
   expiresAt DateTime       @map("expires_at")
   decidedAt DateTime?      @map("decided_at")
+  /// An approval displaced by changed content cannot authorize an action again.
+  supersededAt DateTime?   @map("superseded_at")
+  /// Server insertion order. Null for rows created before ordering was recorded.
+  requestOrder BigInt? @default(autoincrement()) @map("request_order")
   room      Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, status])
@@ -762,7 +795,7 @@ model AiGuardBudget {
 model ConnectionLink {
   id                   String    @id @default(cuid())
   userId               String    @map("user_id")
-  roomId               String    @map("room_id")
+  roomId               String?   @map("room_id")
   /// Cleared after 24h on full_claimed rows while grantId stays for anomaly lookups.
   secretHash           String?   @unique @map("secret_hash")
   expiresAt            DateTime  @map("expires_at")
@@ -798,6 +831,7 @@ model ConnectionLink {
   revokedAt            DateTime? @map("revoked_at")
   createdAt            DateTime  @default(now()) @map("created_at")
   user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room                 Room?     @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([roomId])
@@ -838,12 +872,26 @@ model ReplyConsumption {
   @@map("reply_consumptions")
 }
 
+/// A free situation-card answer attempt. No message text or provider result is stored.
+model SituationCardAttempt {
+  userId    String   @map("user_id")
+  requestId String   @map("request_id")
+  day       DateTime @db.Date
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, requestId])
+  @@index([day, userId])
+  @@map("situation_card_attempts")
+}
+
 /// Spec 037: an owner-reviewed proposal or a one-use permission for one existing vote.
 model VoteDelegation {
   id                String            @id @default(cuid())
   roomId            String            @map("room_id")
   ownerId           String            @map("owner_id")
   requestId         String            @map("request_id")
+  /// Immutable id of the active permission shown when this proposal was made.
+  previousPermissionId String?       @map("previous_permission_id")
   sessionId         String            @map("session_id")
   candidateId       String            @map("candidate_id")
   membershipVersion Int               @map("membership_version")
@@ -857,4 +905,114 @@ model VoteDelegation {
   @@unique([roomId, ownerId, requestId, approved])
   @@index([expiresAt])
   @@map("vote_delegations")
+}
+
+model MemoryItem {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  category String
+  publicField String @map("public_field")
+  fieldLevel String @map("field_level")
+  content String
+  source String
+  sourceRef Json? @map("source_ref")
+  visibility String @default("owner_only")
+  ownerEdited Boolean @default(false) @map("owner_edited")
+  version Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, category, updatedAt])
+  @@map("memory_items")
+}
+
+model MemoryCandidate {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  roomId String @map("room_id")
+  category String
+  sourceMessageId String @map("source_message_id")
+  sourceMessageVersion Int @map("source_message_version")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  member RoomMember @relation(fields: [roomId, ownerId], references: [roomId, userId], onDelete: Cascade)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sourceMessage Message @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, sourceMessageId, sourceMessageVersion])
+  @@index([sourceMessageId])
+  @@index([ownerId, expiresAt])
+  @@index([expiresAt])
+  @@map("memory_candidates")
+}
+
+model MemoryCandidateSuppression {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  roomId String @map("room_id")
+  sourceMessageId String @map("source_message_id")
+  sourceMessageVersion Int @map("source_message_version")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sourceMessage Message @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, sourceMessageId, sourceMessageVersion])
+  @@index([expiresAt])
+  @@map("memory_candidate_suppressions")
+}
+
+model MemoryAuditEntry {
+  id String @id @default(cuid())
+  ownerId String @map("owner_id")
+  roomId String? @map("room_id")
+  entityType String @map("entity_type")
+  entityId String @map("entity_id")
+  action String
+  result String
+  createdAt DateTime @default(now()) @map("created_at")
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@index([createdAt])
+  @@map("memory_audit_entries")
+}
+
+/// Explicit owner permission for one connection (grant) to reach one room (spec 046).
+/// The single authority for AI/agent room access; never derived from membership or grant.roomId.
+model AgentRoomBinding {
+  id        String     @id @default(cuid())
+  grantId   String     @map("grant_id")
+  userId    String     @map("user_id")
+  roomId    String     @map("room_id")
+  createdAt DateTime   @default(now()) @map("created_at")
+  revokedAt DateTime?  @map("revoked_at")
+  grant     AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room      Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([grantId, roomId])
+  @@index([userId, roomId])
+  @@index([roomId])
+  @@map("agent_room_bindings")
+}
+
+/// Short-lived invitation intent (spec 046). Stores only hashes, never the raw code or token,
+/// and has no room reference so creation never reveals whether a room exists.
+model InviteIntent {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique @map("token_hash")
+  inviteCodeHash String    @map("invite_code_hash")
+  userId         String?   @map("user_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expiresAt      DateTime  @map("expires_at")
+  consumedAt     DateTime? @map("consumed_at")
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("invite_intents")
 }

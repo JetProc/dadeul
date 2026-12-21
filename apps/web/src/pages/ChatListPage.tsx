@@ -11,7 +11,9 @@ import { Icon } from '../components/Icon';
 import { MetaList } from '../components/MetaList';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
+import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
 import { RoomEntryForm, type RoomEntryMode } from '../components/RoomEntryForm';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { fromState } from '../lib/navigation';
 import { usePageTitle } from './RootLayout';
 
@@ -86,6 +88,7 @@ export function ChatListPage() {
   usePageTitle('채팅');
   const { data: rooms, isPending, isError, refetch, isFetching } = useRooms();
   const [entry, setEntry] = useState<RoomEntryMode | null>(null);
+  const gate = useRoomAiGate();
 
   let content: ReactNode;
   if (isPending) content = <Notice loading title="채팅방을 불러오는 중이에요" />;
@@ -104,8 +107,14 @@ export function ChatListPage() {
         visual={<Moin />}
         title="아직 채팅방이 없어요"
         body="친구들과 방을 만들고 각자의 AI 비서를 데려오세요."
-        action={{ label: '첫 채팅방 만들기', onClick: () => setEntry('create') }}
-        secondaryAction={{ label: '초대 코드로 참여', onClick: () => setEntry('join') }}
+        action={
+          gate.readOnly
+            ? undefined
+            : { label: '첫 채팅방 만들기', onClick: () => setEntry('create') }
+        }
+        secondaryAction={
+          gate.readOnly ? undefined : { label: '초대 코드로 참여', onClick: () => setEntry('join') }
+        }
       />
     );
   } else {
@@ -167,8 +176,9 @@ export function ChatListPage() {
             type="button"
             aria-label="방 만들기"
             aria-haspopup="dialog"
+            disabled={gate.readOnly}
             onClick={() => setEntry('create')}
-            className={iconButton}
+            className={`${iconButton} disabled:opacity-50`}
           >
             <Icon name="plus" size={24} />
           </button>
@@ -183,7 +193,10 @@ export function ChatListPage() {
           </button>
         </div>
       </header>
-      {entry ? <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} /> : null}
+      {gate.readOnly ? <ReadOnlyBanner /> : null}
+      {entry && (entry === 'join' || !gate.readOnly) ? (
+        <RoomEntryForm key={entry} mode={entry} onCancel={() => setEntry(null)} />
+      ) : null}
       <ConnectionBanner />
       {rooms && isError ? (
         <p

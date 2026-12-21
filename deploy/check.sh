@@ -68,8 +68,8 @@ for doc in oauth-protected-resource oauth-authorization-server; do
 done
 
 # Intro page and pre-signup (spec 025) come from the hello container, not the SPA.
-hello=$(curl -sS --max-time 15 "$base/hello" 2>/dev/null || true)
-[[ "$hello" == *"각자의 AI 비서를 데려오세요"* ]] && ok "/hello intro page" || bad "/hello intro page"
+hello=$(curl -fsS --max-time 15 "$base/hello" 2>/dev/null) || hello=
+[[ "$hello" == *'src="/hello/assets/hello.js"'* && "$hello" == *'<form id="signup"'*'id="consent"'*'</form>'* ]] && ok "/hello intro page" || bad "/hello intro page"
 hstatus=$(curl -sS --max-time 15 "$base/hello/api/status" 2>/dev/null || true)
 [[ "$hstatus" == \{\"open\":* ]] && ok "/hello/api/status (${hstatus:0:40})" || bad "/hello/api/status (got: ${hstatus:0:80})"
 [[ $(status -X POST -H 'Content-Type: application/json' -H 'Origin: https://evil.example' --data '{}' "$base/hello/api/signup") =~ ^(403|503)$ ]] \

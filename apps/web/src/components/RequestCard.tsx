@@ -83,11 +83,13 @@ export function RequestCard({
   roomId,
   members,
   card = 'confirmation',
+  readOnly = false,
 }: {
   requestId: string;
   roomId: string;
   members: Member[];
   card?: 'vote' | 'confirmation';
+  readOnly?: boolean;
 }) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
@@ -191,7 +193,7 @@ export function RequestCard({
                     {request.can_confirm && me.data?.id === request.requester_id ? (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={readOnly || busy}
                         onClick={() => act(() => api.confirmRequest(requestId, c.id))}
                         className="felt-press min-h-11 rounded-md px-3 text-footnote text-sub hover:bg-fill hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
                       >
@@ -200,7 +202,7 @@ export function RequestCard({
                     ) : null}
                     <button
                       type="button"
-                      disabled={busy || (mine && request.my_vote_by !== 'agent')}
+                      disabled={readOnly || busy || (mine && request.my_vote_by !== 'agent')}
                       aria-pressed={mine}
                       aria-label={
                         mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'
@@ -363,6 +365,7 @@ export function RequestCard({
             requestId={requestId}
             canRerequest={request.can_rerequest_approval}
             onExpired={() => void refetch()}
+            readOnly={readOnly}
           />
         </>
       ) : (
@@ -373,18 +376,24 @@ export function RequestCard({
           requestId={requestId}
           candidateStart={request.candidates.find((c) => c.id === request.my_vote)?.start}
           busy={busy}
+          readOnly={readOnly}
           onCancel={() => act(() => api.clearVote(requestId))}
         />
       ) : null}
       {request.can_cancel ? (
         <button
           type="button"
-          disabled={busy}
+          disabled={readOnly || busy}
           onClick={() => act(() => api.cancelRequest(requestId))}
           className="mt-2 min-h-11 px-3 text-sm text-sub disabled:opacity-60"
         >
           요청 취소
         </button>
+      ) : null}
+      {readOnly ? (
+        <p role="status" className="mt-2 text-meta text-sub-chip">
+          AI 연결이 끊겨 지금은 투표, 확정, 승인을 할 수 없어요. 거절과 나가기는 계속 할 수 있어요.
+        </p>
       ) : null}
     </section>
   );
@@ -398,11 +407,13 @@ function AgentVoteNotice({
   requestId,
   candidateStart,
   busy,
+  readOnly,
   onCancel,
 }: {
   requestId: string;
   candidateStart: string | undefined;
   busy: boolean;
+  readOnly: boolean;
   onCancel: () => void;
 }) {
   const api = useRoomApi();
@@ -421,7 +432,7 @@ function AgentVoteNotice({
       </p>
       <button
         type="button"
-        disabled={busy}
+        disabled={readOnly || busy}
         onClick={onCancel}
         className="mt-1 min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-60"
       >
@@ -436,10 +447,12 @@ function CalendarApproval({
   requestId,
   canRerequest,
   onExpired,
+  readOnly,
 }: {
   requestId: string;
   canRerequest: boolean;
   onExpired: () => void;
+  readOnly: boolean;
 }) {
   const api = useRoomApi();
   const queryClient = useQueryClient();
@@ -511,6 +524,7 @@ function CalendarApproval({
             </button>
             <button
               type="button"
+              disabled={readOnly}
               onClick={() => decide(true)}
               className="felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
@@ -544,7 +558,7 @@ function CalendarApproval({
           {mine.status === 'expired' && canRerequest ? (
             <button
               type="button"
-              disabled={rerequesting}
+              disabled={readOnly || rerequesting}
               onClick={rerequest}
               className={`${secondary} mt-3 w-full`}
             >

@@ -5,6 +5,9 @@ import {
   FoodDisclosure,
   LocationDisclosure,
   parseRoomPrivacySettings,
+  RememberDisclosure,
+  RoutinesDisclosure,
+  TastesDisclosure,
   TimeDisclosure,
   VisibilityScope,
 } from '@dadeul/privacy-guard';
@@ -16,12 +19,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import { z } from 'zod';
+import type { AuthUser } from '../auth/auth.types.js';
 import { toChatMessage } from '../chat/chat-room.js';
 import { revokeHiddenMentionAllHandoffs } from '../chat/mention-all-scope.js';
 import { storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export const UpdatePrivacy = z
@@ -32,12 +37,52 @@ export const UpdatePrivacy = z
         location: z.enum(LocationDisclosure),
         budget: z.enum(BudgetDisclosure),
         food: z.enum(FoodDisclosure),
+        tastes: z.enum(TastesDisclosure).optional(),
+        routines: z.enum(RoutinesDisclosure).optional(),
+        remember: z.enum(RememberDisclosure).optional(),
       })
       .optional(),
     scope: z.enum(VisibilityScope).optional(),
     consent: z.boolean().optional(),
   })
   .refine((v) => v.levels || v.scope);
+
+const LEVEL_ORDER: Record<keyof DisclosureLevels, readonly string[]> = {
+  time: ['none', 'availability', 'details'],
+  location: ['none', 'station'],
+  budget: ['none', 'amount'],
+  food: ['none', 'preferences'],
+  tastes: ['none', 'preferences'],
+  routines: ['none', 'summary'],
+  remember: ['none', 'shared'],
+  favorites: ['none', 'shared'],
+  dates: ['none', 'shared'],
+  errands: ['none', 'shared'],
+  contact: ['none', 'shared'],
+  health: ['none', 'shared'],
+};
+const SCOPE_ORDER = ['mentions', 'schedule_signals', 'full_room'] as const;
+
+/** True when a settings change only narrows or keeps disclosure (spec 046 FR-028/029). */
+export function isNarrowingOnly(
+  current: { levels: DisclosureLevels; scope: VisibilityScope },
+  input: { levels?: Partial<DisclosureLevels>; scope?: VisibilityScope },
+): boolean {
+  if (
+    input.scope !== undefined &&
+    SCOPE_ORDER.indexOf(input.scope) > SCOPE_ORDER.indexOf(current.scope)
+  )
+    return false;
+  if (input.levels) {
+    for (const [key, requested] of Object.entries(input.levels)) {
+      if (requested === undefined) continue;
+      const order = LEVEL_ORDER[key as keyof DisclosureLevels];
+      const from = String(current.levels[key as keyof DisclosureLevels] ?? 'none');
+      if (order && order.indexOf(String(requested)) > order.indexOf(from)) return false;
+    }
+  }
+  return true;
+}
 
 // 014 E3 runs inside the settings transaction, for both widening and narrowing.
 export abstract class CardLevelsChanged {
@@ -88,16 +133,28 @@ export class PrivacySettingsService {
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
     @Optional() @Inject(CardLevelsChanged) private readonly cards?: CardLevelsChanged,
   ) {}
   async get(userId: string, roomId: string) {
     const { settings, policy } = await memberPrivacy(this.db, roomId, userId);
     return { ...settings, ...policy };
   }
-  async change(userId: string, roomId: string, input: z.infer<typeof UpdatePrivacy>) {
+  async change(
+    userId: string,
+    roomId: string,
+    input: z.infer<typeof UpdatePrivacy>,
+    auth?: AuthUser,
+  ) {
     const notice = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings, policy, displayName } = await memberPrivacy(tx, roomId, userId);
+      if (!isNarrowingOnly(settings, input)) {
+        await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+          ...(auth ? { auth } : {}),
+          roomId,
+        });
+      }
       const result = input.scope
         ? changeScope(
             settings,
@@ -107,7 +164,7 @@ export class PrivacySettingsService {
           )
         : { ok: true as const, settings, notifyMembers: false };
       if (!result.ok) throw new BadRequestException(result.reason);
-      const levels = input.levels ?? settings.levels;
+      const levels = { ...settings.levels, ...input.levels };
       const data = { ...result.settings, levels: { ...levels } };
       await tx.roomPrivacySetting.upsert({
         where: { roomId_userId: { roomId, userId } },
@@ -150,12 +207,18 @@ export class PrivacySettingsService {
       );
     return this.get(userId, roomId);
   }
-  async setPolicy(userId: string, roomId: string, fullRoomForbidden: boolean) {
+  async setPolicy(userId: string, roomId: string, fullRoomForbidden: boolean, auth?: AuthUser) {
     await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { policy } = await memberPrivacy(tx, roomId, userId);
       if (!policy.canChangePolicy) throw new ForbiddenException();
       if (policy.fullRoomForbidden === fullRoomForbidden) return;
+      if (policy.fullRoomForbidden && !fullRoomForbidden) {
+        await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+          ...(auth ? { auth } : {}),
+          roomId,
+        });
+      }
       await tx.room.update({
         where: { id: roomId },
         data: { fullRoomForbidden, forbiddenById: fullRoomForbidden ? userId : null },

@@ -26,11 +26,14 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
-import { MessagesService } from '../chat/messages.service.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { MessagesService, storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { hideMemoryText, memoryHiddenValues } from '../memory/filter-memory-messages.js';
 import { providerDisplayName } from '../oauth/providers.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { type CandidateCard, CandidateRequestError, computeCandidates } from './candidates.js';
@@ -56,12 +59,8 @@ export function calendarApprovalSummary(title: string, start: string, end: strin
   return `${title} 캘린더에 추가 (${start} ~ ${end})`.slice(0, 300);
 }
 
-/** Summary used before approvals were bound to a confirmed candidate (migrated on deploy). */
-export function legacyCalendarApprovalSummary(title: string): string {
-  return `${title} 캘린더에 추가`;
-}
-
 type Db = Prisma.TransactionClient;
+type ApprovalScope = { ownerId: string; roomId: string; requestId: string | null; kind: string };
 
 /**
  * Scheduling requests (spec 017): request → candidates from public time fields only (016) →
@@ -78,6 +77,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
 
   onModuleInit() {
@@ -89,21 +89,32 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  async create(userId: string, roomId: string, input: CreateRequestInput): Promise<RequestView> {
-    await this.assertMember(userId, roomId);
+  async create(
+    userId: string,
+    roomId: string,
+    input: CreateRequestInput,
+    auth?: AuthUser,
+  ): Promise<RequestView> {
     const now = this.clock.now();
-    const request = await this.prisma.schedulingRequest.create({
-      data: {
+    const request = await this.prisma.$transaction(async (tx) => {
+      if (!(await this.isMember(userId, roomId, tx))) throw new NotFoundException();
+      await this.gate.assertAccountGate(tx, userId, now, {
+        ...(auth ? { auth } : {}),
         roomId,
-        requesterId: userId,
-        title: input.title,
-        dateFrom: input.date_from,
-        dateTo: input.date_to,
-        durationMinutes: input.duration_minutes,
-        windowStart: input.window?.start ?? null,
-        windowEnd: input.window?.end ?? null,
-        timeZone: input.time_zone,
-      },
+      });
+      return tx.schedulingRequest.create({
+        data: {
+          roomId,
+          requesterId: userId,
+          title: input.title,
+          dateFrom: input.date_from,
+          dateTo: input.date_to,
+          durationMinutes: input.duration_minutes,
+          windowStart: input.window?.start ?? null,
+          windowEnd: input.window?.end ?? null,
+          timeZone: input.time_zone,
+        },
+      });
     });
     let candidates: ReturnType<typeof computeCandidates>;
     try {
@@ -123,7 +134,14 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       if (error instanceof CandidateRequestError) throw new BadRequestException(error.code);
       throw error;
     }
-    await this.say(roomId, userId, 'request', SCHEDULING_TEXT.requested(input.title), request.id);
+    await this.say(
+      roomId,
+      userId,
+      'request',
+      SCHEDULING_TEXT.requested(input.title),
+      request.id,
+      auth,
+    );
     this.event(roomId, request.id, 'open', true);
     if (candidates.length === 0) {
       await this.say(roomId, null, 'system', SCHEDULING_TEXT.none);
@@ -184,7 +202,13 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     const mine = request.votes.find((v) => v.userId === userId);
     const rerequest =
       request.status === 'confirmed'
-        ? await this.rerequestCheck(this.prisma, userId, requestId, this.clock.now())
+        ? await this.rerequestCheck(
+            this.prisma,
+            userId,
+            request.roomId,
+            requestId,
+            this.clock.now(),
+          )
         : 'not_confirmed';
     // Same rule as the confirm and cancel permission checks (S-01, FR-008).
     const mayClose = request.requesterId === userId || request.room.ownerId === userId;
@@ -215,11 +239,20 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    * A member's own vote; changing it replaces the old one (US2.1). It always replaces their AI's
    * vote too (spec 024 FR-005). Same room lock as `agentVote`, so neither overwrites the other.
    */
-  async vote(userId: string, requestId: string, candidateId: string): Promise<RequestView> {
+  async vote(
+    userId: string,
+    requestId: string,
+    candidateId: string,
+    auth?: AuthUser,
+  ): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
     await this.assertCandidate(requestId, candidateId);
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId: request.roomId,
+      });
       await this.assertVoting(tx, requestId);
       const data = { candidateId, votedBy: 'member' as const, agentProvider: null };
       await tx.requestVote.upsert({
@@ -236,22 +269,28 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    * The member removes their own vote, theirs or their AI's (spec 024 FR-006, US3.2). Removing an
    * AI vote also stops further AI votes on this request (US3.4, FR-004).
    */
-  async clearVote(userId: string, requestId: string): Promise<RequestView> {
+  async clearVote(userId: string, requestId: string, auth?: AuthUser): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId: request.roomId,
+      });
       await this.assertVoting(tx, requestId);
       const vote = await tx.requestVote.findUnique({
         where: { requestId_userId: { requestId, userId } },
       });
       if (!vote) return;
       await tx.requestVote.delete({ where: { requestId_userId: { requestId, userId } } });
-      if (vote.votedBy === 'agent')
+      if (vote.votedBy === 'agent') {
         await tx.requestVoteOptOut.upsert({
           where: { requestId_userId: { requestId, userId } },
           create: { requestId, userId },
           update: {},
         });
+        await this.discardVoteDelegations(tx, request.roomId, requestId, userId);
+      }
     });
     this.event(request.roomId, requestId, 'voting');
     return this.view(userId, requestId);
@@ -268,16 +307,24 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     requestId: string,
     candidateId: string,
     provider: string,
+    grantId?: string,
   ): Promise<{ ok: true; request: RequestView } | { ok: false; code: RequestVoteRefusal } | null> {
     const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
     if (!request || !(await this.isMember(userId, request.roomId))) return null;
+    if (
+      !(await this.gate.canAccessAgentRoom(this.prisma, userId, request.roomId, this.clock.now()))
+    )
+      return null;
     const candidate = await this.prisma.requestCandidate.findFirst({
       where: { id: candidateId, requestId },
     });
     if (!candidate) return null;
-    const now = this.clock.now();
     const outcome = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      const now = this.clock.now();
+      await this.gate.assertAgentRoomAccess(tx, userId, request.roomId, now, {
+        ...(grantId ? { grantId } : {}),
+      });
       return this.agentVoteIn(tx, userId, request.roomId, requestId, candidate, provider, now);
     });
     if (outcome.code !== null) {
@@ -315,10 +362,10 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       return { code: 'owner_cancelled' as const };
     const row = await tx.delegationCard.findUnique({
       where: { roomId_userId: { roomId, userId } },
-      select: { publicPart: true, privatePart: true },
+      select: { publicPart: true, privatePart: true, validUntil: true },
     });
     // Server-internal: the restored card holds private times and is never output.
-    const card = row
+    const card = row?.validUntil
       ? restoreCard(
           row.publicPart as unknown as PublicCard,
           row.privatePart as unknown as PrivateCard,
@@ -393,6 +440,22 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     return request?.status === 'voting' && request.votes.length === 0;
   }
 
+  /** Remove stale 037 permissions for a closed poll or one owner who stopped their AI vote. */
+  private async discardVoteDelegations(
+    tx: Db,
+    roomId: string,
+    requestId: string,
+    ownerId?: string,
+  ) {
+    const rows = await tx.voteDelegation.findMany({
+      where: { roomId, requestId, ...(ownerId === undefined ? {} : { ownerId }) },
+    });
+    for (const row of rows) {
+      const removed = await tx.voteDelegation.deleteMany({ where: { id: row.id } });
+      if (removed.count === 1) await this.audit.recordVoteDelegation(tx, row, 'invalidated');
+    }
+  }
+
   private async assertVoting(tx: Db, requestId: string) {
     const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
     if (current.status !== 'voting') throw new ConflictException('not_voting');
@@ -402,11 +465,20 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    * Confirm one candidate at the requester's or room owner's discretion (S-01, S-02), then ask
    * every current member to approve adding it to their calendar (FR-004, 012).
    */
-  async confirm(userId: string, requestId: string, candidateId: string): Promise<RequestView> {
+  async confirm(
+    userId: string,
+    requestId: string,
+    candidateId: string,
+    auth?: AuthUser,
+  ): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
-    const now = this.clock.now();
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
+      const now = this.clock.now();
+      await this.gate.assertAccountGate(tx, userId, now, {
+        ...(auth ? { auth } : {}),
+        roomId: request.roomId,
+      });
       const current = await tx.schedulingRequest.findUniqueOrThrow({
         where: { id: requestId },
         include: { room: { select: { ownerId: true, name: true } } },
@@ -422,6 +494,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         where: { id: requestId },
         data: { status: 'confirmed', confirmedId: candidateId, closedAt: now },
       });
+      await this.discardVoteDelegations(tx, request.roomId, requestId);
       const members = await tx.roomMember.findMany({
         where: { roomId: request.roomId },
         select: { userId: true },
@@ -444,17 +517,22 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       'confirmation',
       SCHEDULING_TEXT.confirmed(request.title),
       requestId,
+      auth,
     );
     this.event(request.roomId, requestId, 'confirmed');
     return this.view(userId, requestId);
   }
 
   /** The requester or room owner may cancel an unconfirmed request. */
-  async cancel(userId: string, requestId: string): Promise<RequestView> {
+  async cancel(userId: string, requestId: string, auth?: AuthUser): Promise<RequestView> {
     const request = await this.memberRequest(userId, requestId);
     await this.prisma.$transaction(async (tx) => {
       // Same room lock as confirm, so a cancel cannot overwrite a concurrent confirmation.
       await lockRoom(tx, request.roomId);
+      await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId: request.roomId,
+      });
       const current = await tx.schedulingRequest.findUniqueOrThrow({
         where: { id: requestId },
         include: { room: { select: { ownerId: true } } },
@@ -467,6 +545,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         where: { id: requestId },
         data: { status: 'cancelled', closedAt: this.clock.now() },
       });
+      await this.discardVoteDelegations(tx, request.roomId, requestId);
     });
     this.event(request.roomId, requestId, 'cancelled');
     return this.view(userId, requestId);
@@ -476,34 +555,38 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    * The member asks again after their own calendar approval expired (S-08). A new row with a fresh
    * TTL; expired rows stay as the record. At most MAX_APPROVAL_REREQUESTS per member per request.
    */
-  async rerequestApproval(userId: string, requestId: string): Promise<ApprovalView> {
+  async rerequestApproval(
+    userId: string,
+    requestId: string,
+    auth?: AuthUser,
+  ): Promise<ApprovalView> {
     const request = await this.memberRequest(userId, requestId);
-    const now = this.clock.now();
     const created = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, request.roomId);
-      const current = await tx.schedulingRequest.findUniqueOrThrow({ where: { id: requestId } });
-      if (current.status !== 'confirmed') throw new ConflictException('not_confirmed');
-      const check = await this.rerequestCheck(tx, userId, requestId, now);
-      if (check !== 'ok') throw new ConflictException(check);
-      const candidate = current.confirmedId
-        ? await tx.requestCandidate.findFirst({
-            where: { id: current.confirmedId, requestId },
-            select: { start: true, end: true },
-          })
-        : null;
-      if (!candidate) throw new ConflictException('not_confirmed');
+      if (!(await this.isMember(userId, request.roomId, tx))) throw new NotFoundException();
+      const now = this.clock.now();
+      await this.gate.assertAccountGate(tx, userId, now, {
+        ...(auth ? { auth } : {}),
+        roomId: request.roomId,
+      });
+      const target = await this.confirmedCalendarTarget(tx, request.roomId, requestId);
+      if (!target) throw new ConflictException('not_confirmed');
+      const scope = { ownerId: userId, roomId: request.roomId, requestId, kind: 'calendar.add' };
+      await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
+      await this.latestApproval(tx, scope, now);
+      const check = await this.rerequestCheck(tx, userId, request.roomId, requestId, now);
+      if (check !== 'ok') return { check } as const;
       return tx.approval.create({
         data: {
-          ownerId: userId,
-          roomId: request.roomId,
-          kind: 'calendar.add',
-          summary: calendarApprovalSummary(current.title, candidate.start, candidate.end),
-          requestId,
-          candidateId: current.confirmedId,
+          ...scope,
+          summary: target.summary,
+          candidateId: target.candidate.id,
+          createdAt: now,
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
         },
       });
     });
+    if ('check' in created) throw new ConflictException(created.check);
     await this.expireApprovals(userId);
     this.event(request.roomId, requestId, 'confirmed');
     return toApprovalView(created);
@@ -513,15 +596,17 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   private async rerequestCheck(
     db: Db,
     userId: string,
+    roomId: string,
     requestId: string,
     now: Date,
   ): Promise<'ok' | 'not_expired' | 'limit'> {
     const rows = await db.approval.findMany({
-      where: { ownerId: userId, requestId, kind: 'calendar.add' },
+      where: { ownerId: userId, roomId, requestId, kind: 'calendar.add' },
       select: { status: true, expiresAt: true },
     });
     const expired = (r: (typeof rows)[number]) =>
-      r.status === 'expired' || (r.status === 'pending' && r.expiresAt <= now);
+      r.status === 'expired' ||
+      ((r.status === 'pending' || r.status === 'approved') && r.expiresAt <= now);
     if (rows.length === 0 || !rows.every(expired)) return 'not_expired';
     if (rows.length > MAX_APPROVAL_REREQUESTS) return 'limit';
     return 'ok';
@@ -541,146 +626,303 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   /**
    * The owner's explicit decision from their own session (012 FR-002). Expiry wins a tie.
    */
-  async decide(userId: string, approvalId: string, approve: boolean): Promise<ApprovalView> {
-    const now = this.clock.now();
-    const row = await this.prisma.approval.findUnique({ where: { id: approvalId } });
-    if (!row || row.ownerId !== userId) throw new NotFoundException();
-    if (row.status !== 'pending' || row.expiresAt <= now) {
-      await this.expireApprovals(userId);
-      throw new ConflictException('not_pending');
-    }
-    const updated = await this.prisma.approval.update({
-      where: { id: approvalId },
-      data: { status: approve ? 'approved' : 'rejected', decidedAt: now },
+  async decide(
+    userId: string,
+    approvalId: string,
+    approve: boolean,
+    auth?: AuthUser,
+  ): Promise<ApprovalView> {
+    const approval = await this.prisma.approval.findFirst({
+      where: { id: approvalId, ownerId: userId },
+      select: { roomId: true },
     });
+    if (!approval) throw new NotFoundException();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, approval.roomId);
+      if (!(await this.isMember(userId, approval.roomId, tx))) throw new NotFoundException();
+      const now = this.clock.now();
+      if (approve)
+        await this.gate.assertAccountGate(tx, userId, now, {
+          ...(auth ? { auth } : {}),
+          roomId: approval.roomId,
+        });
+      const row = await tx.approval.findUnique({ where: { id: approvalId } });
+      if (!row) throw new NotFoundException();
+      if (row.status !== 'pending' || row.supersededAt) return null;
+      if (row.expiresAt <= now) {
+        await tx.approval.updateMany({
+          where: { id: approvalId, status: 'pending' },
+          data: { status: 'expired' },
+        });
+        return null;
+      }
+      const scope = {
+        ownerId: userId,
+        roomId: row.roomId,
+        requestId: row.requestId,
+        kind: row.kind,
+      };
+      const latest = await this.latestApproval(tx, scope, now);
+      if (latest?.id !== row.id) {
+        await this.supersedeApprovals(tx, { id: approvalId }, now);
+        return null;
+      }
+      if (row.kind === 'calendar.add' && row.requestId !== null) {
+        const target = await this.confirmedCalendarTarget(tx, row.roomId, row.requestId);
+        if (target?.candidate.id !== row.candidateId || target?.summary !== row.summary) {
+          await this.supersedeApprovals(tx, { id: approvalId }, now);
+          return null;
+        }
+      }
+      const { count } = await tx.approval.updateMany({
+        where: { id: approvalId, status: 'pending' },
+        data: { status: approve ? 'approved' : 'rejected', decidedAt: now },
+      });
+      return count === 1 ? tx.approval.findUnique({ where: { id: approvalId } }) : null;
+    });
+    if (!updated) throw new ConflictException('not_pending');
     return toApprovalView(updated);
   }
 
-  /**
-   * The confirmed time as an ICS file, for a current member who approved adding it (US2.5,
-   * FR-005). The approval is used for this one action (012 FR-003); downloading the same file
-   * again is the same action.
-   */
+  /** Only the currently confirmed content can issue or re-download an ICS file. */
   async ics(userId: string, requestId: string): Promise<string> {
-    const request = await this.memberRequest(userId, requestId);
-    if (request.status !== 'confirmed' || !request.confirmedId) throw new NotFoundException();
-    const [candidate, room] = await Promise.all([
-      this.prisma.requestCandidate.findUniqueOrThrow({ where: { id: request.confirmedId } }),
-      this.prisma.room.findUniqueOrThrow({ where: { id: request.roomId } }),
-    ]);
-    const summary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
-    const confirmed = { ownerId: userId, requestId, kind: 'calendar.add' };
-    let approval = await this.prisma.approval.findFirst({
-      where: {
-        ...confirmed,
-        // Bind to the server-owned summary and confirmed candidate, so a pre-approval with
-        // another target or agent-written summary can never issue an ICS file (012, 017 US2.5).
-        summary,
-        candidateId: request.confirmedId,
-        status: { in: ['approved', 'consumed'] },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (!approval) {
-      // Safely migrate an approval issued by the previous version (no slot summary/candidate).
-      // New-style pre-approvals with the same summary but no server candidate still fail here.
-      const legacy = await this.prisma.approval.findFirst({
-        where: {
-          ...confirmed,
-          summary: legacyCalendarApprovalSummary(request.title),
-          candidateId: null,
-          status: { in: ['approved', 'consumed'] },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (legacy) {
-        approval = await this.prisma.approval.update({
-          where: { id: legacy.id },
-          data: { summary, candidateId: request.confirmedId },
-        });
+    const { roomId } = await this.memberRequest(userId, requestId);
+    const file = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      if (!(await this.isMember(userId, roomId, tx))) throw new NotFoundException();
+      const now = this.clock.now();
+      const target = await this.confirmedCalendarTarget(tx, roomId, requestId);
+      if (!target) throw new NotFoundException();
+      const scope = { ownerId: userId, roomId, requestId, kind: 'calendar.add' };
+      await this.supersedeCalendarApprovals(tx, scope, target.summary, target.candidate.id, now);
+      const approval = await this.latestApproval(tx, scope, now);
+      if (
+        !approval ||
+        approval.supersededAt ||
+        approval.summary !== target.summary ||
+        approval.candidateId !== target.candidate.id ||
+        (approval.status !== 'consumed' &&
+          (approval.status !== 'approved' || approval.expiresAt <= now))
+      ) {
+        return null;
       }
-    }
-    if (!approval) throw new ForbiddenException();
-    if (approval.status === 'approved')
-      await this.prisma.approval.update({
-        where: { id: approval.id },
-        data: { status: 'consumed' },
+      if (approval.status === 'approved') {
+        const { count } = await tx.approval.updateMany({
+          where: { id: approval.id, status: 'approved', supersededAt: null },
+          data: { status: 'consumed' },
+        });
+        if (count !== 1) return null;
+      }
+      const room = await tx.room.findUniqueOrThrow({ where: { id: roomId } });
+      return toIcs({
+        uid: `${requestId}@dadeul`,
+        title: target.request.title,
+        start: new Date(target.candidate.start),
+        end: new Date(target.candidate.end),
+        roomName: room.name,
+        now,
       });
-    return toIcs({
-      uid: `${request.id}@dadeul`,
-      title: request.title,
-      start: new Date(candidate.start),
-      end: new Date(candidate.end),
-      roomName: room.name,
-      now: this.clock.now(),
+    });
+    if (file === null) throw new ForbiddenException();
+    return file;
+  }
+
+  /** Reuse a valid request for identical content and invalidate earlier content under the room lock. */
+  async askApprovalForAgent(
+    userId: string,
+    input: ApprovalAskInput,
+    grantId?: string,
+    callerUserId?: string,
+  ): Promise<ApprovalView | null> {
+    const { room_id: roomId } = input.action;
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      if (!(await this.isMember(userId, roomId, tx))) return null;
+      const now = this.clock.now();
+      if (
+        !(await this.gate.canAccessAgentRoom(tx, userId, roomId, now, {
+          ...(grantId ? { grantId } : {}),
+        }))
+      )
+        return null;
+      if (
+        callerUserId !== undefined &&
+        !(await this.gate.canAccessHumanRoom(tx, callerUserId, roomId, now))
+      )
+        return null;
+      return this.askApprovalForAgentInTx(tx, userId, input, now);
     });
   }
 
-  /**
-   * `approval.ask` for an owner's agent (spec 012 FR-001, D-23): create one pending approval bound
-   * to the owner, room, action kind and optional request. Repeating the same key returns the same
-   * pending row. Null when the room membership or optional request is not visible to the owner.
-   */
-  async askApprovalForAgent(userId: string, input: ApprovalAskInput): Promise<ApprovalView | null> {
-    const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
-    await this.expireApprovals(userId);
-    const now = this.clock.now();
+  /** Create the standing-rule approval and its fixed system notice inside one room-locked tx. */
+  async askApprovalForAgentWithNotice(
+    userId: string,
+    input: ApprovalAskInput,
+    options: { grantId?: string; callerUserId?: string; notice?: string },
+  ): Promise<{
+    approval: ApprovalView | null;
+    notice?: Prisma.MessageGetPayload<object>;
+  }> {
+    const { room_id: roomId } = input.action;
     return this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
-      const member = await tx.roomMember.findUnique({
-        where: { roomId_userId: { roomId, userId } },
-        select: { roomId: true },
-      });
-      if (!member) return null;
-      let effectiveSummary = summary;
-      let confirmedCandidateId: string | null = null;
-      if (requestId !== undefined) {
-        const request = await tx.schedulingRequest.findFirst({
-          where: { id: requestId, roomId },
-          select: { id: true, title: true, status: true, confirmedId: true },
-        });
-        if (!request) return null;
-        if (kind === 'calendar.add') {
-          // Only the confirmed slot can be approved for calendar.add; voting or cancelled
-          // requests must not create an approval that could be reused for ICS later.
-          if (request.status !== 'confirmed' || !request.confirmedId) return null;
-          const candidate = await tx.requestCandidate.findFirst({
-            where: { id: request.confirmedId, requestId },
-            select: { start: true, end: true },
-          });
-          if (!candidate) return null;
-          effectiveSummary = calendarApprovalSummary(request.title, candidate.start, candidate.end);
-          confirmedCandidateId = request.confirmedId;
-        }
+      if (!(await this.isMember(userId, roomId, tx))) return { approval: null };
+      const now = this.clock.now();
+      if (
+        !(await this.gate.canAccessAgentRoom(tx, userId, roomId, now, {
+          ...(options.grantId ? { grantId: options.grantId } : {}),
+        }))
+      )
+        return { approval: null };
+      if (
+        options.callerUserId !== undefined &&
+        !(await this.gate.canAccessHumanRoom(tx, options.callerUserId, roomId, now))
+      )
+        return { approval: null };
+      const approval = await this.askApprovalForAgentInTx(tx, userId, input, now);
+      if (!approval) return { approval: null };
+      if (!options.notice) return { approval };
+      const notice = await storeSystemNotice(tx, roomId, options.notice);
+      return { approval, notice };
+    });
+  }
+
+  private async askApprovalForAgentInTx(
+    tx: Db,
+    userId: string,
+    input: ApprovalAskInput,
+    now: Date,
+  ): Promise<ApprovalView | null> {
+    const { room_id: roomId, kind, summary, request_id: requestId } = input.action;
+    const scope = { ownerId: userId, roomId, kind, requestId: requestId ?? null };
+    const official = requestId !== undefined && kind === 'calendar.add';
+    let effectiveSummary = summary;
+    let candidateId: string | null = null;
+    if (official) {
+      const target = await this.confirmedCalendarTarget(tx, roomId, requestId);
+      if (!target) return null;
+      effectiveSummary = target.summary;
+      candidateId = target.candidate.id;
+    } else if (
+      requestId !== undefined &&
+      !(await tx.schedulingRequest.findFirst({
+        where: { id: requestId, roomId },
+        select: { id: true },
+      }))
+    ) {
+      return null;
+    }
+
+    if (official && candidateId !== null) {
+      await this.supersedeCalendarApprovals(tx, scope, effectiveSummary, candidateId, now);
+      const latest = await this.latestApproval(tx, scope, now);
+      // Only confirmation and the owner's dedicated re-request issue official calendar approvals.
+      if (
+        latest?.status !== 'pending' ||
+        latest.supersededAt ||
+        latest.expiresAt <= now ||
+        latest.summary !== effectiveSummary ||
+        latest.candidateId !== candidateId
+      ) {
+        return null;
       }
-      const existing = await tx.approval.findFirst({
-        where: {
-          ownerId: userId,
-          roomId,
-          kind,
-          requestId: requestId ?? null,
-          status: 'pending',
-          ...(confirmedCandidateId
-            ? { summary: effectiveSummary, candidateId: confirmedCandidateId }
-            : {}),
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (existing) return toApprovalView(existing);
-      // Confirmed calendar approvals are created by confirmation or the owner's rerequest path
-      // only (017 S-08); agents may not recreate them after terminal states or bypass its limit.
-      if (confirmedCandidateId) return null;
-      const created = await tx.approval.create({
-        data: {
-          ownerId: userId,
-          roomId,
-          kind,
-          summary: effectiveSummary,
-          requestId: requestId ?? null,
-          expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
-        },
-      });
-      return toApprovalView(created);
+      return toApprovalView(latest);
+    }
+
+    const latest = await this.latestApproval(tx, scope, now);
+    const same =
+      latest?.summary === effectiveSummary &&
+      !latest.supersededAt &&
+      latest.expiresAt > now &&
+      (latest.status === 'pending' || latest.status === 'approved')
+        ? latest
+        : null;
+    await this.supersedeApprovals(tx, { ...scope, ...(same ? { id: { not: same.id } } : {}) }, now);
+    if (same) return toApprovalView(same);
+    const created = await tx.approval.create({
+      data: {
+        ...scope,
+        summary: effectiveSummary,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
+      },
+    });
+    return toApprovalView(created);
+  }
+
+  private async latestApproval(tx: Db, scope: ApprovalScope, now: Date) {
+    const official = scope.kind === 'calendar.add' && scope.requestId !== null;
+    const where = { ...scope, candidateId: official ? { not: null } : null };
+
+    // Inserted under the room lock, so sequence order reflects serialized requests in this scope.
+    // Terminal rows still count as evidence that an earlier request is no longer current.
+    const ordered = await tx.approval.findFirst({
+      where: { ...where, requestOrder: { not: null } },
+      orderBy: { requestOrder: 'desc' },
+    });
+    if (ordered) return ordered;
+
+    const [newest, next] = await tx.approval.findMany({
+      where: { ...where, requestOrder: null },
+      orderBy: { createdAt: 'desc' },
+      take: 2,
+    });
+    if (!newest || !next || newest.createdAt.getTime() !== next.createdAt.getTime()) {
+      return newest ?? null;
+    }
+    // Legacy IDs cannot break a timestamp tie. Keep the history, but require fresh approval.
+    await this.supersedeApprovals(tx, where, now);
+    return null;
+  }
+
+  private async confirmedCalendarTarget(tx: Db, roomId: string, requestId: string) {
+    const request = await tx.schedulingRequest.findFirst({
+      where: { id: requestId, roomId, status: 'confirmed' },
+    });
+    if (!request?.confirmedId) return null;
+    const candidate = await tx.requestCandidate.findFirst({
+      where: { id: request.confirmedId, requestId },
+      select: { id: true, start: true, end: true },
+    });
+    if (!candidate) return null;
+    return {
+      request,
+      candidate,
+      summary: calendarApprovalSummary(request.title, candidate.start, candidate.end),
+    };
+  }
+
+  private supersedeCalendarApprovals(
+    tx: Db,
+    scope: ApprovalScope,
+    summary: string,
+    candidateId: string,
+    now: Date,
+  ) {
+    return this.supersedeApprovals(
+      tx,
+      {
+        ...scope,
+        OR: [
+          { summary: { not: summary } },
+          { candidateId: { not: candidateId } },
+          { candidateId: null },
+        ],
+      },
+      now,
+    );
+  }
+
+  private async supersedeApprovals(tx: Db, where: Prisma.ApprovalWhereInput, now: Date) {
+    const changed = { ...where, supersededAt: null };
+    await tx.approval.updateMany({
+      where: { ...changed, status: { in: ['pending', 'approved'] } },
+      data: { status: 'expired', supersededAt: now },
+    });
+    // Keep evidence of consumption while preventing an obsolete ICS from being re-issued.
+    await tx.approval.updateMany({
+      where: { ...changed, status: 'consumed' },
+      data: { supersededAt: now },
     });
   }
 
@@ -690,10 +932,12 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
    */
   async listForAgent(
     userId: string,
-    filter: { roomId?: string; status?: 'open' | 'closed' },
+    filter: { roomId?: string; roomIds?: string[]; status?: 'open' | 'closed' },
   ): Promise<RequestView[]> {
+    const allowed = filter.roomId ? [filter.roomId] : filter.roomIds ? filter.roomIds : undefined;
+    if (allowed && allowed.length === 0) return [];
     const rooms = await this.prisma.roomMember.findMany({
-      where: { userId, ...(filter.roomId ? { roomId: filter.roomId } : {}) },
+      where: { userId, ...(allowed ? { roomId: { in: allowed } } : {}) },
       select: { roomId: true },
     });
     const statuses: RequestStatus[] | undefined =
@@ -727,18 +971,40 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         }
       });
     }
-    return Promise.all(rows.map((r) => this.view(userId, r.id)));
+    const requests = await Promise.all(rows.map((r) => this.view(userId, r.id)));
+    const hiddenByRoom = new Map<string, string[]>();
+    for (const roomId of new Set(requests.map((request) => request.room_id))) {
+      hiddenByRoom.set(roomId, await memoryHiddenValues(this.prisma, roomId, this.clock.now()));
+    }
+    return requests.map((request) => {
+      const title = hideMemoryText(request.title, hiddenByRoom.get(request.room_id) ?? []);
+      return title === request.title ? request : { ...request, title };
+    });
   }
 
   /**
    * `request.respond`: the member's opinion only (US3.2, S-05). Null when out of scope. The
    * response and the owner's audit reference commit together (spec 018 FR-001, fail closed).
    */
-  async respond(userId: string, requestId: string, answer: unknown): Promise<boolean> {
+  async respond(
+    userId: string,
+    requestId: string,
+    answer: unknown,
+    grantId?: string,
+  ): Promise<boolean> {
     const request = await this.prisma.schedulingRequest.findUnique({ where: { id: requestId } });
     if (!request || !(await this.isMember(userId, request.roomId))) return false;
+    if (
+      !(await this.gate.canAccessAgentRoom(this.prisma, userId, request.roomId, this.clock.now()))
+    )
+      return false;
     const data = { answer: answer as Prisma.InputJsonValue };
     await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, request.roomId);
+      const now = this.clock.now();
+      await this.gate.assertAgentRoomAccess(tx, userId, request.roomId, now, {
+        ...(grantId ? { grantId } : {}),
+      });
       await tx.requestResponse.upsert({
         where: { requestId_userId: { requestId, userId } },
         create: { requestId, userId, ...data },
@@ -779,12 +1045,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     summary: string,
     now: Date,
   ) {
-    // Confirmation is serialized by the room lock and runs once. Expire any pending row created
-    // before confirmation (rogue or legacy) and always create the official server-summary row.
-    await tx.approval.updateMany({
-      where: { ownerId, roomId, kind: 'calendar.add', requestId, status: 'pending' },
-      data: { status: 'expired' },
-    });
+    const scope = { ownerId, roomId, requestId, kind: 'calendar.add' };
+    await this.supersedeApprovals(tx, scope, now);
     await tx.approval.create({
       data: {
         ownerId,
@@ -793,6 +1055,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         summary,
         requestId,
         candidateId,
+        createdAt: now,
         expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
       },
     });
@@ -801,7 +1064,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   private async expireApprovals(ownerId?: string) {
     await this.prisma.approval.updateMany({
       where: {
-        status: 'pending',
+        status: { in: ['pending', 'approved'] },
         expiresAt: { lte: this.clock.now() },
         ...(ownerId ? { ownerId } : {}),
       },
@@ -840,6 +1103,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     kind: 'request' | 'vote' | 'confirmation' | 'system',
     text: string,
     requestId?: string,
+    auth?: AuthUser,
   ) {
     // The single message path (011 US1.4); people's and server messages are not filtered.
     await this.messages.post({
@@ -849,6 +1113,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       kind,
       text,
       ...(requestId ? { requestId } : {}),
+      ...(userId && auth ? { auth } : {}),
     });
   }
 
@@ -884,8 +1149,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     if (!c) throw new NotFoundException();
   }
 
-  private async isMember(userId: string, roomId: string) {
-    const row = await this.prisma.roomMember.findUnique({
+  private async isMember(userId: string, roomId: string, db: Db = this.prisma) {
+    const row = await db.roomMember.findUnique({
       where: { roomId_userId: { roomId, userId } },
       select: { roomId: true },
     });

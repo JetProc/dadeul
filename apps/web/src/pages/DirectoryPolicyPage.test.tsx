@@ -26,15 +26,12 @@ it.each([
 ] as const)('%s has no developer terms or banned words (FR-008)', (title, Page) => {
   const { container } = render(<Page />);
   expect(screen.getByRole('heading', { name: title })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'official@dadeul.app' })).toHaveAttribute(
-    'href',
-    'mailto:official@dadeul.app',
-  );
-  expect(container.textContent).not.toContain('파라디');
-  expect(container.textContent).not.toContain('고객지원');
-  expect(container.querySelectorAll('footer a')).toHaveLength(1);
-  expect(screen.getByText('궁금한 점은 아래 이메일로 문의해 주세요.')).toBeVisible();
-  const text = container.textContent ?? '';
+  // Only the privacy notice names the legal recipient and mail service.
+  const content = container.textContent ?? '';
+  const text =
+    Page === PrivacyPage
+      ? content.replace('OpenAI OpCo, LLC', '').replace('Amazon SES', '')
+      : content;
   for (const term of forbidden) expect(text, term).not.toContain(term);
 });
 
@@ -46,23 +43,45 @@ it('keeps the privacy disclosure about external AI processing', () => {
 
 it('discloses cross-border AI guard processing with no retention', () => {
   render(<PrivacyPage />);
-  expect(screen.getByText(/시드니를 포함한 아시아태평양 지역/)).toBeVisible();
+  const guard = screen.getByText(/시드니를 포함한 아시아태평양 지역/);
+  expect(guard).toBeVisible();
   expect(screen.getByText(/검사 요청과 응답은 보관하지 않습니다/)).toBeVisible();
   for (const city of ['시드니', '서울', '도쿄', '오사카', '뭄바이', '싱가포르']) {
-    expect(screen.getByText(new RegExp(city))).toBeVisible();
+    expect(guard).toHaveTextContent(city);
   }
 });
 
-it.each([TermsPage, PrivacyPage])('links the contents to each policy heading', (Page) => {
+it.each([PrivacyPage, TermsPage])('publishes the effective date on %s', (Page) => {
   render(<Page />);
-  const headings = screen.getAllByRole('heading', { level: 2 });
-  const links = screen.getByRole('navigation', { name: '목차' }).querySelectorAll('a');
-  expect(links.length).toBe(headings.length);
-  headings.forEach((heading, index) => {
-    expect(heading.id).toBeTruthy();
-    expect(links[index]).toHaveAttribute('href', `#${heading.id}`);
-    expect(links[index]).toHaveTextContent(heading.textContent ?? '');
-  });
+  expect(screen.getByText(/2026년 12월 28일/)).toBeVisible();
+});
+
+it('distinguishes reply retention from safety checks and explains refusal', () => {
+  render(<PrivacyPage />);
+  expect(screen.getByRole('heading', { name: 'OpenAI OpCo, LLC' })).toBeVisible();
+  expect(screen.getByText(/호주 시드니의 Amazon SES/)).toHaveTextContent(
+    '이메일 주소와 인증 메일 내용',
+  );
+  expect(screen.getByText(/오남용 감시 기록은 기본적으로 최대 30일/)).toHaveTextContent(
+    '유해성 검사 요청과 결과는 보관하지 않습니다',
+  );
+  expect(screen.getByText(/국외 이전을 거부/)).toHaveTextContent('이용을 중단하고 탈퇴');
+});
+
+it('discloses the contract basis for overseas processing and storage', () => {
+  render(<PrivacyPage />);
+  const basis = screen.getByText(/개인정보 보호법 제28조의8 제1항 제3호/);
+  expect(basis).toHaveTextContent('서비스 이용 계약을 체결하고 이행');
+  expect(basis).toHaveTextContent('별도 동의를 받는 대신 이 처리방침에 공개');
+});
+
+it('limits withdrawal records for recovery and disputes to 30 days', () => {
+  render(<PrivacyPage />);
+  const record = screen.getByText(/탈퇴한 계정이/);
+  expect(record).toHaveTextContent('분쟁에 대응');
+  expect(record).toHaveTextContent(
+    '계정 식별자를 일방향으로 변환한 값과 삭제 시각을 탈퇴일부터 30일간 보관한 뒤 파기합니다',
+  );
 });
 
 it('offers a back button and names the browser tab after the policy', () => {

@@ -22,12 +22,21 @@ import {
 } from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import { toAuditFindings } from '../audit/audit-redaction.js';
+import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { foodUtterance, stageFoodUtterance } from '../memory/utterance-candidate.js';
+import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import {
+  checkDirectSituationReply,
+  type DirectSituationReplyInput,
+  directSituationReplyContext,
+} from '../situation-card/direct-situation-reply.js';
 import { toChatMessage } from './chat-room.js';
 import { MentionAllService } from './mention-all.service.js';
 import { RealtimeService } from './realtime.service.js';
@@ -65,6 +74,18 @@ export interface OutgoingMessage {
   guard?: BotGuardMetadata;
   /** Source question/request id for one fixed guard notice per source (spec 039). */
   guardNoticeFor?: string;
+  /** Review-session context for the human write gate (spec 046). */
+  auth?: AuthUser;
+  /** Explicit temporary read-only link approval for a 035 reply confirmation. */
+  readOnlyLinkId?: string;
+  /** A held message explicitly approved by its owner (human write gate, no binding). */
+  humanApproved?: boolean;
+  /** The exact connection grant that authenticated this AI write, when known. */
+  grantId?: string;
+  /** The human requester whose live connection/membership must survive a delayed AI reply. */
+  callerUserId?: string;
+  /** Runs inside the room-locked persistence transaction, atomically with the held/posted row. */
+  onLocked?: (tx: Prisma.TransactionClient, now: Date) => Promise<void>;
 }
 
 export interface BotGuardMetadata {
@@ -124,6 +145,8 @@ export type DiscardedResult = { status: 'discarded' };
 export type ReadWindow = MessageHistoryPage & { next_before?: string; next_after?: string };
 
 /** A proxy or agent message with a known owner. */
+class DirectSituationReplyChanged extends Error {}
+
 export type BotOutgoing = OutgoingMessage & { userId: string; authorKind: 'proxy' | 'agent' };
 
 @Injectable()
@@ -139,6 +162,7 @@ export class MessagesService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(MentionAllService) private readonly mentions: MentionAllService,
     @Inject(AiGuardService) private readonly aiGuard: AiGuardService,
+    @Inject(PersonalAiGateService) private readonly aiGate: PersonalAiGateService,
   ) {}
 
   /**
@@ -151,8 +175,21 @@ export class MessagesService {
    */
   async post(outgoing: OutgoingMessage): Promise<PostResult | DiscardedResult> {
     if (outgoing.authorKind === 'human' || outgoing.authorKind === 'system') {
-      const stored = await this.prisma.message.create({
-        data: this.rowOf(outgoing, outgoing.text),
+      const data = this.rowOf(outgoing, outgoing.text);
+      if (outgoing.authorKind === 'system') {
+        const stored = await this.prisma.message.create({ data });
+        return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
+      }
+      const stored = await this.prisma.$transaction(async (tx) => {
+        await lockRoom(tx, outgoing.roomId);
+        const now = this.clock.now();
+        await this.aiGate.assertAccountGate(tx, outgoing.userId as string, now, {
+          ...(outgoing.auth ? { auth: outgoing.auth } : {}),
+          roomId: outgoing.roomId,
+        });
+        const message = await tx.message.create({ data });
+        if (foodUtterance(outgoing.text)) await stageFoodUtterance(tx, message);
+        return message;
       });
       return { status: 'posted', message: this.deliver(stored, outgoing.clientId) };
     }
@@ -219,8 +256,7 @@ export class MessagesService {
         this.logDecision(bot, 'discarded', decision.findings.length);
         return { status: 'discarded' };
       }
-      await this.hold(bot, decision);
-      return { status: 'held' };
+      return this.hold(bot, decision);
     }
     for (let attempt = 0; ; attempt++) {
       if (bot.bundleId !== undefined) {
@@ -243,6 +279,7 @@ export class MessagesService {
         ) {
           return { bundleChanged: true } as const;
         }
+        if (bot.onLocked) await bot.onLocked(tx, this.clock.now());
         return { row: await this.persistChecked(tx, bot, decision) } as const;
       });
       if ('budget' in stored && stored.budget) {
@@ -463,6 +500,57 @@ export class MessagesService {
     return tx ? this.checkOrder(tx, bot) : this.prisma.$transaction((t) => this.checkOrder(t, bot));
   }
 
+  private async botAccessRefusal(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    now: Date,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    if (bot.humanApproved === true) {
+      // The owner's account gate was rechecked inside the approval transaction; human writes
+      // never require a room AI binding (spec 046 FR-010/FR-029).
+      return null;
+    }
+    if (bot.readOnlyLinkId !== undefined) {
+      const link = await tx.connectionLink.findUnique({
+        where: { id: bot.readOnlyLinkId },
+        select: { userId: true, roomId: true, status: true, readOnlyExpiresAt: true },
+      });
+      if (
+        !link ||
+        link.userId !== bot.userId ||
+        link.roomId !== bot.roomId ||
+        link.status !== 'read_only_approved' ||
+        !link.readOnlyExpiresAt ||
+        link.readOnlyExpiresAt <= now
+      ) {
+        this.logDecision(bot, 'denied_connection_changed', 0);
+        return { status: 'denied', reason: 'connection_changed' };
+      }
+    }
+    const access = await this.aiGate.canAccessAgentRoom(
+      tx,
+      bot.userId,
+      bot.roomId,
+      now,
+      bot.grantId ? { grantId: bot.grantId } : {},
+    );
+    if (!access) {
+      // Path B read-only replies are AI messages too and never bypass the personal AI gate or
+      // the explicit room binding. They fail closed with the HTTP gate contract.
+      if (bot.readOnlyLinkId !== undefined) throw new AiConnectionRequiredException();
+      this.logDecision(bot, 'denied_connection_changed', 0);
+      return { status: 'denied', reason: 'connection_changed' };
+    }
+    if (
+      bot.callerUserId !== undefined &&
+      !(await this.aiGate.canAccessHumanRoom(tx, bot.callerUserId, bot.roomId, now))
+    ) {
+      this.logDecision(bot, 'denied_connection_changed', 0);
+      return { status: 'denied', reason: 'connection_changed' };
+    }
+    return null;
+  }
+
   /**
    * Lock the room and judge conversation order for an agent post. On refusal, record it for the
    * owner (012 US5.2) and return the result; otherwise null.
@@ -473,6 +561,8 @@ export class MessagesService {
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     await lockRoom(tx, bot.roomId);
     const now = this.clock.now();
+    const accessRefusal = await this.botAccessRefusal(tx, bot, now);
+    if (accessRefusal) return accessRefusal;
     if (bot.bundleId !== undefined) {
       const check = await this.mentions.validateAnswer(tx, {
         roomId: bot.roomId,
@@ -526,7 +616,7 @@ export class MessagesService {
         where: { roomId_userId: { roomId: bot.roomId, userId: bot.userId } },
         select: { validUntil: true },
       });
-      if (card && isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
+      if (card?.validUntil && isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
         this.logDecision(bot, 'denied_card_expired', 0);
         return { status: 'denied', reason: 'card_expired' };
       }
@@ -628,6 +718,65 @@ export class MessagesService {
       : { status: 'denied', reason: 'consecutive_bot' };
   }
 
+  /** Prepare privately, then authorize and commit the direct reply together. */
+  async postDirectSituationReply(input: DirectSituationReplyInput): Promise<ChatMessage | null> {
+    const bot: BotOutgoing = {
+      roomId: input.roomId,
+      userId: input.ownerId,
+      authorKind: 'proxy',
+      text: '',
+      replyToId: input.sourceId,
+    };
+    const prepared = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const now = this.clock.now();
+      const context = await directSituationReplyContext(tx, input, now);
+      if (!context || (await this.refuseByOrder(bot, tx))) return null;
+      const text = await checkDirectSituationReply(tx, input, context, now);
+      return text ? { text, snapshot: context.snapshot } : null;
+    });
+    if (!prepared) return null;
+
+    const stored = await this.prisma
+      .$transaction(async (tx) => {
+        await lockRoom(tx, input.roomId);
+        const now = this.clock.now();
+        const context = await directSituationReplyContext(tx, input, now);
+        if (context?.snapshot !== prepared.snapshot || (await this.refuseByOrder(bot, tx))) {
+          return null;
+        }
+        const text = await checkDirectSituationReply(tx, input, context, now);
+        if (text !== prepared.text) return null;
+        const row = await this.persistChecked(tx, bot, { action: 'allow', text, findings: [] });
+        // Any mismatch or error here rolls back both the message and its audit. No history
+        // reader can see the row before this transaction commits.
+        const final = await directSituationReplyContext(tx, input, this.clock.now());
+        if (final?.snapshot !== prepared.snapshot) throw new DirectSituationReplyChanged();
+        return row;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DirectSituationReplyChanged) return null;
+        throw error;
+      });
+
+    if (!stored) return null;
+
+    // History is authorized at commit. Delivery has its own fence: permissions may have
+    // changed while the committed result was being returned to this process.
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const row = await tx.message.findUnique({ where: { id: stored.id } });
+      if (!row || row.text !== prepared.text) return null;
+      const now = this.clock.now();
+      const context = await directSituationReplyContext(tx, input, now);
+      if (context?.snapshot !== prepared.snapshot) return null;
+      if ((await checkDirectSituationReply(tx, input, context, now)) !== row.text) return null;
+      // The message is already committed. Hold the room lock through the synchronous emit.
+      const final = await directSituationReplyContext(tx, input, this.clock.now());
+      return final?.snapshot === prepared.snapshot ? this.deliver(row) : null;
+    });
+  }
+
   /** Send a stored message to the room's members. */
   deliver(stored: Prisma.MessageGetPayload<object>, clientId?: string): ChatMessage {
     const message = toChatMessage(stored, clientId);
@@ -636,10 +785,14 @@ export class MessagesService {
   }
 
   /** Keep a `needs_approval` message for its owner only (spec 011 FR-003). Nothing is sent. */
-  private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<void> {
-    const now = this.clock.now();
-    const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
-    const holdId = await this.prisma.$transaction(async (tx) => {
+  private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<PostResult> {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, bot.roomId);
+      const now = this.clock.now();
+      const accessRefusal = await this.botAccessRefusal(tx, bot, now);
+      if (accessRefusal) return { refused: accessRefusal } as const;
+      if (bot.onLocked) await bot.onLocked(tx, now);
+      const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
       const row = await tx.heldMessage.create({
         data: {
           roomId: bot.roomId,
@@ -671,10 +824,14 @@ export class MessagesService {
         },
         tx,
       );
-      return row.id;
+      return { holdId: row.id, expiresAt } as const;
     });
-    this.expiry.schedule(expiresAt);
-    this.logDecision(bot, 'needs_approval', decision.findings.length, { hold_id: holdId });
+    if ('refused' in outcome && outcome.refused) return outcome.refused;
+    this.expiry.schedule(outcome.expiresAt);
+    this.logDecision(bot, 'needs_approval', decision.findings.length, {
+      hold_id: outcome.holdId,
+    });
+    return { status: 'held' };
   }
 
   private rowOf(outgoing: OutgoingMessage, text: string) {

@@ -140,6 +140,12 @@ function buildPrisma(state) {
       findUnique: async ({ where }) => state.cards.find((c) => matchesWhere(c, where)) ?? null,
       findMany: async ({ where }) => state.cards.filter((c) => matchesWhere(c, where)),
     },
+    memoryCandidate: {
+      findMany: async () => [],
+    },
+    memoryItem: {
+      findMany: async () => [],
+    },
     message: {
       findUnique: async ({ where }) => state.messages.find((m) => matchesWhere(m, where)) ?? null,
       findFirst: async ({ where, orderBy }) => {
@@ -224,11 +230,15 @@ function buildPrisma(state) {
         const rows = state.approvals.filter((a) => matchesWhere(a, where));
         return rows.at(-1) ?? null;
       },
-      update: async ({ where, data }) => {
-        const row = state.approvals.find((a) => matchesWhere(a, where));
-        if (!row) throw new Error('approval not found');
-        Object.assign(row, data);
-        return row;
+      findMany: async ({ where, take }) =>
+        state.approvals
+          .filter((row) => matchesWhere(row, where))
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, take),
+      updateMany: async ({ where, data }) => {
+        const rows = state.approvals.filter((a) => matchesWhere(a, where));
+        for (const row of rows) Object.assign(row, data);
+        return { count: rows.length };
       },
     },
     requestVote: {
@@ -338,7 +348,22 @@ function buildState(vars) {
 }
 
 async function runApprovalCase(vars, state, prisma, messages, audit) {
-  const scheduling = new SchedulingService(prisma, messages, { broadcast() {} }, CLOCK, audit);
+  const aiGate = {
+    canAccessAgentRoom: async () => true,
+    assertAgentRoomAccess: async () => {},
+    assertAccountGate: async () => {},
+    hasAccountGate: async () => true,
+    activeGrantIds: async () => ['grant-1'],
+    emitChanged: async () => {},
+  };
+  const scheduling = new SchedulingService(
+    prisma,
+    messages,
+    { broadcast() {} },
+    CLOCK,
+    audit,
+    aiGate,
+  );
   const title = '합성 약속';
   const start = '2026-12-26T18:00:00+09:00';
   const end = '2026-12-26T20:00:00+09:00';
@@ -394,6 +419,8 @@ async function runApprovalCase(vars, state, prisma, messages, audit) {
     requestId: 'req-1',
     candidateId: vars.approval_case === 'changed_target' ? 'cand-other' : 'cand-1',
     status: 'approved',
+    requestOrder: 1n,
+    supersededAt: null,
     expiresAt: new Date('2026-12-18T01:00:00Z'),
     createdAt: CLOCK.now(),
     decidedAt: CLOCK.now(),
@@ -456,6 +483,14 @@ export async function evaluateCase(vars) {
     closeTarget: async () => {},
     notify: async () => {},
   };
+  const aiGate = {
+    canAccessAgentRoom: async () => true,
+    assertAgentRoomAccess: async () => {},
+    assertAccountGate: async () => {},
+    hasAccountGate: async () => true,
+    activeGrantIds: async () => ['grant-1'],
+    emitChanged: async () => {},
+  };
   const messages = new MessagesService(
     prisma,
     realtime,
@@ -465,6 +500,7 @@ export async function evaluateCase(vars) {
     CLOCK,
     mentions,
     guard,
+    aiGate,
   );
   const generator = new HarnessGenerator();
   const result = {

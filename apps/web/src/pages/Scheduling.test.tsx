@@ -1,9 +1,34 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMockRoomApi, RoomApiProvider } from '../api';
 import { RequestForm } from '../components/RequestForm';
+import { applyAppStyles, removeAppStyles } from '../test/app-styles';
 import { renderAt } from '../test/render-chat';
 
+afterEach(removeAppStyles);
+
 describe('scheduling cards in a room (spec 017 FR-007)', () => {
+  it('keeps both kinds of vote card rows free of felt textures in a chat room (038 FR-020)', async () => {
+    const api = createMockRoomApi();
+    await api.createRequest('r_classmates', {
+      title: '검증용 약속',
+      date_from: '2026-12-20',
+      date_to: '2026-12-21',
+      duration_minutes: 60,
+      time_zone: 'Asia/Seoul',
+    });
+    const { container } = renderAt('/rooms/r_classmates', api);
+    const cards = await Promise.all([
+      screen.findByRole('region', { name: /다음 주 저녁 후보/ }),
+      screen.findByRole('region', { name: /검증용 약속/ }),
+    ]);
+    await applyAppStyles(container);
+    for (const card of cards) {
+      for (const row of within(card).getAllByRole('listitem')) {
+        expect(getComputedStyle(row).backgroundImage || 'none').toBe('none');
+      }
+    }
+  });
+
   it('omits the plus button on the room composer until attachment tools exist', async () => {
     renderAt('/rooms/r_club');
     await screen.findByRole('textbox', { name: '메시지 입력' });

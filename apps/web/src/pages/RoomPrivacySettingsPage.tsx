@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import { useRoomAiAccess, useSetRoomAiAccess } from '../api/agents';
 import { apiFetch } from '../api/http';
 import { BackLink } from '../components/BackLink';
 import {
@@ -12,6 +13,9 @@ import {
 } from '../components/FeltControls';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
+import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
+import { type AiGateState, useAiGate } from '../features/gate/context';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { usePageTitle } from './RootLayout';
 
 const fields = [
@@ -19,19 +23,51 @@ const fields = [
   ['location', '출발지', { none: '비공개', station: '출발역 이름' }],
   ['budget', '예산', { none: '비공개', amount: '정확한 금액' }],
   ['food', '음식 취향', { none: '비공개', preferences: '좋아하거나 피하는 음식' }],
+  ['tastes', '취향', { none: '비공개', preferences: '좋아하거나 피하는 것' }],
+  ['routines', '생활 리듬', { none: '비공개', summary: '요일과 시간대' }],
+  ['remember', '기억해 둘 일', { none: '비공개', shared: '이 방 사람들' }],
 ] as const;
 interface Privacy {
-  levels: Record<(typeof fields)[number][0], string>;
+  levels: Partial<Record<(typeof fields)[number][0], string>>;
   scope: string;
   fullRoomForbidden: boolean;
   canChangePolicy: boolean;
 }
 
+const LEVEL_ORDER: Record<string, string[]> = {
+  time: ['none', 'availability', 'details'],
+  location: ['none', 'station'],
+  budget: ['none', 'amount'],
+  food: ['none', 'preferences'],
+  tastes: ['none', 'preferences'],
+  routines: ['none', 'summary'],
+  remember: ['none', 'shared'],
+};
+const SCOPE_ORDER = ['mentions', 'schedule_signals', 'full_room'];
+
+function rank(order: string[], value: string | undefined): number {
+  const index = order.indexOf(value ?? 'none');
+  return Math.max(index, 0);
+}
+
 export function RoomPrivacySettingsPage() {
   usePageTitle('이 방의 공개 설정');
   const { roomId } = useParams();
+  const gate = useAiGate();
+  if (!roomId) return <RoomPrivacyContent roomId={undefined} gate={gate} />;
+  return <RoomPrivacyWithGate roomId={roomId} />;
+}
+
+function RoomPrivacyWithGate({ roomId }: { roomId: string }) {
+  const gate = useRoomAiGate(roomId);
+  return <RoomPrivacyContent roomId={roomId} gate={gate} />;
+}
+
+function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate: AiGateState }) {
   const room = `/rooms/${encodeURIComponent(roomId ?? '')}`;
   const client = useQueryClient();
+  const aiAccess = useRoomAiAccess(roomId);
+  const setAiAccess = useSetRoomAiAccess(roomId ?? '');
   const queryKey = ['privacy', room];
   const query = useQuery({
     queryKey,
@@ -53,6 +89,71 @@ export function RoomPrivacySettingsPage() {
         </h1>
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {gate.readOnly ? <ReadOnlyBanner /> : null}
+        <Link
+          className="inline-flex min-h-11 items-center px-4 underline"
+          to={`${room}/situation-card`}
+        >
+          내 사정 카드
+        </Link>
+        {roomId ? (
+          <section
+            aria-labelledby="room-ai-access-title"
+            className="felt-surface mx-4 mt-2 flex flex-col gap-2 rounded-card border border-line p-4"
+          >
+            <h2
+              id="room-ai-access-title"
+              className="font-title text-[20px] leading-tight font-bold text-ink"
+            >
+              이 방에서 내 AI 허용
+            </h2>
+            {aiAccess.isPending ? (
+              <p role="status" className="text-sm text-sub-chip">
+                방의 AI 허용 상태를 불러오는 중이에요.
+              </p>
+            ) : aiAccess.isError || !aiAccess.data ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-2 text-sm text-brand-ink"
+              >
+                <span>AI 허용 상태를 불러오지 못했어요.</span>
+                <button
+                  type="button"
+                  onClick={() => void aiAccess.refetch()}
+                  className="min-h-11 px-2 font-semibold text-brand-ink underline"
+                >
+                  다시 시도
+                </button>
+              </div>
+            ) : (
+              <>
+                <label className="flex min-h-11 items-center gap-3 text-base text-ink">
+                  <input
+                    type="checkbox"
+                    checked={aiAccess.data.allowed}
+                    disabled={setAiAccess.isPending || (gate.readOnly && !aiAccess.data.allowed)}
+                    onChange={(event) => setAiAccess.mutate(event.target.checked)}
+                    className="size-5 accent-[var(--color-brand)]"
+                  />
+                  <span>이 방에서 내 AI 허용</span>
+                </label>
+                <p className="text-meta text-sub-chip">
+                  {aiAccess.data.allowed ? '허용 중' : '허용 안 함'}
+                </p>
+                {gate.readOnly ? (
+                  <p className="text-meta leading-relaxed text-sub-chip">
+                    AI 연결이 끊겨 지금은 허용을 끌 수만 있어요. 다시 연결한 뒤 켤 수 있어요.
+                  </p>
+                ) : null}
+                {setAiAccess.isError ? (
+                  <p role="alert" className="text-meta text-brand-ink">
+                    AI 허용 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </section>
+        ) : null}
         {query.data ? (
           <PrivacyForm
             key={room + query.dataUpdatedAt}
@@ -61,6 +162,7 @@ export function RoomPrivacySettingsPage() {
             submit={save.mutate}
             saveFailed={save.isError}
             saved={save.isSuccess}
+            readOnly={gate.readOnly}
           />
         ) : (
           <div className="flex-1 px-4 py-4">
@@ -87,17 +189,26 @@ function PrivacyForm({
   submit,
   saveFailed,
   saved,
+  readOnly,
 }: {
   data: Privacy;
   pending: boolean;
   submit: (request: { path: string; body: object }) => void;
   saveFailed: boolean;
   saved: boolean;
+  readOnly: boolean;
 }) {
   const [scope, setScope] = useState(data.scope);
   const [consent, setConsent] = useState(false);
   const [levels, setLevels] = useState(data.levels);
   const activating = scope === 'full_room' && scope !== data.scope;
+  const widening =
+    rank(SCOPE_ORDER, scope) > rank(SCOPE_ORDER, data.scope) ||
+    fields.some(
+      ([key]) =>
+        rank(LEVEL_ORDER[key] ?? [], levels[key]) > rank(LEVEL_ORDER[key] ?? [], data.levels[key]),
+    );
+  const blocked = readOnly && widening;
   return (
     <div className="flex flex-1 flex-col gap-3 px-4 py-4">
       <FeltPanel className="felt-guard flex items-start gap-3 rounded-card border border-guard-soft p-4">
@@ -117,7 +228,7 @@ function PrivacyForm({
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || (activating && !consent)) return;
+          if (pending || (activating && !consent) || blocked) return;
           submit({
             path: '/privacy',
             body: { levels, ...(scope !== data.scope ? { scope, consent } : {}) },
@@ -217,7 +328,7 @@ function PrivacyForm({
               <FeltCheckbox
                 label="전체 열람 금지"
                 checked={data.fullRoomForbidden}
-                disabled={pending}
+                disabled={pending || (readOnly && data.fullRoomForbidden)}
                 onChange={(e) =>
                   submit({ path: '/policy', body: { fullRoomForbidden: e.target.checked } })
                 }
@@ -226,6 +337,11 @@ function PrivacyForm({
             </div>
           </section>
         )}
+        {readOnly ? (
+          <p className="px-1 text-sm leading-relaxed text-sub-chip">
+            지금은 공개 범위를 좁히는 방향으로만 바꿀 수 있어요.
+          </p>
+        ) : null}
         {saveFailed && (
           <FeltToast role="alert" tone="alert" className="mx-1">
             저장하지 못했어요. 설정을 다시 확인해 주세요.
@@ -240,7 +356,7 @@ function PrivacyForm({
           <button
             className="felt-brand felt-press inline-flex min-h-12 w-full items-center justify-center rounded-action bg-brand px-4 py-2 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
             type="submit"
-            disabled={pending || (activating && !consent)}
+            disabled={pending || (activating && !consent) || blocked}
           >
             저장
           </button>

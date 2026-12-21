@@ -68,15 +68,25 @@ export function popOverlay(): Promise<void> {
   });
 }
 
-let flash: string | null = null;
+let flash: { message: string; at: number } | null = null;
+const FLASH_MS = 4000;
 
-/** One-shot message for the next screen, e.g. a toast after a change made on a child page. */
+/**
+ * One-shot message for the next screen, e.g. a toast after a change made on a child page. It
+ * survives a remount of that screen (an auth refetch can briefly swap it out) for a few seconds.
+ */
 export function setFlash(message: string) {
-  flash = message;
+  flash = { message, at: Date.now() };
 }
 
 export function takeFlash(): string | null {
-  const message = flash;
+  if (!flash || Date.now() - flash.at > FLASH_MS) {
+    flash = null;
+    return null;
+  }
+  return flash.message;
+}
+
+export function clearFlash() {
   flash = null;
-  return message;
 }

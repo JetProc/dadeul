@@ -2,6 +2,8 @@ import { CreateRoomInput, JoinRoomInput, ROOM_NAME_MAX_LENGTH } from '@dadeul/ro
 import { type FormEvent, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { InviteCodeNotFoundError, useEnterRoom } from '../api';
+import { invitePath } from '../features/gate/safe-next';
+import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { fromState, popOverlay } from '../lib/navigation';
 import { ActionSheet } from './ActionSheet';
 import { FeltInput } from './FeltControls';
@@ -39,12 +41,16 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
   const errorId = useId();
   const navigate = useNavigate();
   const enter = useEnterRoom();
+  const gate = useRoomAiGate();
+  const readOnly = gate.readOnly;
+  const inviteFlow = mode === 'join' && readOnly;
+  const blocked = readOnly && mode === 'create';
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (enter.isPending) return;
+    if (enter.isPending || blocked) return;
     const parsed =
       mode === 'create'
         ? CreateRoomInput.safeParse({ name: value })
@@ -54,6 +60,11 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
       return;
     }
     setError(null);
+    if (inviteFlow) {
+      const code = (parsed.data as JoinRoomInput).invite_code;
+      void popOverlay().then(() => navigate(invitePath(code)));
+      return;
+    }
     const input =
       mode === 'create'
         ? { kind: 'create' as const, name: (parsed.data as CreateRoomInput).name }
@@ -85,6 +96,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
           spellCheck={false}
           value={value}
           readOnly={enter.isPending}
+          disabled={blocked}
           onChange={(e) => {
             setValue(e.target.value);
             setError(null);
@@ -92,6 +104,15 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
         />
+        {blocked ? (
+          <p className="mt-2 text-footnote text-brand-ink">
+            AI 연결이 끊겨 지금은 방을 만들 수 없어요. 다시 연결한 뒤 이용해 주세요.
+          </p>
+        ) : inviteFlow ? (
+          <p className="mt-2 text-footnote text-sub-chip">
+            초대 코드를 확인한 뒤 AI 연결과 참여 확인을 거쳐요.
+          </p>
+        ) : null}
         {error && (
           <p id={errorId} role="alert" className="mt-2 text-sm text-brand-ink">
             {error}
@@ -99,7 +120,7 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
         )}
         <button
           type="submit"
-          disabled={!value.trim() || enter.isPending}
+          disabled={!value.trim() || enter.isPending || blocked}
           className="felt-brand felt-press mt-6 min-h-12 w-full text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
         >
           {enter.isPending ? copy.pending : copy.submit}

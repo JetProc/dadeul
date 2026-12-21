@@ -1,13 +1,16 @@
 import { Body, Controller, Get, HttpCode, Inject, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
+import { INVITE_INTENT_COOKIE, InviteIntentService } from '../invite/invite-intent.service.js';
 import { csrfTokenFor } from '../pairing/join-secret.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUser, Public } from './auth.decorators.js';
 import { HandoffCreateInput, HandoffExchangeInput, UpdateMeInput } from './auth.schemas.js';
-import type { AuthUser } from './auth.types.js';
-import { csrfCookie, sessionCookie } from './cookies.js';
+import type { AiGate, AuthUser } from './auth.types.js';
+import { csrfCookie, readCookie, sessionCookie } from './cookies.js';
 import { NativeHandoffService } from './native-handoff.service.js';
+import { reviewExemptRoomIds } from './review-accounts.js';
 import { SessionService } from './session.service.js';
 
 export interface MeResponse {
@@ -21,6 +24,9 @@ export interface MeResponse {
   /** HMAC-derived CSRF token for session-changing requests (spec 035 FR-017). */
   csrf_token?: string;
   csrf?: string;
+  aiGate: AiGate;
+  /** Server-verified 044 designated review room IDs; always empty for ordinary sessions. */
+  reviewExemptRoomIds: string[];
 }
 
 @Controller('auth')
@@ -29,6 +35,8 @@ export class AuthController {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(NativeHandoffService) private readonly handoffs: NativeHandoffService,
+    @Inject(PersonalAiGateService) private readonly aiGate: PersonalAiGateService,
+    @Inject(InviteIntentService) private readonly invites: InviteIntentService,
   ) {}
 
   @Post('sign-out')
@@ -47,6 +55,8 @@ export class AuthController {
     @Req() req?: Request,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<MeResponse> {
+    const inviteToken = readCookie(req?.headers.cookie, INVITE_INTENT_COOKIE);
+    if (inviteToken) await this.invites.bindUser(inviteToken, auth.userId);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: auth.userId },
       include: {
@@ -67,6 +77,8 @@ export class AuthController {
       ...(user.avatarColor ? { avatarColor: user.avatarColor } : {}),
       email: user.identities[0]?.subject ?? null,
       ...(csrfToken ? { csrf_token: csrfToken, csrf: csrfToken } : {}),
+      aiGate: await this.aiGate.evaluate(this.prisma, auth.userId),
+      reviewExemptRoomIds: reviewExemptRoomIds(auth),
     };
   }
 

@@ -8,6 +8,7 @@ import { createMailer, MAILER } from './mailer.js';
 import { NativeHandoffService } from './native-handoff.service.js';
 import { ProfilePhotoController } from './profile-photo.controller.js';
 import { ReviewLoginController } from './review-login.controller.js';
+import { ReviewVideoController } from './review-video.controller.js';
 import { SessionService } from './session.service.js';
 import { SocialAuthController } from './social-auth.controller.js';
 import { SocialAuthService } from './social-auth.service.js';
@@ -20,6 +21,7 @@ import { SocialAuthService } from './social-auth.service.js';
     ProfilePhotoController,
     SocialAuthController,
     ReviewLoginController,
+    ReviewVideoController,
   ],
   providers: [
     SessionService,

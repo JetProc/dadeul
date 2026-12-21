@@ -5,6 +5,10 @@ import {
   type DisclosureLevels,
   FoodDisclosure,
   LocationDisclosure,
+  MemorySharedFields,
+  RememberDisclosure,
+  RoutinesDisclosure,
+  TastesDisclosure,
   TimeDisclosure,
   VisibilityScope,
 } from './policy.js';
@@ -190,7 +194,13 @@ export function parseRoomPrivacySettings(input: unknown): RoomPrivacySettings {
     location: pick(LocationDisclosure, levelsIn.location, DEFAULT_DISCLOSURE_LEVELS.location),
     budget: pick(BudgetDisclosure, levelsIn.budget, DEFAULT_DISCLOSURE_LEVELS.budget),
     food: pick(FoodDisclosure, levelsIn.food, DEFAULT_DISCLOSURE_LEVELS.food),
+    tastes: pick(TastesDisclosure, levelsIn.tastes, 'none'),
+    routines: pick(RoutinesDisclosure, levelsIn.routines, 'none'),
+    remember: pick(RememberDisclosure, levelsIn.remember, 'none'),
   };
+  for (const field of MemorySharedFields) {
+    levels[field] = levelsIn[field] === 'shared' ? 'shared' : 'none';
+  }
   const consent = isConsentTimestamp(obj.fullRoomConsentAt) ? obj.fullRoomConsentAt : null;
   let scope = pick(VisibilityScope, obj.scope, DEFAULT_VISIBILITY_SCOPE);
   if (scope === 'full_room' && !consent) scope = DEFAULT_VISIBILITY_SCOPE;

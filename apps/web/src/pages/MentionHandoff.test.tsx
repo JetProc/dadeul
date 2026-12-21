@@ -88,7 +88,7 @@ describe('assistant mention handoff (spec 028)', () => {
     renderRoom(server);
     expect(await screen.findByRole('link', { name: handoffLabel })).toHaveAttribute(
       'href',
-      '/settings/agents',
+      '/settings/agents/connect',
     );
     expect(writeText).not.toHaveBeenCalled();
   });

@@ -54,7 +54,7 @@ export interface ConnectionEvent {
   /** Legacy 023 field; spec 035 never accepts or stores client_name. */
   clientName?: string;
   requestId?: string;
-  roomId?: string;
+  roomId?: string | null;
   messageId?: string;
 }
 

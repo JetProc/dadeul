@@ -193,7 +193,17 @@ describe('parseRoomPrivacySettings', () => {
 
   it('keeps valid values', () => {
     const input = {
-      levels: { time: 'details', location: 'none', budget: 'amount', food: 'preferences' },
+      levels: {
+        ...DEFAULT_DISCLOSURE_LEVELS,
+        favorites: 'shared',
+        time: 'details',
+        location: 'none',
+        budget: 'amount',
+        food: 'preferences',
+        tastes: 'preferences',
+        routines: 'summary',
+        remember: 'shared',
+      },
       scope: 'full_room',
       fullRoomConsentAt: consentAt,
     };
@@ -202,7 +212,14 @@ describe('parseRoomPrivacySettings', () => {
 
   it('replaces each unknown level with its default, never a wider one', () => {
     const parsed = parseRoomPrivacySettings({
-      levels: { time: 'everything', location: 'home', budget: 'amount' },
+      levels: {
+        time: 'everything',
+        location: 'home',
+        budget: 'amount',
+        tastes: true,
+        routines: 'shared',
+        remember: 'summary',
+      },
     });
     expect(parsed.levels).toEqual({ ...DEFAULT_DISCLOSURE_LEVELS, budget: 'amount' });
   });

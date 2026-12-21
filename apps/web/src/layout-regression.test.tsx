@@ -6,6 +6,17 @@ import { renderAt } from './test/render-chat';
 afterEach(removeAppStyles);
 
 describe('overlay and sticky layout regressions (verify-167 r2 #1, #2)', () => {
+  it('keeps the room header and composer clear of the WebView safe areas', async () => {
+    const { container } = renderAt('/rooms/r_classmates');
+    await screen.findByRole('heading', { name: '대학 동기' });
+    expect(container.querySelector('.room-header')).toHaveClass(
+      'pt-[max(env(safe-area-inset-top),4px)]',
+    );
+    expect(container.querySelector('.room-composer')).toHaveClass(
+      'pb-[max(env(safe-area-inset-bottom),8px)]',
+    );
+  });
+
   it('renders the room menu outside the scrolling layout', async () => {
     renderAt('/rooms/r_classmates');
     await screen.findByRole('heading', { name: '대학 동기' });

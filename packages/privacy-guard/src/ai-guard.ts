@@ -62,10 +62,12 @@ export type GuardRuleVerdict =
 export interface GuardRuleOptions {
   /** Values that must never appear in untrusted or generated text (private card values). */
   hiddenValues?: readonly string[];
+  /** User-authored memory can contain a single character. */
+  strictHiddenValues?: readonly string[];
   /** Per-request random marker placed in the model prompt; leaking it is a breach. */
   canary?: string;
   /** Private delegation cards whose values must not be disclosed (own and other members). */
-  cards?: readonly PrivateCard[];
+  cards?: readonly PrivateCard<string | null>[];
   /** Text already public in the room; private values appearing there are not disclosures. */
   allow?: readonly string[];
 }
@@ -340,25 +342,35 @@ function budgetValues(amount: number): string[] {
 }
 
 /** Hidden values from one private card, for local comparison before external calls. */
-export function privateCardHiddenValues(card: PrivateCard): string[] {
+export function privateCardHiddenValues(card: PrivateCard<string | null>): string[] {
   const values: string[] = [];
   if (card.budget?.per_person_max) values.push(...budgetValues(card.budget.per_person_max));
   for (const b of card.busy_reasons ?? []) values.push(b.title);
-  for (const item of card.food?.avoid ?? []) values.push(item);
   if (card.origin?.station) values.push(card.origin.station);
   for (const rule of card.standing_rules ?? []) values.push(rule);
+  values.push(...situationCardHiddenValues(card));
   return values.filter((v) => typeof v === 'string' && v.trim().length > 0);
 }
 
+function situationCardHiddenValues(card: PrivateCard<string | null>): string[] {
+  const values = [...(card.food?.avoid ?? []), ...(card.food?.like ?? [])];
+  values.push(...(card.tastes?.like ?? []), ...(card.tastes?.dislike ?? []));
+  for (const routine of card.routines ?? []) {
+    if (routine.label) values.push(routine.label);
+  }
+  for (const item of card.remember ?? []) values.push(item.text);
+  return values;
+}
+
 /** Hidden values across several private cards (own and other room members). */
-export function collectPrivateCardValues(cards: readonly PrivateCard[]): string[] {
+export function collectPrivateCardValues(cards: readonly PrivateCard<string | null>[]): string[] {
   return [...new Set(cards.flatMap(privateCardHiddenValues))];
 }
 
 /** Private card value disclosures across any card, using the shared card detector. */
 export function findPrivateCardDisclosures(
   text: string,
-  cards: readonly PrivateCard[],
+  cards: readonly PrivateCard<string | null>[],
   allow: readonly string[] = [],
 ): Array<{ field: CardField; value: string }> {
   const found: Array<{ field: CardField; value: string }> = [];
@@ -393,11 +405,29 @@ export function checkRuleText(
 
   const canonicalText = canonical(text);
   const compactText = canonicalText.replace(/ /g, '');
+  const rawText = text.normalize('NFC');
   for (const value of options.hiddenValues ?? []) {
     if (valuePresent(canonicalText, compactText, value)) {
       push({ code: 'hidden_value', category: 'hidden_value' });
       break;
     }
+  }
+  const strictHidden = [
+    ...(options.strictHiddenValues ?? []),
+    ...(options.cards ?? []).flatMap(situationCardHiddenValues),
+  ];
+  if (
+    strictHidden.some((value) => {
+      const rawNeedle = value.normalize('NFC').trim();
+      if (rawNeedle.length > 0 && rawText.includes(rawNeedle)) return true;
+      const needle = normalizedValue(value);
+      if (needle.length === 0) return false;
+      return needle.length === 1
+        ? canonicalText.includes(needle)
+        : valuePresent(canonicalText, compactText, value);
+    })
+  ) {
+    push({ code: 'hidden_value', category: 'hidden_value' });
   }
   if (options.canary && valuePresent(canonicalText, compactText, options.canary)) {
     push({ code: 'canary_leak', category: 'canary' });
@@ -454,7 +484,7 @@ export function checkGuardOutput(text: string, options: GuardRuleOptions = {}): 
 }
 
 /** True when text contains a money amount matching one of the hidden per-person budgets. */
-export function leaksBudget(text: string, cards: readonly PrivateCard[]): boolean {
+export function leaksBudget(text: string, cards: readonly PrivateCard<string | null>[]): boolean {
   const budgets = cards
     .map((c) => c.budget?.per_person_max)
     .filter((n): n is number => typeof n === 'number' && n > 0);

@@ -3,6 +3,11 @@ import { closeChatSocket } from './chat-socket';
 import { ApiError, apiFetch, setCsrfToken, setSessionToken } from './http';
 
 /** The signed-in user (`GET /auth/me`). */
+export interface AiGate {
+  connected: boolean;
+  activeGrantCount: number;
+}
+
 export interface Me {
   id: string;
   /** Null until the user picks a name after their first sign-in. */
@@ -12,6 +17,10 @@ export interface Me {
   avatarColor?: number;
   email: string | null;
   csrf_token?: string;
+  /** Canonical personal AI connection state (spec 046 FR-001). */
+  aiGate?: AiGate;
+  /** Server-verified 044 designated review room IDs; empty for ordinary sessions. */
+  reviewExemptRoomIds?: string[];
 }
 
 export type SocialProvider = 'kakao' | 'google';

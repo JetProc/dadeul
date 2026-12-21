@@ -28,6 +28,7 @@ describe('findCardDisclosures finds private values', () => {
     ['budget, 만 원', '예산은 4만 원이에요', [['budget', '4만 원']]],
     ['budget, bare number', '최대 40000', [['budget', '40000']]],
     ['busy title', '24일은 야근이라 안 돼요', [['busy_title', '야근']]],
+    ['private liked food', '일식 어때요?', [['food', '일식']]],
     ['avoided food', '매운 음식은 빼 주세요', [['food', '매운 음식']]],
     ['avoided food, spacing differs', '매운음식 말고요', [['food', '매운음식']]],
     ['station', '강남역에서 출발해요', [['origin', '강남역']]],
@@ -54,7 +55,6 @@ describe('findCardDisclosures leaves alone', () => {
   it.each([
     ['other amounts', '이 집은 1인당 3만 5천 원 정도예요'],
     ['a range that is not exact', '3만~5만 원대 어때요'],
-    ['liked food', '일식 어때요?'],
     ['busy window without its title', '24일 저녁은 어려워요'],
     ['other stations', '홍대입구역 어때요?'],
     ['a short fragment of a standing rule', '확정 전에 한번 볼게요'],
@@ -74,6 +74,6 @@ describe('findCardDisclosures leaves alone', () => {
       budget: 'amount',
       food: 'preferences',
     }).private;
-    expect(findCardDisclosures('야근 끝나고 강남역, 4만원, 매운 음식 빼고', open)).toEqual([]);
+    expect(findCardDisclosures('야근 끝나고 강남역, 4만원, 매운 음식 빼고 일식', open)).toEqual([]);
   });
 });

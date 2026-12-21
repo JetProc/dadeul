@@ -3,6 +3,9 @@ import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nest
 import { AuditService } from '../audit/audit.service.js';
 import { randomSecret } from '../auth/crypto.js';
 import { isReviewer, reviewAccounts } from '../auth/review-accounts.js';
+import { CLOCK, type Clock } from '../common/clock.js';
+import { InviteIntentService, InviteIntentUnavailable } from '../invite/invite-intent.service.js';
+import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
@@ -14,12 +17,23 @@ export class RoomsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
+    @Inject(InviteIntentService) private readonly invites: InviteIntentService,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async create(userId: string, name: string): Promise<RoomDetail> {
     if (isReviewer(userId)) throw new ForbiddenException();
-    const room = await this.prisma.room.create({
-      data: { ownerId: userId, name, inviteCode: newInviteCode(), members: { create: { userId } } },
+    const room = await this.prisma.$transaction(async (tx) => {
+      await this.gate.assertAccountGate(tx, userId);
+      return tx.room.create({
+        data: {
+          ownerId: userId,
+          name,
+          inviteCode: newInviteCode(),
+          members: { create: { userId } },
+        },
+      });
     });
     this.realtime.addMember(userId, room.id);
     return this.detail(userId, room.id);
@@ -90,31 +104,49 @@ export class RoomsService {
       name: room.name,
       invite_code: room.inviteCode,
       created_at: room.createdAt.toISOString(),
-      members: room.members.map((m) => ({
-        user_id: m.userId,
-        display_name: m.user.displayName,
-        ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
-        ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
-        ...(m.user.agentGrants[0]
-          ? { ai_profile: AiProfile.nullable().parse(m.user.agentGrants[0].profile) }
-          : {}),
-      })),
+      members: room.members.map((m) => {
+        const profile = m.user.agentGrants[0]
+          ? AiProfile.nullable().parse(m.user.agentGrants[0].profile)
+          : null;
+        return {
+          user_id: m.userId,
+          display_name: m.user.displayName,
+          ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
+          ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
+          ...(profile ? { ai_profile: profile } : {}),
+        };
+      }),
     };
   }
 
   /** Join with an invite code. Joining a room you are already in is a no-op. */
-  async join(userId: string, inviteCode: string): Promise<RoomDetail> {
+  async join(
+    userId: string,
+    inviteCode: string,
+    options: { intentToken?: string } = {},
+  ): Promise<RoomDetail> {
     if (isReviewer(userId)) throw new ForbiddenException();
+    const token = options.intentToken;
+    // Gate and intent checks happen before any room lookup, so a disconnected or unauthorized
+    // caller learns nothing about whether the invite code exists.
+    await this.gate.assertAccountGate(this.prisma, userId);
+    const intent = token
+      ? await this.invites.assertIntentForJoin(this.prisma, token, userId, inviteCode)
+      : 'none';
     const room = await this.prisma.room.findUnique({ where: { inviteCode } });
-    if (!room || reviewAccounts().some((account) => account.roomId === room.id))
+    if (!room || reviewAccounts().some((account) => account.roomId === room.id)) {
+      if (token) throw new InviteIntentUnavailable();
       throw new NotFoundException('Invite code not found');
+    }
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, room.id);
+      await this.gate.assertAccountGate(tx, userId);
       await tx.roomMember.upsert({
         where: { roomId_userId: { roomId: room.id, userId } },
         create: { roomId: room.id, userId },
         update: {},
       });
+      if (intent === 'consume') await this.invites.consumeForJoin(tx, token, userId, inviteCode);
     });
     this.realtime.addMember(userId, room.id);
     return this.detail(userId, room.id);
@@ -123,7 +155,7 @@ export class RoomsService {
   async leave(userId: string, roomId: string, successorId?: string): Promise<void> {
     if (isReviewer(userId)) throw new ForbiddenException();
     await this.assertMember(userId, roomId);
-    // Leaving deletes the owner's audit entries for this room at once (spec 018 A-03).
+    const now = this.clock.now();
     await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const room = await tx.room.findUniqueOrThrow({ where: { id: roomId } });
@@ -149,23 +181,19 @@ export class RoomsService {
       await tx.delegationCard.deleteMany({ where: { roomId, userId } });
       await tx.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
       await this.audit.deleteRoomIn(tx, userId, roomId);
-    });
-    // Spec 035: leaving a room immediately ends links and credentials bound to that room.
-    const now = new Date();
-    const boundLinks = await this.prisma.connectionLink.findMany({
-      where: {
-        userId,
-        roomId,
-        status: {
-          in: ['issued', 'full_pending', 'full_approved', 'read_only_approved', 'full_claimed'],
+      // Spec 046 FR-013: only this room's pending links and binding go; the account-level
+      // grant and tokens stay. Pre-approved but unclaimed links are pending and are cancelled.
+      const links = await tx.connectionLink.findMany({
+        where: {
+          userId,
+          roomId,
+          status: { in: ['issued', 'full_pending', 'full_approved', 'read_only_approved'] },
         },
-      },
-      select: { id: true, grantId: true },
-    });
-    if (boundLinks.length > 0) {
-      await this.prisma.$transaction(async (tx) => {
+        select: { id: true, status: true, provider: true },
+      });
+      for (const link of links) {
         await tx.connectionLink.updateMany({
-          where: { id: { in: boundLinks.map((l) => l.id) } },
+          where: { id: link.id, status: { notIn: ['revoked', 'locked'] } },
           data: {
             status: 'revoked',
             revokedAt: now,
@@ -175,12 +203,78 @@ export class RoomsService {
             replyExpiresAt: null,
           },
         });
-        for (const link of boundLinks)
-          if (link.grantId) await tx.agentGrant.deleteMany({ where: { id: link.grantId, userId } });
-      });
-    }
+        await tx.agentConnectionEvent.create({
+          data: {
+            ownerId: userId,
+            kind: link.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
+            reason: 'room_left',
+            requestId: link.id,
+            roomId,
+            ...(link.provider ? { provider: link.provider } : {}),
+            transport: 'connection_link',
+          },
+        });
+      }
+      await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
+      await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
+    });
     this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
+  }
+
+  /** A room member's own room-scoped AI permission (spec 046 FR-012). */
+  async getAiAccess(
+    userId: string,
+    roomId: string,
+  ): Promise<{ room_id: string; allowed: boolean }> {
+    await this.assertMember(userId, roomId);
+    const binding = await this.prisma.agentRoomBinding.findFirst({
+      where: { userId, roomId, revokedAt: null },
+      select: { id: true },
+    });
+    return { room_id: roomId, allowed: binding !== null };
+  }
+
+  async setAiAccess(
+    userId: string,
+    roomId: string,
+    allowed: boolean,
+    auth?: import('../auth/auth.types.js').AuthUser,
+  ): Promise<{ room_id: string; allowed: boolean }> {
+    await this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      const member = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+        select: { roomId: true },
+      });
+      if (!member) throw new ForbiddenException('Not a member of this room');
+      if (allowed) {
+        const now = this.clock.now();
+        await this.gate.assertAccountGate(tx, userId, now, {
+          ...(auth ? { auth } : {}),
+          roomId,
+        });
+        const active = await this.gate.activeGrantIds(tx, userId, now);
+        const grantId = active[0];
+        if (!grantId) {
+          if (
+            auth &&
+            (await this.gate.hasAccountGate(tx, userId, now, { ...(auth ? { auth } : {}), roomId }))
+          )
+            return;
+          throw new ForbiddenException('No active AI connection');
+        }
+        await tx.agentRoomBinding.upsert({
+          where: { grantId_roomId: { grantId, roomId } },
+          create: { grantId, userId, roomId },
+          update: { revokedAt: null },
+        });
+      } else {
+        await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
+        await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
+      }
+    });
+    return { room_id: roomId, allowed };
   }
 
   async retrySource(roomId: string, userId: string, requestId: string, ownerId: string) {

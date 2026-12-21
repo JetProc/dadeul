@@ -53,7 +53,7 @@ export class OutputContextBuilder {
       this.roomPublicTexts(speaker.roomId),
     ]);
     const context: OutputContext = { otherRoomTexts, allow };
-    if (!card) return { context, cardExpired: false };
+    if (!card?.validUntil) return { context, cardExpired: false };
     if (isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return { context, cardExpired: true };
     }

@@ -3,9 +3,13 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { z } from 'zod';
+import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import {
+  bindRoomsForUser,
   connectAgent,
+  connectAgentWithAccess,
   createTestApp,
   FakeClock,
   hasDatabase,
@@ -95,8 +99,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   beforeAll(async () => {
     t = await createTestApp(undefined, { clock });
     world = await twoUsersThreeRooms(t);
-    tokenA = (await connectAgent(t, world.a.token)).access;
-    tokenB = (await connectAgent(t, world.b.token)).access;
+    tokenA = (await connectAgentWithAccess(t, world.a.token)).access;
+    tokenB = (await connectAgentWithAccess(t, world.b.token)).access;
   });
   afterAll(async () => {
     for (const c of clients) await c.close();
@@ -281,10 +285,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     expect(JSON.stringify(first.content)).not.toContain('12/26 저녁 등록');
     const id = (first.structuredContent as { id?: string } | undefined)?.id;
     expect(typeof id).toBe('string');
-    const again = await client.callTool({
-      name: 'approval.ask',
-      arguments: { action: { ...args.action, summary: '같은 행동 재요청' } },
-    });
+    const initial = await t.app.get(PrismaService).approval.findUniqueOrThrow({ where: { id } });
+    const again = await client.callTool({ name: 'approval.ask', arguments: args });
     expect(again.structuredContent).toEqual({ id, status: 'pending' });
     expect(JSON.stringify(again.content)).not.toContain('12/26 저녁 등록');
 
@@ -298,6 +300,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       summary: '12/26 저녁 등록',
       status: 'pending',
     });
+    expect(mine.body.find((a: { id: string }) => a.id === id).expires_at).toBe(
+      initial.expiresAt.toISOString(),
+    );
     const theirs = await http()
       .get('/approvals')
       .set('Authorization', `Bearer ${world.b.token}`)
@@ -350,6 +355,41 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     ).toBe(0);
   });
 
+  it('045 replaces a pending MCP approval when its summary changes without exposing either summary', async () => {
+    const client = await sdkClient(tokenA);
+    const roomId = world.rooms.shared;
+    const ask = (summary: string) =>
+      client.callTool({
+        name: 'approval.ask',
+        arguments: { action: { kind: 'reservation', room_id: roomId, summary } },
+      });
+    const first = await ask('합성 예약 원문 A');
+    const updated = await ask('합성 예약 원문 B');
+    const firstId = (first.structuredContent as { id?: string } | undefined)?.id;
+    const updatedId = (updated.structuredContent as { id?: string } | undefined)?.id;
+    expect(first.structuredContent).toEqual({ id: expect.any(String), status: 'pending' });
+    expect(updated.structuredContent).toEqual({ id: expect.any(String), status: 'pending' });
+    expect(updatedId).not.toBe(firstId);
+    expect(JSON.stringify([first, updated])).not.toContain('합성 예약 원문');
+    await http()
+      .post(`/approvals/${firstId}/approve`)
+      .set('Authorization', `Bearer ${world.a.token}`)
+      .expect(409);
+    const mine = await http()
+      .get('/approvals')
+      .set('Authorization', `Bearer ${world.a.token}`)
+      .expect(200);
+    expect(mine.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: updatedId,
+          summary: '합성 예약 원문 B',
+          status: 'pending',
+        }),
+      ]),
+    );
+  });
+
   describe('spec 022 whoami and write-tool guidance', () => {
     // One registration for these tests: dynamic registrations are limited per address per hour.
     let sharedClient: string;
@@ -370,9 +410,12 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('US3.2 whoami is listed for every connection and works with a token without scopes it needs', async () => {
-      const clientId = (await connectAgent(t, world.b.token)).clientId;
+      const clientId = (await connectAgentWithAccess(t, world.b.token)).clientId;
       sharedClient = clientId;
-      const readOnly = await connectAgent(t, world.b.token, { clientId, scope: 'rooms:read' });
+      const readOnly = await connectAgentWithAccess(t, world.b.token, {
+        clientId,
+        scope: 'rooms:read',
+      });
       tokenB = readOnly.access;
       const client = await sdkClient(readOnly.access);
       const { tools } = await client.listTools();
@@ -416,8 +459,8 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('edge case: a token ended by reconnecting gets the usual authentication error from whoami', async () => {
-      const first = await connectAgent(t, world.b.token, { clientId: sharedClient });
-      const second = await connectAgent(t, world.b.token, { clientId: sharedClient });
+      const first = await connectAgentWithAccess(t, world.b.token, { clientId: sharedClient });
+      const second = await connectAgentWithAccess(t, world.b.token, { clientId: sharedClient });
       tokenB = second.access;
       await http()
         .post('/mcp')
@@ -470,6 +513,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .send({ name: '읽기 방' })
         .expect(201);
       const roomId: string = res.body.id;
+      await bindRoomsForUser(t, world.a.userId, [roomId]);
       await prisma.message.createMany({
         data: kinds.map((kind, i) => ({
           roomId,
@@ -504,6 +548,39 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       expect(texts(res.structuredContent)).toEqual(['m1', 'm2', 'm3', 'm4']);
       expect(res.structuredContent?.has_more).toBe(false);
       expect(res.content).toEqual([{ type: 'text', text: JSON.stringify(res.structuredContent) }]);
+    });
+
+    it('040 excludes pending candidates and private memories from connected MCP reads', async () => {
+      const roomId = await freshRoom([]);
+      const text = '나 요즘 라테 끊었어';
+      const memory = '합성 MCP 비공개 기억';
+      await t.app
+        .get(PrivacySettingsService)
+        .change(world.a.userId, roomId, { scope: 'full_room', consent: true });
+      await http()
+        .post('/memory/items')
+        .set('Authorization', `Bearer ${world.a.token}`)
+        .send({
+          category: 'food',
+          source: 'manual',
+          public_field: 'none',
+          field_level: 'none',
+          content: memory,
+        })
+        .expect(201);
+      for (const sentence of [text, memory, '합성 MCP 공개 문장']) {
+        await t.app
+          .get(MessagesService)
+          .post({ roomId, userId: world.a.userId, authorKind: 'human', text: sentence });
+      }
+      expect(await t.app.get(PrismaService).memoryCandidate.count({ where: { roomId } })).toBe(1);
+      const result = await read({ room_id: roomId });
+      expect(result.isError).toBeFalsy();
+      expect(
+        result.structuredContent?.messages
+          .filter((message) => message.kind === 'chat')
+          .map(({ text }) => text),
+      ).toEqual(['합성 MCP 공개 문장']);
     });
 
     it('US1.4 records exactly the delivered ids in one read entry', async () => {
@@ -550,6 +627,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .send({ name: '같은 시각 방' })
         .expect(201);
       const roomId: string = res.body.id;
+      await bindRoomsForUser(t, world.a.userId, [roomId]);
       const at = new Date(Date.UTC(2026, 11, 2));
       await prisma.message.createMany({
         data: Array.from({ length: 55 }, (_, i) => ({
@@ -617,6 +695,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .set('Authorization', `Bearer ${world.b.token}`)
         .send({ invite_code: detail.body.invite_code })
         .expect(200);
+      await bindRoomsForUser(t, world.a.userId, [roomId]);
       return roomId;
     }
     async function say(roomId: string, mentions: string[] = []) {
@@ -736,7 +815,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
   describe('US4 transport protection', () => {
     it('US4.1 rejects tokens for another resource and unknown tokens', async () => {
       const prisma = t.app.get(PrismaService);
-      const other = await connectAgent(t, world.a.token);
+      const other = await connectAgentWithAccess(t, world.a.token);
       await prisma.oAuthToken.updateMany({
         where: { grant: { userId: world.a.userId }, kind: 'access' },
         data: { resource: 'https://other.example/mcp' },
@@ -761,7 +840,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         .set('Authorization', `Bearer ${world.a.token}`)
         .send(rpc('tools/list'))
         .expect(401);
-      tokenA = (await connectAgent(t, world.a.token)).access;
+      tokenA = (await connectAgentWithAccess(t, world.a.token)).access;
     });
 
     it('US4.2 rejects a foreign Origin; allows a listed one and none (D6)', async () => {
@@ -790,7 +869,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('rejects a tool call outside the token scope with 403 insufficient_scope', async () => {
-      const readOnly = await connectAgent(t, world.b.token, { scope: 'rooms:read' });
+      const readOnly = await connectAgentWithAccess(t, world.b.token, { scope: 'rooms:read' });
       const res = await http()
         .post('/mcp')
         .set(MCP_HEADERS)
@@ -822,7 +901,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         ])
         .expect(400);
       expect(batch.body.error.code).toBe(-32600);
-      tokenB = (await connectAgent(t, world.b.token)).access;
+      tokenB = (await connectAgentWithAccess(t, world.b.token)).access;
     });
 
     it('checks the scope inside every tool handler as well', async () => {
@@ -869,7 +948,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
     });
 
     it('US4.4 limits calls per token for a while', async () => {
-      const limited = (await connectAgent(t, world.b.token)).access;
+      const limited = (await connectAgentWithAccess(t, world.b.token)).access;
       const call = () =>
         http()
           .post('/mcp')
@@ -899,7 +978,7 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
         vi.spyOn(console, 'error').mockImplementation(capture),
       ];
       try {
-        const fresh = await connectAgent(t, world.a.token);
+        const fresh = await connectAgentWithAccess(t, world.a.token);
         await http().post(`/mcp?access_token=${fresh.access}`).send(rpc('tools/list'));
         await http()
           .post('/mcp')

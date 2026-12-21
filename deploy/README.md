@@ -170,15 +170,19 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
 **`down -v`는 DB를 지운다.**
 
 ```sh
-./backup.sh                                     # deploy/backups/dadeul-<시각>.sql.gz
-crontab -e                                      # 매일 04:00 UTC
-0 4 * * * cd /home/ubuntu/dadeul/deploy && ./backup.sh >> backups/cron.log 2>&1
+./backup.sh                                     # deploy/backups/dadeul-YYYYMMDDTHHMMSSZ.sql.gz
 
 # 복구
 ./restore.sh backups/<파일>.sql.gz
 ```
 
-복구는 현 DB의 최신 삭제 대장을 보존하고 새 DB에서 마이그레이션과 삭제 재적용이 끝난 후 교체한다. 대장이 없으면 서비스는 중지 상태로 남는다. 호스트 전체 손실 시에는 최신 대장을 별도로 확보하기 전까지 공개하지 않는다. 새 복구 스크립트는 빈 DB에 적재할 수 있는 덤프를 요구한다.
+`backup.sh`는 덤프 선두에 같은 UTC 시각을 `-- dadeul-backup-created-at: YYYY-MM-DDTHH:MM:SSZ` 헤더로 기록한다. 복구는 잠금을 획득한 뒤 백업을 비공개 임시 사본으로 한 번만 복사하고, 파일 이름과 덤프 헤더의 생성 시각이 모두 유효하고 서로 일치하며 나이가 0일 이상 7일 이하인 사본만 허용한다. 7일을 초과했거나, 미래 시각이거나, 생성 시각을 확인할 수 없는 백업은 서비스 중지와 복구 전에 거부하고 중단한다.
+
+팀 스테이징은 root crontab에 `backup.sh`를 매일 한 번 등록한다. 서버 시간대는 UTC이므로 KST 04:00은 `0 19 * * *`이다. `sudo crontab -e`로 `0 19 * * * /opt/dadeul/deploy/backup.sh >> /var/log/dadeul-backup.log 2>&1` 한 줄을 추가하고 `sudo crontab -l`로 확인한다. 스크립트가 자기 디렉터리로 이동하므로 작업 경로를 따로 지정하지 않는다. 같은 실행에서 7일이 지난 덤프를 지운다. 등록 직후 같은 명령을 한 번 수동 실행해 새 덤프와 로그의 `backup:` 줄을 확인한다.
+
+복구는 현 DB의 최신 삭제 대장과 덤프의 대장 양쪽에서 30일이 지나지 않은 행만 원래 `deleted_at` 시각 그대로 보존·재적용하고, 30일 이상 지난 행은 서비스를 개방하기 전에 제거한다. 새 DB에서 마이그레이션과 삭제 재적용이 끝난 후 교체하며, 대장이 없으면 서비스는 중지 상태로 남는다. 호스트 전체 손실 시에는 최신 대장을 별도로 확보하기 전까지 공개하지 않는다. 새 복구 스크립트는 빈 DB에 적재할 수 있는 덤프를 요구한다.
+
+삭제 대장(`account_deletions`) 항목은 `deleted_at` 기준 30일이 지나면 서버가 기동 시 1회 및 주기적으로 자동 파기한다. 파기와 복구 기록에는 계정 해시나 개인정보를 남기지 않는다.
 
 인스턴스 자체가 사라지는 경우를 대비해 가끔 백업 파일을 로컬로 받아 둔다:
 `scp -i dadeul.pem 'ubuntu@<IP>:dadeul/deploy/backups/*.sql.gz' .`
@@ -226,3 +230,11 @@ EC2 인스턴스 종료 → EBS 볼륨 삭제 확인 → Elastic IP 해제 → �
 OpenAI 포털이 발급한 공개 확인 문자열은 `OPENAI_APPS_CHALLENGE`에 설정한다. 배포 후 `/.well-known/openai-apps-challenge` 응답 본문이 정확히 일치하는지 확인한다.
 
 OpenAI 심사 포털이 표시한 정확한 OAuth 리디렉션 주소는 `CHATGPT_DIRECTORY_CALLBACK`에 설정한다. ChatGPT 동적 등록 인가 요청에서 대상이 생략되면 다들의 MCP 주소를 사용한다. 코드 교환에서도 대상만 생략된 경우 같은 클라이언트 ID, 등록 콜백, 코드에 저장된 MCP 주소와 PKCE를 검증한다. 미설정 시 기존 대상 검사를 적용한다.
+
+### 심사 영상 접근 제한 (044)
+
+영상 제공은 기본적으로 꺼져 있다. 승인된 검증에서만 기존 심사 링크의 정확한 경로를 프록시의 비공개 설정에 입력한다. 이 값은 브라우저 재생 URL의 경로 부분이며, 쿼리나 정적 자산 경로를 사용하지 않는다. 프록시는 정확한 요청만 내부 인증 경로로 보내고 받은 내부 헤더는 제거한다. 프록시 로그에서 요청 URI와 인증 및 리퍼러 헤더를 제외한다.
+
+영상 제공에는 심사 로그인 활성화, 해당 제출과 같은 포털을 가리키는 `REVIEW_VIDEO_PORTAL`, 해당 심사 로그인에서 새로 발급한 웹 세션이 필요하다. 운영자는 `REVIEW_VIDEO_SOURCE`로 비공개 디렉터리를 백엔드에 읽기 전용으로 연결한다. 서버는 그 안의 `video.mp4`만 읽으며 웹의 정적 루트에는 파일을 두지 않는다.
+
+파일 배치 전 실제 주소의 무인증 차단, 캐시 제외 및 검토 브라우저의 인증 쿠키 전달을 확인한다. 확인 실패 또는 롤백 시 `REVIEW_VIDEO_ENABLED=0`으로 영상 제공을 끄고 해당 주소의 HEAD·GET·Range에서 미디어가 반환되지 않는지 확인한다. 세션의 nullable 포털 기록을 소급 수정하거나 기존 로그인을 해제할 필요는 없다.

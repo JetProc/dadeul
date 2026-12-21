@@ -23,12 +23,23 @@ export type BudgetDisclosure = (typeof BudgetDisclosure)[number];
 export const FoodDisclosure = ['none', 'preferences'] as const;
 export type FoodDisclosure = (typeof FoodDisclosure)[number];
 
+export const TastesDisclosure = ['none', 'preferences'] as const;
+export const RoutinesDisclosure = ['none', 'summary'] as const;
+export const RememberDisclosure = ['none', 'shared'] as const;
+
+export const MemorySharedFields = ['favorites', 'dates', 'errands', 'contact', 'health'] as const;
+export type MemorySharedField = (typeof MemorySharedFields)[number];
+type MemoryDisclosureLevels = Partial<Record<MemorySharedField, 'none' | 'shared'>>;
+
 /** Per-item disclosure levels an owner sets for one room (rule 1). */
-export interface DisclosureLevels {
+export interface DisclosureLevels extends MemoryDisclosureLevels {
   time: TimeDisclosure;
   location: LocationDisclosure;
   budget: BudgetDisclosure;
   food: FoodDisclosure;
+  tastes?: (typeof TastesDisclosure)[number];
+  routines?: (typeof RoutinesDisclosure)[number];
+  remember?: (typeof RememberDisclosure)[number];
 }
 
 /**
@@ -41,6 +52,14 @@ export const DEFAULT_DISCLOSURE_LEVELS: Readonly<DisclosureLevels> = Object.free
   location: 'station',
   budget: 'none',
   food: 'none',
+  tastes: 'none',
+  routines: 'none',
+  remember: 'none',
+  favorites: 'none',
+  dates: 'none',
+  errands: 'none',
+  contact: 'none',
+  health: 'none',
 });
 
 /**

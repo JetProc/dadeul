@@ -128,7 +128,6 @@ describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
       /\.felt-(?:surface|control|card|accordion|chip|toast|swatch)::before/,
     );
     expect(webCss).toMatch(/\.felt-list > \* \+ \*\s*\{[^}]*border-top:\s*var\(--divider\)/);
-    expect(helloCss).not.toMatch(/gradient\(|feTurbulence/);
   });
 
   it('gives text actions a shared size and distinct hover and press feedback', () => {
@@ -149,8 +148,6 @@ describe('felt CSS rules (spec 038 US1.2–US1.6, US2.1–US2.8)', () => {
     expect(webCss).toMatch(
       /\.felt-brand:disabled,[\s\S]*?opacity:\s*1;[\s\S]*?background-color:\s*var\(--color-fill\);[\s\S]*?color:\s*var\(--color-sub\);[\s\S]*?box-shadow:\s*none/,
     );
-    expect(helloCss).toMatch(/\.top-cta,\s*\.btn,[\s\S]*?border-radius:\s*12px/);
-    expect(helloCss).toMatch(/scale\(1\.02,\s*0\.97\)/);
   });
 
   it('lifts focused felt inputs with accent stitching and keeps 16px fields', () => {

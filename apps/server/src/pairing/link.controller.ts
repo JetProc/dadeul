@@ -378,8 +378,14 @@ export class LinkController {
     assertSessionWrite(req, auth);
     this.checkSimpleQuery(req);
     const body = asObject(rawBody) ?? {};
-    if (!strictKeys(body, ['room_id']) || typeof body.room_id !== 'string' || !body.room_id.trim())
+    if (
+      !strictKeys(body, ['room_id']) ||
+      (body.room_id !== undefined &&
+        body.room_id !== null &&
+        (typeof body.room_id !== 'string' || !body.room_id.trim()))
+    )
       throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    const roomId = typeof body.room_id === 'string' ? body.room_id : null;
     const wait = this.issueLimiter.take(auth.userId);
     if (wait > 0)
       throw new HttpException(
@@ -387,7 +393,7 @@ export class LinkController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     try {
-      return await this.links.issue(auth.userId, body.room_id, extractSignals(req));
+      return await this.links.issue(auth.userId, roomId, extractSignals(req));
     } catch (error) {
       if (error instanceof LinkNotFound) throw new NotFoundException();
       const mapped = failureResponse(error);

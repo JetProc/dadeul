@@ -1,0 +1,387 @@
+.reel dialog {
+  width: min(450px, 95vw);
+  max-width: none;
+  max-height: 92svh;
+  border: 0;
+  border-radius: 28px;
+  padding: 24px;
+  background: var(--bg);
+  color: inherit;
+  overscroll-behavior: contain;
+}
+.reel dialog button {
+  flex-shrink: 0;
+}
+.reel dialog::backdrop {
+  background: #29101870;
+}
+.reel .bar {
+  justify-content: space-between;
+  margin: -10px -8px 8px;
+}
+.reel .bar b {
+  font-size: 15px;
+  color: var(--brand);
+}
+.reel .progress {
+  display: flex;
+  gap: 5px;
+}
+.reel .progress i {
+  height: 4px;
+  background: #e9dbcf;
+  flex: 1;
+  border-radius: 3px;
+}
+.reel .progress .on {
+  background: var(--brand);
+}
+.reel h2 {
+  font-size: 25px;
+  letter-spacing: -0.05em;
+  line-height: 1.25;
+  margin: 22px 0 10px;
+}
+.reel dialog p {
+  color: var(--sub);
+  line-height: 1.55;
+}
+.reel #explain {
+  min-height: 3.1em;
+}
+.reel #example {
+  margin: 18px 0 0;
+  border-radius: 20px;
+  background: var(--surface);
+  padding: 18px;
+  min-height: 188px;
+  display: grid;
+  gap: 12px;
+  align-content: center;
+}
+.reel #example p {
+  text-align: left;
+  color: inherit;
+}
+.reel #example .sample {
+  color: white;
+}
+.reel #example .pair {
+  justify-content: start;
+}
+.reel #example .welcome {
+  justify-content: center;
+}
+.reel .codes {
+  gap: 12px;
+}
+.reel .codes span {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  font-size: 14px;
+  background: var(--bg);
+  border-radius: 16px;
+  padding: 14px 0;
+}
+.reel .codes b {
+  color: var(--brand);
+  font-size: 25px;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+.reel dialog .primary {
+  width: 100%;
+  margin-top: 16px;
+}
+.reel summary {
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 650;
+  padding: 14px 0 9px;
+}
+.reel details p {
+  font-size: 15px;
+  text-align: left;
+  margin: 8px 0;
+}
+.reel .roster {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 14px 0;
+}
+.reel .roster span {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  font-weight: 700;
+  font-size: 14px;
+}
+.reel .roster img {
+  width: clamp(36px, 10vw, 46px);
+  border-radius: 50%;
+}
+.reel .link {
+  display: block;
+  color: inherit;
+  font-weight: 600;
+  margin-top: 3px;
+  font-size: 14px;
+  opacity: 0.94;
+}
+.reel dialog .note {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.reel {
+  display: grid;
+  align-items: center;
+  gap: 26px;
+  text-align: center;
+}
+.moin {
+  transform: rotate(-9deg);
+  border-radius: 30%;
+  margin-bottom: 12px;
+  width: 60px;
+  height: auto;
+}
+.reel h1 {
+  font-size: clamp(27px, 8.2vw, 46px);
+  letter-spacing: -0.06em;
+}
+.reel h1 span {
+  color: var(--brand);
+}
+.lead {
+  max-width: 26em;
+  margin: 14px auto 22px;
+  color: var(--sub);
+  text-wrap: balance;
+  font-size: 17px;
+}
+.actions,
+.reel nav,
+.bar,
+.pair,
+.codes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.actions {
+  flex-wrap: wrap;
+}
+.reel button:not(.btn) {
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+}
+.reel button:not(.btn):hover {
+  background: var(--brand-soft);
+}
+.reel svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.note {
+  font-size: 13px;
+  color: var(--sub);
+}
+.showcase {
+  width: min(100%, 458px);
+  margin: auto;
+  min-width: 0;
+}
+#deck {
+  touch-action: pan-y pinch-zoom;
+  display: grid;
+  margin: 10px 0 16px;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 9px 30px #4a342017;
+}
+#deck article {
+  grid-area: 1 / 1;
+  padding: 0 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+#deck article[aria-hidden="true"] {
+  visibility: hidden;
+}
+#deck h3 {
+  text-align: center;
+  background: white;
+  margin: 0 -16px;
+  border-radius: 24px 24px 0 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 17px;
+  padding: 16px;
+}
+.reply {
+  display: flex;
+  gap: 8px;
+  text-align: left;
+}
+.reply img,
+.portrait,
+.pair img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex: none;
+}
+.portrait {
+  display: grid;
+  place-items: center;
+  color: white;
+  background: #6c58c9;
+  font-weight: 700;
+}
+.name {
+  font-size: 13px;
+  display: block;
+  margin-bottom: 4px;
+}
+.name small,
+.pair small {
+  font-size: 12px;
+  background: var(--fill);
+  color: var(--sub);
+  border-radius: 6px;
+  padding: 1px 4px;
+}
+.speech,
+.reel #example p {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 9px 13px;
+  border-radius: 4px 14px 14px;
+  font-size: 16px;
+  width: fit-content;
+}
+.reply:has(img) .speech,
+.reel #example .ai-response {
+  background: var(--ai-surface);
+  border-color: var(--ai-line);
+}
+.speech .fact {
+  margin-top: 7px;
+}
+.mine,
+.reel #example .sample {
+  margin-left: auto;
+  background: var(--brand);
+  color: white;
+  border-color: var(--brand);
+  border-radius: 14px 4px 14px 14px;
+}
+body:has(#guide[open]) {
+  overflow: hidden;
+}
+.reel .roster {
+  flex-wrap: wrap;
+}
+@media (min-width: 920px) {
+  .reel {
+    grid-template-columns: 1.15fr 1fr;
+    gap: 4vw;
+    text-align: left;
+    min-height: min(740px, 76vh);
+  }
+  .reel h1 {
+    font-size: clamp(39px, 4.1vw, 54px);
+  }
+  .lead {
+    margin: 20px 0 30px;
+    font-size: 20px;
+    max-width: 20em;
+  }
+  .actions {
+    justify-content: flex-start;
+  }
+  .btn {
+    padding: 14px 22px;
+    font-size: 16px;
+  }
+  .moin {
+    width: 82px;
+    margin-bottom: 22px;
+  }
+  .showcase,
+  dialog {
+    text-align: center;
+  }
+}
+@media (max-width: 480px) {
+  .reel dialog {
+    padding: 16px;
+  }
+  .reel #example {
+    padding: 12px;
+  }
+  .actions .btn {
+    padding: 10px 12px;
+  }
+}
+@media (max-width: 355px) {
+  .actions .btn {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .actions svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #deck article[aria-hidden="false"] {
+    animation: appear 0.24s ease-out;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+}
+@media (max-width: 480px) {
+  .page {
+    padding-top: 20px;
+  }
+  .moin {
+    width: 50px;
+    margin-bottom: 6px;
+  }
+  .reel {
+    gap: 18px;
+  }
+  .lead {
+    margin: 10px auto 16px;
+    font-size: 16px;
+  }
+  #deck article {
+    gap: 10px;
+    padding-bottom: 14px;
+  }
+  #deck h3 {
+    padding: 12px;
+  }
+  .reel .bar b {
+    font-size: 14px;
+  }
+}

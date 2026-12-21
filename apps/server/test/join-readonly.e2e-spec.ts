@@ -1,11 +1,16 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { MessagesService } from '../src/chat/messages.service.js';
+import { replyRefHash as replyRefHashForTest } from '../src/pairing/join-secret.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  bindRoomsForUser,
   createTestApp,
   FakeClock,
   hasDatabase,
+  seedActiveConnection,
   signIn,
+  signInConnected,
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
@@ -53,12 +58,13 @@ describe.skipIf(!hasDatabase)(
     }
 
     async function owner(name = '민지') {
-      const user = await signIn(t, uniqueEmail('ro'), name);
+      const user = await signInConnected(t, uniqueEmail('ro'), name);
       const room = await http()
         .post('/rooms')
         .set('Authorization', `Bearer ${user.token}`)
         .send({ name: '가족 모임' })
         .expect(201);
+      await bindRoomsForUser(t, user.userId, [room.body.id]);
       return { ...(await session(user.token)), userId: user.userId, room: room.body };
     }
 
@@ -129,7 +135,11 @@ describe.skipIf(!hasDatabase)(
       });
       const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
       expect(approved.body.summary_link).not.toContain(token);
-      expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+      expect(
+        await prisma().agentGrant.count({
+          where: { userId: s.userId, transport: 'connection_link' },
+        }),
+      ).toBe(0);
 
       // A second approval is refused; the first pass stays.
       await s
@@ -207,6 +217,7 @@ describe.skipIf(!hasDatabase)(
 
     it('US4.3/US4.4 summary only returns selected keys, privacy scope filter and hides other rooms', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -224,6 +235,33 @@ describe.skipIf(!hasDatabase)(
           kind: 'chat',
           text: '토요일에 만나요',
         },
+      });
+      const pending = '나 요즘 커피 끊었어';
+      const privateValue = '합성 기억 전용 값';
+      await http()
+        .post('/memory/items')
+        .set('Authorization', `Bearer ${other.token}`)
+        .send({
+          category: 'food',
+          source: 'manual',
+          public_field: 'none',
+          field_level: 'none',
+          content: privateValue,
+        })
+        .expect(201);
+      const speaker = t.app.get(MessagesService);
+      await speaker.post({
+        roomId: s.room.id,
+        userId: s.userId,
+        authorKind: 'human',
+        text: pending,
+      });
+      expect(await prisma().memoryCandidate.count({ where: { roomId: s.room.id } })).toBe(1);
+      await speaker.post({
+        roomId: s.room.id,
+        userId: other.userId,
+        authorKind: 'human',
+        text: privateValue,
       });
       // Secret card values are private; other-room content never appears.
       const otherRoom = await http()
@@ -253,6 +291,8 @@ describe.skipIf(!hasDatabase)(
       const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
       const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
       expect(Object.keys(summary.body.summary).sort()).toEqual(['messages', 'new_message_count']);
+      expect.soft(JSON.stringify(summary.body)).not.toContain(pending);
+      expect.soft(JSON.stringify(summary.body)).not.toContain(privateValue);
       expect(summary.body.summary.new_message_count).toBe(1);
       expect(summary.body.summary.messages[0]).toMatchObject({
         author: '다라',
@@ -335,6 +375,7 @@ describe.skipIf(!hasDatabase)(
 
     it('signed-out reply intent stores the reference server-side behind an opaque HttpOnly cookie and completes after login', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -421,8 +462,206 @@ describe.skipIf(!hasDatabase)(
       expect(storedMessages).toHaveLength(1);
     });
 
+    it('US4.5 path B reply requires a live personal AI connection and explicit room binding', async () => {
+      const s = await owner();
+      await s
+        .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
+        .expect(200);
+      const { issued } = await issue(s);
+      const current = await s.get('/pair/links/current').expect(200);
+      const approved = await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['messages'],
+        })
+        .expect(200);
+      const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
+      const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
+      const replyRef = summary.body.reply.reply_ref as string;
+      const draft = '연결과 방 허용이 있어야 보낼 수 있어요';
+      const prep = await s.post(`/r/${replyRef}/prepare`, { draft }).expect(200);
+      const confirm = () =>
+        s.post(`/r/${replyRef}/confirm`, {
+          draft,
+          display_hash: prep.body.display_hash,
+          confirm_nonce: prep.body.confirm_nonce,
+        });
+      const messageCount = () =>
+        prisma().message.count({ where: { roomId: s.room.id, authorKind: 'agent' } });
+
+      // No binding: the 035 read-only pass does not bypass the AI gate.
+      await prisma().agentRoomBinding.deleteMany({
+        where: { userId: s.userId, roomId: s.room.id },
+      });
+      const noBinding = await confirm();
+      expect(noBinding.status).toBe(403);
+      expect(noBinding.body).toEqual({
+        error: 'ai_connection_required',
+        message: 'AI 연결이 끊겨 지금은 읽기만 할 수 있어요. 다시 연결한 뒤 이용해 주세요.',
+        reconnect_url: '/settings/agents/connect',
+      });
+      expect(await messageCount()).toBe(0);
+
+      // No active grant either: still denied and nothing posted/consumed.
+      await prisma().agentGrant.deleteMany({ where: { userId: s.userId } });
+      const noGrant = await confirm();
+      expect(noGrant.status).toBe(403);
+      expect(noGrant.body).toEqual(noBinding.body);
+      expect(await messageCount()).toBe(0);
+
+      // Restoring an active grant + binding allows the explicit confirmation to post once.
+      await seedActiveConnection(t, s.userId);
+      await bindRoomsForUser(t, s.userId, [s.room.id]);
+      const ok = await confirm();
+      expect(ok.status).toBe(200);
+      expect(ok.body.status).toBe('posted');
+      expect(await messageCount()).toBe(1);
+    });
+
+    it('US4.5 path B confirmation consumes the reply and posts atomically under concurrent allowed:false', async () => {
+      const s = await owner();
+      await s
+        .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
+        .expect(200);
+      const { issued } = await issue(s);
+      const current = await s.get('/pair/links/current').expect(200);
+      const approved = await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['messages'],
+        })
+        .expect(200);
+      const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
+      const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
+      const replyRef = summary.body.reply.reply_ref as string;
+      const draft = '동시에 허용이 꺼져도 소비되지 않아야 해요';
+      const prep = await s.post(`/r/${replyRef}/prepare`, { draft }).expect(200);
+      const body = {
+        draft,
+        display_hash: prep.body.display_hash,
+        confirm_nonce: prep.body.confirm_nonce,
+      };
+      const messages = t.app.get(MessagesService);
+      const originalPost = messages.post.bind(messages);
+      // Simulate allowed:false committing after ReadonlyService's precheck but before the
+      // locked posting transaction checks the binding again.
+      const postSpy = vi.spyOn(messages, 'post').mockImplementation(async (outgoing) => {
+        if (outgoing.readOnlyLinkId) {
+          await prisma().agentRoomBinding.deleteMany({
+            where: { userId: s.userId, roomId: s.room.id },
+          });
+          postSpy.mockRestore();
+        }
+        return originalPost(outgoing);
+      });
+      const denied = await s.post(`/r/${replyRef}/confirm`, body);
+      expect(denied.status).toBe(403);
+      expect(denied.body).toEqual({
+        error: 'ai_connection_required',
+        message: 'AI 연결이 끊겨 지금은 읽기만 할 수 있어요. 다시 연결한 뒤 이용해 주세요.',
+        reconnect_url: '/settings/agents/connect',
+      });
+      expect(
+        await prisma().message.count({ where: { roomId: s.room.id, authorKind: 'agent' } }),
+      ).toBe(0);
+      const unconsumed = await prisma().replyPrepare.findUniqueOrThrow({
+        where: { nonceHash: (await import('../src/auth/crypto.js')).sha256(body.confirm_nonce) },
+      });
+      expect(unconsumed.consumedAt).toBeNull();
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.request_id } }))
+          .replyConsumedAt,
+      ).toBeNull();
+      expect(
+        await prisma().replyConsumption.count({
+          where: { replyRefHash: replyRefHashForTest(replyRef) },
+        }),
+      ).toBe(0);
+
+      // With the binding restored, the same prepared nonce still posts exactly once.
+      await bindRoomsForUser(t, s.userId, [s.room.id]);
+      const posted = await s.post(`/r/${replyRef}/confirm`, body).expect(200);
+      expect(posted.body.status).toBe('posted');
+      expect(
+        await prisma().message.count({ where: { roomId: s.room.id, authorKind: 'agent' } }),
+      ).toBe(1);
+      const consumed = await prisma().replyPrepare.findUniqueOrThrow({
+        where: { nonceHash: (await import('../src/auth/crypto.js')).sha256(body.confirm_nonce) },
+      });
+      expect(consumed.consumedAt).not.toBeNull();
+    });
+
+    it('US4.5 path B denied reply rechecks AI access under the room lock before consuming the nonce', async () => {
+      const s = await owner();
+      await s
+        .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
+        .expect(200);
+      const { issued } = await issue(s);
+      const current = await s.get('/pair/links/current').expect(200);
+      const approved = await s
+        .post(`/pair/links/${issued.request_id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['messages'],
+        })
+        .expect(200);
+      const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
+      const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
+      const replyRef = summary.body.reply.reply_ref as string;
+      const draft = '거절된 답장도 허용이 꺼지면 소비하지 않아요';
+      const prep = await s.post(`/r/${replyRef}/prepare`, { draft }).expect(200);
+      const body = {
+        draft,
+        display_hash: prep.body.display_hash,
+        confirm_nonce: prep.body.confirm_nonce,
+      };
+      const messages = t.app.get(MessagesService);
+      const originalPost = messages.post.bind(messages);
+      const postSpy = vi.spyOn(messages, 'post').mockImplementation(async (outgoing) => {
+        if (outgoing.readOnlyLinkId) {
+          await prisma().agentRoomBinding.deleteMany({
+            where: { userId: s.userId, roomId: s.room.id },
+          });
+          postSpy.mockRestore();
+          return {
+            status: 'denied' as const,
+            reason: 'rate_limit' as const,
+            retryAfter: new Date(clock.now().getTime() + 60_000),
+          };
+        }
+        return originalPost(outgoing);
+      });
+      const denied = await s.post(`/r/${replyRef}/confirm`, body);
+      expect(denied.status).toBe(403);
+      expect(denied.body).toEqual({
+        error: 'ai_connection_required',
+        message: 'AI 연결이 끊겨 지금은 읽기만 할 수 있어요. 다시 연결한 뒤 이용해 주세요.',
+        reconnect_url: '/settings/agents/connect',
+      });
+      const prepared = await prisma().replyPrepare.findUniqueOrThrow({
+        where: { nonceHash: (await import('../src/auth/crypto.js')).sha256(body.confirm_nonce) },
+      });
+      expect(prepared.consumedAt).toBeNull();
+      expect(
+        (await prisma().connectionLink.findUniqueOrThrow({ where: { id: issued.request_id } }))
+          .replyConsumedAt,
+      ).toBeNull();
+      expect(
+        await prisma().replyConsumption.count({
+          where: { replyRefHash: replyRefHashForTest(replyRef) },
+        }),
+      ).toBe(0);
+
+      await bindRoomsForUser(t, s.userId, [s.room.id]);
+      const posted = await s.post(`/r/${replyRef}/confirm`, body).expect(200);
+      expect(posted.body.status).toBe('posted');
+    });
+
     it('US4.5–US4.7 reply URL has no draft, owner-only, prepare/confirm once, tamper and concurrent tabs fail safely', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);
@@ -544,6 +783,7 @@ describe.skipIf(!hasDatabase)(
 
     it('US4.7/US4.8 prepare limit, held draft consumption and no repost after held', async () => {
       const s = await owner();
+      await seedActiveConnection(t, s.userId);
       await s
         .post(`/rooms/${s.room.id}/privacy`, { scope: 'full_room', consent: true })
         .expect(200);

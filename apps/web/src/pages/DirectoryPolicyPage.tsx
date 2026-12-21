@@ -1,209 +1,194 @@
 import type { ReactNode } from 'react';
 import { BackLink } from '../components/BackLink';
+import { MetaList } from '../components/MetaList';
 import { usePageTitle } from './RootLayout';
 
-function PolicyPage({
-  title,
-  sections,
-}: {
-  title: string;
-  sections: { id: string; heading: string; body: ReactNode }[];
-}) {
+function PublicPage({ title, children }: { title: string; children: ReactNode }) {
   usePageTitle(title);
   return (
-    <main className="mx-auto min-h-full max-w-[720px] px-4 pt-[max(env(safe-area-inset-top),16px)] pb-[max(env(safe-area-inset-bottom),24px)] text-ink lg:max-w-[1000px] lg:px-8 lg:pt-10">
-      <header className="mb-6 -ml-2 flex items-center gap-1">
+    <main className="felt-screen mx-auto max-w-[576px] px-4 pt-[max(env(safe-area-inset-top),8px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+      <header className="mb-2 -ml-2 flex min-h-14 items-center">
         <BackLink to="/" label="이전 화면으로" />
-        <a
-          href="/"
-          className="inline-flex min-h-11 items-center gap-2 font-title text-xl font-bold text-moin-ink"
-        >
-          <img src="/moin-192.png" width="36" height="36" alt="" className="rounded-[27%]" />
-          다들
-        </a>
       </header>
-      <div className="lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
-        <div className="mb-5 self-start lg:sticky lg:top-10">
-          <h1 className="font-title text-title font-bold text-moin-ink">{title}</h1>
-          <nav
-            aria-label="목차"
-            className="mt-6 hidden border-t border-dashed border-stitch pt-3 lg:block"
-          >
-            {sections.map(({ id, heading }) => (
-              <a
-                key={id}
-                href={`#${id}`}
-                className="flex min-h-11 items-center text-base font-medium text-sub hover:text-brand-ink hover:underline"
-              >
-                {heading}
-              </a>
-            ))}
-          </nav>
-        </div>
-        <div className="min-w-0">
-          <article className="felt-surface px-5 sm:px-8">
-            {sections.map(({ id, heading, body }, index) => (
-              <section
-                key={id}
-                className="border-b border-dashed border-stitch/60 py-6 last:border-0 sm:py-8"
-              >
-                <div className="mb-3 flex items-center gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-soft text-sm font-bold text-brand-ink"
-                  >
-                    {index + 1}
-                  </span>
-                  <h2 id={id} tabIndex={-1} className="scroll-mt-8 text-lg font-bold text-moin-ink">
-                    {heading}
-                  </h2>
-                </div>
-                <div className="space-y-3 text-base leading-7 break-keep text-sub [overflow-wrap:anywhere] [&_ul]:list-disc [&_ul]:space-y-3 [&_ul]:pl-5 [&_li]:marker:text-brand">
-                  {body}
-                </div>
-              </section>
-            ))}
-          </article>
-          <PolicyFooter />
-        </div>
+      <h1 className="mb-4 font-title text-title font-bold text-ink">{title}</h1>
+      <div className="flex flex-col gap-4 text-ink [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:text-sm [&_li]:leading-relaxed [&_p]:text-sm [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5">
+        {children}
       </div>
+      <footer className="mt-8 border-t border-line pt-4 text-sm text-sub">
+        <p>
+          <MetaList
+            items={['게시자 다들', '문의 담당 파라디', 'official@dadeul.app']}
+            className="flex-wrap"
+          />
+        </p>
+        <nav aria-label="서비스 안내" className="mt-2 flex flex-wrap gap-x-4">
+          <a
+            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            href="/privacy"
+          >
+            개인정보 처리방침
+          </a>
+          <a
+            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            href="/terms"
+          >
+            이용약관
+          </a>
+          <a
+            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            href="/support"
+          >
+            고객지원
+          </a>
+        </nav>
+      </footer>
     </main>
-  );
-}
-
-function PolicyFooter() {
-  return (
-    <footer className="mt-6 text-left text-sm text-sub">
-      <p>궁금한 점은 아래 이메일로 문의해 주세요.</p>
-      <a
-        className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4"
-        href="mailto:official@dadeul.app"
-      >
-        official@dadeul.app
-      </a>
-    </footer>
   );
 }
 
 export function PrivacyPage() {
   return (
-    <PolicyPage
-      title="개인정보 처리방침"
-      sections={[
-        {
-          id: 'purpose',
-          heading: '처리 목적과 책임자',
-          body: (
-            <p>
-              개인정보 처리자 및 보호책임자는 권순재입니다. 다들은 방 대화, 계정 관리, 비서 연결 및
-              접근 내역 확인을 위해 다음 정보를 처리합니다.
-            </p>
-          ),
-        },
-        {
-          id: 'retention',
-          heading: '보관 기간과 삭제',
-          body: (
-            <ul>
-              <li>
-                선택한 프로필 사진은 본인과 같은 방의 참여자에게 표시합니다. 사진을 바꾸거나 지우면
-                기존 사진과 썸네일을 삭제하며, 탈퇴 시에도 삭제합니다.
-              </li>
-              <li>계정은 탈퇴 즉시 삭제합니다. 방에 남는 일반 메시지는 작성자를 익명화합니다.</li>
-              <li>
-                비서의 방 접근을 확인하는 감사 기록은 최대 30일 보관하며, 방에서 퇴장하면 해당
-                이용자의 그 방 감사 기록을 즉시 삭제합니다.
-              </li>
-              <li>공개 보류 중인 발언 원문은 처리 또는 만료 즉시 삭제합니다.</li>
-              <li>
-                사전 신청 정보는 안내 발송 직후와 신청 후 1년 중 먼저 도래하는 시점에 삭제합니다.
-              </li>
-              <li>
-                운영 로그는 30일, 백업은 7일 보관합니다. 백업을 복구할 때 삭제 요청을 다시
-                적용합니다.
-              </li>
-            </ul>
-          ),
-        },
-        {
-          id: 'external',
-          heading: '외부 서비스와 정보 공유',
-          body: (
-            <p>
-              다들은 외부 업체의 도움을 받아 서비스를 운영하고 이메일을 보내며, AI 비서가 답할 때
-              필요한 표시 이름과 대화 내용을 외부 AI 서비스에 전송합니다.
-            </p>
-          ),
-        },
-        {
-          id: 'safety',
-          heading: 'AI 답변 보호 검사',
-          body: (
-            <p>
-              AI 답변 보호 검사를 위해 일부 입력과 답변 내용을 해외 리전(시드니를 포함한
-              아시아태평양 지역: 시드니, 서울, 도쿄, 오사카, 뭄바이, 싱가포르)의 외부 안전성 검사
-              서비스에서 처리할 수 있습니다. 검사 요청과 응답은 보관하지 않습니다.
-            </p>
-          ),
-        },
-        {
-          id: 'rights',
-          heading: '열람, 정정, 삭제 요청',
-          body: <p>개인정보 열람, 정정, 삭제는 아래 문의 주소로 요청할 수 있습니다.</p>,
-        },
-      ]}
-    />
+    <PublicPage title="개인정보 처리방침">
+      <p>시행일 2026년 12월 28일</p>
+      <h2>수집하는 정보와 이용 목적</h2>
+      <ul>
+        <li>
+          로그인과 계정 관리를 위해 카카오 회원번호 또는 구글 오픈아이디 식별자, 표시 이름과 로그인
+          세션 정보를 저장합니다. 기존 이메일 계정을 연결할 때는 이메일 주소와 인증 기록도
+          사용합니다.
+        </li>
+        <li>
+          방에서 대화하고 요청을 주고받을 수 있도록 방 이름, 참여 내역, 메시지, 요청과 투표 내용을
+          저장합니다.
+        </li>
+        <li>
+          비서의 답변 범위를 정하고 접근 내역을 확인할 수 있도록 비서 연결과 권한, 공개 범위 설정,
+          사정 카드와 접근 기록을 저장합니다.
+        </li>
+        <li>
+          사전 신청을 하면 출시 안내를 위해 이메일 주소, 동의한 안내문 버전과 신청 시각을
+          저장합니다.
+        </li>
+      </ul>
+      <h2>처리 위탁과 국외 이전</h2>
+      <p>
+        서비스 이용 계약을 체결하고 이행하기 위해 해외 업체에 개인정보 처리를 맡기거나 해외에 정보를
+        보관해야 합니다. 개인정보 보호법 제28조의8 제1항 제3호에 따라 별도 동의를 받는 대신 이
+        처리방침에 공개해 알려드립니다.
+      </p>
+      <p>
+        다들은 서비스 이용 중 아래 정보를 암호화된 통신으로 전송합니다. 국외 이전을 거부하려면
+        이용을 중단하고 탈퇴할 수 있습니다. 이 경우 로그인과 방 대화를 이용할 수 없습니다.
+      </p>
+      <h3 className="text-sm font-semibold">아마존 웹 서비스</h3>
+      <p>한국 계정 계약사 Amazon Web Services Korea LLC, 문의 aws-korea-privacy@amazon.com</p>
+      <p>
+        가입하거나 대화할 때 계정 정보와 방 참여 내역, 메시지 등 위 정보를 호주 시드니 서버에 전송해
+        아래 보관 기간 동안 저장합니다.
+      </p>
+      <p>
+        기존 계정을 연결할 때 인증 메일을 보내기 위해 이메일 주소와 인증 메일 내용을 호주 시드니의
+        Amazon SES로 전송합니다.
+      </p>
+      <p>
+        AI 입력과 답변을 검사할 때 베드록 가드레일 표준 등급은 호주 시드니를 포함한 아시아태평양
+        지역(한국 서울, 일본 도쿄와 오사카, 인도 뭄바이, 싱가포르)에서 검사할 수 있습니다. 검사
+        요청과 응답은 보관하지 않습니다.
+      </p>
+      <h3 className="text-sm font-semibold">OpenAI OpCo, LLC</h3>
+      <p>개인정보 문의 privacy@openai.com</p>
+      <p>
+        비서가 답변을 생성할 때 표시 이름과 대화 내용, 방 이름과 공개한 카드 내용을 외부 AI 서비스에
+        전송합니다. 유해성 검사 때는 검사 대상 문구를 보냅니다.
+      </p>
+      <p>
+        미국 등 여러 국가에서 처리할 수 있습니다.{' '}
+        <a className="underline" href="https://platform.openai.com/subprocessors/">
+          업체별 처리 국가 보기
+        </a>
+      </p>
+      <p>
+        답변은 저장하지 않도록 요청하지만, 오남용 감시 기록은 기본적으로 최대 30일 보관될 수
+        있습니다. 유해성 검사 요청과 결과는 보관하지 않습니다.
+      </p>
+      <h2>보관 기간과 파기</h2>
+      <ul>
+        <li>
+          계정은 탈퇴 즉시 삭제합니다. 일반 메시지는 방이 유지되는 동안 남고, 작성자가 탈퇴하면
+          작성자를 익명화합니다.
+        </li>
+        <li>
+          비서의 방 접근을 확인하는 감사 기록은 최대 30일 보관하며, 방에서 퇴장하면 해당 이용자의 그
+          방 감사 기록을 즉시 삭제합니다.
+        </li>
+        <li>
+          선택한 프로필 사진은 본인과 같은 방의 참여자에게 표시합니다. 사진을 바꾸거나 지우면 기존
+          사진과 썸네일을 삭제하며, 탈퇴 시에도 삭제합니다.
+        </li>
+        <li>공개 보류 중인 발언 원문은 처리 또는 만료 즉시 삭제합니다.</li>
+        <li>사전 신청 정보는 안내 발송 직후와 신청 후 1년 중 먼저 도래하는 시점에 삭제합니다.</li>
+        <li>
+          운영 로그는 30일, 백업은 7일 보관합니다. 백업을 복구할 때 삭제 요청을 다시 적용합니다.
+        </li>
+      </ul>
+      <p>
+        백업을 복구할 때 탈퇴한 계정이 되살아나는 것을 막고 분쟁에 대응하기 위해 계정 식별자를
+        일방향으로 변환한 값과 삭제 시각을 탈퇴일부터 30일간 보관한 뒤 파기합니다.
+      </p>
+      <h2>안전성 확보 조치와 쿠키</h2>
+      <p>
+        통신을 암호화하고 방 참여 여부와 비서의 접근 권한을 확인합니다. 서버에는 로그인 세션을
+        확인하는 값을 일방향으로 변환해 저장합니다.
+      </p>
+      <p>
+        로그인 상태를 유지하고 위조된 요청을 막기 위해 쿠키를 사용합니다. 브라우저 설정에서 쿠키를
+        삭제하거나 차단할 수 있습니다. 차단하면 로그인이 제한될 수 있습니다.
+      </p>
+      <h2>개인정보 보호책임자와 문의 방법</h2>
+      <p>
+        다들 운영자 권순재가 개인정보 처리자이자 보호책임자입니다. 개인정보 열람, 정정, 삭제, 처리
+        정지는 official@dadeul.app으로 요청해 주세요.
+      </p>
+    </PublicPage>
   );
 }
 
 export function TermsPage() {
   return (
-    <PolicyPage
-      title="이용약관"
-      sections={[
-        {
-          id: 'service',
-          heading: '서비스 이용과 탈퇴',
-          body: (
-            <p>
-              다들은 개인이 무료로 운영하는 서비스입니다. 이용자는 참여 권한이 있는 방에서 대화하고
-              AI 비서를 연결하거나 연결 권한을 철회할 수 있습니다. 이용 종료와 탈퇴는 아래 이메일로
-              요청할 수 있습니다.
-            </p>
-          ),
-        },
-        {
-          id: 'limits',
-          heading: '이용 제한',
-          body: (
-            <p>
-              법령 위반, 타인의 권리 침해, 서비스 방해 또는 자동화 남용이 발생하면 운영자는 사전에
-              안내한 뒤 이용을 제한할 수 있습니다. 긴급한 경우 즉시 제한할 수 있습니다.
-            </p>
-          ),
-        },
-        {
-          id: 'responsibility',
-          heading: '책임 범위',
-          body: (
-            <p>
-              무료 서비스 이용에 대한 운영자의 책임은 법령이 허용하는 범위에서 제한됩니다. 운영자의
-              고의 또는 중대한 과실에는 이 제한이 적용되지 않습니다. AI 비서가 생성한 답변 내용은 각
-              비서 제공자가 책임집니다.
-            </p>
-          ),
-        },
-        {
-          id: 'changes',
-          heading: '시행과 변경',
-          body: (
-            <p>
-              이 약관은 서비스에 처음 배포한 날부터 적용합니다. 변경 사항은 시행 7일 전까지 서비스
-              내에 공지하며, 이용자에게 불리한 변경은 시행 30일 전까지 공지합니다.
-            </p>
-          ),
-        },
-      ]}
-    />
+    <PublicPage title="이용약관">
+      <p>
+        다들은 개인이 무료로 운영하는 서비스입니다. 이용자는 참여 권한이 있는 방에서 대화하고 AI
+        비서를 연결하거나 연결 권한을 철회할 수 있습니다. 이용 종료와 탈퇴는 고객지원으로 요청할 수
+        있습니다.
+      </p>
+      <h2>이용 제한</h2>
+      <p>
+        법령 위반, 타인의 권리 침해, 서비스 방해 또는 자동화 남용이 발생하면 운영자는 사전에 안내한
+        뒤 이용을 제한할 수 있습니다. 긴급한 경우 즉시 제한할 수 있습니다.
+      </p>
+      <h2>책임 범위</h2>
+      <p>
+        무료 서비스 이용에 대한 운영자의 책임은 법령이 허용하는 범위에서 제한됩니다. 운영자의 고의
+        또는 중대한 과실에는 이 제한이 적용되지 않습니다. AI 비서가 생성한 답변 내용은 각 비서
+        제공자가 책임집니다.
+      </p>
+      <h2>시행과 변경</h2>
+      <p>
+        이 약관은 2026년 12월 28일부터 적용합니다. 변경 사항은 시행 7일 전까지 서비스 내에 공지하며,
+        이용자에게 불리한 변경은 시행 30일 전까지 공지합니다.
+      </p>
+    </PublicPage>
+  );
+}
+
+export function SupportPage() {
+  return (
+    <PublicPage title="고객지원">
+      <p>
+        서비스 오류, 비서 연결 문제, 탈퇴 또는 개인정보 열람, 정정, 삭제 요청을 아래 이메일로 보내
+        주세요. 오류 문의에는 문제가 발생한 시점과 화면을 알려 주세요. 비밀번호와 연결 코드는 보내지
+        마세요.
+      </p>
+    </PublicPage>
   );
 }

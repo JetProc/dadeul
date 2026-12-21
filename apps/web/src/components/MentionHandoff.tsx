@@ -71,7 +71,7 @@ export function MentionHandoff({
       ) : !provider ? (
         <>
           <p>AI를 연결한 뒤 답을 맡길 수 있어요.</p>
-          <Link className={action} to="/settings/agents">
+          <Link className={action} to="/settings/agents/connect">
             {handoffLabel}
           </Link>
         </>
