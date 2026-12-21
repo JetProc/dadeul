@@ -1,5 +1,8 @@
+import { withKoreanParticle } from '@dadeul/room-protocol';
 import { Link } from 'react-router';
 import { AppTabs } from '../../components/AppTabs';
+import { FeltAccordion } from '../../components/FeltControls';
+import { Icon } from '../../components/Icon';
 import { MetaList } from '../../components/MetaList';
 
 export interface MemoryCategorySummary {
@@ -21,48 +24,74 @@ export interface MemoryHomeSummary {
   empty_collapsed_label: string;
 }
 
-const actionClass =
-  'inline-flex min-h-11 items-center rounded-sm px-3 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand-ink';
+const focus =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+
+function Stitches({ count }: { count: number }) {
+  return (
+    <span className="flex gap-1" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((slot) => (
+        <span
+          key={slot}
+          className={`h-1.5 w-5 rounded-full ${slot <= count ? 'bg-brand' : 'bg-fill ring-1 ring-line ring-inset'}`}
+        />
+      ))}
+    </span>
+  );
+}
 
 function Category({ category }: { category: MemoryCategorySummary }) {
   return (
     <li>
       <Link
         to={`/settings/agents/memory/${category.slug}`}
-        className="flex min-h-11 flex-col gap-2 rounded-md border border-line bg-surface p-4 focus-visible:outline-2 focus-visible:outline-brand-ink"
+        className={`felt-surface felt-press flex min-h-12 items-center gap-3 rounded-card border border-line p-4 text-ink hover:bg-fill ${focus}`}
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <h2 className="text-base font-bold">{category.name}</h2>
-          <span className="text-sm text-sub">
-            {category.lock === 'closed' ? '나만' : '공유한 기억 있음'}
+        <span className="flex min-w-0 flex-1 flex-col gap-2">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="text-base font-semibold break-keep">{category.name}</h2>
+            <span className="room-tag">
+              {category.lock === 'closed' ? '나만' : '공유한 기억 있음'}
+            </span>
           </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="flex gap-1" aria-hidden="true">
-            {[1, 2, 3, 4, 5].map((slot) => (
-              <span
-                key={slot}
-                className={`h-2 w-4 rounded-full border border-stitch ${slot <= category.stitches ? 'border-brand bg-brand' : 'bg-fill'}`}
-              />
-            ))}
+          <span className="flex flex-wrap items-center gap-2">
+            <Stitches count={category.stitches} />
+            <span className="text-meta text-sub-chip">{category.label}</span>
           </span>
-          <span className="text-sm text-sub">{category.label}</span>
-        </div>
-        <p className="text-sm text-sub">
-          <MetaList
-            className="flex-wrap"
-            items={[
-              <span key="known">
-                <strong className="text-base tabular-nums">{category.confirmed_items}</strong>가지
-                알아요
-              </span>,
-              <span key="rules" className={category.active_rules ? 'text-brand-ink' : undefined}>
-                <strong className="text-base tabular-nums">{category.active_rules}</strong>가지 대신
-                정해요
-              </span>,
-            ]}
-          />
-        </p>
+          <span className="text-meta text-sub-chip">
+            <MetaList
+              className="flex-wrap"
+              items={[
+                <span key="known">
+                  <strong className="font-semibold text-ink tabular-nums">
+                    {category.confirmed_items}
+                  </strong>
+                  가지 알아요
+                </span>,
+                <span key="rules" className={category.active_rules ? 'text-brand-ink' : undefined}>
+                  <strong className="font-semibold tabular-nums">{category.active_rules}</strong>
+                  가지 대신 정해요
+                </span>,
+              ]}
+            />
+          </span>
+        </span>
+        <Icon name="chevron-right" size={18} className="shrink-0 text-sub-chip" />
+      </Link>
+    </li>
+  );
+}
+
+function EmptyCategory({ category }: { category: MemoryCategorySummary }) {
+  return (
+    <li className="border-t border-dashed border-stitch/50 first:border-t-0">
+      <Link
+        to={`/settings/agents/memory/${category.slug}`}
+        className={`felt-press flex min-h-12 items-center gap-3 rounded-action px-1 py-2 text-ink hover:bg-fill ${focus}`}
+      >
+        <span className="min-w-0 flex-1 text-base break-keep">{category.name}</span>
+        <span className="text-meta text-sub-chip">{category.label}</span>
+        <Icon name="chevron-right" size={18} className="shrink-0 text-sub-chip" />
       </Link>
     </li>
   );
@@ -79,51 +108,64 @@ export function MemoryHome({
   const empty = summary.categories.filter((category) => !category.filled);
 
   return (
-    <div className="settings-shell bg-bg">
-      <main className="mx-auto flex w-full max-w-shell flex-col gap-6 px-4 pt-6 pb-4 text-ink">
-        <header className="flex flex-col items-start gap-2">
-          <h1 className="font-title text-title text-ink">모인이 아는 나</h1>
-          <p className="text-base text-sub">다들에 알려 준 것만 보여요</p>
-          {summary.assistant && (
-            <Link className={actionClass} to={summary.connect_action.href}>
-              {summary.assistant.provider_name}와 함께 써요
-            </Link>
-          )}
-          <Link className={actionClass} to={summary.connect_action.href}>
+    <div className="settings-shell felt-screen">
+      <main className="mx-auto flex w-full max-w-[640px] flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),20px)] pb-6 text-ink">
+        <header className="flex flex-col gap-1">
+          <h1 className="font-title text-title font-bold text-ink">모인이 아는 나</h1>
+          <p className="text-sm text-sub-chip">다들에 알려 준 것만 보여요</p>
+        </header>
+        {summary.assistant ? (
+          <Link
+            to={summary.connect_action.href}
+            className={`felt-surface felt-soft-brand felt-press flex min-h-12 items-center justify-between gap-3 rounded-card border p-4 text-base font-semibold text-ink ${focus}`}
+          >
+            {withKoreanParticle(summary.assistant.provider_name, '와/과')} 함께 써요
+            <Icon name="chevron-right" size={18} className="shrink-0 text-ink" />
+          </Link>
+        ) : (
+          <Link
+            to={summary.connect_action.href}
+            className={`felt-brand felt-press inline-flex min-h-12 w-full items-center justify-center rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink ${focus}`}
+          >
             {summary.connect_action.label}
           </Link>
-        </header>
+        )}
+        {summary.pending_count > 0 && (
+          <Link
+            to="/settings/agents/queue"
+            className={`felt-surface felt-press flex min-h-12 items-center justify-between gap-3 rounded-card border border-line p-4 text-base font-semibold text-brand-ink hover:bg-fill ${focus}`}
+          >
+            새로 알게 된 것 {summary.pending_count}개, 맞는지 봐 주세요
+            <Icon name="chevron-right" size={18} className="shrink-0" />
+          </Link>
+        )}
         {filled.length > 0 && (
-          <ul aria-label="기억이 있는 분야" className="grid gap-2 sm:grid-cols-2">
+          <ul aria-label="기억이 있는 분야" className="grid gap-3 sm:grid-cols-2">
             {filled.map((category) => (
               <Category key={category.slug} category={category} />
             ))}
           </ul>
         )}
         {empty.length > 0 && (
-          <details>
-            <summary className="min-h-11 cursor-pointer rounded-sm py-2 font-semibold focus-visible:outline-2 focus-visible:outline-brand-ink">
+          <FeltAccordion className="bg-surface">
+            <summary className={`min-h-12 rounded-card px-1 text-base font-semibold ${focus}`}>
               {summary.empty_collapsed_label}
             </summary>
-            <ul className="grid gap-2 sm:grid-cols-2">
+            <ul className="flex flex-col pb-2">
               {empty.map((category) => (
-                <Category key={category.slug} category={category} />
+                <EmptyCategory key={category.slug} category={category} />
               ))}
             </ul>
-          </details>
+          </FeltAccordion>
         )}
-        <footer className="mt-auto flex flex-col items-start gap-2">
-          {showPreview && (
-            <Link className={actionClass} to="/settings/agents/preview">
-              이 방에서 보이는 나
-            </Link>
-          )}
-          {summary.pending_count > 0 && (
-            <Link className={`${actionClass} w-full bg-surface`} to="/settings/agents/queue">
-              새로 알게 된 것 {summary.pending_count}개, 맞는지 봐 주세요
-            </Link>
-          )}
-        </footer>
+        {showPreview && (
+          <Link
+            className={`felt-control felt-press inline-flex min-h-12 w-full items-center justify-center rounded-action px-4 text-base font-semibold text-ink hover:bg-fill ${focus}`}
+            to="/settings/agents/preview"
+          >
+            이 방에서 보이는 나
+          </Link>
+        )}
       </main>
       <AppTabs />
     </div>

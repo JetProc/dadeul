@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { useParams } from 'react-router';
 import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
+import { BackLink } from '../components/BackLink';
 import { MetaList } from '../components/MetaList';
 import { Notice } from '../components/Notice';
 import {
@@ -11,8 +12,26 @@ import {
   type MemoryHomeSummary,
 } from '../features/memory/MemoryHome';
 
-const button =
-  'felt-control min-h-11 rounded-sm border border-line bg-surface px-3 py-2 font-semibold';
+const focus =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+const primary = `felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50 ${focus}`;
+const secondary = `felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-surface px-4 text-base font-semibold text-ink hover:bg-fill disabled:opacity-50 ${focus}`;
+
+function SubPage({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="settings-shell felt-screen">
+      <header className="felt-strip sticky top-0 z-10 mx-auto flex min-h-14 w-full max-w-[640px] items-center gap-1 px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
+        <BackLink to="/settings/agents" label="모인이 아는 나로 돌아가기" />
+        <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">
+          {title}
+        </h1>
+      </header>
+      <main className="mx-auto flex w-full max-w-[640px] flex-col gap-4 px-4 pt-2 pb-6 text-ink">
+        {children}
+      </main>
+    </div>
+  );
+}
 
 export function MemoryBookPage() {
   const owner = useMe().data?.id;
@@ -128,73 +147,90 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
   }
 
   return (
-    <main className="felt-screen mx-auto h-full max-w-shell overflow-y-auto p-4">
-      <Link className="inline-flex min-h-11 items-center underline" to="/settings/agents">
-        내 AI 기억장
-      </Link>
-      <h1 className="font-title text-title">{query.data.category.name}</h1>
-      <p className="text-sub">{query.data.category.label}</p>
-      <form className="mt-4 grid gap-2" onSubmit={create}>
-        <label htmlFor="new-memory">기억해 둘 내용</label>
+    <SubPage title={query.data.category.name}>
+      <p className="text-sm text-sub-chip">{query.data.category.label}</p>
+      <form
+        className="felt-surface flex flex-col gap-3 rounded-card border border-line p-4"
+        onSubmit={create}
+      >
+        <label htmlFor="new-memory" className="text-sm font-semibold text-ink">
+          기억해 둘 내용
+        </label>
         <textarea
           id="new-memory"
           value={content}
           onChange={(event) => setContent(event.target.value)}
           maxLength={200}
-          rows={2}
-          className="min-h-11 rounded-sm border border-line bg-surface px-3 py-2 text-base"
+          rows={3}
+          className="felt-input min-h-24 w-full resize-none rounded-action px-3 py-2 text-base text-ink placeholder:text-sub-chip"
         />
-        <button className={button} type="submit" disabled={mutation.isPending || !content.trim()}>
-          {editing ? '수정 저장' : '나만 볼 수 있게 저장'}
-        </button>
-        {editing && (
-          <button
-            className={button}
-            type="button"
-            onClick={() => {
-              setEditing(null);
-              setContent('');
-            }}
-          >
-            수정 취소
-          </button>
-        )}
-      </form>
-      <ul className="mt-4 grid gap-2">
-        {query.data.items.map((item) => (
-          <li
-            key={item.id}
-            className="flex flex-col gap-2 rounded-md border border-line bg-surface p-3"
-          >
-            <p className="break-words">{item.content}</p>
-            <p className="text-sm text-sub">
-              <MetaList items={[item.source_label, item.visibility_label]} />
-            </p>
+        <div className="flex gap-2">
+          {editing && (
             <button
-              className={`${button} self-start`}
+              className={`${secondary} flex-1`}
               type="button"
-              disabled={mutation.isPending}
               onClick={() => {
-                setEditing(item);
-                setContent(item.content);
-                document.querySelector<HTMLElement>('#new-memory')?.focus();
+                setEditing(null);
+                setContent('');
               }}
             >
-              수정
+              수정 취소
             </button>
-            <button
-              className={`${button} self-start`}
-              type="button"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate({ id: item.id })}
+          )}
+          <button
+            className={`${primary} flex-1`}
+            type="submit"
+            disabled={mutation.isPending || !content.trim()}
+          >
+            {editing ? '수정 저장' : '나만 볼 수 있게 저장'}
+          </button>
+        </div>
+      </form>
+      {query.data.items.length > 0 && (
+        <ul aria-label="기억한 내용" className="flex flex-col gap-3">
+          {query.data.items.map((item) => (
+            <li
+              key={item.id}
+              className="felt-surface flex flex-col gap-3 rounded-card border border-line p-4"
             >
-              지우기
-            </button>
-          </li>
-        ))}
-      </ul>
-      {mutation.isError && <p role="alert">기억을 변경하지 못했어요.</p>}
-    </main>
+              <div className="flex flex-col gap-1">
+                <p className="text-base break-words text-ink">{item.content}</p>
+                <p className="text-meta text-sub-chip">
+                  <MetaList items={[item.source_label, item.visibility_label]} />
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  className={`${secondary} felt-compact flex-1 text-sm`}
+                  type="button"
+                  disabled={mutation.isPending}
+                  onClick={() => {
+                    setEditing(item);
+                    setContent(item.content);
+                    document.querySelector<HTMLElement>('#new-memory')?.focus();
+                  }}
+                >
+                  수정
+                </button>
+                <button
+                  className={`${secondary} felt-compact flex-1 text-sm text-brand-ink`}
+                  type="button"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate({ id: item.id })}
+                >
+                  지우기
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {mutation.isError && (
+        <p role="alert" className="text-sm text-brand-ink">
+          기억을 변경하지 못했어요.
+        </p>
+      )}
+    </SubPage>
   );
 }
 
@@ -237,21 +273,25 @@ function Queue({ owner }: { owner: string }) {
   if (!query.data)
     return <MemoryStatus failed={query.isError} retry={() => void query.refetch()} />;
   return (
-    <main className="felt-screen mx-auto h-full max-w-shell overflow-y-auto p-4">
-      <Link className="inline-flex min-h-11 items-center underline" to="/settings/agents">
-        내 AI 기억장
-      </Link>
-      <h1 className="font-title text-title">새로 알게 된 것</h1>
-      {query.data.utterances.length === 0 && <p className="mt-4">지금 확인할 기억이 없어요.</p>}
-      <ul className="mt-4 grid gap-2">
+    <SubPage title="새로 알게 된 것">
+      {query.data.utterances.length === 0 ? (
+        <p className="felt-surface rounded-card border border-line px-4 py-4 text-sm text-sub-chip">
+          지금 확인할 기억이 없어요.
+        </p>
+      ) : (
+        <p className="text-sm text-sub-chip">대화에서 알게 된 내용이 맞는지 알려 주세요.</p>
+      )}
+      <ul className="flex flex-col gap-3">
         {query.data.utterances.map((candidate) => (
           <li
             key={candidate.id}
-            className="grid gap-2 rounded-md border border-line bg-surface p-3"
+            className="felt-surface flex flex-col gap-3 rounded-card border border-line p-4"
           >
-            <p className="text-sm text-sub">{candidate.source_room_name}</p>
-            <p>{candidate.statement}</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-1">
+              <span className="room-tag self-start">{candidate.source_room_name}</span>
+              <p className="text-base break-words text-ink">{candidate.statement}</p>
+            </div>
+            <div className="flex gap-2">
               {(
                 [
                   ['remember', '기억해'],
@@ -261,7 +301,7 @@ function Queue({ owner }: { owner: string }) {
               ).map(([decision, label]) => (
                 <button
                   key={decision}
-                  className={button}
+                  className={`${decision === 'remember' ? primary : secondary} flex-1 px-2`}
                   type="button"
                   disabled={mutation.isPending}
                   onClick={() => mutation.mutate({ id: candidate.id, decision })}
@@ -273,7 +313,11 @@ function Queue({ owner }: { owner: string }) {
           </li>
         ))}
       </ul>
-      {mutation.isError && <p role="alert">확인 내용을 반영하지 못했어요.</p>}
-    </main>
+      {mutation.isError && (
+        <p role="alert" className="text-sm text-brand-ink">
+          확인 내용을 반영하지 못했어요.
+        </p>
+      )}
+    </SubPage>
   );
 }
