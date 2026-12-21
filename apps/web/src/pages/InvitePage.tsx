@@ -209,7 +209,7 @@ export function InvitePage() {
     return (
       <InviteShell title="초대받은 방에 참여하기">
         <form onSubmit={submitCode} className="flex flex-col gap-3">
-          <label htmlFor="invite-code" className="text-sm text-sub">
+          <label htmlFor="invite-code" className="text-sm font-semibold text-sub">
             초대 코드
           </label>
           <input
@@ -217,12 +217,12 @@ export function InvitePage() {
             value={enteredCode}
             onChange={(event) => setEnteredCode(event.target.value)}
             autoComplete="off"
-            className="felt-input min-h-11 w-full px-3 py-2 text-base text-ink"
+            className="felt-input min-h-12 w-full px-3 py-2 text-base text-ink"
           />
           <button
             type="submit"
             disabled={!enteredCode.trim()}
-            className="felt-brand felt-press min-h-11 rounded-full bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
+            className="felt-brand felt-press min-h-12 rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
           >
             계속하기
           </button>
@@ -291,7 +291,7 @@ export function InvitePage() {
         <p className="text-sm leading-relaxed text-sub">초대에 참여하려면 먼저 로그인해 주세요.</p>
         <Link
           to={`/sign-in?next=${encodeURIComponent(returnPath)}`}
-          className="felt-brand felt-press inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink"
+          className="felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink"
         >
           로그인하기
         </Link>
@@ -305,7 +305,7 @@ export function InvitePage() {
         <p className="text-base leading-relaxed text-ink">{INVITE_MESSAGES.connect_required}</p>
         <Link
           to={connectPathWithNext(returnPath)}
-          className="felt-brand felt-press inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink"
+          className="felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink"
         >
           {INVITE_MESSAGES.connect_action}
         </Link>
@@ -334,7 +334,7 @@ export function InvitePage() {
         type="button"
         disabled={joining}
         onClick={() => void join()}
-        className="felt-brand felt-press inline-flex min-h-11 items-center justify-center rounded-full bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
+        className="felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
       >
         {joining ? '참여하는 중' : '참여하기'}
       </button>
@@ -345,9 +345,9 @@ export function InvitePage() {
 function InviteShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col">
-      <main className="flex min-h-0 flex-1 items-center justify-center px-6 py-10">
-        <section className="felt-surface flex w-full max-w-[420px] flex-col gap-4 rounded-card border border-line p-6">
-          <h1 className="font-title text-title font-bold text-ink">{title}</h1>
+      <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-[max(env(safe-area-inset-top),20px)] pb-6">
+        <h1 className="font-title text-title font-bold break-keep text-ink">{title}</h1>
+        <section className="felt-surface flex w-full flex-col gap-4 rounded-card border border-line p-4">
           {children}
         </section>
       </main>
