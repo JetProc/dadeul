@@ -28,7 +28,7 @@ export function ConnectionBanner() {
         <button
           type="button"
           onClick={() => api.connection.reconnect()}
-          className="felt-brand felt-press min-h-11 flex-none rounded-md bg-brand px-3 text-sm font-semibold text-on-brand hover:bg-brand-ink"
+          className="felt-brand felt-press min-h-12 flex-none rounded-action bg-brand px-3 text-sm font-semibold text-on-brand hover:bg-brand-ink"
         >
           다시 연결
         </button>

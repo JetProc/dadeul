@@ -41,7 +41,7 @@ export function ReadOnlyApproval({
   return (
     <div className="flex flex-col gap-3">
       <p className="flex flex-col">
-        <span className="text-meta text-sub-chip">대상 방</span>
+        <span className="text-footnote text-sub-chip">대상 방</span>
         <span className="text-base font-semibold break-keep text-ink">{link.room_name}</span>
       </p>
       <p className="text-sm break-keep text-sub-chip">{JOIN_MESSAGES.number_guide}</p>

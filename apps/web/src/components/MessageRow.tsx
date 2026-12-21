@@ -59,7 +59,7 @@ function Evidence({ owner, message }: { owner: Member; message: TextMessage | Ag
   if (message.answeredBy === 'proxy')
     return (
       <details className="mt-1 text-meta text-sub-chip">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 py-2 [overflow-wrap:anywhere]">
+        <summary className="inline-flex min-h-12 cursor-pointer items-center gap-1 py-2 [overflow-wrap:anywhere]">
           <span>{withKoreanParticle(owner.name, '이/가')} 허용한 정보로 답했어요</span>
           <Icon name="info" size={14} />
         </summary>
@@ -68,7 +68,7 @@ function Evidence({ owner, message }: { owner: Member; message: TextMessage | Ag
     );
   if (message.kind !== 'text' || message.answeredBy !== 'agent' || !message.evidence) return null;
   return (
-    <p className="mt-1 flex min-h-11 items-center gap-1 text-meta text-sub-chip">
+    <p className="mt-1 flex min-h-12 items-center gap-1 text-meta text-sub-chip">
       <span>
         {message.evidence === 'calendar' ? '캘린더에서 직접 확인했어요' : '직접 확인했어요'}
       </span>

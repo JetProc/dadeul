@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { isRouteErrorResponse, Link, Outlet, useLocation, useRouteError } from 'react-router';
+import { PublicCard } from '../components/PublicCard';
 
 const APP_NAME = '다들';
 
@@ -49,11 +50,10 @@ export function RootLayout() {
 function Fallback({ title, body }: { title: string; body: string }) {
   usePageTitle(title);
   return (
-    <main className="felt-screen mx-auto flex min-h-full w-full max-w-[640px] flex-col justify-center gap-4 px-6 py-10">
-      <div role="alert" className="flex flex-col gap-2">
-        <h1 className="text-xl leading-tight font-bold break-keep text-ink">{title}</h1>
-        <p className="text-base leading-relaxed break-keep text-sub">{body}</p>
-      </div>
+    <PublicCard title={title}>
+      <p role="alert" className="text-base leading-relaxed break-keep text-sub">
+        {body}
+      </p>
       <Link
         to="/"
         replace
@@ -61,7 +61,7 @@ function Fallback({ title, body }: { title: string; body: string }) {
       >
         처음 화면으로
       </Link>
-    </main>
+    </PublicCard>
   );
 }
 

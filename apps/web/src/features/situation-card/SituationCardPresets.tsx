@@ -41,7 +41,7 @@ export function SituationCardPresets() {
       style={{ paddingTop: 20 }}
     >
       <header className="flex flex-col gap-2">
-        <h1 className="font-title text-title">내 사정 카드</h1>
+        <h1 className="text-headline font-semibold">내 사정 카드</h1>
         <p>내 사정 카드를 적으면 다들이 바로 답해 줄 수 있어요.</p>
       </header>
       <fieldset className="grid grid-cols-2 gap-2">
@@ -49,7 +49,7 @@ export function SituationCardPresets() {
         {presets.map(({ id, name }) => (
           <label
             key={id}
-            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm border border-line bg-surface px-3 py-2 has-checked:border-brand has-checked:bg-brand-soft"
+            className="flex min-h-12 cursor-pointer items-center gap-2 rounded-action border border-line bg-surface px-3 py-2 has-checked:border-brand has-checked:bg-brand-soft"
           >
             <input
               type="radio"

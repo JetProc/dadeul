@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router';
 import { rememberReplyIntent } from '../../api/agents';
 import { useMe } from '../../api/auth';
 import { Notice } from '../../components/Notice';
+import { PublicCard } from '../../components/PublicCard';
 import { usePageTitle } from '../../pages/RootLayout';
 import { ReplyConfirm } from './ReplyConfirm';
 
@@ -38,13 +39,13 @@ export function ReplyRoute() {
 
   if (isPending)
     return (
-      <div className="h-full">
+      <PublicCard title="답장 확인">
         <Notice loading title="로그인 상태를 확인하는 중이에요" />
-      </div>
+      </PublicCard>
     );
   if (me === undefined && isError) {
     return (
-      <div className="h-full">
+      <PublicCard title="답장 확인">
         <Notice
           role="alert"
           title="로그인 상태를 확인하지 못했어요"
@@ -54,14 +55,14 @@ export function ReplyRoute() {
             onClick: () => void refetch(),
           }}
         />
-      </div>
+      </PublicCard>
     );
   }
   if (me?.displayName) return <ReplyConfirm replyRef={replyRef} />;
   if (me?.displayName === null && !replyRef) return <Navigate to="/sign-in?next=%2Fr" replace />;
   return (
-    <div className="h-full">
+    <PublicCard title="답장 확인">
       <Notice loading title="로그인으로 이동하는 중이에요" />
-    </div>
+    </PublicCard>
   );
 }

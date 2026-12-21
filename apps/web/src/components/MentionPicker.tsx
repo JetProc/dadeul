@@ -84,7 +84,7 @@ export function MentionPicker({
   const has = (kind: Target['kind'], id: string) =>
     selected.some((t) => t.kind === kind && t.id === id);
   const base =
-    'flex min-h-11 min-w-0 items-center gap-2.5 border px-3 py-2 text-left text-sm [overflow-wrap:anywhere] disabled:opacity-50';
+    'flex min-h-12 min-w-0 items-center gap-2.5 border px-3 py-2 text-left text-sm [overflow-wrap:anywhere] disabled:opacity-50';
   const list = (
     <>
       {used >= MAX_AI_MENTIONS && (
@@ -251,12 +251,12 @@ export function MentionPicker({
               )}
             </div>
           </div>
-          <label className="mention-search mb-3 flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-fill px-3.5 has-[input:focus]:ring-1 has-[input:focus]:ring-brand">
+          <label className="mention-search mb-3 flex min-h-12 shrink-0 items-center gap-2 rounded-full bg-fill px-3.5 has-[input:focus]:ring-1 has-[input:focus]:ring-brand">
             <span className="sr-only">사람 또는 AI 이름 검색</span>
             <Icon name="search" size={18} className="shrink-0 text-sub-chip" />
             <input
               type="search"
-              className="min-h-11 w-full min-w-0 border-0 bg-transparent p-0 text-base text-ink outline-none placeholder:text-sub-chip"
+              className="min-h-12 w-full min-w-0 border-0 bg-transparent p-0 text-base text-ink outline-none placeholder:text-sub-chip"
               aria-label="사람 또는 AI 이름 검색"
               placeholder="이름 또는 AI 검색"
               value={search}

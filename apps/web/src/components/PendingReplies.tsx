@@ -65,7 +65,7 @@ function Delay({ since }: { since: number }) {
     const timer = setTimeout(() => set(true), Math.max(0, since + 30000 - Date.now()));
     return () => clearTimeout(timer);
   }, [since]);
-  return slow ? <small className="text-meta text-sub-chip">조금 걸려요</small> : null;
+  return slow ? <small className="text-footnote text-sub-chip">조금 걸려요</small> : null;
 }
 export function PendingReplies({
   rows,
@@ -90,13 +90,13 @@ export function PendingReplies({
           <div key={row.ownerId} className="flex flex-wrap items-center gap-2">
             <AiBadge />
             <strong className="font-semibold">{aiName(member(row.ownerId))}</strong>
-            <span className="text-meta text-sub-chip">{labels[row.stage]}</span>
+            <span className="text-footnote text-sub-chip">{labels[row.stage]}</span>
             {row.stage === 'failed' ? (
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => retry(row)}
-                className="min-h-11 px-1 text-sm font-semibold text-brand-ink disabled:opacity-50"
+                className="min-h-12 px-1 text-sm font-semibold text-brand-ink disabled:opacity-50"
               >
                 다시 요청
               </button>

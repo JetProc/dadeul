@@ -134,7 +134,7 @@ export function RequestCard({
         <button
           type="button"
           onClick={() => void refetch()}
-          className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold text-brand-ink"
+          className="min-h-12 rounded-action border border-line px-3 text-sm font-semibold text-brand-ink"
         >
           다시 시도
         </button>
@@ -181,7 +181,7 @@ export function RequestCard({
               className={`felt-row mt-2 rounded-xl border px-3 py-2 text-sm ${row}`}
             >
               <div
-                className={`flex items-center justify-between gap-2 ${voting ? 'min-h-11' : ''}`}
+                className={`flex items-center justify-between gap-2 ${voting ? 'min-h-12' : ''}`}
               >
                 <b
                   className={`min-w-0 break-keep ${voting || chosen ? 'font-semibold' : 'font-medium'}`}
@@ -195,7 +195,7 @@ export function RequestCard({
                         type="button"
                         disabled={readOnly || busy}
                         onClick={() => act(() => api.confirmRequest(requestId, c.id))}
-                        className="felt-press min-h-11 rounded-md px-3 text-footnote text-sub hover:bg-fill hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
+                        className="felt-press min-h-12 rounded-action px-3 text-sm text-sub hover:bg-fill hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
                       >
                         확정
                       </button>
@@ -209,7 +209,7 @@ export function RequestCard({
                       }
                       aria-describedby={`${c.id}-votes`}
                       onClick={() => act(() => api.vote(requestId, c.id))}
-                      className={`felt-press inline-flex min-h-11 min-w-14 items-center justify-center gap-1 rounded-full border px-3 font-semibold tabular-nums disabled:opacity-100 ${
+                      className={`felt-press inline-flex min-h-12 min-w-14 items-center justify-center gap-1 rounded-action border px-3 font-semibold tabular-nums disabled:opacity-100 ${
                         mine && request.my_vote_by !== 'agent'
                           ? 'border-brand bg-brand text-on-brand'
                           : 'border-line bg-surface text-ink hover:bg-fill'
@@ -385,7 +385,7 @@ export function RequestCard({
           type="button"
           disabled={readOnly || busy}
           onClick={() => act(() => api.cancelRequest(requestId))}
-          className="mt-2 min-h-11 px-3 text-sm text-sub disabled:opacity-60"
+          className="mt-2 min-h-12 px-3 text-sm text-sub disabled:opacity-60"
         >
           요청 취소
         </button>
@@ -434,7 +434,7 @@ function AgentVoteNotice({
         type="button"
         disabled={readOnly || busy}
         onClick={onCancel}
-        className="mt-1 min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-60"
+        className="mt-1 min-h-12 rounded-action border border-line px-3 font-semibold disabled:opacity-60"
       >
         AI 투표 취소
       </button>

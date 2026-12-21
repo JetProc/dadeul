@@ -13,7 +13,7 @@ export function ReadOnlyBanner() {
       <p className="min-w-0 flex-1 leading-relaxed">{READ_ONLY_BANNER_TEXT}</p>
       <Link
         to={AI_GATE_ONBOARDING_PATH}
-        className="felt-brand felt-press inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+        className="felt-brand felt-press inline-flex min-h-12 shrink-0 items-center justify-center rounded-action bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
       >
         다시 연결하기
       </Link>

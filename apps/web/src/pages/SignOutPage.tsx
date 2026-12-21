@@ -2,9 +2,11 @@ import { useEffect, useRef } from 'react';
 import { Navigate } from 'react-router';
 import { useSignOut } from '../api/auth';
 import { Notice } from '../components/Notice';
+import { usePageTitle } from './RootLayout';
 
 /** Visiting `/sign-out` ends the session on this device and returns to sign-in. */
 export function SignOutPage() {
+  usePageTitle('로그아웃');
   const { mutate, isSuccess, isError } = useSignOut();
   const started = useRef(false);
   useEffect(() => {

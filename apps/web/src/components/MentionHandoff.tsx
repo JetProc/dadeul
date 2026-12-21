@@ -14,7 +14,7 @@ function assistantApp(provider: string | undefined) {
 }
 
 const action =
-  'min-h-11 inline-flex items-center px-1 text-sm font-semibold text-brand-ink disabled:opacity-50';
+  'min-h-12 inline-flex items-center px-1 text-sm font-semibold text-brand-ink disabled:opacity-50';
 const handoffLabel = '내 AI에게 맡기기';
 
 export function MentionHandoff({
@@ -103,7 +103,7 @@ export function MentionHandoff({
           </p>
           {copy === 'failed' ? (
             <>
-              <p className="mt-2 text-meta font-semibold">복사용 원문</p>
+              <p className="mt-2 text-sm font-semibold">복사용 원문</p>
               <textarea
                 aria-label="AI에게 보낼 요청"
                 className="mt-1 w-full rounded-md border border-ai-line bg-bg p-2 text-ink"

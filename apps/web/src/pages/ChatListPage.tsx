@@ -206,7 +206,7 @@ export function ChatListPage() {
           최신 목록을 불러오지 못했어요.
           <button
             type="button"
-            className="min-h-11 px-2 font-semibold text-brand-ink"
+            className="min-h-12 px-2 font-semibold text-brand-ink"
             onClick={() => refetch()}
           >
             다시 시도

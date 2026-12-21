@@ -30,11 +30,11 @@ const primary = `felt-brand felt-press inline-flex w-full items-center justify-c
 /** Paired choice (거절 · 승인): 48px, half width each. */
 const choice = `felt-control felt-press inline-flex items-center justify-center bg-surface px-4 text-base font-semibold text-ink hover:bg-fill ${focus}`;
 /** Quiet inline actions (다시 만들기 · 링크 취소): 40px visible, 48px+ touch area. */
-const quiet = `felt-control felt-press felt-compact inline-flex shrink-0 items-center justify-center bg-surface px-4 text-sm font-semibold text-ink hover:bg-fill ${focus}`;
+const quiet = `felt-control felt-press felt-compact inline-flex max-w-full [overflow-wrap:anywhere] shrink-0 items-center justify-center bg-surface px-4 text-sm font-semibold text-ink hover:bg-fill ${focus}`;
 /** A step inside the single connect card, separated by a dashed stitch instead of a nested box. */
 const step = 'felt-step flex flex-col gap-3';
 const copyBox =
-  'min-h-11 rounded-2xl border border-line bg-bg p-3 text-sm leading-relaxed text-ink select-all [overflow-wrap:anywhere]';
+  'min-h-12 rounded-2xl border border-line bg-bg p-3 text-sm leading-relaxed text-ink select-all [overflow-wrap:anywhere]';
 
 function approvedRoomName(current: unknown, fallback: string): string {
   const name = (current as { room_name?: unknown } | null)?.room_name;
@@ -370,7 +370,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
       </ol>
 
       <div className="flex flex-col gap-2">
-        <span id="join-services" className="text-meta text-sub-chip">
+        <span id="join-services" className="text-footnote text-sub-chip">
           연결할 수 있는 AI
         </span>
         <ul aria-label="연결할 수 있는 AI 비서" className="flex flex-wrap gap-x-4 gap-y-2">
@@ -406,7 +406,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
           {rooms.data && rooms.data.length > 0 ? (
             <fieldset className="flex min-w-0 flex-col gap-2">
               <legend className="mb-2 text-sm font-semibold text-sub">어디에 연결할까요?</legend>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-2 gap-y-3">
                 <button
                   type="button"
                   aria-pressed={selectedRoom === null}
@@ -606,7 +606,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
         <summary className="min-h-12 py-3">
           <span className="flex min-w-0 flex-col">
             <span className="font-semibold text-ink">{JOIN_MESSAGES.advanced_title}</span>
-            <span className="text-meta text-sub-chip">{JOIN_MESSAGES.advanced_hint}</span>
+            <span className="text-footnote text-sub-chip">{JOIN_MESSAGES.advanced_hint}</span>
           </span>
         </summary>
         <div className="flex flex-col gap-3 pb-1">
@@ -650,7 +650,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
                   </strong>
                 </p>
                 <a
-                  className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+                  className="felt-control felt-compact felt-press inline-flex self-start items-center px-3 text-sm font-semibold text-brand-ink hover:bg-fill"
                   href={pairingCode.connect_url}
                   target="_blank"
                   rel="noreferrer"
@@ -679,7 +679,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
 function RoomLabel({ name }: { name: string | null | undefined }) {
   return (
     <p className="flex flex-col">
-      <span className="text-meta text-sub-chip">{name === null ? '대상' : '대상 방'}</span>
+      <span className="text-footnote text-sub-chip">{name === null ? '대상' : '대상 방'}</span>
       <span className="text-base font-semibold break-keep text-ink">
         {name === null ? '내 계정' : name}
       </span>

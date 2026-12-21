@@ -10,7 +10,7 @@ import { fromState } from '../lib/navigation';
 import { usePageTitle } from './RootLayout';
 import { authButton, SocialButtons } from './SocialButtons';
 
-const field = 'felt-input mt-2 block min-h-11 w-full px-3 py-2 text-base text-ink';
+const field = 'felt-input mt-2 block min-h-12 w-full px-3 py-2 text-base text-ink';
 
 function safeNext(next: string | null): string {
   if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '/';
@@ -49,7 +49,7 @@ export function SignInPage() {
     return (
       <div className="felt-screen flex min-h-full flex-col justify-end px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),64px)]">
         <div className="mx-auto w-full max-w-[384px]">
-          <h1 className="mb-6 font-title text-title font-bold text-ink">다들</h1>
+          <h1 className="mb-6 font-title text-2xl font-bold text-ink">다들</h1>
           {me ? <NameStep /> : <ReviewStep />}
         </div>
       </div>
@@ -107,7 +107,7 @@ export function SignInPage() {
         )}
         {options.data?.migration && !bridge.isNative ? (
           <Link
-            className="mt-4 inline-flex min-h-11 items-center text-sm text-sub"
+            className="mt-4 inline-flex min-h-12 items-center text-sm text-sub"
             to={{ pathname: '/account-migration', search: `?${params.toString()}` }}
           >
             이미 이메일로 가입했다면 먼저 이메일로 로그인해 연결하세요
@@ -129,7 +129,7 @@ export function SignInPage() {
         className="mt-4 flex items-center justify-center gap-4 text-sm text-sub"
       >
         <Link
-          className="inline-flex min-h-11 items-center hover:underline"
+          className="inline-flex min-h-12 items-center hover:text-brand-ink"
           to="/terms"
           state={fromState('/sign-in')}
         >
@@ -137,7 +137,7 @@ export function SignInPage() {
         </Link>
         <span aria-hidden="true" className="h-3 w-px bg-stitch" />
         <Link
-          className="inline-flex min-h-11 items-center font-semibold hover:underline"
+          className="inline-flex min-h-12 items-center font-semibold hover:text-brand-ink"
           to="/privacy"
           state={fromState('/sign-in')}
         >

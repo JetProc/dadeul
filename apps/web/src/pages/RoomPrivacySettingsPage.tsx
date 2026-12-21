@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useRoomAiAccess, useSetRoomAiAccess } from '../api/agents';
 import { apiFetch } from '../api/http';
 import { BackLink } from '../components/BackLink';
@@ -14,6 +14,7 @@ import {
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
+import { SettingsLink } from '../components/SettingsLink';
 import { type AiGateState, useAiGate } from '../features/gate/context';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { usePageTitle } from './RootLayout';
@@ -90,22 +91,16 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {gate.readOnly ? <ReadOnlyBanner /> : null}
-        <Link
-          className="inline-flex min-h-11 items-center px-4 underline"
-          to={`${room}/situation-card`}
-        >
-          내 사정 카드
-        </Link>
+        <div className="mx-4 mt-3">
+          <SettingsLink to={`${room}/situation-card`} label="내 사정 카드" />
+        </div>
         {roomId ? (
           <section
             aria-labelledby="room-ai-access-title"
-            className="felt-surface mx-4 mt-2 flex flex-col gap-2 rounded-card border border-line p-4"
+            className="felt-surface mx-4 mt-3 flex flex-col gap-2 rounded-card border border-line p-4"
           >
-            <h2
-              id="room-ai-access-title"
-              className="font-title text-[20px] leading-tight font-bold text-ink"
-            >
-              이 방에서 내 AI 허용
+            <h2 id="room-ai-access-title" className="text-sm font-semibold text-sub-chip">
+              내 AI
             </h2>
             {aiAccess.isPending ? (
               <p role="status" className="text-sm text-sub-chip">
@@ -120,14 +115,14 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
                 <button
                   type="button"
                   onClick={() => void aiAccess.refetch()}
-                  className="min-h-11 px-2 font-semibold text-brand-ink underline"
+                  className="felt-control felt-press felt-compact inline-flex items-center justify-center bg-surface px-4 text-sm font-semibold text-ink hover:bg-fill"
                 >
                   다시 시도
                 </button>
               </div>
             ) : (
               <>
-                <label className="flex min-h-11 items-center gap-3 text-base text-ink">
+                <label className="flex min-h-12 items-center gap-3 text-base font-semibold text-ink">
                   <input
                     type="checkbox"
                     checked={aiAccess.data.allowed}
@@ -135,18 +130,21 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
                     onChange={(event) => setAiAccess.mutate(event.target.checked)}
                     className="size-5 accent-[var(--color-brand)]"
                   />
-                  <span>이 방에서 내 AI 허용</span>
+                  <span className="min-w-0 flex-1">이 방에서 내 AI 허용</span>
+                  <span
+                    aria-hidden="true"
+                    className={`room-tag shrink-0 ${aiAccess.data.allowed ? 'room-tag-ai' : ''}`}
+                  >
+                    {aiAccess.data.allowed ? '허용 중' : '허용 안 함'}
+                  </span>
                 </label>
-                <p className="text-meta text-sub-chip">
-                  {aiAccess.data.allowed ? '허용 중' : '허용 안 함'}
-                </p>
                 {gate.readOnly ? (
-                  <p className="text-meta leading-relaxed text-sub-chip">
+                  <p className="text-footnote leading-relaxed text-sub-chip">
                     AI 연결이 끊겨 지금은 허용을 끌 수만 있어요. 다시 연결한 뒤 켤 수 있어요.
                   </p>
                 ) : null}
                 {setAiAccess.isError ? (
-                  <p role="alert" className="text-meta text-brand-ink">
+                  <p role="alert" className="text-footnote text-brand-ink">
                     AI 허용 설정을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.
                   </p>
                 ) : null}
@@ -219,7 +217,7 @@ function PrivacyForm({
           <p className="text-sm font-semibold text-guard-chip">
             비공개 정보는 AI에 전달되지 않아요
           </p>
-          <p className="text-meta text-guard-chip">다들이 전송 전에 제외해요.</p>
+          <p className="text-footnote text-guard-chip">다들이 전송 전에 제외해요.</p>
         </div>
       </FeltPanel>
 
@@ -236,7 +234,7 @@ function PrivacyForm({
         }}
       >
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-1 border-0 p-0">
-          <legend className="px-1 pb-1 font-title text-[20px] leading-tight font-bold text-ink">
+          <legend className="px-1 pb-1 text-headline leading-tight font-semibold text-ink">
             내 AI가 이 방에 공개할 정보
           </legend>
           <div className="felt-surface flex flex-col divide-y divide-dashed divide-line rounded-card border border-line">
@@ -268,10 +266,7 @@ function PrivacyForm({
         </fieldset>
 
         <section aria-labelledby="scope-title" className="flex flex-col gap-2">
-          <h2
-            id="scope-title"
-            className="px-1 font-title text-[20px] leading-tight font-bold text-ink"
-          >
+          <h2 id="scope-title" className="px-1 text-headline leading-tight font-semibold text-ink">
             AI 열람 범위
           </h2>
           <div className="felt-surface felt-list overflow-hidden rounded-card border border-line">
@@ -320,7 +315,7 @@ function PrivacyForm({
           <section aria-labelledby="policy-title" className="flex flex-col gap-2">
             <h2
               id="policy-title"
-              className="px-1 font-title text-[20px] leading-tight font-bold text-ink"
+              className="px-1 text-headline leading-tight font-semibold text-ink"
             >
               방 전체에 적용
             </h2>
@@ -333,7 +328,9 @@ function PrivacyForm({
                   submit({ path: '/policy', body: { fullRoomForbidden: e.target.checked } })
                 }
               />
-              <p className="mt-1 text-meta text-sub-chip">금지하면 모두의 기존 동의가 삭제돼요.</p>
+              <p className="mt-1 text-footnote text-sub-chip">
+                금지하면 모두의 기존 동의가 삭제돼요.
+              </p>
             </div>
           </section>
         )}

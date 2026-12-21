@@ -10,6 +10,7 @@ import {
   type ReplyView,
 } from '../../api/agents';
 import { ApiError } from '../../api/http';
+import { PublicCard } from '../../components/PublicCard';
 
 const primary =
   'felt-brand felt-press min-h-12 flex-1 rounded-action bg-brand px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
@@ -49,17 +50,17 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
 
   if (viewQuery.isPending)
     return (
-      <main className="felt-screen mx-auto flex h-full w-full max-w-[384px] flex-col items-center justify-center px-6">
+      <PublicCard title="답장 확인">
         <p role="status">답장을 확인하는 중이에요</p>
-      </main>
+      </PublicCard>
     );
   if (viewQuery.isError || !viewQuery.data)
     return (
-      <main className="felt-screen mx-auto flex h-full w-full max-w-[384px] flex-col items-center justify-center px-6">
+      <PublicCard title="답장 확인">
         <p role="alert" className="text-sm text-brand-ink">
           {messageOf(viewQuery.error)}
         </p>
-      </main>
+      </PublicCard>
     );
 
   const view = viewQuery.data;
@@ -100,14 +101,13 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
   }
 
   return (
-    <main className="felt-screen mx-auto flex h-full w-full max-w-[384px] flex-col gap-4 overflow-y-auto px-6 py-8">
-      <h1 className="text-title font-semibold [overflow-wrap:anywhere]">{view.room_name}</h1>
+    <PublicCard title={view.room_name}>
       <p className="text-sm text-sub">{view.guide || JOIN_MESSAGES.reply_guide}</p>
       <form className="flex flex-col gap-3" onSubmit={onSubmit}>
         <label className="flex flex-col gap-2 text-sm text-sub">
           답장 붙여넣기
           <textarea
-            className="min-h-28 rounded-lg border border-line bg-surface p-3 text-base text-ink"
+            className="felt-input w-full resize-none min-h-28 rounded-action border border-line bg-surface p-3 text-base text-ink"
             value={draft}
             maxLength={view.max_chars}
             onChange={(event) => changeDraft(event.target.value)}
@@ -139,6 +139,6 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
           </button>
         </div>
       </form>
-    </main>
+    </PublicCard>
   );
 }

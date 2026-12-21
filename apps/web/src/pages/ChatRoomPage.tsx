@@ -704,7 +704,7 @@ function RoomView({
         ) : null}
         {message.kind === 'text' && message.mentionAll && answers.length > 0 ? (
           <details className="mt-2 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-3 text-sm">
-            <summary className="min-h-11 cursor-pointer py-3 font-semibold text-brand-ink">
+            <summary className="min-h-12 cursor-pointer py-3 font-semibold text-brand-ink">
               AI 답변 {answers.length}개
             </summary>
             <div className="flex flex-col gap-3 pb-3">
@@ -738,7 +738,7 @@ function RoomView({
               aria-haspopup="dialog"
               aria-label={`참가자 목록 열기, ${room.members.length}명${room.agentCount !== undefined ? `, AI ${room.agentCount}` : ''}`}
               onClick={() => setMembersOpen(true)}
-              className="room-info-summary flex min-h-11 w-full min-w-0 flex-col justify-center rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+              className="room-info-summary flex min-h-12 w-full min-w-0 flex-col justify-center rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
               <span
                 aria-hidden="true"
@@ -916,7 +916,7 @@ function RoomView({
             놓친 대화를 불러오지 못했어요.
             <button
               type="button"
-              className="min-h-11 px-2 font-semibold text-brand-ink"
+              className="min-h-12 px-2 font-semibold text-brand-ink"
               onClick={() => timeline.timeline?.retry()}
             >
               다시 시도
