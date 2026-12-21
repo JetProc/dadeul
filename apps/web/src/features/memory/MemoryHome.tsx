@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { AppTabs } from '../../components/AppTabs';
+import { MetaList } from '../../components/MetaList';
 
 export interface MemoryCategorySummary {
   slug: string;
@@ -48,12 +49,19 @@ function Category({ category }: { category: MemoryCategorySummary }) {
           <span className="text-sm text-sub">{category.label}</span>
         </div>
         <p className="text-sm text-sub">
-          <strong className="text-base tabular-nums">{category.confirmed_items}</strong>가지 알아요
-          {' · '}
-          <span className={category.active_rules ? 'text-brand-ink' : undefined}>
-            <strong className="text-base tabular-nums">{category.active_rules}</strong>가지 대신
-            정해요
-          </span>
+          <MetaList
+            className="flex-wrap"
+            items={[
+              <span key="known">
+                <strong className="text-base tabular-nums">{category.confirmed_items}</strong>가지
+                알아요
+              </span>,
+              <span key="rules" className={category.active_rules ? 'text-brand-ink' : undefined}>
+                <strong className="text-base tabular-nums">{category.active_rules}</strong>가지 대신
+                정해요
+              </span>,
+            ]}
+          />
         </p>
       </Link>
     </li>

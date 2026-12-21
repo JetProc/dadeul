@@ -18,9 +18,9 @@ describe('situation card preset content', () => {
       '평일 저녁 7시 전에는 통화 어려워요',
       '엄마 생신 3월 5일',
     ]);
-    fireEvent.click(screen.getByRole('radio', { name: '모임·동호회' }));
+    fireEvent.click(screen.getByRole('radio', { name: '모임과 동호회' }));
     expect(screen.queryByRole('region', { name: '가족 톡방' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: '모임·동호회' })).toBeVisible();
+    expect(screen.getByRole('region', { name: '모임과 동호회' })).toBeVisible();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });

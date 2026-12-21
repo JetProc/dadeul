@@ -186,10 +186,20 @@ describe('page (US1)', () => {
   });
 
   test('serves the local assistant portraits', async () => {
-    for (const key of ['pickle', 'duet', 'muse', 'dots']) {
-      const response = await fetch(`${app.base}/hello/assets/${key}.jpg`);
+    for (const file of [
+      'pickle.jpg',
+      'duet.jpg',
+      'muse.jpg',
+      'dots.jpg',
+      'keyring.png',
+      'gemini.png',
+    ]) {
+      const response = await fetch(`${app.base}/hello/assets/${file}`);
       assert.equal(response.status, 200);
-      assert.equal(response.headers.get('content-type'), 'image/jpeg');
+      assert.equal(
+        response.headers.get('content-type'),
+        file.endsWith('.png') ? 'image/png' : 'image/jpeg',
+      );
     }
   });
 

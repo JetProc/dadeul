@@ -44,7 +44,11 @@ export function Notice({
       <div role={role} className="flex flex-col items-center gap-1">
         {loading ? <FeltSpinner className="mb-2 size-6 border-2" /> : null}
         <p className="text-base font-semibold text-ink">{title}</p>
-        {body ? <p className="max-w-[34ch] text-sm leading-relaxed text-sub">{body}</p> : null}
+        {body ? (
+          <p className="max-w-[34ch] text-center text-sm leading-relaxed break-keep text-sub">
+            {body}
+          </p>
+        ) : null}
       </div>
       {action || secondaryAction || link ? (
         <div className="mt-1 flex flex-col items-center gap-2">
@@ -52,7 +56,7 @@ export function Notice({
             <button
               type="button"
               onClick={action.onClick}
-              className="felt-brand felt-press inline-flex min-h-11 items-center justify-center rounded-md bg-brand px-5 text-base font-semibold text-on-brand hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+              className="felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-5 text-base font-semibold text-on-brand hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
               {action.label}
             </button>
@@ -61,7 +65,7 @@ export function Notice({
             <button
               type="button"
               onClick={secondaryAction.onClick}
-              className="felt-control felt-press inline-flex min-h-11 items-center justify-center rounded-md border border-ai-line px-5 text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+              className="felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action border border-ai-line px-5 text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
               {secondaryAction.label}
             </button>
@@ -69,7 +73,11 @@ export function Notice({
           {link ? (
             <Link
               to={link.to}
-              className="inline-flex min-h-11 items-center px-3 text-base font-semibold text-brand-ink"
+              className={
+                action
+                  ? 'inline-flex min-h-11 items-center px-3 text-base font-semibold text-brand-ink'
+                  : 'felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action border border-line bg-surface px-5 text-base font-semibold text-ink hover:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink'
+              }
             >
               {link.label}
             </Link>

@@ -1,22 +1,28 @@
-import { CreateRoomInput, JoinRoomInput } from '@dadeul/room-protocol';
+import { CreateRoomInput, JoinRoomInput, ROOM_NAME_MAX_LENGTH } from '@dadeul/room-protocol';
 import { type FormEvent, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { InviteCodeNotFoundError, useEnterRoom } from '../api';
 import { invitePath } from '../features/gate/safe-next';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
+import { fromState, popOverlay } from '../lib/navigation';
+import { ActionSheet } from './ActionSheet';
 import { FeltInput } from './FeltControls';
 
 export type RoomEntryMode = 'create' | 'join';
 
 const COPY = {
   create: {
+    title: '채팅방 만들기',
+    placeholder: '채팅방 이름을 입력해 주세요',
     label: '방 이름',
     submit: '만들기',
     pending: '만드는 중',
-    invalid: '방 이름을 1자 이상, 너무 길지 않게 적어 주세요.',
+    invalid: `방 이름은 1~${ROOM_NAME_MAX_LENGTH}자로 입력해 주세요.`,
     failed: '방을 만들지 못했어요. 잠시 후 다시 시도해 주세요.',
   },
   join: {
+    title: '채팅방 참여하기',
+    placeholder: '초대 코드를 입력해 주세요',
     label: '초대 코드',
     submit: '참여하기',
     pending: '참여하는 중',
@@ -55,7 +61,8 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
     }
     setError(null);
     if (inviteFlow) {
-      navigate(invitePath((parsed.data as JoinRoomInput).invite_code));
+      const code = (parsed.data as JoinRoomInput).invite_code;
+      void popOverlay().then(() => navigate(invitePath(code)));
       return;
     }
     const input =
@@ -63,7 +70,11 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
         ? { kind: 'create' as const, name: (parsed.data as CreateRoomInput).name }
         : { kind: 'join' as const, code: (parsed.data as JoinRoomInput).invite_code };
     enter.mutate(input, {
-      onSuccess: (room) => navigate(`/rooms/${encodeURIComponent(room.id)}`),
+      onSuccess: (room) =>
+        // Remove the sheet's history step first so system back from the room returns to the list.
+        void popOverlay().then(() =>
+          navigate(`/rooms/${encodeURIComponent(room.id)}`, { state: fromState('/') }),
+        ),
       onError: (e) =>
         setError(
           e instanceof InviteCodeNotFoundError ? '초대 코드를 찾을 수 없어요.' : copy.failed,
@@ -72,53 +83,49 @@ export function RoomEntryForm({ mode, onCancel }: { mode: RoomEntryMode; onCance
   };
 
   return (
-    <form
-      onSubmit={submit}
-      noValidate
-      className="felt-strip flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-sm"
-    >
-      <label htmlFor={inputId} className="w-full text-meta text-sub">
-        {copy.label}
-      </label>
-      <FeltInput
-        id={inputId}
-        autoFocus
-        autoComplete="off"
-        value={value}
-        disabled={blocked}
-        onChange={(e) => setValue(e.target.value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        className="min-w-0 flex-1"
-      />
-      <button
-        type="submit"
-        disabled={enter.isPending || blocked}
-        className="felt-brand felt-press min-h-11 rounded-md bg-brand px-4 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
-      >
-        {enter.isPending ? copy.pending : copy.submit}
-      </button>
-      <button
-        type="button"
-        onClick={onCancel}
-        className="felt-control felt-press min-h-11 rounded-md px-3 text-sm text-sub-chip"
-      >
-        취소
-      </button>
-      {blocked ? (
-        <p className="w-full text-meta text-brand-ink">
-          AI 연결이 끊겨 지금은 방을 만들 수 없어요. 다시 연결한 뒤 이용해 주세요.
-        </p>
-      ) : inviteFlow ? (
-        <p className="w-full text-meta text-sub-chip">
-          초대 코드를 확인한 뒤 AI 연결과 참여 확인을 거쳐요.
-        </p>
-      ) : null}
-      {error ? (
-        <p id={errorId} role="alert" className="w-full text-meta text-brand-ink">
-          {error}
-        </p>
-      ) : null}
-    </form>
+    <ActionSheet title={copy.title} busy={enter.isPending} onDismiss={onCancel}>
+      <form onSubmit={submit} noValidate>
+        <label htmlFor={inputId} className="mb-2 block text-sm font-semibold text-sub">
+          {copy.label}
+        </label>
+        <FeltInput
+          id={inputId}
+          placeholder={copy.placeholder}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={value}
+          readOnly={enter.isPending}
+          disabled={blocked}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+        />
+        {blocked ? (
+          <p className="mt-2 text-footnote text-brand-ink">
+            AI 연결이 끊겨 지금은 방을 만들 수 없어요. 다시 연결한 뒤 이용해 주세요.
+          </p>
+        ) : inviteFlow ? (
+          <p className="mt-2 text-footnote text-sub-chip">
+            초대 코드를 확인한 뒤 AI 연결과 참여 확인을 거쳐요.
+          </p>
+        ) : null}
+        {error && (
+          <p id={errorId} role="alert" className="mt-2 text-sm text-brand-ink">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={!value.trim() || enter.isPending || blocked}
+          className="felt-brand felt-press mt-6 min-h-12 w-full text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+        >
+          {enter.isPending ? copy.pending : copy.submit}
+        </button>
+      </form>
+    </ActionSheet>
   );
 }

@@ -56,9 +56,11 @@ export const JOIN_SERVICE_NAMES = JOIN_SERVICES.filter((s) => s.id !== 'other').
 
 /** Exact copy table (spec 035). */
 export const JOIN_MESSAGES = {
-  header: '쓰고 있는 AI 비서 채팅창에 아래 내용을 붙여넣으면 자동으로 연결돼요',
-  header_note:
-    '비서가 알려 주는 숫자를 확인하고 내가 승인해야 연결돼요. 비서 종류에 따라 연결 방식이 달라요.',
+  header: '새 AI 비서 연결',
+  header_note: '비서 종류에 따라 연결 방식이 조금 달라요.',
+  step_copy: '연결 문장을 만들어 복사해요',
+  step_paste: '쓰고 있는 AI 비서 채팅창에 붙여 넣어요',
+  step_approve: '비서가 알려 준 4자리 숫자가 같으면 승인해요',
   pre_copy_warning:
     '내 AI 대화에만 붙여 넣으세요. 채팅 기록과 방문 기록에 링크가 남을 수 있어요. 주소가 dadeul.app으로 시작하는지 확인해 주세요.',
   copy_failed: '문장을 길게 눌러 복사해 주세요.',
@@ -86,20 +88,21 @@ export const JOIN_MESSAGES = {
   send: '보내기',
   cancel: '취소',
   reply_owner_only: '이 답장은 주인만 보낼 수 있어요.',
+  /** Said by the assistant itself (join Markdown, path C). */
   link_cannot_open:
     '이 비서는 링크를 열 수 없어요. 링크를 열 수 있는 다른 AI 대화에 붙여 넣거나, 다들에서 직접 이야기해 주세요.',
-  link_cannot_open_app: '링크를 열 수 없으면 고급 연결을 확인해 주세요.',
-  link_not_open:
-    '링크가 열리지 않나요? 비서에 직접 연결 기능이 있다면 고급 연결에서 주소를 복사해 붙여 넣어 주세요.',
-  unsupported: '이 비서는 아직 연결할 수 없어요. 그냥 대화에 참여해도 돼요.',
+  link_fallback:
+    '링크를 열 수 없는 비서라면 링크를 열 수 있는 다른 AI에 붙여 넣거나, 비서 없이 대화에 참여해도 돼요.',
+  link_not_open: '비서에 직접 연결 기능이 있다면 다들 주소를 복사해 비서 설정에 붙여 넣으세요.',
   advanced_title: '고급 연결',
-  advanced_direct: '비서 설정에서 직접 연결하기',
+  advanced_hint: '링크가 열리지 않을 때',
+  advanced_direct: 'Claude에서 직접 연결하기',
   advanced_copy_address: '다들 주소 복사',
   advanced_steps: '비서 설정에서 연결 추가를 누르고 주소를 붙여 넣으세요',
   advanced_sign_in: '다들로 로그인',
   copy_sentence: '문장 복사',
   remake: '다시 만들기',
-  cancel_link: '취소',
+  cancel_link: '링크 취소',
   bring_ai: '내 AI 데려오기',
   remaining: '남은 시간',
   read_only_approve: '읽기만 허용',
@@ -126,11 +129,11 @@ export function joinSentence(link: string): string {
 }
 
 export function joinConfirmationA(providerName: string): string {
-  return `${providerName} 연결 요청 · 비서 종류는 직접 확인해 주세요.`;
+  return `${providerName} 연결 요청이에요. 비서 종류는 직접 확인해 주세요.`;
 }
 
 export function joinConfirmationB(providerName: string): string {
-  return `${providerName} 읽기 요청 · 비서 종류는 직접 확인해 주세요.`;
+  return `${providerName} 읽기 요청이에요. 비서 종류는 직접 확인해 주세요.`;
 }
 
 export function normalizeJoinService(raw: unknown): JoinServiceId {
@@ -224,7 +227,7 @@ Content-Type: application/json
 ### 길 C — 링크를 열 수 없음
 
 이 비서가 페이지를 열지 못하면 사용자에게 “${m.link_cannot_open}”라고 말하라.
-다들 화면의 “${m.link_cannot_open_app}” 안내와 “${m.advanced_title}”에서 기존 직접 연결을 확인하라고 안내할 수 있다.
+다들 화면의 “${m.advanced_title}”(${m.advanced_hint})을 열어 기존 직접 연결을 확인하라고 안내할 수 있다.
 
 ## 데이터 규칙
 

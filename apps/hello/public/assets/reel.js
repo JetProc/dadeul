@@ -69,9 +69,8 @@ const deck = $('#deck'),
   [prev, play, next] = reel.querySelectorAll('nav button');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 function avatar(ai) {
-  if (ai === 'keyring' || ai === 'spark')
-    return `<span class="portrait initial" aria-hidden="true">${names[ai][0]}</span>`;
-  return `<img src="/hello/assets/${ai}.jpg" alt="" draggable="false">`;
+  const image = { keyring: 'keyring.png', spark: 'gemini.png' }[ai] ?? `${ai}.jpg`;
+  return `<img src="/hello/assets/${image}" alt="" draggable="false">`;
 }
 function message([owner, ai, text, fact]) {
   return `<div class="reply">${avatar(ai)}<div><b class="name">${owner}의 ${names[ai]} <small>AI</small></b>
@@ -161,7 +160,7 @@ const steps = [
   [
     '내 AI 연결 문장을 복사해요',
     '나만 쓸 수 있는 연결 링크가 들어 있어요. 다른 사람에게 보내지 마세요.',
-    `<b class="pair"><img src="/hello/assets/icon.svg" alt="">다들 · 내 AI 연결</b><p>${promptExample}</p>`,
+    `<b class="pair"><img src="/hello/assets/icon.svg" alt="">다들<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>내 AI 연결</b><p>${promptExample}</p>`,
     '복사 예시 보기',
   ],
   [

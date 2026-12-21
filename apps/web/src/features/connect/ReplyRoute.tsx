@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router';
 import { rememberReplyIntent } from '../../api/agents';
 import { useMe } from '../../api/auth';
 import { Notice } from '../../components/Notice';
+import { usePageTitle } from '../../pages/RootLayout';
 import { ReplyConfirm } from './ReplyConfirm';
 
 /**
@@ -11,6 +12,7 @@ import { ReplyConfirm } from './ReplyConfirm';
  * the reference never appears in the login query, social auth nextPath or browser storage.
  */
 export function ReplyRoute() {
+  usePageTitle('답장 확인');
   const params = useParams();
   const replyRef = params.replyRef ?? params.reply_ref;
   const { data: me, isPending, isError, refetch, isFetching } = useMe();

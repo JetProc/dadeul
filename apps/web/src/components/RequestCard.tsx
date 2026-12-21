@@ -5,8 +5,11 @@ import {
   withKoreanParticle,
 } from '@dadeul/room-protocol';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarCheck, CalendarX, Check, ChevronDown, Download, X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
-import { type Member, useRoomApi } from '../api';
+import { type Member, useCurrentUser, useRoomApi } from '../api';
+import { Avatar } from './Avatar';
+import { Icon } from './Icon';
 
 const STATUS_LABEL: Record<MemberSlotStatus, string> = {
   free: '가능',
@@ -14,6 +17,48 @@ const STATUS_LABEL: Record<MemberSlotStatus, string> = {
   unavailable: '어려움',
   private: '비공개',
 };
+
+const monthOf = new Intl.DateTimeFormat('ko-KR', { month: 'long' });
+const dayOf = new Intl.DateTimeFormat('ko-KR', { day: 'numeric' });
+const weekdayOf = new Intl.DateTimeFormat('ko-KR', { weekday: 'long' });
+const clock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+
+const STATUS_CHIP = {
+  voting: { label: '투표 중', className: 'bg-brand-soft text-brand-ink' },
+  open: { label: '투표 중', className: 'bg-brand-soft text-brand-ink' },
+  confirmed: { label: '확정됨', className: 'bg-guard-soft text-guard-chip' },
+  cancelled: { label: '취소됨', className: 'bg-fill text-sub' },
+} as const;
+
+/** Calendar-page tile plus the day and time range of the confirmed slot. */
+function ConfirmedSlot({ start, end }: { start: string; end: string }) {
+  const from = new Date(start);
+  const to = new Date(end);
+  return (
+    <div className="flex items-center gap-3">
+      <span
+        aria-hidden
+        className="flex w-12 shrink-0 flex-col overflow-hidden rounded-action border border-line bg-surface text-center"
+      >
+        <span className="bg-brand py-0.5 text-[11px] leading-4 font-semibold text-on-brand">
+          {monthOf.format(from)}
+        </span>
+        <span className="py-1 text-lg leading-6 font-bold text-ink tabular-nums">
+          {dayOf.format(from).replace('일', '')}
+        </span>
+      </span>
+      <p className="min-w-0">
+        <span className="block text-base font-semibold text-ink">
+          {weekdayOf.format(from)} {clock.format(from)}
+        </span>
+        <span className="block text-meta text-sub tabular-nums">
+          <span className="sr-only">{when.format(from)}, </span>
+          {clock.format(to)}까지
+        </span>
+      </p>
+    </div>
+  );
+}
 
 const when = new Intl.DateTimeFormat('ko-KR', {
   month: 'long',
@@ -25,8 +70,9 @@ const when = new Intl.DateTimeFormat('ko-KR', {
 
 /**
  * A live vote or confirmation card for a scheduling request (spec 017 FR-007). Computed
- * availability shows only what members share (S-03); votes are shown with names. Only the
- * requester or room owner sees the confirm buttons (S-01).
+ * availability shows only what members share (S-03); votes are shown with names. The confirm
+ * buttons show only to the requester, as a quiet text action so voting stays the main action
+ * (screen feedback 2026-12-21). The server still lets the room owner confirm (S-01).
  *
  * The room log holds both the `vote` message and, after confirming, the `confirmation` message
  * for the same request (US1.2, US2.2). Only the confirmation card shows the confirmed time and
@@ -49,6 +95,7 @@ export function RequestCard({
   const queryClient = useQueryClient();
   const titleId = useId();
   const key = [...api.scope, 'request', requestId];
+  const me = useCurrentUser();
   const {
     data: request,
     isError,
@@ -81,7 +128,7 @@ export function RequestCard({
     return (
       <div
         role="alert"
-        className="felt-surface flex flex-col items-center gap-2 rounded-card border border-line p-4 text-center"
+        className="felt-surface flex flex-col items-start gap-2 rounded-card border border-line p-4 text-left"
       >
         <p className="text-sm text-sub">약속 카드를 불러오지 못했어요</p>
         <button
@@ -112,21 +159,208 @@ export function RequestCard({
       ? request.candidates.find((c) => c.id === request.confirmed_candidate_id)
       : undefined;
 
+  const candidateList = (
+    <>
+      <ul>
+        {request.candidates.map((c) => {
+          const mine = request.my_vote === c.id;
+          const voting = request.status === 'voting';
+          const chosen = request.status === 'confirmed' && c.id === request.confirmed_candidate_id;
+          const row = voting
+            ? mine
+              ? 'border-brand bg-brand-soft'
+              : 'border-line'
+            : chosen
+              ? 'border-guard bg-guard-soft'
+              : 'border-line text-sub';
+          return (
+            <li
+              key={c.id}
+              data-selected={voting && mine ? 'true' : undefined}
+              data-confirmed={chosen || undefined}
+              className={`felt-row mt-2 rounded-xl border px-3 py-2 text-sm ${row}`}
+            >
+              <div
+                className={`flex items-center justify-between gap-2 ${voting ? 'min-h-11' : ''}`}
+              >
+                <b
+                  className={`min-w-0 break-keep ${voting || chosen ? 'font-semibold' : 'font-medium'}`}
+                >
+                  {when.format(new Date(c.start))}
+                </b>
+                {request.status === 'voting' ? (
+                  <span className="flex shrink-0 items-center gap-1">
+                    {request.can_confirm && me.data?.id === request.requester_id ? (
+                      <button
+                        type="button"
+                        disabled={readOnly || busy}
+                        onClick={() => act(() => api.confirmRequest(requestId, c.id))}
+                        className="felt-press min-h-11 rounded-md px-3 text-footnote text-sub hover:bg-fill hover:text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
+                      >
+                        확정
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={readOnly || busy || (mine && request.my_vote_by !== 'agent')}
+                      aria-pressed={mine}
+                      aria-label={
+                        mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'
+                      }
+                      aria-describedby={`${c.id}-votes`}
+                      onClick={() => act(() => api.vote(requestId, c.id))}
+                      className={`felt-press inline-flex min-h-11 min-w-14 items-center justify-center gap-1 rounded-full border px-3 font-semibold tabular-nums disabled:opacity-100 ${
+                        mine && request.my_vote_by !== 'agent'
+                          ? 'border-brand bg-brand text-on-brand'
+                          : 'border-line bg-surface text-ink hover:bg-fill'
+                      }`}
+                    >
+                      <Icon name="check" size={16} strokeWidth={2.6} />
+                      <span aria-hidden>{c.votes.length}</span>
+                      <span id={`${c.id}-votes`} hidden>
+                        {c.votes.length}표
+                      </span>
+                    </button>
+                  </span>
+                ) : chosen ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 text-meta font-semibold text-guard-chip">
+                    <Check aria-hidden size={14} strokeWidth={3} />
+                    확정
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-meta text-sub tabular-nums">
+                    {c.votes.length}표
+                  </span>
+                )}
+              </div>
+              <ul
+                aria-label="멤버별 가능 여부"
+                className={`mt-2 flex flex-wrap gap-1.5 ${voting || chosen ? '' : 'opacity-60'}`}
+              >
+                {[
+                  ...c.statuses,
+                  ...c.votes
+                    .filter((v) => !c.statuses.some((s) => s.user_id === v.user_id))
+                    .map((v) => ({ user_id: v.user_id, status: 'private' as const })),
+                ].map((s) => {
+                  const member = members.find((m) => m.id === s.user_id);
+                  const vote = c.votes.find((v) => v.user_id === s.user_id);
+                  const label = [
+                    name(s.user_id),
+                    STATUS_LABEL[s.status],
+                    vote
+                      ? vote.by === 'agent'
+                        ? `${name(s.user_id)}의 ${withKoreanParticle(`AI(${vote.provider_name ?? 'AI'})`, '이/가')} 대신 투표`
+                        : '투표함'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', ');
+                  return (
+                    <li key={s.user_id} data-status={s.status} className="relative">
+                      <Avatar
+                        name={name(s.user_id)}
+                        label={label}
+                        photoId={member?.photoId}
+                        tone={member?.tone ?? 1}
+                        size="md"
+                        absent={s.status === 'unavailable' || s.status === 'private' || !member}
+                      />
+                      {s.status === 'tentative' ? (
+                        <span
+                          aria-hidden
+                          className="absolute -top-1.5 -right-1.5 grid size-[18px] place-items-center rounded-full border border-line bg-surface text-[11px] leading-none font-bold text-sub"
+                        >
+                          ?
+                        </span>
+                      ) : null}
+                      {vote ? (
+                        <span
+                          aria-hidden
+                          data-vote={vote.by}
+                          className={`absolute -right-1 -bottom-1 grid size-[18px] place-items-center rounded-full border-2 ${
+                            vote.by === 'agent'
+                              ? 'border-brand bg-surface text-brand'
+                              : 'border-surface bg-brand text-on-brand'
+                          }`}
+                        >
+                          <Icon name="check" size={10} strokeWidth={3.6} />
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {request.status === 'voting' ? (
+        <p aria-hidden className="mt-3 flex items-center gap-3 text-meta text-sub">
+          <span className="inline-flex items-center gap-1">
+            <span className="grid size-4 place-items-center rounded-full bg-brand text-on-brand">
+              <Check size={10} strokeWidth={3.6} />
+            </span>
+            투표
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="grid size-[18px] place-items-center rounded-full border border-line bg-surface text-[11px] leading-none font-bold">
+              ?
+            </span>
+            아마 가능
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="size-4 rounded-[5px] bg-absent" />
+            어려움
+          </span>
+        </p>
+      ) : null}
+    </>
+  );
+
+  // After confirming or cancelling, the vote card is only the record: fold it so the
+  // confirmation card below is the one place that shows the result.
+  if (card === 'vote' && request.status !== 'voting' && request.status !== 'open') {
+    return (
+      <section
+        aria-labelledby={titleId}
+        className="felt-surface rounded-card border border-line px-4"
+      >
+        <details className="group">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 text-sm text-sub [&::-webkit-details-marker]:hidden">
+            <ChevronDown
+              aria-hidden
+              size={16}
+              className="shrink-0 transition-transform group-open:rotate-180"
+            />
+            <h2 id={titleId} className="min-w-0 flex-1 truncate font-semibold">
+              {request.title} 투표 기록
+            </h2>
+            <span className="sr-only">{STATUS_CHIP[request.status].label}</span>
+            <span className="shrink-0 text-meta tabular-nums">
+              {request.candidates.reduce((n, c) => n + c.votes.length, 0)}표
+            </span>
+          </summary>
+          <div className="pb-3">{candidateList}</div>
+        </details>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby={titleId} className="felt-surface rounded-card border border-line p-4">
-      <h2 id={titleId} className="mb-2 text-base font-semibold">
-        {request.title}
-        <span className="ml-2 text-meta font-normal text-sub">
-          {request.status === 'confirmed'
-            ? '확정됨'
-            : request.status === 'cancelled'
-              ? '취소됨'
-              : '투표 중'}
+      <h2 id={titleId} className="mb-3 flex flex-wrap items-center gap-2 text-base font-semibold">
+        <span className="min-w-0 break-keep">{request.title}</span>
+        <span
+          className={`inline-flex items-center gap-1 rounded-chip px-2 py-0.5 text-meta font-semibold ${STATUS_CHIP[request.status].className}`}
+        >
+          {request.status === 'confirmed' ? <Check aria-hidden size={13} strokeWidth={3} /> : null}
+          {STATUS_CHIP[request.status].label}
         </span>
       </h2>
       {confirmed ? (
         <>
-          <p className="text-sm">{when.format(new Date(confirmed.start))}</p>
+          <ConfirmedSlot start={confirmed.start} end={confirmed.end} />
           <CalendarApproval
             requestId={requestId}
             canRerequest={request.can_rerequest_approval}
@@ -135,62 +369,7 @@ export function RequestCard({
           />
         </>
       ) : (
-        <ul>
-          {request.candidates.map((c) => {
-            const mine = request.my_vote === c.id;
-            return (
-              <li
-                key={c.id}
-                data-selected={mine ? 'true' : undefined}
-                className={`mt-2 rounded-2xl border px-3 py-2 text-sm ${mine ? 'border-brand bg-brand-soft' : 'border-line bg-surface'}`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <b className="font-semibold">{when.format(new Date(c.start))}</b>
-                  {request.status === 'voting' ? (
-                    <span className="flex gap-1">
-                      <button
-                        type="button"
-                        disabled={readOnly || busy || (mine && request.my_vote_by !== 'agent')}
-                        aria-pressed={mine}
-                        onClick={() => act(() => api.vote(requestId, c.id))}
-                        className="felt-control felt-press min-h-11 rounded-md border border-line px-3 disabled:opacity-60"
-                      >
-                        {mine ? (request.my_vote_by === 'agent' ? '직접 투표' : '투표함') : '투표'}
-                      </button>
-                      {request.can_confirm ? (
-                        <button
-                          type="button"
-                          disabled={readOnly || busy}
-                          onClick={() => act(() => api.confirmRequest(requestId, c.id))}
-                          className="felt-brand felt-press min-h-11 rounded-md bg-brand px-3 font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-60"
-                        >
-                          확정
-                        </button>
-                      ) : null}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mt-2 text-meta text-sub">
-                  {c.statuses
-                    .map((s) => `${name(s.user_id)} ${STATUS_LABEL[s.status]}`)
-                    .join(' · ')}
-                </p>
-                {c.votes.length ? (
-                  <p className="text-meta">
-                    투표:{' '}
-                    {c.votes
-                      .map((v) =>
-                        v.by === 'agent'
-                          ? `${name(v.user_id)}의 ${withKoreanParticle(`AI(${v.provider_name ?? 'AI'})`, '이/가')} 대신 투표`
-                          : name(v.user_id),
-                      )
-                      .join(', ')}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        candidateList
       )}
       {request.status === 'voting' && request.my_vote_by === 'agent' ? (
         <AgentVoteNotice
@@ -213,7 +392,7 @@ export function RequestCard({
       ) : null}
       {readOnly ? (
         <p role="status" className="mt-2 text-meta text-sub-chip">
-          AI 연결이 끊겨 지금은 투표·확정·승인을 할 수 없어요. 거절과 나가기는 계속 할 수 있어요.
+          AI 연결이 끊겨 지금은 투표, 확정, 승인을 할 수 없어요. 거절과 나가기는 계속 할 수 있어요.
         </p>
       ) : null}
     </section>
@@ -245,7 +424,7 @@ function AgentVoteNotice({
   const notice = data?.find((n) => n.request_id === requestId);
   const provider = notice?.provider_name ?? 'AI';
   return (
-    <div role="status" className="felt-toast mt-2 px-3 py-2 text-meta text-brand-ink">
+    <div role="status" className="felt-toast mt-2 px-3 py-2 text-footnote text-brand-ink">
       <p>
         {withKoreanParticle(`내 AI(${provider})`, '이/가')}{' '}
         {candidateStart ? `${when.format(new Date(candidateStart))}에 ` : ''}
@@ -330,52 +509,66 @@ function CalendarApproval({
       },
       () => setError('파일을 받지 못했어요.'),
     );
+  const secondary =
+    'felt-control felt-press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-action border border-line bg-surface px-4 text-sm font-semibold text-ink hover:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60';
   return (
-    <div className="mt-2 text-meta">
+    <div className="mt-4 border-t border-dashed border-line pt-4">
       {mine.status === 'pending' ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span>승인 대기 중</span>
-          <span>내 캘린더에 추가할까요?</span>
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => decide(true)}
-            className="min-h-11 rounded-lg bg-brand-ink px-3 font-semibold text-on-brand disabled:opacity-50"
-          >
-            승인
-          </button>
-          <button type="button" onClick={() => decide(false)} className="min-h-11 px-3 text-sub">
-            거절
-          </button>
-        </div>
+        <>
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <CalendarCheck aria-hidden size={18} className="text-brand" />내 캘린더에 추가할까요?
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => decide(false)} className={secondary}>
+              거절
+            </button>
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => decide(true)}
+              className="felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              승인
+            </button>
+          </div>
+        </>
       ) : mine.status === 'approved' || mine.status === 'consumed' ? (
         <>
-          <span>캘린더 추가를 승인했어요.</span>
-          <button
-            type="button"
-            onClick={download}
-            className="min-h-11 rounded-lg border border-line px-3 font-semibold"
-          >
+          <p className="flex items-center gap-2 text-sm font-semibold text-guard-chip">
+            <CalendarCheck aria-hidden size={18} />
+            캘린더 추가를 승인했어요.
+          </p>
+          <button type="button" onClick={download} className={`${secondary} mt-3 w-full`}>
+            <Download aria-hidden size={16} />
             캘린더 파일(ICS) 받기
           </button>
         </>
       ) : (
-        <p className="flex flex-wrap items-center gap-2 text-sub">
-          {mine.status === 'rejected' ? '캘린더 추가를 거절했어요' : '승인 요청이 만료됐어요'}
+        <>
+          <p className="flex items-center gap-2 text-sm text-sub">
+            {mine.status === 'rejected' ? (
+              <X aria-hidden size={18} />
+            ) : (
+              <CalendarX aria-hidden size={18} />
+            )}
+            <span>
+              {mine.status === 'rejected' ? '캘린더 추가를 거절했어요' : '승인 요청이 만료됐어요'}
+            </span>
+          </p>
           {mine.status === 'expired' && canRerequest ? (
             <button
               type="button"
               disabled={readOnly || rerequesting}
               onClick={rerequest}
-              className="min-h-11 rounded-lg border border-line px-3 font-semibold text-ink disabled:opacity-60"
+              className={`${secondary} mt-3 w-full`}
             >
               다시 요청
             </button>
           ) : null}
-        </p>
+        </>
       )}
       {error ? (
-        <p role="alert" className="mt-1 text-meta text-brand-ink">
+        <p role="alert" className="mt-1 text-footnote text-brand-ink">
           {error}
         </p>
       ) : null}

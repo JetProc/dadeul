@@ -12,10 +12,11 @@ export const serviceLabel: Record<ServiceId, string> = {
   duet: 'Duet',
 };
 
-/** Avatar color slot (mockup v4 uses four person colors). */
-export type PersonTone = 1 | 2 | 3 | 4;
+/** Felt avatar color slot. 1–4 are the id-derived defaults; 5–8 can only be picked. */
+export type PersonTone = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export interface Member {
+  photoId?: string;
   profile?: import('@dadeul/room-protocol').AiProfile | null;
   id: string;
   name: string;
@@ -33,6 +34,7 @@ export interface RoomSummary {
   id: string;
   name: string;
   memberCount: number;
+  previewMembers?: Pick<Member, 'id' | 'name' | 'tone' | 'photoId'>[];
   /** Number of AIs in the room. Omitted when the server does not say, so screens hide it. */
   agentCount?: number;
   lastMessage?: string;
@@ -46,8 +48,8 @@ export interface Room {
   members: Member[];
   /** Status line under the title, e.g. "약속 잡기 진행 중". Defaults to member and AI counts. */
   status?: string;
-  /** Suggestion shown above the input, e.g. "약속 잡기를 시작할까요?". */
-  suggestion?: string;
+  /** Synthetic personal reminder task for the suggestion preview. */
+  suggestion?: { id: string; question: string; task: string };
   /** Number of AIs in the room. Omitted when unknown, so the subtitle does not invent one. */
   agentCount?: number;
 }

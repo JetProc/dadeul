@@ -198,7 +198,7 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     expect(exchanged.body).toMatchObject({
       request_id: expect.any(String),
       user_code: expect.stringMatching(/^\d{4}$/),
-      confirmation: '닷츠 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+      confirmation: '닷츠 연결 요청이에요. 비서 종류는 직접 확인해 주세요.',
       capabilities:
         '허용한 대화를 읽고, 내 정보를 정리하고, 내 이름으로 답을 보낼 수 있어요. 새 소식을 기다렸다가 확인할 수 있어요.',
       provider_name: '닷츠',

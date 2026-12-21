@@ -25,10 +25,14 @@ describe('read-only room UX (spec 046 US4.1/US4.7)', () => {
     const input = screen.getByRole('textbox', { name: '메시지 입력' });
     expect(input).toHaveAttribute('readonly');
     expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '약속 잡기' })).toBeDisabled();
+    // Scheduling starts in conversation; there is no separate 약속 잡기 button to disable.
+    expect(screen.queryByRole('button', { name: '약속 잡기' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '멘션' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '채팅방 메뉴' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: '채팅방 메뉴' }));
+    fireEvent.pointerDown(screen.getByRole('button', { name: '채팅방 메뉴' }), {
+      button: 0,
+      ctrlKey: false,
+    });
     expect(screen.getByRole('menuitem', { name: '나가기' })).toBeEnabled();
   });
 });

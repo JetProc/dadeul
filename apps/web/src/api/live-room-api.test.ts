@@ -46,6 +46,23 @@ describe('mapping server data (US1.3)', () => {
     expect(summary).not.toHaveProperty('agentCount');
   });
 
+  it('keeps the photo version in room list previews and member details', () => {
+    const server = FakeChatServer.withRooms();
+    const room = server.detail('r_both');
+    const member = room.members[1];
+    if (!member) throw new Error('Expected a second member');
+    const peer = { ...member, photo_id: 'e39310fe-a978-45f4-81ed-41ef6dc56465' };
+    const summary = toRoomSummary({
+      id: room.id,
+      name: room.name,
+      member_count: 2,
+      preview_members: [peer],
+      last_message: null,
+    });
+    expect(summary.previewMembers?.[0]?.photoId).toBe(peer.photo_id);
+    expect(toRoom({ ...room, members: [peer] }).members[0]?.photoId).toBe(peer.photo_id);
+  });
+
   it('keeps who answered and never invents a service, chips or cards', () => {
     const server = FakeChatServer.withRooms();
     const human = toMessage(server.post(users.b.id, 'r_both', '사람'));

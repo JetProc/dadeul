@@ -197,7 +197,9 @@ describe('RequestCard AI proxy vote (spec 024)', () => {
         return base.clearVote(id);
       },
     }));
-    expect(await screen.findByText(/나간 구성원의 AI\(Claude\)가 대신 투표/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('img', { name: /나간 구성원의 AI\(Claude\)가 대신 투표/ }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('대신 투표했어요');
     fireEvent.click(screen.getByRole('button', { name: 'AI 투표 취소' }));
     await screen.findByText('송년회');

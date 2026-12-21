@@ -34,7 +34,7 @@ describe('ReplyRoute login return (spec 035 FR-034)', () => {
       expect(String(url)).not.toContain('secret-reply-ref');
       expect(decodeURIComponent(String(url))).not.toContain('secret-reply-ref');
     }
-    expect(await screen.findByRole('button', { name: '카카오로 계속하기' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: '카카오 로그인' })).toBeVisible();
     expect(decodeURIComponent(window.location.href)).not.toContain('secret-reply-ref');
   });
 
@@ -52,6 +52,7 @@ describe('ReplyRoute login return (spec 035 FR-034)', () => {
     });
     const router = renderAt('/sign-in?next=%2Fr');
     expect(await screen.findByText('가족 모임')).toBeVisible();
+    expect(screen.getByRole('main')).toHaveClass('max-w-[384px]');
     expect(router.state.location.pathname).toBe('/r');
     expect(router.state.location.pathname).not.toContain('secret');
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/r'))).toBe(true);

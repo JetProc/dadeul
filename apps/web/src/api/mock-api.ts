@@ -94,6 +94,9 @@ export function createMockRoomApi(): MockRoomApi {
           id: room.id,
           name: room.name,
           memberCount: room.members.length,
+          previewMembers: room.members
+            .filter((member) => member.id !== mockCurrentUser.id)
+            .slice(0, 4),
           agentCount: room.members.filter((m) => m.service).length,
           lastMessage: preview(last),
           lastMessageAt: last?.sentAt,

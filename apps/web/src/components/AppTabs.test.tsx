@@ -134,7 +134,7 @@ describe('bottom three-tab bar and sliding pill (spec 038 US3)', () => {
 
   it('sizes the felt bar and sliding pill from the reference proportions', () => {
     expect(webCss).toMatch(
-      /\.felt-tabbar\s*\{[\s\S]*?border-radius:\s*9999px;[\s\S]*?border:\s*2px solid rgb\(138 117 96 \/ 0\.28\)/,
+      /\.felt-tabbar\s*\{[\s\S]*?border-radius:\s*9999px;[\s\S]*?border:\s*1px solid var\(--color-line\)/,
     );
     expect(webCss).toMatch(/\.felt-tabbar::before[\s\S]*?border:\s*var\(--stitch\)/);
     expect(webCss).toMatch(/\.felt-tab-track\s*\{[\s\S]*?min-height:\s*68px/);
@@ -147,8 +147,7 @@ describe('bottom three-tab bar and sliding pill (spec 038 US3)', () => {
     expect(pill).toMatch(/bottom:\s*16%/);
     expect(pill).toMatch(/border-radius:\s*9999px/);
     expect(pill).toMatch(/background-color:\s*var\(--color-brand\)/);
-    expect(pill).toMatch(/background-image:\s*var\(--felt-top-light\),\s*var\(--felt-texture\)/);
-    expect(pill).toMatch(/box-shadow:\s*var\(--shadow-felt-pill\)/);
+    expect(pill).not.toMatch(/background-image:|box-shadow:/);
     expect(pill).toMatch(
       /transform:\s*translateX\(calc\(var\(--tab-index, 0\) \* 138\.889% \+ 19\.444%\)\)/,
     );

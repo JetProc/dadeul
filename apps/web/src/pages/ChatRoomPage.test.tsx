@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createMockRoomApi, type MessagePage } from '../api';
 import { renderAt } from '../test/render-chat';
 
@@ -25,9 +25,11 @@ describe('ChatRoomPage', () => {
     const header = container.querySelector('header') as HTMLElement;
     expect(header).toBeInTheDocument();
     expect(within(header).getByRole('link', { name: '채팅 목록으로' })).toBeInTheDocument();
-    expect(within(header).getByRole('button', { name: '모인 톡 건드리기' })).toBeInTheDocument();
+    expect(
+      within(header).queryByRole('button', { name: '모인 톡 건드리기' }),
+    ).not.toBeInTheDocument();
     const menu = within(header).getByRole('button', { name: '채팅방 메뉴' });
-    fireEvent.click(menu);
+    fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
     expect(screen.getByRole('menu', { name: '채팅방 메뉴' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: '초대하기' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: '공개 설정' })).toHaveAttribute(
@@ -35,26 +37,29 @@ describe('ChatRoomPage', () => {
       '/rooms/r_classmates/privacy',
     );
     expect(screen.getByRole('menuitem', { name: '나가기' })).toBeInTheDocument();
-    fireEvent.pointerDown(document.body);
+    // Radix registers the outside listener after the opening pointer event.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    fireEvent.pointerDown(document.body, { pointerType: 'mouse', button: 0 });
     expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
-    fireEvent.click(menu);
+    fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
-    expect(menu).toHaveFocus();
+    await waitFor(() => expect(menu).toHaveFocus());
 
-    const details = header.querySelector('details') as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    fireEvent.click(details.querySelector('summary') as HTMLElement);
-    expect(details.open).toBe(true);
-    expect(within(details).getByText('참가자')).toBeInTheDocument();
-    expect(within(details).getAllByText('AI').length).toBeGreaterThan(0);
-    const panel = details.querySelector('.room-members-panel') as HTMLElement;
-    expect(panel).toBeInTheDocument();
+    expect(header.querySelector('details')).toBeNull();
+    const trigger = within(header).getByRole('button', { name: /참가자 목록 열기/ });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(trigger);
+    const sheet = await screen.findByRole('dialog', { name: '참가자' });
+    const panel = within(sheet).getByRole('list', { name: '참가자' });
     expect(within(panel).getAllByRole('listitem').length).toBeGreaterThan(0);
-    expect(within(panel).getByText('내 AI')).toBeVisible();
-    expect(within(panel).getByRole('link', { name: /방 정보·공개 설정/ })).toHaveAttribute(
-      'href',
-      '/rooms/r_classmates/privacy',
+    expect(within(panel).getByText('민지의 AI')).toBeVisible();
+    expect(
+      within(sheet).queryByRole('link', { name: /방 정보·공개 설정/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '참가자' })).not.toBeInTheDocument(),
     );
   });
 
@@ -73,34 +78,34 @@ describe('ChatRoomPage', () => {
     renderAt(room);
     await screen.findByRole('heading', { name: '대학 동기' });
     const menuButton = screen.getByRole('button', { name: '채팅방 메뉴' });
-    fireEvent.click(menuButton);
+    fireEvent.pointerDown(menuButton, { button: 0, ctrlKey: false });
     const invite = screen.getByRole('menuitem', { name: '초대하기' });
     const settings = screen.getByRole('menuitem', { name: '공개 설정' });
     const leave = screen.getByRole('menuitem', { name: '나가기' });
-    expect(invite).toHaveFocus();
+    await waitFor(() => expect(invite).toHaveFocus());
 
     fireEvent.keyDown(invite, { key: 'ArrowDown' });
-    expect(settings).toHaveFocus();
+    await waitFor(() => expect(settings).toHaveFocus());
     fireEvent.keyDown(settings, { key: 'ArrowDown' });
-    expect(leave).toHaveFocus();
+    await waitFor(() => expect(leave).toHaveFocus());
     fireEvent.keyDown(leave, { key: 'ArrowDown' });
-    expect(invite).toHaveFocus();
+    await waitFor(() => expect(invite).toHaveFocus());
     fireEvent.keyDown(invite, { key: 'ArrowUp' });
-    expect(leave).toHaveFocus();
+    await waitFor(() => expect(leave).toHaveFocus());
     fireEvent.keyDown(leave, { key: 'Home' });
-    expect(invite).toHaveFocus();
+    await waitFor(() => expect(invite).toHaveFocus());
     fireEvent.keyDown(invite, { key: 'End' });
-    expect(leave).toHaveFocus();
+    await waitFor(() => expect(leave).toHaveFocus());
 
     fireEvent.keyDown(leave, { key: 'Tab' });
     expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
-    expect(menuButton).toHaveFocus();
+    await waitFor(() => expect(menuButton).toHaveFocus());
 
-    fireEvent.click(menuButton);
+    fireEvent.pointerDown(menuButton, { button: 0, ctrlKey: false });
     expect(screen.getByRole('menuitem', { name: '초대하기' })).toHaveFocus();
     fireEvent.keyDown(screen.getByRole('menuitem', { name: '초대하기' }), { key: 'Escape' });
     expect(screen.queryByRole('menu', { name: '채팅방 메뉴' })).not.toBeInTheDocument();
-    expect(menuButton).toHaveFocus();
+    await waitFor(() => expect(menuButton).toHaveFocus());
   });
 
   it('renders people, my own messages and AI messages differently', async () => {
@@ -202,12 +207,25 @@ describe('ChatRoomPage', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('starts with @다들 from the suggestion bar, or dismisses it', async () => {
-    renderAt(room);
+  it('reviews and approves a personal suggestion without editing or sending the draft', async () => {
+    const { api } = renderAt(room);
+    const send = vi.spyOn(api, 'sendMessage');
     const bar = await screen.findByRole('complementary', { name: '제안' });
-    expect(bar).toHaveTextContent('약속 잡기를 시작할까요?');
-    fireEvent.click(within(bar).getByRole('button', { name: '시작' }));
-    expect(screen.getByRole('textbox', { name: '메시지 입력' })).toHaveValue('@다들 ');
+    const draft = screen.getByRole('textbox', { name: '메시지 입력' });
+    fireEvent.change(draft, { target: { value: '쓰고 있던 대화' } });
+    const review = within(bar).getByRole('button', { name: /알림/ });
+    fireEvent.click(review);
+    const sheet = within(screen.getByRole('dialog', { name: '알림 확인' }));
+    fireEvent.change(sheet.getByLabelText('할 일'), { target: { value: '간식 챙기기' } });
+    fireEvent.click(sheet.getByRole('button', { name: '닫기' }));
+    expect(bar).toBeVisible();
+    expect(draft).toHaveValue('쓰고 있던 대화');
+    fireEvent.click(review);
+    expect(screen.getByLabelText('할 일')).toHaveValue('간식 챙기기');
+    fireEvent.click(screen.getByRole('button', { name: '승인하기' }));
+    expect(screen.getByText(/승인했어요/)).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
+    expect(draft).toHaveValue('쓰고 있던 대화');
     expect(screen.queryByRole('complementary', { name: '제안' })).not.toBeInTheDocument();
   });
 
@@ -250,14 +268,17 @@ describe('ChatRoomPage', () => {
   it('does not carry a draft or dismissed suggestion into another room', async () => {
     const api = createMockRoomApi();
     const getRoom = api.getRoom;
-    api.getRoom = async (id) => ({ ...(await getRoom(id)), suggestion: '새 제안' });
+    api.getRoom = async (id) => ({
+      ...(await getRoom(id)),
+      suggestion: { id: 'sample', question: '새 제안', task: '준비물 챙기기' },
+    });
     const { router } = renderAt(room, api);
     fireEvent.click(await screen.findByRole('button', { name: '닫기' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '첫 방의 초안' } });
     await act(() => router.navigate('/rooms/r_club'));
     await screen.findByRole('heading', { name: '등산 모임' });
     expect(screen.getByRole('textbox')).toHaveValue('');
-    expect(await screen.findByText('새 제안')).toBeVisible();
+    expect(await screen.findByText(/새 제안/)).toBeVisible();
   });
 
   it('shows messages that arrive from others in real time', async () => {

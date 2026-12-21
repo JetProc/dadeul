@@ -15,7 +15,13 @@ test('048 shows the connection scope, open source links and first story without 
   assert.doesNotMatch(html + reel, /카나나|kanana/i);
   assert.match(reel, /'현우', 'keyring'/);
   assert.match(reel, /'재희', 'spark'/);
-  assert.match(html, /오픈소스 · 웹\(PWA\) 우선 출시 · 개인 AI 비서 연결 필수/);
+  assert.doesNotMatch(html + reel, /·/);
+  assert.match(
+    html.replaceAll(/<[^>]+>/g, ''),
+    /오픈소스, 웹\(PWA\) 우선 출시, 개인 AI 비서 연결 필수/,
+  );
+  assert.equal(html.match(/연결 방식 지원/g)?.length, 1);
+  assert.doesNotMatch(html.split('id="privacy"')[1], /연결 방식 지원|Spark/);
   assert.match(html, /방 하나에 AI 하나가 대화를 엿보는 게 아니라/);
   assert.match(html, /PWA로 먼저 나와요/);
   assert.equal(html.match(/href="https:\/\/github.com\/JetProc\/dadeul"/g)?.length, 2);

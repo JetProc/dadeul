@@ -39,7 +39,7 @@ const pending = {
   provider: 'dots',
   provider_name: '닷츠',
   provider_verified: false,
-  confirmation: '닷츠 연결 요청 · 비서 종류는 직접 확인해 주세요.',
+  confirmation: '닷츠 연결 요청이에요. 비서 종류는 직접 확인해 주세요.',
   capabilities:
     '허용한 대화를 읽고, 내 정보를 정리하고, 내 이름으로 답을 보낼 수 있어요. 새 소식을 기다렸다가 확인할 수 있어요.',
   existing_connection: { id: 'g1', provider: 'claude', provider_name: 'Claude' },
@@ -104,7 +104,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
-  it('aligns the connect screen with the felt system: six neutral name chips and one felt copy action', async () => {
+  it('keeps one flat connect card: numbered steps, plain service icons and one full-width copy action', async () => {
     setup({ 'POST /pair/links': () => ({ status: 201, body: linkA }) });
     renderAt('/settings/agents/connect');
     const heading = await screen.findByRole('heading', { name: JOIN_MESSAGES.header });
@@ -112,7 +112,15 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     const chips = screen.getByRole('list', { name: '연결할 수 있는 AI 비서' });
     const items = [...chips.querySelectorAll('li')];
     expect(items.map((item) => item.textContent)).toEqual([...JOIN_SERVICE_NAMES]);
-    for (const item of items) expect(item).toHaveClass('felt-chip');
+    // Not selectable, so the services must not look like buttons.
+    for (const item of items) expect(item).not.toHaveClass('felt-chip');
+    expect(chips.querySelectorAll('img[data-service]')).toHaveLength(JOIN_SERVICE_NAMES.length);
+    const steps = screen.getByRole('list', { name: '연결 순서' });
+    expect([...steps.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      `1${JOIN_MESSAGES.step_copy}`,
+      `2${JOIN_MESSAGES.step_paste}`,
+      `3${JOIN_MESSAGES.step_approve}`,
+    ]);
     expect(chips.querySelectorAll('button, a, [role="button"]')).toHaveLength(0);
     const bring = screen.getByRole('button', { name: JOIN_MESSAGES.bring_ai });
     expect(bring).toHaveClass('felt-brand');
@@ -122,7 +130,12 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     fireEvent.click(bring);
     expect(await screen.findByText(linkA.sentence)).toBeVisible();
     const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_sentence });
-    expect(copy).toHaveClass('felt-brand', 'rounded-full');
+    expect(copy).toHaveClass('felt-brand', 'w-full');
+    // Link steps are stitched sections of the same card, never nested felt cards.
+    expect(copy.closest('.felt-card')).toBeNull();
+    expect(copy.closest('.felt-step')).toBeTruthy();
+    for (const name of [JOIN_MESSAGES.remake, JOIN_MESSAGES.cancel_link])
+      expect(screen.getByRole('button', { name })).toHaveClass('felt-compact');
     expect(screen.getAllByRole('button', { name: JOIN_MESSAGES.copy_sentence })).toHaveLength(1);
     for (const name of JOIN_SERVICE_NAMES)
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
@@ -220,7 +233,10 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     });
     renderAt('/settings/agents/connect');
     expect(await screen.findByText(JOIN_MESSAGES.approve_prompt_b)).toBeVisible();
-    expect(screen.getAllByText('대상 방: 가족 모임').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('가족 모임').length).toBeGreaterThan(0);
+    // Only one way to end the link: no second 취소/거절 beside the read-only approval.
+    expect(screen.getAllByRole('button', { name: JOIN_MESSAGES.cancel_link })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: JOIN_MESSAGES.reject })).not.toBeInTheDocument();
     expect(screen.getByLabelText('4자리 숫자')).toHaveTextContent('0042');
     expect(screen.getByLabelText(JOIN_MESSAGES.include_plan)).toBeChecked();
     expect(screen.getByLabelText(JOIN_MESSAGES.include_messages)).toBeChecked();
@@ -246,13 +262,21 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     const title = await screen.findByText(JOIN_MESSAGES.advanced_title);
     const details = title.closest('details');
     expect(details?.open).toBe(false);
-    fireEvent.click(screen.getByText(JOIN_MESSAGES.link_not_open));
+    // The summary is a short label; the explanation lives inside.
+    expect(details?.querySelector('summary')).toHaveTextContent(
+      `${JOIN_MESSAGES.advanced_title}${JOIN_MESSAGES.advanced_hint}`,
+    );
+    fireEvent.click(screen.getByText(JOIN_MESSAGES.advanced_hint));
     expect(details?.open).toBe(true);
-    expect(screen.getByText(JOIN_MESSAGES.advanced_direct)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.link_not_open)).toBeVisible();
+    expect(screen.getByRole('link', { name: JOIN_MESSAGES.advanced_direct })).toHaveAttribute(
+      'href',
+      'https://claude.ai/plugins',
+    );
     expect(screen.getByText(JOIN_MESSAGES.advanced_steps)).toBeVisible();
-    expect(screen.getByText(JOIN_MESSAGES.link_cannot_open_app)).toBeVisible();
-    expect(screen.getByText(JOIN_MESSAGES.link_cannot_open)).toBeVisible();
-    expect(screen.getByText(JOIN_MESSAGES.unsupported)).toBeVisible();
+    expect(screen.getByText(JOIN_MESSAGES.link_fallback)).toBeVisible();
+    // No self-referring "고급 연결을 확인해 주세요" inside 고급 연결.
+    expect(details?.textContent).not.toContain('고급 연결을 확인');
     expect(
       screen.queryByRole('link', { name: JOIN_MESSAGES.advanced_sign_in }),
     ).not.toBeInTheDocument();

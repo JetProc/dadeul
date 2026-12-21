@@ -16,9 +16,7 @@ describe('join copy and Markdown (spec 035)', () => {
     expect(joinSentence('https://dadeul.app/join?token=abc')).toBe(
       '아래 dadeul.app 링크만 열고 안내를 따라 다들에 내 AI 비서를 연결해 줘. https://dadeul.app/join?token=abc',
     );
-    expect(JOIN_MESSAGES.header).toBe(
-      '쓰고 있는 AI 비서 채팅창에 아래 내용을 붙여넣으면 자동으로 연결돼요',
-    );
+    expect(JOIN_MESSAGES.header).toBe('새 AI 비서 연결');
     expect(JOIN_MESSAGES.approval_pending).toBe(
       '아직 승인되지 않았어요. 두 숫자가 같을 때만 다들에서 ‘내 AI 맞아요’를 눌러 주세요.',
     );

@@ -120,7 +120,13 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     await as(junho.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
     const list = await as(junho.token).get('/rooms').expect(200);
     expect(list.body).toEqual([
-      { id: room.id, name: '금요일 저녁', member_count: 2, last_message: null },
+      {
+        id: room.id,
+        name: '금요일 저녁',
+        member_count: 2,
+        preview_members: [{ user_id: minji.userId, display_name: '민지' }],
+        last_message: null,
+      },
     ]);
   });
 

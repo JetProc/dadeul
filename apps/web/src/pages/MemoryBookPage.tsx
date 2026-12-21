@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
+import { MetaList } from '../components/MetaList';
 import { Notice } from '../components/Notice';
 import {
   type MemoryCategorySummary,
@@ -167,7 +168,7 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
           >
             <p className="break-words">{item.content}</p>
             <p className="text-sm text-sub">
-              {item.source_label} · {item.visibility_label}
+              <MetaList items={[item.source_label, item.visibility_label]} />
             </p>
             <button
               className={`${button} self-start`}

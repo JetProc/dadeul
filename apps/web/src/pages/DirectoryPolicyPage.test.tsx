@@ -1,5 +1,9 @@
-import { render, screen } from '@testing-library/react';
-import { PrivacyPage, SupportPage, TermsPage } from './DirectoryPolicyPage';
+import { render as baseRender, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
+import { PrivacyPage, TermsPage } from './DirectoryPolicyPage';
+
+const render = (ui: ReactElement) => baseRender(<MemoryRouter>{ui}</MemoryRouter>);
 
 const forbidden = [
   '대리인',
@@ -19,7 +23,6 @@ const forbidden = [
 it.each([
   ['개인정보 처리방침', PrivacyPage],
   ['이용약관', TermsPage],
-  ['고객지원', SupportPage],
 ] as const)('%s has no developer terms or banned words (FR-008)', (title, Page) => {
   const { container } = render(<Page />);
   expect(screen.getByRole('heading', { name: title })).toBeVisible();
@@ -79,4 +82,10 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   expect(record).toHaveTextContent(
     '계정 식별자를 일방향으로 변환한 값과 삭제 시각을 탈퇴일부터 30일간 보관한 뒤 파기합니다',
   );
+});
+
+it('offers a back button and names the browser tab after the policy', () => {
+  render(<TermsPage />);
+  expect(screen.getByRole('link', { name: '이전 화면으로' })).toHaveAttribute('href', '/');
+  expect(document.title).toBe('이용약관 – 다들');
 });

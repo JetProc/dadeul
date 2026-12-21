@@ -17,6 +17,9 @@ export interface MeResponse {
   id: string;
   /** Null until the user picks a name after their first sign-in. */
   displayName: string | null;
+  photoId?: string;
+  /** Felt avatar color (1–8); absent until the user picks one. */
+  avatarColor?: number;
   email: string | null;
   /** HMAC-derived CSRF token for session-changing requests (spec 035 FR-017). */
   csrf_token?: string;
@@ -56,7 +59,10 @@ export class AuthController {
     if (inviteToken) await this.invites.bindUser(inviteToken, auth.userId);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: auth.userId },
-      include: { identities: { where: { provider: 'email' }, take: 1 } },
+      include: {
+        photo: { select: { id: true } },
+        identities: { where: { provider: 'email' }, take: 1 },
+      },
     });
     const csrfToken =
       auth.csrfToken ?? (req as (Request & { csrfToken?: string }) | undefined)?.csrfToken;
@@ -67,6 +73,8 @@ export class AuthController {
     return {
       id: user.id,
       displayName: user.displayName,
+      ...(user.photo ? { photoId: user.photo.id } : {}),
+      ...(user.avatarColor ? { avatarColor: user.avatarColor } : {}),
       email: user.identities[0]?.subject ?? null,
       ...(csrfToken ? { csrf_token: csrfToken, csrf: csrfToken } : {}),
       aiGate: await this.aiGate.evaluate(this.prisma, auth.userId),
@@ -87,7 +95,10 @@ export class AuthController {
   ): Promise<MeResponse> {
     await this.prisma.user.update({
       where: { id: auth.userId },
-      data: { displayName: body.displayName },
+      data: {
+        ...(body.displayName !== undefined ? { displayName: body.displayName } : {}),
+        ...(body.avatarColor !== undefined ? { avatarColor: body.avatarColor } : {}),
+      },
     });
     return this.me(auth);
   }

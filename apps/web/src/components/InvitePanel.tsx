@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useRoomApi } from '../api';
+import { ActionSheet } from './ActionSheet';
 import { FeltSpinner } from './FeltControls';
+import { Toast } from './Toast';
 
 type State =
   | { status: 'loading' }
@@ -39,60 +41,63 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
   };
 
   return (
-    <section
-      aria-label="초대하기"
-      className="felt-strip flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-meta text-ink"
-    >
-      {state.status === 'loading' ? (
-        <p role="status" className="flex items-center gap-2">
-          <FeltSpinner className="border-2" />
-          초대 코드를 불러오는 중이에요
-        </p>
+    <>
+      <ActionSheet title="초대하기" focusTitle busy={false} onDismiss={onClose}>
+        <div className="flex flex-col gap-4 text-ink">
+          {state.status === 'loading' ? (
+            <p role="status" className="flex items-center gap-2 py-4 text-sm text-sub">
+              <FeltSpinner className="border-2" />
+              초대 코드를 불러오는 중이에요
+            </p>
+          ) : null}
+          {state.status === 'failed' ? (
+            <div role="alert" className="flex flex-col gap-3 py-2">
+              <p className="text-sm text-sub">초대 코드를 불러오지 못했어요.</p>
+              <button
+                type="button"
+                className="felt-control felt-press min-h-12 w-full font-semibold"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                다시 시도
+              </button>
+            </div>
+          ) : null}
+          {state.status === 'ready' ? (
+            <>
+              <p className="text-sm leading-relaxed break-keep text-sub">
+                코드를 받은 친구가 채팅 목록의 "코드로 참여"에 넣으면 이 방에 들어와요.
+              </p>
+              <div className="rounded-action border border-line bg-fill px-3.5 py-3">
+                <span className="mb-1 block text-sm font-medium text-sub-chip">초대 코드</span>
+                <code className="block font-mono text-sm font-semibold break-all text-ink tabular-nums select-all">
+                  {state.code}
+                </code>
+              </div>
+              {state.copied === 'failed' ? (
+                <p role="alert" className="text-sm text-brand-ink">
+                  복사하지 못했어요. 코드를 직접 선택해 주세요.
+                </p>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => copy(state.code)}
+                className="felt-brand felt-press min-h-12 w-full font-semibold"
+              >
+                초대 코드 복사
+              </button>
+            </>
+          ) : null}
+        </div>
+      </ActionSheet>
+      {state.status === 'ready' && state.copied === 'yes' ? (
+        <Toast
+          tone="success"
+          message="초대 코드를 복사했어요."
+          onClose={() =>
+            setState((prev) => (prev.status === 'ready' ? { ...prev, copied: 'no' } : prev))
+          }
+        />
       ) : null}
-      {state.status === 'failed' ? (
-        <p role="alert" className="flex items-center gap-2">
-          초대 코드를 불러오지 못했어요.
-          <button
-            type="button"
-            className="min-h-11 px-2 font-semibold text-brand-ink"
-            onClick={() => setAttempt((n) => n + 1)}
-          >
-            다시 시도
-          </button>
-        </p>
-      ) : null}
-      {state.status === 'ready' ? (
-        <>
-          <span className="text-sub">초대 코드</span>
-          <code className="felt-chip rounded-chip px-2 py-1 text-sm font-semibold tabular-nums select-all">
-            {state.code}
-          </code>
-          <button
-            type="button"
-            onClick={() => copy(state.code)}
-            className="felt-brand felt-press min-h-11 rounded-md bg-brand px-3 text-sm font-semibold text-on-brand hover:bg-brand-ink"
-          >
-            복사
-          </button>
-          <span role="status" className="text-sub">
-            {state.copied === 'yes'
-              ? '복사했어요'
-              : state.copied === 'failed'
-                ? '복사하지 못했어요. 코드를 직접 선택해 주세요.'
-                : ''}
-          </span>
-          <p className="w-full text-sub">
-            코드를 받은 친구가 채팅 목록의 "코드로 참여"에 넣으면 이 방에 들어와요.
-          </p>
-        </>
-      ) : null}
-      <button
-        type="button"
-        onClick={onClose}
-        className="felt-control felt-press ml-auto min-h-11 px-3 text-sm text-sub-chip"
-      >
-        닫기
-      </button>
-    </section>
+    </>
   );
 }

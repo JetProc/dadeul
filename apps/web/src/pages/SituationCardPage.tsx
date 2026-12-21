@@ -194,7 +194,7 @@ function SituationCardForm({
           </button>
         )}
       </div>
-      {error && <p role="alert">항목과 시작·끝 시간을 다시 확인해 주세요.</p>}
+      {error && <p role="alert">항목과 시작, 끝 시간을 다시 확인해 주세요.</p>}
     </form>
   );
 }
