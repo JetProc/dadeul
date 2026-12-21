@@ -1,17 +1,39 @@
-import type { ReactNode } from 'react';
+import { Children, isValidElement, type ReactNode } from 'react';
 import { BackLink } from '../components/BackLink';
 import { MetaList } from '../components/MetaList';
 import { usePageTitle } from './RootLayout';
 
-function PublicPage({ title, children }: { title: string; children: ReactNode }) {
+function PublicPage({
+  title,
+  children,
+  outline = false,
+}: {
+  title: string;
+  children: ReactNode;
+  outline?: boolean;
+}) {
   usePageTitle(title);
   return (
-    <main className="felt-screen mx-auto max-w-[576px] px-4 pt-[max(env(safe-area-inset-top),8px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+    <main className="felt-screen mx-auto max-w-[640px] px-5 sm:px-8 pt-[max(env(safe-area-inset-top),8px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
       <header className="mb-2 -ml-2 flex min-h-14 items-center">
         <BackLink to="/" label="이전 화면으로" />
       </header>
-      <h1 className="mb-4 font-title text-title font-bold text-ink">{title}</h1>
-      <div className="flex flex-col gap-4 text-ink [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:text-sm [&_li]:leading-relaxed [&_p]:text-sm [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5">
+      <h1 className="mb-5 font-title text-[28px] font-bold tracking-tight text-ink sm:text-4xl">
+        {title}
+      </h1>
+      {outline && (
+        <ol
+          aria-label="목차"
+          className="felt-card mb-6 list-decimal space-y-1 pl-10 pr-4 py-4 text-[15px] font-medium marker:font-bold marker:text-brand"
+        >
+          {Children.map(children, (child) =>
+            isValidElement<{ children: ReactNode }>(child) && child.type === 'h2' ? (
+              <li>{child.props.children}</li>
+            ) : null,
+          )}
+        </ol>
+      )}
+      <div className="flex flex-col gap-3 break-keep leading-[1.8] [overflow-wrap:anywhere] [&_h2]:mt-5 [&_h2]:border-t [&_h2]:border-dashed [&_h2]:border-stitch [&_h2]:pt-5 [&_h2]:font-title [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-brand [&_h3]:mt-3 [&_h3]:text-lg [&_ul]:list-disc [&_ul]:space-y-3 [&_ul]:pl-5 [&_li]:marker:text-brand">
         {children}
       </div>
       <footer className="mt-8 border-t border-line pt-4 text-sm text-sub">
@@ -23,19 +45,19 @@ function PublicPage({ title, children }: { title: string; children: ReactNode })
         </p>
         <nav aria-label="서비스 안내" className="mt-2 flex flex-wrap gap-x-4">
           <a
-            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            className="inline-flex min-h-12 items-center font-semibold text-brand-ink underline underline-offset-4"
             href="/privacy"
           >
             개인정보 처리방침
           </a>
           <a
-            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            className="inline-flex min-h-12 items-center font-semibold text-brand-ink underline underline-offset-4"
             href="/terms"
           >
             이용약관
           </a>
           <a
-            className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline"
+            className="inline-flex min-h-12 items-center font-semibold text-brand-ink underline underline-offset-4"
             href="/support"
           >
             고객지원
@@ -48,7 +70,7 @@ function PublicPage({ title, children }: { title: string; children: ReactNode })
 
 export function PrivacyPage() {
   return (
-    <PublicPage title="개인정보 처리방침">
+    <PublicPage title="개인정보 처리방침" outline>
       <p>시행일 2026년 12월 28일</p>
       <h2>수집하는 정보와 이용 목적</h2>
       <ul>
@@ -80,7 +102,7 @@ export function PrivacyPage() {
         다들은 서비스 이용 중 아래 정보를 암호화된 통신으로 전송합니다. 국외 이전을 거부하려면
         이용을 중단하고 탈퇴할 수 있습니다. 이 경우 로그인과 방 대화를 이용할 수 없습니다.
       </p>
-      <h3 className="text-sm font-semibold">아마존 웹 서비스</h3>
+      <h3 className="font-semibold">아마존 웹 서비스</h3>
       <p>한국 계정 계약사 Amazon Web Services Korea LLC, 문의 aws-korea-privacy@amazon.com</p>
       <p>
         가입하거나 대화할 때 계정 정보와 방 참여 내역, 메시지 등 위 정보를 호주 시드니 서버에 전송해
@@ -95,7 +117,7 @@ export function PrivacyPage() {
         지역(한국 서울, 일본 도쿄와 오사카, 인도 뭄바이, 싱가포르)에서 검사할 수 있습니다. 검사
         요청과 응답은 보관하지 않습니다.
       </p>
-      <h3 className="text-sm font-semibold">OpenAI OpCo, LLC</h3>
+      <h3 className="font-semibold">OpenAI OpCo, LLC</h3>
       <p>개인정보 문의 privacy@openai.com</p>
       <p>
         비서가 답변을 생성할 때 표시 이름과 대화 내용, 방 이름과 공개한 카드 내용을 외부 AI 서비스에

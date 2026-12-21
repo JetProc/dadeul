@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { render as baseRender, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -88,4 +89,16 @@ it('offers a back button and names the browser tab after the policy', () => {
   render(<TermsPage />);
   expect(screen.getByRole('link', { name: '이전 화면으로' })).toHaveAttribute('href', '/');
   expect(document.title).toBe('이용약관 – 다들');
+});
+
+it.each([
+  ['privacy', PrivacyPage, '4991051ada53d5a26520c81e3bf5c4c1611fdae97e1d5167838fc8d799e2a9f6'],
+  ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
+] as const)('preserves the published %s text and effective date', (_, Page, digest) => {
+  const { container } = render(<Page />);
+  const body = Array.from(
+    container.querySelectorAll('main > div :is(h2, h3, p, li)'),
+    (node) => node.textContent,
+  );
+  expect(createHash('sha256').update(JSON.stringify(body)).digest('hex')).toBe(digest);
 });
