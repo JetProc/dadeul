@@ -385,3 +385,76 @@ body:has(#guide[open]) {
     font-size: 14px;
   }
 }
+
+.launch {
+  display: table;
+  margin: 0 auto 14px;
+  padding: 6px 10px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  border-radius: 10px;
+  font-size: clamp(12px, 3.3vw, 15px);
+  font-weight: 600;
+  text-wrap: balance;
+}
+@media (min-width: 920px) {
+  .launch {
+    margin-left: 0;
+  }
+}
+.reel .initial {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+.reel .roster .initial {
+  width: clamp(36px, 10vw, 46px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.support {
+  margin: 28px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  line-height: 1.7;
+  color: var(--sub);
+}
+.support strong {
+  margin-right: 12px;
+  color: var(--ink);
+}
+.support small {
+  display: block;
+  font-size: 14px;
+  margin-top: 4px;
+}
+@media (max-width: 600px) {
+  .support strong {
+    display: block;
+  }
+}
+.principles {
+  margin: 18px 0 0;
+  padding-left: 1.2em;
+  line-height: 1.6;
+  color: var(--sub);
+}
+.principles li + li {
+  margin-top: 8px;
+}
+.principles li::marker {
+  color: var(--brand);
+}
+.source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.faq a,
+.source-links a {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

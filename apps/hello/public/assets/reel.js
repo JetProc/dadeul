@@ -1,10 +1,11 @@
 // Static, fictional examples only. Never interpolate user or server data into these templates.
 const names = {
-  dots: 'Dots',
-  duet: 'Duet',
   pickle: '피클',
-  kanana: '카나나',
+  keyring: '키링',
+  dots: '닷츠',
   muse: '뮤즈',
+  duet: '듀엣',
+  spark: 'Spark',
 };
 const stories = [
   [
@@ -25,7 +26,7 @@ const stories = [
     '우리 둘',
     ['수아', '저녁에 뭐 해 먹을까?'],
     ['수아', 'pickle', '집에 토마토랑 바질이 남았어요.', '냉장고 메모'],
-    ['현우', 'kanana', '그럼 현우가 저장한 토마토 파스타 레시피 볼래요?', '저장한 요리법'],
+    ['현우', 'keyring', '그럼 현우가 저장한 토마토 파스타 레시피 볼래요?', '저장한 요리법'],
     ['현우', '응, 오늘은 내가 할게!'],
   ],
   [
@@ -50,7 +51,7 @@ const stories = [
   [
     '퇴근 데이트',
     ['재희', '오늘은 어디서 책 읽을까?'],
-    ['재희', 'kanana', '재희가 찜한 북카페 두 곳이 있어요.', '저장한 장소'],
+    ['재희', 'spark', '재희가 찜한 북카페 두 곳이 있어요.', '저장한 장소'],
     ['진', 'dots', '그럼 진이 퇴근길에 들르기 좋은 연남점은 어때요?', '공유한 경로'],
     ['진', '연남점에서 보자!'],
   ],
@@ -68,6 +69,8 @@ const deck = $('#deck'),
   [prev, play, next] = reel.querySelectorAll('nav button');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 function avatar(ai) {
+  if (ai === 'keyring' || ai === 'spark')
+    return `<span class="portrait initial" aria-hidden="true">${names[ai][0]}</span>`;
   return `<img src="/hello/assets/${ai}.jpg" alt="" draggable="false">`;
 }
 function message([owner, ai, text, fact]) {

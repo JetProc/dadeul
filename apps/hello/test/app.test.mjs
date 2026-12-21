@@ -84,7 +84,7 @@ describe('page (US1)', () => {
     assert.match(html, /개인정보 보호/);
     assert.match(html, /비공개로 둔 정보는/);
     assert.match(html, /자주 묻는 질문/);
-    assert.match(html, /다들 출시 알림 받기/);
+    assert.match(html, /첫 오픈 소식을 가장 먼저 받아 보세요/);
     assert.match(html, /id="connect" aria-haspopup="dialog"/);
     assert.match(html, /세 단계면 충분해요/);
     assert.match(html, /이런 대화를 나눠요/);
@@ -99,8 +99,12 @@ describe('page (US1)', () => {
     assert.match(html, /href="#signup"/);
     assert.doesNotMatch(html, /대리인|약속 시간 조율|MCP|OAuth|API|토큰|JSON|URL/);
     assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
-    // Independent page: no app bundle, no API, no third-party hosts.
-    assert.doesNotMatch(html, /\/api\/|\/assets\/index-|https?:\/\/(?!dadeul)/);
+    // Only explicit repository and license navigation may leave the site.
+    const local = html.replaceAll(
+      /<a href="https:\/\/github\.com\/JetProc\/dadeul(?:\/blob\/main\/LICENSE)?">/g,
+      '',
+    );
+    assert.doesNotMatch(local, /\/api\/|\/assets\/index-|https?:\/\/(?!dadeul\.app\/)/);
   });
 
   test('US7.1–US7.2 follows the Stitch design system with self-hosted fonts and hand-drawn marks', async () => {
@@ -181,8 +185,8 @@ describe('page (US1)', () => {
     assert.equal((await fetch(`${app.base}/other`)).status, 404);
   });
 
-  test('serves all six local assistant portraits', async () => {
-    for (const key of ['pickle', 'duet', 'muse', 'kanana', 'dots', 'adot']) {
+  test('serves the local assistant portraits', async () => {
+    for (const key of ['pickle', 'duet', 'muse', 'dots']) {
       const response = await fetch(`${app.base}/hello/assets/${key}.jpg`);
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('content-type'), 'image/jpeg');

@@ -42,11 +42,15 @@ async function setupSignup() {
   let info;
   try {
     const res = await fetch('/hello/api/status', { headers: { Accept: 'application/json' } });
-    info = res.ok ? await res.json() : { open: false };
+    if (res.ok) info = await res.json();
   } catch {
-    info = { open: false };
+    // A failed status lookup does not mean signup is closed.
   }
-  if (!info.open || !info.policy) {
+  if (typeof info?.open !== 'boolean' || (info.open && !info.policy)) {
+    show('신청 상태를 확인하지 못했어요. 새로고침해 다시 시도해 주세요.', 'error');
+    return;
+  }
+  if (!info.open) {
     show(MESSAGES.closed);
     return;
   }
