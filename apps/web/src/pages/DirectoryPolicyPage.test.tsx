@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { render as baseRender, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
-import { PrivacyPage, TermsPage } from './DirectoryPolicyPage';
+import { PrivacyPage, SupportPage, TermsPage } from './DirectoryPolicyPage';
 
 const render = (ui: ReactElement) => baseRender(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -84,8 +85,35 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   );
 });
 
+it.each([PrivacyPage, TermsPage, SupportPage])(
+  'keeps the subpage title beside the back link on %s',
+  (Page) => {
+    render(<Page />);
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title.closest('header')).toContainElement(
+      screen.getByRole('link', { name: '이전 화면으로' }),
+    );
+    expect(title).toHaveClass('text-headline', 'font-semibold');
+  },
+);
+
 it('offers a back button and names the browser tab after the policy', () => {
   render(<TermsPage />);
   expect(screen.getByRole('link', { name: '이전 화면으로' })).toHaveAttribute('href', '/');
   expect(document.title).toBe('이용약관 – 다들');
+});
+
+it.each([
+  ['privacy', PrivacyPage, '4991051ada53d5a26520c81e3bf5c4c1611fdae97e1d5167838fc8d799e2a9f6'],
+  ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
+] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
+  const { container } = render(<Page />);
+  const body = Array.from(
+    container.querySelectorAll('main > div :is(h2, h3, p, li)'),
+    (node) => node.textContent,
+  );
+  expect(
+    Array.from(container.querySelectorAll('main > div a'), (link) => link.getAttribute('href')),
+  ).toEqual(page === 'privacy' ? ['https://platform.openai.com/subprocessors/'] : []);
+  expect(createHash('sha256').update(JSON.stringify(body)).digest('hex')).toBe(digest);
 });

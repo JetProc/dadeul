@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -180,4 +181,12 @@ test('048 keeps signup disabled while loading, closed or unavailable and preserv
       });
     } else assert.match(get('status').textContent, state === 'closed' ? /곧 열려요/ : /새로고침/);
   }
+});
+
+test('preserves the signup privacy notice, placeholders and effective date', () => {
+  const notice = html.split('<details id="privacy"')[1].split('</details>')[0];
+  assert.equal(
+    createHash('sha256').update(notice).digest('hex'),
+    '608f0fe702ddda8e3d249b0820d7316a4f2b1b75d08eb47526111c115394b1a0',
+  );
 });

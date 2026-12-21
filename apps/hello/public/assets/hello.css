@@ -358,24 +358,70 @@ textarea {
   margin: 0;
 }
 
+.privacy {
+  margin-top: 8px;
+  border-top: 1px solid #e5dac9;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
 .privacy summary {
   display: flex;
   align-items: center;
-  min-height: 44px;
+  justify-content: space-between;
   cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+  font: 700 18px / 1.5 var(--font-title);
+  color: var(--brand);
+}
+
+.privacy summary::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.privacy[open] summary::after {
+  transform: rotate(225deg);
 }
 
 .privacy-body {
-  padding-top: 4px;
-  font-size: 12px;
-  line-height: 1.5;
+  max-width: 65ch;
+  padding-top: 12px;
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--ink);
 }
 
 .privacy-body ol {
-  padding-left: 18px;
+  margin: 24px 0;
+  padding-left: 24px;
+}
+
+.privacy-body li + li {
+  margin-top: 16px;
+}
+
+.privacy-body li::marker {
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.privacy-body b {
+  display: block;
+}
+
+.privacy-body a {
+  color: var(--brand-ink);
+  text-underline-offset: 4px;
+}
+
+.privacy-date {
+  font-size: 14px;
+  color: var(--sub);
 }
 
 @media (max-width: 420px) {
