@@ -74,8 +74,7 @@ describe('page (US1)', () => {
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     const html = await res.text();
-    assert.match(html, /각자의 AI가/);
-    assert.match(html, /우리 사정을 알고 와요/);
+    assert.match(html, /너무 많아 헷갈리죠\?/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /연결 문장 하나를/);
     assert.match(html, /친구 단톡방/);
@@ -84,7 +83,7 @@ describe('page (US1)', () => {
     assert.match(html, /개인정보 보호/);
     assert.match(html, /비공개로 둔 정보는/);
     assert.match(html, /자주 묻는 질문/);
-    assert.match(html, /첫 오픈 소식을 가장 먼저 받아 보세요/);
+    assert.ok(html.includes('<h2 id="apply-title">출시 알림 받기</h2>'));
     assert.match(html, /id="connect" aria-haspopup="dialog"/);
     assert.match(html, /세 단계면 충분해요/);
     assert.match(html, /이런 대화를 나눠요/);
@@ -92,7 +91,7 @@ describe('page (US1)', () => {
       assert.match(html, new RegExp(room));
     }
     const rooms = Array.from(html.matchAll(/data-room="([^"]+)"/g), (match) => match[1]);
-    assert.deepEqual(rooms, ['friends', 'family', 'couple', 'group']);
+    assert.deepEqual(rooms, ['family', 'friends', 'couple', 'group']);
     assert.ok(html.indexOf('data-room="couple"') < html.indexOf('<form id="signup"'));
     assert.equal((html.match(/type="email"/g) ?? []).length, 1);
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 2);
@@ -101,7 +100,7 @@ describe('page (US1)', () => {
     assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
     // Only explicit repository and license navigation may leave the site.
     const local = html.replaceAll(
-      /<a href="https:\/\/github\.com\/JetProc\/dadeul(?:\/blob\/main\/LICENSE)?">/g,
+      /<a href="https:\/\/github\.com\/JetProc\/dadeul(?:\/blob\/main\/LICENSE|\/tree\/main\/packages\/privacy-guard)?">/g,
       '',
     );
     assert.doesNotMatch(local, /\/api\/|\/assets\/index-|https?:\/\/(?!dadeul\.app\/)/);
@@ -109,7 +108,7 @@ describe('page (US1)', () => {
 
   test('US7.1–US7.2 follows the Stitch design system with self-hosted fonts and hand-drawn marks', async () => {
     const html = await (await fetch(`${app.base}/hello`)).text();
-    assert.match(html, /우리 사정을 알고 와요/);
+    assert.match(html, /너무 많아 헷갈리죠\?/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /세 단계면 충분해요/);
     assert.match(html, /이런 대화를 나눠요/);
@@ -118,7 +117,7 @@ describe('page (US1)', () => {
     const beforeApply = html.slice(0, html.indexOf('<section class="apply'));
     assert.deepEqual(
       Array.from(beforeApply.matchAll(/data-room="([^"]+)"/g), (m) => m[1]),
-      ['friends', 'family', 'couple', 'group'],
+      ['family', 'friends', 'couple', 'group'],
     );
     assert.ok(html.includes('rel="stylesheet" href="/hello/assets/fonts.css"'));
     assert.ok(html.includes('href="#how"'));

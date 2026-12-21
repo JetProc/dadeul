@@ -7,7 +7,26 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const html = read('../public/index.html');
 const reel = read('../public/assets/reel.js');
 
-test('048 shows the connection scope, open source links and first story without a dialog', () => {
+test('049 introduces familiar assistants and points both links to one signup form', () => {
+  const title = html
+    .match(/<h1>(.*?)<\/h1>/s)[1]
+    .replaceAll(/<[^>]+>/g, ' ')
+    .trim();
+  assert.equal(title.replaceAll(/\s+/g, ' '), 'AI 비서, 너무 많아 헷갈리죠?');
+  assert.match(
+    html,
+    /class="lead">각자 쓰던 AI를 하나씩 연결하세요. 가족, 친구, 연인과 채팅할 때도 나를 잘 아는 AI가 함께해요./,
+  );
+  assert.doesNotMatch(html, /엿보는/);
+  assert.equal(html.match(/<form id="signup"/g)?.length, 1);
+  const label = html.match(/id="apply-title">([^<]+)/)[1];
+  assert.deepEqual(
+    [...html.matchAll(/href="#signup">([^<]+)/g)].map((m) => m[1]),
+    [label, label],
+  );
+});
+
+test('049 shows the connection scope, open source links and first story without a dialog', () => {
   const how = html.split('id="how"')[1].split('</section>')[0];
   for (const name of ['피클', '키링', '닷츠', '뮤즈', '듀엣', 'Spark']) {
     assert.ok(how.includes(name) && reel.includes(name), name);
@@ -20,28 +39,45 @@ test('048 shows the connection scope, open source links and first story without 
     html.replaceAll(/<[^>]+>/g, ''),
     /오픈소스, 웹\(PWA\) 우선 출시, 개인 AI 비서 연결 필수/,
   );
-  assert.equal(html.match(/연결 방식 지원/g)?.length, 1);
-  assert.doesNotMatch(html.split('id="privacy"')[1], /연결 방식 지원|Spark/);
-  assert.match(html, /방 하나에 AI 하나가 대화를 엿보는 게 아니라/);
+  assert.match(how, /함께 쓰기 좋은 개인 AI/);
+  assert.match(how, /공식 제휴.*연결 요청을 보낼 수 있는 환경/);
+  assert.match(how, /기기와 요금제/);
+  assert.doesNotMatch(html.split('id="privacy"')[1], /함께 쓰기 좋은 개인 AI|Spark/);
   assert.match(html, /PWA로 먼저 나와요/);
   assert.equal(html.match(/href="https:\/\/github.com\/JetProc\/dadeul"/g)?.length, 2);
   assert.ok(html.includes('href="https://github.com/JetProc/dadeul/blob/main/LICENSE"'));
   assert.deepEqual(
     [...html.matchAll(/<details data-room="(\w+)" open>/g)].map((m) => m[1]),
-    ['friends'],
+    ['family'],
   );
   const safety = html.split('id="safety"')[1].split('</section>')[0];
+  assert.ok(
+    safety.includes(
+      '<a href="https://github.com/JetProc/dadeul/tree/main/packages/privacy-guard">보안 설계는 공개 저장소에서 직접 확인할 수 있어요</a>',
+    ),
+  );
   for (const phrase of ['방마다', '자동으로', '건별로 직접 승인'])
     assert.ok(safety.includes(phrase));
 });
 
-test('048 shares a landscape preview and lists only the public introduction', () => {
+test('049 aligns the preview with the family shopping story', () => {
+  for (const tag of ['name="description"', 'property="og:description"']) {
+    const description = html.split(tag)[1].split('/>')[0];
+    assert.match(description, /각자 쓰던 AI.*채팅/);
+  }
+  assert.match(html, /property="og:image:alt" content="[^"]*우유[^"]*달걀/);
+  const family = html.split('data-room="family" open>')[1].split('</details>')[0];
+  assert.match(family, /우유는 한 팩 남았고, 달걀이 다 떨어졌어요/);
+});
+
+test('049 shares a landscape preview and lists only the public introduction', () => {
   const url = 'https://dadeul.app/hello';
   assert.ok(html.includes('rel="canonical" href="' + url + '"'));
   assert.ok(html.includes('property="og:url" content="' + url + '"'));
   for (const tag of ['property="og:image"', 'name="twitter:image"'])
     assert.ok(html.includes(tag + ' content="' + url + '/assets/launch.png"'));
   const png = readFileSync(new URL('../public/assets/launch.png', import.meta.url));
+  assert.ok(png.length <= 200_000, `launch.png: ${png.length} bytes`);
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
   assert.match(read('../../web/public/robots.txt'), /Sitemap: https:\/\/dadeul.app\/sitemap.xml/);
   assert.deepEqual(
