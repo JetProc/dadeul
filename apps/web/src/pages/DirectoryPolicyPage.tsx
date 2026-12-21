@@ -14,13 +14,13 @@ function PublicPage({
 }) {
   usePageTitle(title);
   return (
-    <main className="felt-screen mx-auto max-w-[640px] px-5 sm:px-8 pt-[max(env(safe-area-inset-top),8px)] pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
-      <header className="mb-2 -ml-2 flex min-h-14 items-center">
+    <main className="felt-screen mx-auto max-w-[640px] px-5 sm:px-8 pb-[max(env(safe-area-inset-bottom),24px)] text-base leading-relaxed text-ink">
+      <header className="felt-strip sticky top-0 z-10 -mx-5 mb-5 flex min-h-14 items-center gap-1 border-b border-line px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1 sm:-mx-8">
         <BackLink to="/" label="이전 화면으로" />
+        <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">
+          {title}
+        </h1>
       </header>
-      <h1 className="mb-5 font-title text-[28px] font-bold tracking-tight text-ink sm:text-4xl">
-        {title}
-      </h1>
       {outline && (
         <ol
           aria-label="목차"
