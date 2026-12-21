@@ -770,31 +770,39 @@ h2 {
 .rooms .reply {
   margin-bottom: 20px;
 }
-#how ol {
-  list-style: none;
-  padding: 0;
-  margin: 28px 0 0;
+.shared-room {
+  align-items: center;
+}
+.eyebrow {
+  color: var(--brand);
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+.shared-room h2 {
+  font-size: clamp(30px, 3.6vw, 46px);
+  letter-spacing: -0.04em;
+}
+.shared-room article {
   display: grid;
-  gap: 24px;
+  gap: 14px;
+  background: var(--surface) var(--felt-texture);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: clamp(16px, 3vw, 32px);
 }
-#how li {
-  display: grid;
-  grid-template-columns: 40px 1fr;
-  gap: 6px 12px;
-  color: var(--sub);
-  line-height: 1.65;
+.shared-room h3 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
 }
-#how b {
-  color: var(--ink);
-  font-size: 19px;
+.my-question {
+  text-align: right;
 }
-#how svg {
-  width: 36px;
-  grid-row: span 2;
-  stroke: var(--brand);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  fill: none;
+#safety {
+  margin-top: 40px;
+  align-items: center;
+}
+#safety h3 {
+  font-size: clamp(22px, 2vw, 26px);
 }
 .protection {
   background: var(--surface) var(--felt-texture);
@@ -804,6 +812,8 @@ h2 {
 }
 .protection p {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid var(--line);
@@ -826,8 +836,7 @@ h2 {
   color: var(--guard-chip);
   background: var(--guard-soft);
 }
-.faq h2,
-#how h2 {
+.faq h2 {
   margin-bottom: 24px;
 }
 .apply {
@@ -868,22 +877,13 @@ h2 {
     padding: 60px 32px 96px;
     gap: 112px;
   }
-  #how ol {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4vw;
-  }
-  #how li {
-    display: block;
-  }
-  #how b {
-    display: block;
-    margin: 10px 0 4px;
+  #together .split {
+    grid-template-columns: 1fr 1.15fr;
   }
   .protection {
     padding: 32px;
   }
-  .faq h2,
-  #how h2 {
+  .faq h2 {
     text-align: center;
     margin-bottom: 38px;
   }

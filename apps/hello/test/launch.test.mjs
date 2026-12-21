@@ -7,6 +7,37 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const html = read('../public/index.html');
 const reel = read('../public/assets/reel.js');
 
+test('050 US1.1–US1.2 shows both owners and their assistants in the first room after the hero', () => {
+  assert.match(html, /<\/dialog>\s*<\/div>\s*<section id="together"/);
+  const section = html.split('id="together"')[1].split('id="stories"')[0];
+  assert.match(section, /혼자 쓰던 AI/);
+  assert.match(section, /내 AI와 친구의 AI가.*한 방에/);
+  assert.doesNotMatch(section, /유일|최초|프롬프트/);
+  const room = section.split('<article')[1].split('</article>')[0];
+  assert.match(room, /소풍.*가상 예시/);
+  assert.match(room, />나<.*내 피클.*김밥.*내 준비물 확인/s);
+  assert.match(room, />지수<.*지수의 닷츠.*딸기.*지수의 준비물 확인/s);
+  assert.doesNotMatch(room, /구매 금액|[0-9]원/);
+});
+
+test('050 US2.1–US2.2 distinguishes shared and hidden items in one owner view', () => {
+  assert.equal(html.match(/id="safety"/g)?.length, 1);
+  const safety = html.split('id="safety"')[1].split('</section>')[0];
+  assert.match(safety, /방마다.*직접/);
+  assert.match(safety, /준비물.*김밥.*class="fact">지수에게 공개/);
+  assert.match(safety, /구매 금액.*class="guard">숨김/);
+  assert.doesNotMatch(safety, /[0-9]원/);
+  assert.match(safety, /AI에 보내기 전에.*자동으로/);
+  assert.match(safety, /예약이나 결제.*건별로 직접 승인/);
+});
+
+test('050 US3.1 keeps connection instructions without repeating the room and sharing steps', () => {
+  assert.equal(html.match(/id="how"/g)?.length, 1);
+  const how = html.split('id="how"')[1].split('</section>')[0];
+  assert.match(how, /연결 문장 하나를.*쓰던 AI/);
+  assert.doesNotMatch(how, /공유할 사정 고르기|방에서 대화하기|<ol>/);
+});
+
 test('049 introduces familiar assistants and points both links to one signup form', () => {
   const title = html
     .match(/<h1>(.*?)<\/h1>/s)[1]
