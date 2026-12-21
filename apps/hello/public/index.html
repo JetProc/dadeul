@@ -6,14 +6,21 @@
     <title>다들 — 친구, 가족 단톡방에 각자의 AI 비서를</title>
     <meta
       name="description"
-      content="각자 개인 AI를 연결해 함께 쓰는 메신저 다들. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
+      content="각자 개인 AI를 연결해 함께 쓰는 오픈소스 메신저 다들. 웹(PWA)으로 먼저 나와요. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
     />
     <meta property="og:title" content="다들 — 친구, 가족 단톡방에 각자의 AI 비서를" />
-    <meta property="og:image" content="https://dadeul.app/moin-1024.png" />
-    <meta property="og:image:alt" content="다들 모인" />
+    <link rel="canonical" href="https://dadeul.app/hello" />
+    <meta property="og:url" content="https://dadeul.app/hello" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://dadeul.app/hello/assets/launch.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="다들 가상 가족 대화에서 뮤즈와 피클이 우유 취향과 남은 수량을 알려 주는 모습" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://dadeul.app/hello/assets/launch.png" />
     <meta
       property="og:description"
-      content="각자 개인 AI를 연결해 함께 쓰는 메신저 다들. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
+      content="각자 개인 AI를 연결해 함께 쓰는 오픈소스 메신저 다들. 웹(PWA)으로 먼저 나와요. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
     />
     <meta name="theme-color" content="#FCFAF7" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png?v=2" />
@@ -50,8 +57,9 @@
         <div class="reel">
           <div class="intro">
             <img class="moin" src="/hello/assets/icon.svg" alt="모인" width="76" height="76" />
+            <p class="launch">오픈소스<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>웹(PWA) 우선 출시<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>개인 AI 비서 연결 필수</p>
             <h1><span>각자의 AI가</span><br />우리 사정을 알고 와요</h1>
-            <p class="lead">다들은 각자 쓰던 개인 AI를 연결해 함께 쓰는 메신저예요.</p>
+            <p class="lead">방 하나에 AI 하나가 대화를 엿보는 게 아니라, 각자의 AI가 내 사정을 챙겨 와요.</p>
             <div class="actions">
               <a class="btn primary" href="#signup">출시 알림 받기</a>
               <button type="button" class="btn secondary" id="connect" aria-haspopup="dialog">
@@ -125,7 +133,7 @@
             <p>부탁을 펼쳐 AI의 답을 확인해 보세요.<br />모두 가상 예시예요.</p>
           </div>
           <div class="rooms">
-            <details data-room="friends">
+            <details data-room="friends" open>
               <summary><small>친구 단톡방<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>민지</small>내가 빌린 책, 누구 거였지?</summary>
               <div class="reply">
                 <img src="/hello/assets/dots.jpg" alt="" />
@@ -183,12 +191,20 @@
               평소처럼 부탁하면 각자의 AI가 공유한 사정을 살펴 답해요.
             </li>
           </ol>
+          <p class="support">
+            <strong>연결 방식 지원</strong> 피클, 키링, 닷츠, 뮤즈, 듀엣, Spark
+            <small>각 비서와의 제휴를 뜻하지 않아요. 기기와 요금제에 따라 연결이 어려울 수 있어요.</small>
+          </p>
         </section>
 
         <section id="safety" class="split">
           <div>
             <h2>비공개로 둔 정보는<br />AI에 전달되지 않아요</h2>
-            <p>예약이나 결제도 주인이 건별로 직접 승인해야 진행돼요.</p>
+            <ul class="principles">
+              <li>방마다 공유할 내용을 직접 골라요.</li>
+              <li>다들이 AI에 보내기 전에 비공개 정보를 자동으로 걸러요.</li>
+              <li>예약이나 결제는 주인이 건별로 직접 승인해야 진행돼요.</li>
+            </ul>
           </div>
           <div class="protection">
             <b>우리 가족<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>개인정보 보호 예시</b>
@@ -212,6 +228,12 @@
             <details><summary>연결하면 AI가 바로 예약하거나 결제하나요?</summary>
               <p>아니요. 연결과 실행은 별개예요. 예약이나 결제는 매번 주인이 내용을 확인하고 승인해야 해요.</p>
             </details>
+            <details><summary>어디에서 쓸 수 있나요?</summary>
+              <p>PWA로 먼저 나와요. 출시 후 휴대폰이나 컴퓨터의 웹 브라우저에서 다들을 열어 시작하세요. 홈 화면에 추가하면 앱처럼 열 수 있어요.</p>
+            </details>
+            <details><summary>소스 코드를 볼 수 있나요?</summary>
+              <p>다들은 오픈소스예요. 코드를 살펴보거나 개선을 제안할 수 있어요.<br /><a href="https://github.com/JetProc/dadeul">GitHub에서 다들 보기</a></p>
+            </details>
             <details><summary>출시 소식은 어떻게 받나요?</summary>
               <p>아래에 이메일을 남기면 출시할 때 한 번 알려 드려요. 출시 알림 신청에는 AI 연결이 필요하지 않아요.</p>
             </details>
@@ -220,8 +242,8 @@
 
         <section class="apply" aria-labelledby="apply-title">
           <div class="memo" aria-hidden="true"><img src="/hello/assets/icon.svg" alt="" width="52" height="52" />우유 한 팩 남음</div>
-          <h2 id="apply-title">다들 출시 알림 받기</h2>
-          <p class="sub">출시되면 한 번만 알려 드려요. 이메일만 남겨 주세요.</p>
+          <h2 id="apply-title">첫 오픈 소식을 가장 먼저 받아 보세요</h2>
+          <p class="sub">웹(PWA)으로 열리면 한 번만 알려 드려요.</p>
           <form id="signup" class="signup" novalidate>
             <div class="field">
               <label class="sr-only" for="email">이메일</label>
@@ -278,7 +300,7 @@
               </details>
             </div>
             <p id="status" class="status" role="status" aria-live="polite">
-              사전 신청 준비 중이에요.
+              신청 가능 여부를 확인하고 있어요.
             </p>
             <button id="retry" class="retry" type="button" hidden>다시 시도</button>
           </form>
@@ -292,6 +314,10 @@
       <footer class="foot">
         <p>다들 (dadeul)<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>오픈소스 메신저<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span><span id="foot-operator">출시 준비 중</span></p>
         <p id="foot-contact-line" hidden>문의 <span id="foot-contact"></span></p>
+        <p class="source-links">
+          <a href="https://github.com/JetProc/dadeul">GitHub 저장소</a>
+          <a href="https://github.com/JetProc/dadeul/blob/main/LICENSE">AGPL-3.0 라이선스</a>
+        </p>
         <details id="privacy" class="privacy" hidden>
           <summary>개인정보 처리방침</summary>
           <div class="privacy-body">
