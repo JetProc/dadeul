@@ -210,7 +210,7 @@ export function Composer({
                 {chip.before && (
                   <input
                     aria-label={`멘션 앞 내용 ${index + 1}`}
-                    className="min-h-11 min-w-0 max-w-full bg-transparent px-1 text-base"
+                    className="min-h-12 min-w-0 max-w-full bg-transparent px-1 text-base"
                     style={{ width: `${chip.before.length + 1}em` }}
                     value={chip.before}
                     readOnly={sending || readOnly}

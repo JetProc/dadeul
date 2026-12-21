@@ -1,16 +1,24 @@
 import { ManualSituationCard } from '@dadeul/room-protocol';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
-import { Icon } from '../components/Icon';
+import { BackLink } from '../components/BackLink';
 import { Notice } from '../components/Notice';
 import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
+import { SettingsLink } from '../components/SettingsLink';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
+import { usePageTitle } from './RootLayout';
 
-const inputClass = 'min-h-11 w-full rounded-sm border border-line bg-surface px-3 py-2 text-base';
-const buttonClass = 'min-h-11 rounded-sm border border-line bg-surface px-4 font-semibold';
+const focus =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+const inputClass =
+  'felt-input mt-1 min-h-12 w-full rounded-action px-3 py-2 text-base text-ink placeholder:text-sub-chip';
+const buttonClass = `felt-control felt-press felt-compact inline-flex shrink-0 items-center justify-center bg-surface px-4 text-sm font-semibold text-ink hover:bg-fill disabled:opacity-50 ${focus}`;
+const sectionClass = 'felt-surface flex flex-col gap-3 rounded-card border border-line p-4';
+const legendClass = 'float-left mb-1 w-full text-base font-semibold text-ink';
+const labelClass = 'flex flex-col text-sm font-semibold text-sub';
 
 function lines(form: FormData, name: string) {
   return String(form.get(name) ?? '')
@@ -107,14 +115,27 @@ function SituationCardForm({
     ['remember', '기억해 둘 일', card?.remember?.map((item) => item.text)],
   ] as const;
 
+  const textField = ([name, label, values]: (typeof textFields)[number]) => (
+    <label key={name} className={labelClass}>
+      {label}
+      <textarea
+        className={`${inputClass} resize-none`}
+        name={name}
+        defaultValue={values?.join('\n')}
+        placeholder="한 줄에 하나씩 적어 주세요"
+        rows={2}
+      />
+    </label>
+  );
+
   return (
     <form onSubmit={submit} onChange={markDirty} className="flex flex-col gap-4">
       <fieldset disabled={pending || readOnly} className="flex flex-col gap-4">
-        <fieldset className="flex flex-col gap-2">
-          <legend className="font-bold">일정</legend>
+        <fieldset className={sectionClass}>
+          <legend className={legendClass}>일정</legend>
           {availability.map(({ item: slot, id }, index) => (
             <div className="flex items-center justify-between gap-2" key={id}>
-              <span>
+              <span className="text-sm text-ink">
                 {new Date(slot.start).toLocaleString('ko-KR')} ~{' '}
                 {new Date(slot.end).toLocaleString('ko-KR')}
               </span>
@@ -131,31 +152,29 @@ function SituationCardForm({
               </button>
             </div>
           ))}
-          <label>
+          <label className={labelClass}>
             가능한 시간 시작
             <input name="availableStart" type="datetime-local" className={inputClass} />
           </label>
-          <label>
-            가능한 시간 끝<input name="availableEnd" type="datetime-local" className={inputClass} />
+          <label className={labelClass}>
+            가능한 시간 끝
+            <input name="availableEnd" type="datetime-local" className={inputClass} />
           </label>
         </fieldset>
-        {textFields.map(([name, label, values]) => (
-          <label key={name} className="flex flex-col gap-1">
-            <span className="font-bold">{label}</span>
-            <textarea
-              className={inputClass}
-              name={name}
-              defaultValue={values?.join('\n')}
-              placeholder="한 줄에 하나씩 적어 주세요"
-              rows={2}
-            />
-          </label>
-        ))}
-        <fieldset className="flex flex-col gap-2">
-          <legend className="font-bold">생활 리듬</legend>
+        <fieldset className={sectionClass}>
+          <legend className={legendClass}>음식</legend>
+          {textFields.slice(0, 2).map(textField)}
+        </fieldset>
+        <fieldset className={sectionClass}>
+          <legend className={legendClass}>취향</legend>
+          {textFields.slice(2, 4).map(textField)}
+        </fieldset>
+        <section className={sectionClass}>{textFields.slice(4).map(textField)}</section>
+        <fieldset className={sectionClass}>
+          <legend className={legendClass}>생활 리듬</legend>
           {routines.map(({ item: routine, id }, index) => (
             <div className="flex items-center justify-between gap-2" key={id}>
-              <span>
+              <span className="text-sm text-ink">
                 {routine.label} {routine.start} ~ {routine.end}
               </span>
               <button
@@ -171,35 +190,48 @@ function SituationCardForm({
               </button>
             </div>
           ))}
-          <label>
+          <label className={labelClass}>
             리듬 이름
             <input name="routineLabel" maxLength={100} className={inputClass} />
           </label>
-          <label>
-            리듬 시작
-            <input name="routineStart" type="time" className={inputClass} />
-          </label>
-          <label>
-            리듬 끝<input name="routineEnd" type="time" className={inputClass} />
-          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className={labelClass}>
+              리듬 시작
+              <input name="routineStart" type="time" className={inputClass} />
+            </label>
+            <label className={labelClass}>
+              리듬 끝
+              <input name="routineEnd" type="time" className={inputClass} />
+            </label>
+          </div>
         </fieldset>
       </fieldset>
-      <div className="felt-strip sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-line px-4 py-3">
-        <button className="primary-button flex-1" type="submit" disabled={pending || readOnly}>
-          저장
-        </button>
+      {error && (
+        <p role="alert" className="text-sm text-brand-ink">
+          항목과 시작, 끝 시간을 다시 확인해 주세요.
+        </p>
+      )}
+      <div className="felt-strip sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-line px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         {card && (
-          <button className={buttonClass} type="button" disabled={pending} onClick={remove}>
+          <button
+            className={`felt-control felt-press inline-flex min-h-12 flex-1 items-center justify-center rounded-action bg-surface px-4 text-base font-semibold text-brand-ink hover:bg-fill disabled:opacity-50 ${focus}`}
+            type="button"
+            disabled={pending}
+            onClick={remove}
+          >
             카드 지우기
           </button>
         )}
+        <button className="primary-button flex-1" type="submit" disabled={pending || readOnly}>
+          저장
+        </button>
       </div>
-      {error && <p role="alert">항목과 시작, 끝 시간을 다시 확인해 주세요.</p>}
     </form>
   );
 }
 
 export function SituationCardPage() {
+  usePageTitle('내 사정 카드');
   const { roomId } = useParams();
   const { data: owner } = useMe();
   const gate = useRoomAiGate(roomId);
@@ -243,22 +275,16 @@ function SituationCardWorkspace({
   });
 
   return (
-    <div className="felt-screen mx-auto flex h-full w-full max-w-shell flex-col text-ink">
-      <header className="felt-strip flex min-h-14 items-center gap-1 border-b border-line px-1">
-        <Link
-          className="felt-control felt-round inline-flex size-11 items-center justify-center"
-          to={room}
-          aria-label="대화로 돌아가기"
-        >
-          <Icon name="chevron-left" size={22} />
-        </Link>
-        <h1 className="font-title text-title">내 사정 카드</h1>
+    <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col text-ink">
+      <header className="felt-strip sticky top-0 z-10 flex min-h-14 items-center gap-1 border-b border-line px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
+        <BackLink to={room} label="대화로 돌아가기" />
+        <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">
+          내 사정 카드
+        </h1>
       </header>
-      <main className="min-h-0 flex-1 overflow-y-auto px-4 pt-2">
+      <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3">
         {readOnly ? <ReadOnlyBanner /> : null}
-        <Link className="inline-flex min-h-11 items-center underline" to={`${room}/privacy`}>
-          이 방의 공개 설정
-        </Link>
+        <SettingsLink to={`${room}/privacy`} label="이 방의 공개 설정" />
         {query.data ? (
           <SituationCardForm
             key={draftBase?.loadedAt ?? query.dataUpdatedAt}
@@ -284,8 +310,16 @@ function SituationCardWorkspace({
         ) : (
           <Notice loading title="카드를 불러오는 중이에요." />
         )}
-        {update.isError && <p role="alert">카드 변경을 저장하지 못했어요.</p>}
-        {update.isSuccess && <p role="status">변경을 저장했어요.</p>}
+        {update.isError && (
+          <p role="alert" className="text-sm text-brand-ink">
+            카드 변경을 저장하지 못했어요.
+          </p>
+        )}
+        {update.isSuccess && (
+          <p role="status" className="text-sm text-guard">
+            변경을 저장했어요.
+          </p>
+        )}
       </main>
     </div>
   );

@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { type SocialProvider, startSocial } from '../api/auth';
 
 export const authButton =
-  'felt-brand felt-press min-h-11 w-full rounded-md bg-brand px-4 py-2 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50';
+  'felt-brand felt-press min-h-12 w-full rounded-action bg-brand px-4 py-2 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50';
 
 // Show just the symbols from Kakao's large wide and Google's light pill button assets.
 const signInStyle = {

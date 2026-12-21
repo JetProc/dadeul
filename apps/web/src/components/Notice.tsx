@@ -24,7 +24,7 @@ export interface NoticeProps {
   compact?: boolean;
 }
 
-/** A centered full-area message: loading, empty, failure or no access. */
+/** A left-aligned full-area message: loading, empty, failure or no access. */
 export function Notice({
   title,
   body,
@@ -38,20 +38,18 @@ export function Notice({
 }: NoticeProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center gap-4 px-6 py-8 text-center ${compact ? '' : 'h-full flex-1'}`}
+      className={`flex flex-col items-start justify-center gap-4 px-4 py-6 text-left ${compact ? '' : 'h-full flex-1'}`}
     >
       {visual ? <div className="flex justify-center">{visual}</div> : null}
-      <div role={role} className="flex flex-col items-center gap-1">
+      <div role={role} className="flex flex-col items-start gap-1">
         {loading ? <FeltSpinner className="mb-2 size-6 border-2" /> : null}
         <p className="text-base font-semibold text-ink">{title}</p>
         {body ? (
-          <p className="max-w-[34ch] text-center text-sm leading-relaxed break-keep text-sub">
-            {body}
-          </p>
+          <p className="max-w-[34ch] text-sm leading-relaxed break-keep text-sub">{body}</p>
         ) : null}
       </div>
       {action || secondaryAction || link ? (
-        <div className="mt-1 flex flex-col items-center gap-2">
+        <div className="mt-1 flex w-full max-w-[384px] flex-col items-stretch gap-2">
           {action ? (
             <button
               type="button"
@@ -75,7 +73,7 @@ export function Notice({
               to={link.to}
               className={
                 action
-                  ? 'inline-flex min-h-11 items-center px-3 text-base font-semibold text-brand-ink'
+                  ? 'inline-flex min-h-12 items-center justify-center px-3 text-base font-semibold text-brand-ink'
                   : 'felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action border border-line bg-surface px-5 text-base font-semibold text-ink hover:bg-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink'
               }
             >

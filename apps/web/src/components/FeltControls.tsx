@@ -14,7 +14,7 @@ import { Icon } from './Icon';
 export function FeltInput({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={`felt-input min-h-11 w-full px-3 py-2 text-base text-ink placeholder:text-sub-chip ${className}`.trim()}
+      className={`felt-input min-h-12 w-full px-3 py-2 text-base text-ink placeholder:text-sub-chip ${className}`.trim()}
       {...props}
     />
   );
@@ -29,7 +29,7 @@ export function FeltSelect({
   return (
     <span className="relative block min-w-0">
       <select
-        className={`felt-input min-h-11 w-full appearance-none px-3 py-2 pr-9 text-base text-ink ${className}`.trim()}
+        className={`felt-input min-h-12 w-full appearance-none px-3 py-2 pr-9 text-base text-ink ${className}`.trim()}
         {...props}
       >
         {children}
@@ -74,7 +74,7 @@ export function FeltCheckbox({
   return (
     <label
       htmlFor={id}
-      className={`group flex min-h-11 cursor-pointer items-start gap-3 py-2 ${className}`.trim()}
+      className={`group flex min-h-12 cursor-pointer items-start gap-3 py-2 ${className}`.trim()}
     >
       <input
         id={id}
@@ -100,7 +100,9 @@ export function FeltCheckbox({
       </span>
       <span className="min-w-0">
         <span className="block text-sm font-medium text-ink">{label}</span>
-        {description ? <span className="block text-meta text-sub-chip">{description}</span> : null}
+        {description ? (
+          <span className="block text-footnote text-sub-chip">{description}</span>
+        ) : null}
       </span>
     </label>
   );
@@ -135,7 +137,7 @@ export function FeltRadio({
     <label
       htmlFor={id}
       data-selected={checked ? 'true' : undefined}
-      className={`felt-radio-row flex min-h-11 cursor-pointer items-center gap-3 px-3 py-3 text-sm transition-colors ${
+      className={`felt-radio-row flex min-h-12 cursor-pointer items-center gap-3 px-3 py-3 text-sm transition-colors ${
         checked ? 'text-brand-ink' : 'text-ink hover:bg-fill/50'
       } ${className}`.trim()}
     >
@@ -156,7 +158,9 @@ export function FeltRadio({
       />
       <span className="min-w-0">
         <span className={`block ${checked ? 'font-semibold' : ''}`}>{label}</span>
-        {description ? <span className="block text-meta text-sub-chip">{description}</span> : null}
+        {description ? (
+          <span className="block text-footnote text-sub-chip">{description}</span>
+        ) : null}
       </span>
     </label>
   );
@@ -189,7 +193,7 @@ export function FeltSegment({ label, name, value, checked, onChange, disabled }:
       />
       <span
         data-selected={checked ? 'true' : undefined}
-        className={`felt-segment flex min-h-11 w-full items-center justify-center gap-0.5 px-1 text-center text-footnote whitespace-nowrap ${
+        className={`felt-segment flex min-h-12 w-full items-center justify-center gap-0.5 px-1 text-center text-footnote break-keep ${
           checked ? 'font-semibold text-brand-ink' : 'font-medium text-sub-chip'
         }`}
       >

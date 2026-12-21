@@ -75,7 +75,7 @@ export function CandidateVoteCard({ message, members, onConfirm }: CandidateVote
         <button
           type="button"
           onClick={() => onConfirm?.(best.id)}
-          className="felt-brand felt-press mt-2 block min-h-12 w-full rounded-md bg-brand p-3 text-center text-base font-semibold text-on-brand hover:bg-brand-ink"
+          className="felt-brand felt-press mt-2 block min-h-12 w-full rounded-action bg-brand p-3 text-center text-base font-semibold text-on-brand hover:bg-brand-ink"
         >
           {best.actionLabel ?? '이 시간으로 정하기'}
         </button>

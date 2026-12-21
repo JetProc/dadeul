@@ -11,6 +11,7 @@ import {
   MemoryHome,
   type MemoryHomeSummary,
 } from '../features/memory/MemoryHome';
+import { usePageTitle } from './RootLayout';
 
 const focus =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
@@ -18,6 +19,7 @@ const primary = `felt-brand felt-press inline-flex min-h-12 items-center justify
 const secondary = `felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-surface px-4 text-base font-semibold text-ink hover:bg-fill disabled:opacity-50 ${focus}`;
 
 function SubPage({ title, children }: { title: string; children: ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="settings-shell felt-screen">
       <header className="felt-strip sticky top-0 z-10 mx-auto flex min-h-14 w-full max-w-[640px] items-center gap-1 px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
@@ -34,6 +36,7 @@ function SubPage({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function MemoryBookPage() {
+  usePageTitle('모인이 아는 나');
   const owner = useMe().data?.id;
   const query = useQuery({
     queryKey: ['memory-book', owner, 'home'],

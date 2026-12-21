@@ -9,9 +9,11 @@ import {
 } from '../api/auth';
 import { ApiError } from '../api/http';
 import { Notice } from '../components/Notice';
+import { usePageTitle } from './RootLayout';
 import { authButton, SocialButtons } from './SocialButtons';
 
 export function AccountMigrationPage() {
+  usePageTitle('기존 이메일 계정 이전');
   const [params] = useSearchParams();
   const { data: me } = useMe();
   const [email, setEmail] = useState('');
@@ -19,7 +21,7 @@ export function AccountMigrationPage() {
   const start = useMutation({ mutationFn: startEmailMigration });
   const verify = useMutation({ mutationFn: () => verifyEmailMigration(email.trim(), code.trim()) });
   const { data: options, isPending } = usePublicAuthOptions();
-  const field = 'felt-input mt-2 block min-h-11 w-full px-3 py-2 text-base text-ink';
+  const field = 'felt-input mt-2 block min-h-12 w-full px-3 py-2 text-base text-ink';
   const error = verify.error ?? start.error;
   const next = params.get('next');
   if (me)
@@ -31,8 +33,8 @@ export function AccountMigrationPage() {
   };
 
   return (
-    <main className="felt-screen mx-auto flex h-full w-full max-w-[384px] flex-col justify-center gap-4 overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)]">
-      <h1 className="font-title text-title font-bold text-ink">기존 이메일 계정 이전</h1>
+    <main className="felt-screen mx-auto flex h-full w-full max-w-[384px] flex-col gap-4 overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),24px)]">
+      <h1 className="text-headline font-semibold text-ink">기존 이메일 계정 이전</h1>
       {isPending ? (
         <Notice compact loading title="계정 이전 정보를 불러오는 중이에요" />
       ) : !options?.migration ? (
@@ -92,7 +94,7 @@ export function AccountMigrationPage() {
           {start.isSuccess ? (
             <button
               type="button"
-              className="min-h-11 text-sm text-sub"
+              className="felt-control felt-press felt-compact self-start px-3 text-sm text-sub"
               onClick={() => {
                 setCode('');
                 start.reset();
@@ -113,7 +115,7 @@ export function AccountMigrationPage() {
       )}
       <Link
         to={{ pathname: '/sign-in', search: `?${params.toString()}` }}
-        className="inline-flex min-h-11 items-center text-sm text-sub"
+        className="felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-surface text-sm font-semibold text-ink hover:bg-fill"
       >
         로그인으로 돌아가기
       </Link>

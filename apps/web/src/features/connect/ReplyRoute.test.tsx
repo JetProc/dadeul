@@ -52,7 +52,9 @@ describe('ReplyRoute login return (spec 035 FR-034)', () => {
     });
     const router = renderAt('/sign-in?next=%2Fr');
     expect(await screen.findByText('가족 모임')).toBeVisible();
-    expect(screen.getByRole('main')).toHaveClass('max-w-[384px]');
+    expect(screen.getByRole('heading', { name: '가족 모임' })).toHaveClass('text-headline');
+    expect(screen.getByRole('textbox').closest('section')).toHaveClass('felt-surface');
+    expect(screen.getByRole('textbox')).toHaveClass('resize-none', 'text-base');
     expect(router.state.location.pathname).toBe('/r');
     expect(router.state.location.pathname).not.toContain('secret');
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/r'))).toBe(true);

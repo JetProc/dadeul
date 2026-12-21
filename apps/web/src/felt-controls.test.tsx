@@ -47,7 +47,7 @@ describe('shared felt control primitives (spec 038 US2)', () => {
         <FeltSpinner />
       </>,
     );
-    expect(screen.getByLabelText('이름')).toHaveClass('felt-input', 'min-h-11', 'text-base');
+    expect(screen.getByLabelText('이름')).toHaveClass('felt-input', 'min-h-12', 'text-base');
     expect(screen.getByLabelText('길이')).toHaveClass('felt-input', 'appearance-none');
     expect(screen.getByRole('menu', { name: '메뉴' })).toHaveClass('felt-menu');
     expect(screen.getByText('자세히').closest('details')).toHaveClass('felt-accordion');

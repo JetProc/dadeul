@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { subscribeAiConnectionChanged } from '../api/ai-events';
 import { useMe } from '../api/auth';
 import { acquireChatSocket } from '../api/chat-socket';
 import { ApiError, apiFetch } from '../api/http';
 import { Notice } from '../components/Notice';
+import { PublicCard } from '../components/PublicCard';
 import { connectPathWithNext, invitePath } from '../features/gate/safe-next';
+import { usePageTitle } from './RootLayout';
 
 export const INVITE_MESSAGES = {
   connect_required: '방에 참여하려면 먼저 내 AI를 연결해야 해요',
@@ -39,6 +41,7 @@ function isConnectionRequired(error: unknown): boolean {
  * the existing server intent first and never reissues/overwrites it.
  */
 export function InvitePage() {
+  usePageTitle('초대받은 방에 참여하기');
   const params = useParams<{ code?: string }>();
   const code = params.code ?? '';
   const [searchParams] = useSearchParams();
@@ -207,7 +210,7 @@ export function InvitePage() {
 
   if (!code) {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <form onSubmit={submitCode} className="flex flex-col gap-3">
           <label htmlFor="invite-code" className="text-sm font-semibold text-sub">
             초대 코드
@@ -227,59 +230,59 @@ export function InvitePage() {
             계속하기
           </button>
         </form>
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (intentState === 'failed') {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <Notice
           role="alert"
           title={INVITE_MESSAGES.unavailable}
           action={{ label: '다시 시도', onClick: () => void saveIntent() }}
         />
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (resolveState.status === 'error') {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <Notice
           role="alert"
           title={INVITE_MESSAGES.unavailable}
           action={{ label: '다시 시도', onClick: retryResolve }}
         />
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (hardError) {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <Notice
           role="alert"
           title={hardError}
           action={{ label: '다시 시도', onClick: retryResolve }}
         />
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (!resume && (intentState === 'saving' || intentState === 'idle')) {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <Notice loading title="초대를 준비하는 중이에요" />
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (me.isPending) {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <Notice loading title="로그인 상태를 확인하는 중이에요" />
-      </InviteShell>
+      </PublicCard>
     );
   }
 
@@ -287,7 +290,7 @@ export function InvitePage() {
 
   if (!me.data?.displayName) {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <p className="text-sm leading-relaxed text-sub">초대에 참여하려면 먼저 로그인해 주세요.</p>
         <Link
           to={`/sign-in?next=${encodeURIComponent(returnPath)}`}
@@ -295,13 +298,13 @@ export function InvitePage() {
         >
           로그인하기
         </Link>
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (!aiReady || forceConnect) {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <p className="text-base leading-relaxed text-ink">{INVITE_MESSAGES.connect_required}</p>
         <Link
           to={connectPathWithNext(returnPath)}
@@ -309,20 +312,20 @@ export function InvitePage() {
         >
           {INVITE_MESSAGES.connect_action}
         </Link>
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   if (resolveState.status === 'loading' || resolveState.status === 'idle') {
     return (
-      <InviteShell title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기">
         <Notice loading title="초대 정보를 확인하는 중이에요" />
-      </InviteShell>
+      </PublicCard>
     );
   }
 
   return (
-    <InviteShell title="초대받은 방에 참여하기">
+    <PublicCard title="초대받은 방에 참여하기">
       <p className="text-sm text-sub">초대받은 방</p>
       <h2 className="font-title text-[22px] leading-tight font-bold break-keep text-ink">
         {resolveState.room_name}
@@ -338,19 +341,6 @@ export function InvitePage() {
       >
         {joining ? '참여하는 중' : '참여하기'}
       </button>
-    </InviteShell>
-  );
-}
-
-function InviteShell({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col">
-      <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-[max(env(safe-area-inset-top),20px)] pb-6">
-        <h1 className="font-title text-title font-bold break-keep text-ink">{title}</h1>
-        <section className="felt-surface flex w-full flex-col gap-4 rounded-card border border-line p-4">
-          {children}
-        </section>
-      </main>
-    </div>
+    </PublicCard>
   );
 }

@@ -20,7 +20,7 @@ export function WatchBar({ members, rulesHref = PRIVACY_RULES_URL }: WatchBarPro
       className="felt-strip flex items-center gap-2 border-b border-line px-4 text-footnote text-sub-chip"
     >
       <span aria-hidden>이 방을 보는 AI</span>
-      <ul className="flex items-center gap-2">
+      <ul className="flex min-w-0 overflow-x-auto items-center gap-2">
         {agents.map((m) => (
           <li key={m.id}>
             <Avatar
@@ -37,7 +37,7 @@ export function WatchBar({ members, rulesHref = PRIVACY_RULES_URL }: WatchBarPro
         href={rulesHref}
         target="_blank"
         rel="noreferrer"
-        className="ml-auto inline-flex min-h-11 items-center px-1 font-semibold text-guard-chip"
+        className="ml-auto inline-flex shrink-0 text-sm min-h-12 items-center px-1 font-semibold text-guard-chip"
       >
         보호 규칙
       </a>

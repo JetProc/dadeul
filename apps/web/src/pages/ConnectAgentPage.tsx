@@ -17,9 +17,9 @@ export const navigation = {
 };
 
 const primary =
-  'felt-brand felt-press min-h-11 flex-1 rounded-full px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
+  'felt-brand felt-press min-h-12 flex-1 rounded-action px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 const secondary =
-  'felt-control felt-press min-h-11 flex-1 rounded-full border border-line bg-surface px-4 text-base font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
+  'felt-control felt-press min-h-12 flex-1 rounded-action border border-line bg-surface px-4 text-base font-semibold text-ink focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
 
 /** The server's message for a refused approval (spec 022 US1.3, US2.1), if it sent one. */
 function refusalMessage(error: unknown): string | null {
@@ -95,15 +95,15 @@ export function ConnectAgentPage() {
 
   const { account } = data;
   return (
-    <main className="felt-screen flex h-full flex-col items-center justify-end overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),48px)]">
-      <div className="my-auto w-full max-w-[384px]">
-        <h1 className="mb-3 font-title text-title font-bold break-keep text-ink">{data.title}</h1>
+    <main className="felt-screen flex h-full flex-col items-center overflow-y-auto px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),48px)]">
+      <div className="w-full max-w-[384px]">
+        <h1 className="mb-3 text-headline font-semibold break-keep text-ink">{data.title}</h1>
         <p className="mb-1 text-sm text-sub">
           <MetaList items={[account.display_name ?? '이름 없음', account.masked_email]} />
         </p>
         <button
           type="button"
-          className="mb-5 min-h-11 px-1 text-sm font-semibold text-brand-ink underline focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50"
+          className="mb-5 felt-control felt-compact felt-press px-3 text-sm font-semibold text-brand-ink hover:bg-fill focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50"
           disabled={busy || signOut.isPending}
           onClick={switchAccount}
         >
