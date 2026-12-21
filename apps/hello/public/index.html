@@ -3,24 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>다들 — 친구, 가족 단톡방에 각자의 AI 비서를</title>
+    <title>다들 — 각자 쓰던 AI와 함께 채팅해요</title>
     <meta
       name="description"
-      content="각자 개인 AI를 연결해 함께 쓰는 오픈소스 메신저 다들. 웹(PWA)으로 먼저 나와요. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
+      content="AI 비서, 너무 많아 헷갈리죠? 다들에 각자 쓰던 AI를 하나씩 연결하세요. 나를 잘 아는 AI와 함께 가족, 친구, 연인과 채팅해요. 방에 참여하려면 개인 AI를 연결해야 해요."
     />
-    <meta property="og:title" content="다들 — 친구, 가족 단톡방에 각자의 AI 비서를" />
+    <meta property="og:title" content="다들 — 각자 쓰던 AI와 함께 채팅해요" />
     <link rel="canonical" href="https://dadeul.app/hello" />
     <meta property="og:url" content="https://dadeul.app/hello" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://dadeul.app/hello/assets/launch.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="다들 가상 가족 대화에서 뮤즈와 피클이 우유 취향과 남은 수량을 알려 주는 모습" />
+    <meta property="og:image:alt" content="다들 가족 톡방 가상 예시에서 뮤즈가 우유는 한 팩 남았고 달걀은 다 떨어졌다고 알려 주는 모습" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://dadeul.app/hello/assets/launch.png" />
     <meta
       property="og:description"
-      content="각자 개인 AI를 연결해 함께 쓰는 오픈소스 메신저 다들. 웹(PWA)으로 먼저 나와요. 가족의 장보기부터 모임 준비물까지, 각자의 AI가 공유한 사정을 보고 답해요."
+      content="AI 비서, 너무 많아 헷갈리죠? 다들에 각자 쓰던 AI를 하나씩 연결하세요. 나를 잘 아는 AI와 함께 가족, 친구, 연인과 채팅해요. 방에 참여하려면 개인 AI를 연결해야 해요."
     />
     <meta name="theme-color" content="#FCFAF7" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png?v=2" />
@@ -58,8 +58,8 @@
           <div class="intro">
             <img class="moin" src="/hello/assets/icon.svg" alt="모인" width="76" height="76" />
             <p class="launch">오픈소스<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>웹(PWA) 우선 출시<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>개인 AI 비서 연결 필수</p>
-            <h1><span>각자의 AI가</span><br />우리 사정을 알고 와요</h1>
-            <p class="lead">방 하나에 AI 하나가 대화를 엿보는 게 아니라, 각자의 AI가 내 사정을 챙겨 와요.</p>
+            <h1><span>AI 비서,</span><br />너무 많아 헷갈리죠?</h1>
+            <p class="lead">각자 쓰던 AI를 하나씩 연결하세요. 가족, 친구, 연인과 채팅할 때도 나를 잘 아는 AI가 함께해요.</p>
             <div class="actions">
               <a class="btn primary" href="#signup">출시 알림 받기</a>
               <button type="button" class="btn secondary" id="connect" aria-haspopup="dialog">
@@ -133,21 +133,21 @@
             <p>부탁을 펼쳐 AI의 답을 확인해 보세요.<br />모두 가상 예시예요.</p>
           </div>
           <div class="rooms">
-            <details data-room="friends" open>
-              <summary><small>친구 단톡방<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>민지</small>내가 빌린 책, 누구 거였지?</summary>
-              <div class="reply">
-                <img src="/hello/assets/dots.jpg" alt="" />
-                <div><b class="name">민지의 닷츠 <small>AI</small></b>
-                  <p class="speech">지난주에 지수한테 빌린 책이에요.<span class="fact">빌린 물건 메모 확인</span></p>
-                </div>
-              </div>
-            </details>
-            <details data-room="family">
+            <details data-room="family" open>
               <summary><small>가족 톡방<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>아빠</small>집에 오는 길에 뭐 사 갈까?</summary>
               <div class="reply">
                 <img src="/hello/assets/muse.jpg" alt="" />
                 <div><b class="name">엄마의 뮤즈 <small>AI</small></b>
                   <p class="speech">우유는 한 팩 남았고, 달걀이 다 떨어졌어요.<span class="fact">장보기 기록 확인</span></p>
+                </div>
+              </div>
+            </details>
+            <details data-room="friends">
+              <summary><small>친구 단톡방<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>민지</small>내가 빌린 책, 누구 거였지?</summary>
+              <div class="reply">
+                <img src="/hello/assets/dots.jpg" alt="" />
+                <div><b class="name">민지의 닷츠 <small>AI</small></b>
+                  <p class="speech">지난주에 지수한테 빌린 책이에요.<span class="fact">빌린 물건 메모 확인</span></p>
                 </div>
               </div>
             </details>
@@ -192,8 +192,8 @@
             </li>
           </ol>
           <p class="support">
-            <strong>연결 방식 지원</strong> 피클, 키링, 닷츠, 뮤즈, 듀엣, Spark
-            <small>각 비서와의 제휴를 뜻하지 않아요. 기기와 요금제에 따라 연결이 어려울 수 있어요.</small>
+            <strong>함께 쓰기 좋은 개인 AI</strong> 피클, 키링, 닷츠, 뮤즈, 듀엣, Spark
+            <small>공식 제휴는 아니며, 연결 요청을 보낼 수 있는 환경에서 동작해요. 기기와 요금제에 따라 연결 여부가 달라져요.</small>
           </p>
         </section>
 
@@ -205,6 +205,9 @@
               <li>다들이 AI에 보내기 전에 비공개 정보를 자동으로 걸러요.</li>
               <li>예약이나 결제는 주인이 건별로 직접 승인해야 진행돼요.</li>
             </ul>
+            <div class="source-links">
+              <a href="https://github.com/JetProc/dadeul/tree/main/packages/privacy-guard">보안 설계는 공개 저장소에서 직접 확인할 수 있어요</a>
+            </div>
           </div>
           <div class="protection">
             <b>우리 가족<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>개인정보 보호 예시</b>
@@ -242,7 +245,7 @@
 
         <section class="apply" aria-labelledby="apply-title">
           <div class="memo" aria-hidden="true"><img src="/hello/assets/icon.svg" alt="" width="52" height="52" />우유 한 팩 남음</div>
-          <h2 id="apply-title">첫 오픈 소식을 가장 먼저 받아 보세요</h2>
+          <h2 id="apply-title">출시 알림 받기</h2>
           <p class="sub">웹(PWA)으로 열리면 한 번만 알려 드려요.</p>
           <form id="signup" class="signup" novalidate>
             <div class="field">
