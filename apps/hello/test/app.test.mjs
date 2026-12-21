@@ -77,15 +77,17 @@ describe('page (US1)', () => {
     assert.match(html, /너무 많아 헷갈리죠\?/);
     assert.match(html, /내 사정 카드/);
     assert.match(html, /연결 문장 하나를/);
+    assert.match(html, /각자 개인 AI를 연결해야 방에 들어가 대화할 수 있어요/);
+    assert.equal(html.match(/<form id="signup"/g)?.length, 1);
     assert.match(html, /친구 단톡방/);
     assert.match(html, /가족 톡방/);
     assert.match(html, /연인/);
     assert.match(html, /개인정보 보호/);
-    assert.match(html, /비공개로 둔 정보는/);
+    assert.match(html, /보여 줄 정보는 내가 정해요/);
     assert.match(html, /자주 묻는 질문/);
     assert.ok(html.includes('<h2 id="apply-title">출시 알림 받기</h2>'));
     assert.match(html, /id="connect" aria-haspopup="dialog"/);
-    assert.match(html, /세 단계면 충분해요/);
+    assert.match(html, /쓰던 AI를 연결해요/);
     assert.match(html, /이런 대화를 나눠요/);
     for (const room of ['모임', '가족 톡방', '친구 단톡방', '연인']) {
       assert.match(html, new RegExp(room));
@@ -110,9 +112,9 @@ describe('page (US1)', () => {
     const html = await (await fetch(`${app.base}/hello`)).text();
     assert.match(html, /너무 많아 헷갈리죠\?/);
     assert.match(html, /내 사정 카드/);
-    assert.match(html, /세 단계면 충분해요/);
+    assert.match(html, /쓰던 AI를 연결해요/);
     assert.match(html, /이런 대화를 나눠요/);
-    assert.match(html, /비공개로 둔 정보는/);
+    assert.match(html, /보여 줄 정보는 내가 정해요/);
     assert.match(html, /자주 묻는 질문/);
     const beforeApply = html.slice(0, html.indexOf('<section class="apply'));
     assert.deepEqual(
@@ -262,7 +264,7 @@ describe('signup (US2, US3)', () => {
   });
   after(() => app.close());
 
-  test('stores after a valid request and answers ok', async () => {
+  test('050 US3.2 accepts a valid signup without a personal AI connection', async () => {
     const res = await post(app.base, valid('  New.Tester@Example.com '));
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true });

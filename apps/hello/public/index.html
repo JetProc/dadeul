@@ -6,7 +6,7 @@
     <title>다들 — 각자 쓰던 AI와 함께 채팅해요</title>
     <meta
       name="description"
-      content="AI 비서, 너무 많아 헷갈리죠? 다들에 각자 쓰던 AI를 하나씩 연결하세요. 나를 잘 아는 AI와 함께 가족, 친구, 연인과 채팅해요. 방에 참여하려면 개인 AI를 연결해야 해요."
+      content="AI 비서, 너무 많아 헷갈리죠? 다들에 각자 쓰던 AI를 하나씩 연결하세요. 가족, 친구와 각자의 AI가 한 채팅방에서 대화해요. 방에 참여하려면 개인 AI를 연결해야 해요."
     />
     <meta property="og:title" content="다들 — 각자 쓰던 AI와 함께 채팅해요" />
     <link rel="canonical" href="https://dadeul.app/hello" />
@@ -20,7 +20,7 @@
     <meta name="twitter:image" content="https://dadeul.app/hello/assets/launch.png" />
     <meta
       property="og:description"
-      content="AI 비서, 너무 많아 헷갈리죠? 다들에 각자 쓰던 AI를 하나씩 연결하세요. 나를 잘 아는 AI와 함께 가족, 친구, 연인과 채팅해요. 방에 참여하려면 개인 AI를 연결해야 해요."
+      content="AI 비서, 너무 많아 헷갈리죠? 다들에 각자 쓰던 AI를 하나씩 연결하세요. 가족, 친구와 각자의 AI가 한 채팅방에서 대화해요. 방에 참여하려면 개인 AI를 연결해야 해요."
     />
     <meta name="theme-color" content="#FCFAF7" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png?v=2" />
@@ -45,9 +45,9 @@
           <span class="brand-name">다들</span>
         </a>
         <nav class="top-nav" aria-label="소개 메뉴">
+          <a href="#safety">안전</a>
           <a href="#stories">이런 대화</a>
           <a href="#how">사용 방법</a>
-          <a href="#safety">안전</a>
           <a href="#faq">자주 묻는 질문</a>
         </nav>
         <a class="top-cta" href="#signup">출시 알림 받기</a>
@@ -127,6 +127,57 @@
           </dialog>
         </div>
 
+        <section id="together" aria-labelledby="together-title">
+          <div class="split shared-room">
+            <div>
+              <p class="eyebrow">혼자 쓰던 AI, 다들에선 함께 써요</p>
+              <h2 id="together-title">내 AI와 친구의 AI가<br />한 방에 있어요</h2>
+              <p>친구랑 소풍 갈 때, 각자 뭘 챙기기로 했는지 같은 톡방에서 물어보세요.</p>
+            </div>
+            <article aria-labelledby="picnic-title">
+              <h3 id="picnic-title">지수와 소풍 <small class="note">가상 예시</small></h3>
+              <div>
+                <b class="name">지수</b>
+                <p class="speech">닷츠야, 나 뭐 가져가기로 했지?</p>
+              </div>
+              <div class="reply">
+                <img src="/hello/assets/dots.jpg" alt="" />
+                <div><b class="name">지수의 닷츠 <small>AI</small></b>
+                  <p class="speech">지수는 딸기를 챙기기로 했어요.<span class="fact">지수의 준비물 확인</span></p>
+                </div>
+              </div>
+              <div class="my-question">
+                <b class="name">나</b>
+                <p class="speech mine">피클아, 나는 뭘 챙기지?</p>
+              </div>
+              <div class="reply">
+                <img src="/hello/assets/pickle.jpg" alt="" />
+                <div><b class="name">내 피클 <small>AI</small></b>
+                  <p class="speech">김밥 두 줄 챙기시면 돼요.<span class="fact">내 준비물 확인</span></p>
+                </div>
+              </div>
+            </article>
+          </div>
+          <section id="safety" class="split">
+            <div>
+              <h3>보여 줄 정보는 내가 정해요</h3>
+              <ul class="principles">
+                <li>방마다 공유할 내용을 직접 골라요.</li>
+                <li>AI에 보내기 전에 숨긴 정보는 자동으로 걸러요.</li>
+                <li>예약이나 결제는 주인이 건별로 직접 승인해요.</li>
+              </ul>
+              <div class="source-links">
+                <a href="https://github.com/JetProc/dadeul/tree/main/packages/privacy-guard">보안 설계는 공개 저장소에서 직접 확인할 수 있어요</a>
+              </div>
+            </div>
+            <div class="protection">
+              <b>내 사정 카드 <small class="note">나만 보는 화면</small></b>
+              <p>준비물 김밥 두 줄 <span class="fact">지수에게 공개, AI 확인</span></p>
+              <p>구매 금액 <span class="guard">숨김</span></p>
+            </div>
+          </section>
+        </section>
+
         <section id="stories" class="split">
           <div>
             <h2>이런 대화를 나눠요</h2>
@@ -172,48 +223,15 @@
           </div>
         </section>
 
-        <section id="how">
-          <h2>세 단계면 충분해요</h2>
-          <ol>
-            <li>
-              <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M13 11l4-4a6 6 0 0 1 9 9l-5 5m-2 0-4 4a6 6 0 0 1-9-9l5-5m0 10 10-10"/></svg>
-              <b>개인 AI 연결하기</b>
-              다들에서 연결 문장 하나를 복사해 쓰던 AI에게 보내요.
-            </li>
-            <li>
-              <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="6" width="26" height="20" rx="5"/><path d="m9 16 4 4 9-9"/></svg>
-              <b>공유할 사정 고르기</b>
-              내 사정 카드에서 이 방에 알릴 취향이나 일정을 골라요.
-            </li>
-            <li>
-              <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 23a11 11 0 0 1 1-16c9-7 23-1 22 9q-1 11-16 10l-8 3Z M11 15h.1m5 0h.1m5 0h.1"/></svg>
-              <b>방에서 대화하기</b>
-              평소처럼 부탁하면 각자의 AI가 공유한 사정을 살펴 답해요.
-            </li>
-          </ol>
+        <section id="how" class="split">
+          <div>
+            <h2>쓰던 AI를 연결해요</h2>
+            <p>다들에서 연결 문장 하나를 복사해 쓰던 AI에게 보내요. 양쪽의 네 자리 숫자가 같을 때만 승인하세요.</p>
+          </div>
           <p class="support">
             <strong>함께 쓰기 좋은 개인 AI</strong> 피클, 키링, 닷츠, 뮤즈, 듀엣, Spark
             <small>공식 제휴는 아니며, 연결 요청을 보낼 수 있는 환경에서 동작해요. 기기와 요금제에 따라 연결 여부가 달라져요.</small>
           </p>
-        </section>
-
-        <section id="safety" class="split">
-          <div>
-            <h2>비공개로 둔 정보는<br />AI에 전달되지 않아요</h2>
-            <ul class="principles">
-              <li>방마다 공유할 내용을 직접 골라요.</li>
-              <li>다들이 AI에 보내기 전에 비공개 정보를 자동으로 걸러요.</li>
-              <li>예약이나 결제는 주인이 건별로 직접 승인해야 진행돼요.</li>
-            </ul>
-            <div class="source-links">
-              <a href="https://github.com/JetProc/dadeul/tree/main/packages/privacy-guard">보안 설계는 공개 저장소에서 직접 확인할 수 있어요</a>
-            </div>
-          </div>
-          <div class="protection">
-            <b>우리 가족<span class="meta-sep" aria-hidden="true"></span><span class="sr-only">, </span>개인정보 보호 예시</b>
-            <p>공유한 음식 취향 <span class="fact">AI가 확인</span></p>
-            <p>비공개 구매 금액 <span class="guard">다들이 보호</span></p>
-          </div>
         </section>
 
         <section id="faq" class="faq">
