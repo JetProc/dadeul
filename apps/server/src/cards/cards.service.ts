@@ -3,8 +3,12 @@ import {
   cardFieldNames,
   coarsenCard,
   type DisclosureLevels,
+  type DisclosurePreview,
   type PrivateCard,
   type PublicCard,
+  previewDisclosure,
+  reprojectDelegatedCard,
+  reprojectManualCard,
   restoreCard,
 } from '@dadeul/privacy-guard';
 import type { CardUpdateInput, CardUpdateOutput, ManualSituationCard } from '@dadeul/room-protocol';
@@ -23,19 +27,6 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CardLevelsChanged, lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
-
-/** 041 FR-003: an existing projection can only lose new-field visibility. */
-function limitSituationDisclosure(
-  stored: Pick<PublicCard, 'tastes' | 'routines' | 'remember'>,
-  levels: DisclosureLevels,
-): DisclosureLevels {
-  return {
-    ...levels,
-    tastes: stored.tastes ? levels.tastes : 'none',
-    routines: stored.routines ? levels.routines : 'none',
-    remember: stored.remember ? levels.remember : 'none',
-  };
-}
 
 /** Longest validity a card may ask for (spec 014 E1). */
 export const MAX_CARD_VALIDITY_MS = 14 * 24 * 60 * 60 * 1000;
@@ -154,19 +145,13 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
     });
     if (!row) return;
     if (row.manualOwnerId && row.manualPublicPart && row.manualPrivatePart) {
-      const publicPart = row.manualPublicPart as unknown as PublicCard<null>;
-      const privatePart = row.manualPrivatePart as unknown as PrivateCard<null>;
-      const narrowed = coarsenCard(restoreCard(publicPart, privatePart), {
-        ...limitSituationDisclosure(publicPart, levels),
-        time:
-          levels.time === 'none' ||
-          !(publicPart.availability || publicPart.busy || publicPart.busy_reasons)
-            ? 'none'
-            : levels.time === 'details' && !publicPart.busy_reasons
-              ? 'availability'
-              : levels.time,
-        food: publicPart.food ? levels.food : 'none',
-      });
+      const narrowed = reprojectManualCard(
+        {
+          public: row.manualPublicPart as unknown as PublicCard<null>,
+          private: row.manualPrivatePart as unknown as PrivateCard<null>,
+        },
+        levels,
+      );
       await tx.delegationCard.update({
         where: { roomId_userId: { roomId, userId } },
         data: {
@@ -177,10 +162,41 @@ export class CardsService extends CardLevelsChanged implements OnModuleInit, OnM
       });
     }
     if (!row.validUntil) return;
-    const publicPart = row.publicPart as unknown as PublicCard;
-    const card = restoreCard(publicPart, row.privatePart as unknown as PrivateCard);
-    const parts = coarsenCard(card, limitSituationDisclosure(publicPart, levels));
+    const parts = reprojectDelegatedCard(
+      {
+        public: row.publicPart as unknown as PublicCard,
+        private: row.privatePart as unknown as PrivateCard,
+      },
+      levels,
+    );
     await this.store(tx, roomId, userId, parts, row.validUntil);
+  }
+
+  /** The owner's own preview of every disclosure level (spec 051 FR-001). Changes nothing. */
+  async preview(userId: string, roomId: string): Promise<{ items: DisclosurePreview }> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      await memberPrivacy(tx, roomId, userId);
+      const now = this.clock.now();
+      const row = await tx.delegationCard.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+      });
+      const delegated =
+        row?.validUntil && row.validUntil > now
+          ? {
+              public: row.publicPart as unknown as PublicCard,
+              private: row.privatePart as unknown as PrivateCard,
+            }
+          : null;
+      const manual =
+        row?.manualPublicPart && row.manualPrivatePart
+          ? {
+              public: row.manualPublicPart as unknown as PublicCard<null>,
+              private: row.manualPrivatePart as unknown as PrivateCard<null>,
+            }
+          : null;
+      return { items: previewDisclosure({ delegated, manual }, now) };
+    });
   }
 
   /** Unexpired public parts of a room's cards, for members (US4, FR-007). */

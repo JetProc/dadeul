@@ -1,4 +1,4 @@
-import type { OutputFinding } from '@dadeul/privacy-guard';
+import { type AnswerBasis, type OutputFinding, parseAnswerBasis } from '@dadeul/privacy-guard';
 import {
   ForbiddenException,
   Inject,
@@ -34,10 +34,16 @@ export type AuditRecord = Base &
   (
     | { kind: 'read'; messageIds: readonly string[] }
     | { kind: 'proxy_input'; messageIds: readonly string[]; cardVersion: string }
-    | { kind: 'post'; messageId: string }
+    /** `basis` only for an answer the server made itself (spec 051): names and levels, no values. */
+    | { kind: 'post'; messageId: string; basis?: AnswerBasis }
     /** The agent stored a delegation card (spec 014); the card version, never its values. */
     | { kind: 'card_update'; cardVersion: string }
-    | { kind: 'redacted'; messageId: string; findings: readonly OutputFinding[] }
+    | {
+        kind: 'redacted';
+        messageId: string;
+        findings: readonly OutputFinding[];
+        basis?: AnswerBasis;
+      }
     | { kind: 'owner_rejected'; holdId: string }
     | { kind: 'held'; holdId: string; findings: readonly OutputFinding[] }
     /** A refused read (A-05, attempt only) or a post refused by conversation order (012). */
@@ -90,6 +96,7 @@ export interface AuditSnapshot {
   code?: string;
   verdict?: string;
   policy_version?: string;
+  basis?: AnswerBasis;
 }
 
 /**
@@ -266,6 +273,32 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * What the server used for the owner's own answers (spec 051 FR-008). Ids without a record and
+   * other people's ids are left out alike.
+   */
+  async answerBasis(ownerId: string, roomId: string, messageIds: readonly string[]) {
+    await this.assertMember(ownerId, roomId);
+    const rows = await this.prisma.agentAuditEntry.findMany({
+      where: {
+        ownerId,
+        roomId,
+        answerer: 'proxy',
+        kind: { in: ['post', 'redacted'] },
+        createdAt: { gt: this.cutoff() },
+        OR: messageIds.map((id) => ({ refs: { path: ['messageIds', '0'], equals: id } })),
+      },
+      select: { refs: true, snapshot: true },
+    });
+    return {
+      entries: rows.flatMap((row) => {
+        const messageId = (row.refs as AuditRefs).messageIds?.[0];
+        const basis = parseAnswerBasis((row.snapshot as AuditSnapshot | null)?.basis);
+        return messageId && basis ? [{ message_id: messageId, ...basis }] : [];
+      }),
+    };
+  }
+
   /** Delete one of the owner's entries. False when it does not exist or is someone else's. */
   async deleteOne(ownerId: string, entryId: string): Promise<boolean> {
     const count = await this.prisma.$transaction(async (tx) => {
@@ -390,7 +423,13 @@ function refsOf(entry: AuditRecord): AuditRefs {
 
 function snapshotOf(entry: AuditRecord): AuditSnapshot | undefined {
   switch (entry.kind) {
+    case 'post':
+      return entry.basis ? { basis: entry.basis } : undefined;
     case 'redacted':
+      return {
+        findings: toAuditFindings(entry.findings),
+        ...(entry.basis ? { basis: entry.basis } : {}),
+      };
     case 'held':
       return { findings: toAuditFindings(entry.findings) };
     case 'denied': {

@@ -3,7 +3,7 @@ import { AiGuardService } from '../ai-guard/ai-guard.service.js';
 import { AI_GUARD_PROVIDER } from '../ai-guard/ai-guard.types.js';
 import { guardProviderFromEnv } from '../ai-guard/ai-guard-provider.js';
 import { AuditModule } from '../audit/audit.module.js';
-import { CardsController } from '../cards/cards.controller.js';
+import { CardsController, DisclosurePreviewController } from '../cards/cards.controller.js';
 import { CardsService } from '../cards/cards.service.js';
 import { CLOCK, systemClock } from '../common/clock.js';
 import { InviteModule } from '../invite/invite.module.js';
@@ -39,6 +39,7 @@ import { RoomsService } from './rooms.service.js';
     PrivacySettingsController,
     RoomPolicyController,
     CardsController,
+    DisclosurePreviewController,
     SchedulingController,
   ],
   providers: [
