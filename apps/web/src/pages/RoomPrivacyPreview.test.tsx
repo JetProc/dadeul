@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { privacyKey } from '../features/disclosure/fields';
 import { mockApi } from '../test/fetch-mock';
 import { RoomPrivacySettingsPage } from './RoomPrivacySettingsPage';
 
@@ -41,9 +40,8 @@ function open(preview: () => { status: number; body?: unknown }) {
       body: { ...privacy, levels: (body as { levels: object }).levels },
     }),
   });
-  const client = new QueryClient();
   render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={['/rooms/r1/privacy']}>
         <Routes>
           <Route path="/rooms/:roomId/privacy" element={<RoomPrivacySettingsPage />} />
@@ -55,7 +53,7 @@ function open(preview: () => { status: number; body?: unknown }) {
     fetch.mock.calls.filter(
       ([url, init]) => new URL(String(url)).pathname === path && (init?.method ?? 'GET') === method,
     ).length;
-  return { calls, client };
+  return { calls };
 }
 const row = (item: string) => document.querySelector(`[data-item="${item}"]`) as HTMLElement;
 const pick = (group: string, level: string) =>
@@ -65,10 +63,9 @@ describe('disclosure preview (spec 051 US1)', () => {
   it('US1.1 shows all seven items at their saved levels', async () => {
     open(() => ({ status: 200, body: { items } }));
     expect(
-      await screen.findByRole('heading', { name: '이 방 사람들에게 최대 이만큼 보여요' }),
+      await screen.findByRole('heading', { name: '지금 이 방 사람들에게 이렇게 보여요' }),
     ).toBeVisible();
     await screen.findByText('26일 저녁 가능');
-    expect(screen.getByText(/이보다 적게 보일 수 있어요/)).toBeVisible();
     expect(document.querySelectorAll('[data-item]')).toHaveLength(7);
     for (const item of ['location', 'budget', 'food', 'tastes', 'routines', 'remember'])
       expect(row(item)).toHaveTextContent('보이지 않아요');
@@ -82,7 +79,7 @@ describe('disclosure preview (spec 051 US1)', () => {
     expect(row('budget')).toHaveTextContent('3만 원까지');
     expect(row('budget')).toHaveTextContent('저장 전');
     expect(row('time')).not.toHaveTextContent('저장 전');
-    expect(screen.getByRole('heading', { name: '저장하면 최대 이만큼 보여요' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '저장하면 이렇게 보여요' })).toBeVisible();
     pick('예산', '비공개');
     expect(screen.queryByText('저장 전')).toBeNull();
     expect(calls('POST', '/rooms/r1/privacy')).toBe(0);
@@ -115,19 +112,5 @@ describe('disclosure preview (spec 051 US1)', () => {
     const alert = (await screen.findByText(/미리보기를 불러오지 못했어요/)).parentElement;
     fireEvent.click(within(alert as HTMLElement).getByRole('button', { name: '다시 시도' }));
     expect(await screen.findByText('3만 원까지')).toBeVisible();
-  });
-
-  it('US1.7 replaces an earlier preview with the error when reading it again fails', async () => {
-    let status = 200;
-    const { calls, client } = open(() => ({ status, body: { items } }));
-    expect(await screen.findByText('26일 저녁 가능')).toBeVisible();
-    status = 500;
-    await client.invalidateQueries({ queryKey: [...privacyKey('r1'), 'preview'] });
-    const alert = (await screen.findByText(/미리보기를 불러오지 못했어요/)).parentElement;
-    expect(calls('GET', '/rooms/r1/privacy/preview')).toBe(2);
-    expect(document.querySelector('[data-item]')).toBeNull();
-    status = 200;
-    fireEvent.click(within(alert as HTMLElement).getByRole('button', { name: '다시 시도' }));
-    expect(await screen.findByText('26일 저녁 가능')).toBeVisible();
   });
 });

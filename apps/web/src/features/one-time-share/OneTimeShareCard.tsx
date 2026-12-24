@@ -218,8 +218,8 @@ export function OneTimeShareCard({
             </p>
           ) : null}
           <p className="text-footnote text-sub">
-            공개 설정은 바뀌지 않고, 다음에 물으면 다시 확인해요. 보낸 문장은 이 방의 대화가 되어
-            다른 사람의 AI도 읽을 수 있어요.
+            공개 설정은 바뀌지 않고, 다음에 물으면 다시 확인해요. 보낸 문장은 이 방 사람들만 읽고
+            AI는 읽지 않아요.
           </p>
           {readOnly ? (
             <p role="status" className="text-footnote text-brand-ink">

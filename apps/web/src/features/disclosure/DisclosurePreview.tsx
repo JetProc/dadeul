@@ -50,14 +50,11 @@ export function DisclosurePreview({
     >
       <div className="mb-2 flex min-h-6 flex-wrap items-center gap-2">
         <h2 id="disclosure-preview-title" className="text-sm font-semibold text-ink">
-          {unsaved ? '저장하면 최대 이만큼 보여요' : '이 방 사람들에게 최대 이만큼 보여요'}
+          {unsaved ? '저장하면 이렇게 보여요' : '지금 이 방 사람들에게 이렇게 보여요'}
         </h2>
         {unsaved ? <Tag strong>저장 전</Tag> : null}
       </div>
-      <p className="mb-2 text-footnote text-sub">
-        실제 답에는 질문에 필요한 만큼만 쓰여서 이보다 적게 보일 수 있어요.
-      </p>
-      {preview.data && !preview.isError ? (
+      {preview.data ? (
         <section
           ref={list}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard

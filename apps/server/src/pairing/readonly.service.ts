@@ -404,7 +404,8 @@ export class ReadonlyService {
       }
       if (row.include.includes('messages')) {
         const rows = await tx.message.findMany({
-          where: { roomId: row.roomId!, kind: { not: 'system' } },
+          // Confirmed sentences are for the people in the room, not for an AI (spec 055 FR-012).
+          where: { roomId: row.roomId!, kind: { not: 'system' }, ownerConfirmed: false },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 80,
           include: { user: { select: { displayName: true } } },

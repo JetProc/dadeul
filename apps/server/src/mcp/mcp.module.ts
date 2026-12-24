@@ -417,7 +417,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             let targetAuthorId: string | null | undefined;
             if (replyTo !== undefined) {
               const target = await prisma.message.findFirst({
-                where: { id: replyTo, roomId },
+                // An AI cannot read confirmed sentences, so it cannot answer one (spec 055 FR-012).
+                where: { id: replyTo, roomId, ownerConfirmed: false },
                 select: {
                   authorKind: true,
                   mentions: true,

@@ -587,7 +587,7 @@ describe.skipIf(!hasDatabase)('one-time share of private information (spec 055, 
   });
 
   describe('US3 leaves no trace when it is not sent', () => {
-    it('US3.1 declines without a word or an event in the room', async () => {
+    it('US1.7, US3.1 declines without a word or an event in the room', async () => {
       const w = await world();
       await w.manual();
       const question = await w.ask(LIST);

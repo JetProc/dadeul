@@ -437,6 +437,8 @@ export class AgentRestController {
     const rows = await this.prisma.message.findMany({
       where: {
         roomId,
+        // Confirmed sentences are for the people in the room, not for an AI (spec 055 FR-012).
+        ownerConfirmed: false,
         ...(cursor.id
           ? {
               OR: [
@@ -487,7 +489,7 @@ export class AgentRestController {
     messageIds: string[],
   ): Promise<{ events: Record<string, unknown>[]; messageIds: string[] }> {
     const rows = await this.prisma.message.findMany({
-      where: { roomId, id: { in: messageIds } },
+      where: { roomId, id: { in: messageIds }, ownerConfirmed: false },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const scoped = filterForScope(

@@ -74,7 +74,7 @@ describe('one-time share card (spec 055)', () => {
     expect(mine.getByRole('heading')).toHaveTextContent('다른 2명에게');
     expect(mine.getByText(DRAFT)).toBeVisible();
     expect(mine.getByText('좋아하는 음식')).toBeVisible();
-    expect(mine.getByText(/다른 사람의 AI도 읽을 수 있어요/)).toBeVisible();
+    expect(mine.getByText(/이 방 사람들만 읽고 AI는 읽지 않아요/)).toBeVisible();
     for (const name of ['이번만 보내기', '고치기', '안 보내기'])
       expect(mine.getByRole('button', { name })).toHaveClass('min-h-12', 'rounded-action');
     expect(screen.getByText(NOTICE)).toBeVisible();

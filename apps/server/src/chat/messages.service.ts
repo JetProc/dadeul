@@ -900,7 +900,8 @@ export class MessagesService {
    * One read window for an agent (spec 019 FR-003), before any scope filtering. Without a cursor
    * or with `before`, the newest `limit` messages (older than `before`); with `since` or `after`,
    * the oldest `limit` messages created after that time or message. Returns null when `before`
-   * or `after` is not a message of this room.
+   * or `after` is not a message of this room. Sentences an owner confirmed for the people in the
+   * room (spec 055 FR-012) do not exist here; excluding them in the query keeps pages full.
    * Callers check membership.
    */
   async readWindow(
@@ -913,20 +914,21 @@ export class MessagesService {
       let where: Prisma.MessageWhereInput;
       if (cursor.after) {
         const anchor = await db.message.findFirst({
-          where: { id: cursor.after, roomId },
+          where: { id: cursor.after, roomId, ownerConfirmed: false },
           select: { id: true, createdAt: true },
         });
         if (!anchor) return null;
         // (createdAt, id) order, so messages in the same millisecond are neither lost nor repeated.
         where = {
           roomId,
+          ownerConfirmed: false,
           OR: [
             { createdAt: { gt: anchor.createdAt } },
             { createdAt: anchor.createdAt, id: { gt: anchor.id } },
           ],
         };
       } else {
-        where = { roomId, createdAt: { gt: cursor.since } };
+        where = { roomId, ownerConfirmed: false, createdAt: { gt: cursor.since } };
       }
       const rows = await db.message.findMany({
         where,
@@ -944,12 +946,12 @@ export class MessagesService {
     }
     if (cursor.before) {
       const anchor = await db.message.findFirst({
-        where: { id: cursor.before, roomId },
+        where: { id: cursor.before, roomId, ownerConfirmed: false },
         select: { id: true },
       });
       if (!anchor) return null;
     }
-    const page = await this.history(roomId, limit, cursor.before, db);
+    const page = await this.history(roomId, limit, cursor.before, db, { ownerConfirmed: false });
     const first = page.messages[0];
     return {
       ...page,
@@ -963,9 +965,10 @@ export class MessagesService {
     limit: number,
     before?: string,
     db: Prisma.TransactionClient = this.prisma,
+    only: Prisma.MessageWhereInput = {},
   ): Promise<MessageHistoryPage> {
     const rows = await db.message.findMany({
-      where: { roomId },
+      where: { ...only, roomId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(before ? { cursor: { id: before }, skip: 1 } : {}),
