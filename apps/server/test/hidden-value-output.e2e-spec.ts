@@ -271,6 +271,44 @@ describe.skipIf(!hasDatabase)('hidden values guard AI output only (039, 040, 041
     expect(await askFor('저녁 자리 예약')).toMatchObject({ status: 'pending' });
   });
 
+  it('checks the title an AI wrote before creating a request or sending it to a provider', async () => {
+    const own = '합성 제목 비밀 1a2b';
+    const others = '합성 제목 비밀 3c4d';
+    const roomId = await freshRoom();
+    await remember(b.token, own);
+    await remember(c.token, others);
+    const rooms = t.app.get(ROOM_ACCESS);
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const create = async (title: string, asked_by_user: boolean) =>
+      rooms.createRequest?.(
+        b.userId,
+        {
+          room_id: roomId,
+          title,
+          date_from: day(3),
+          date_to: day(5),
+          duration_minutes: 60,
+          time_zone: 'Asia/Seoul',
+          asked_by_user,
+        },
+        'claude',
+      );
+    guard.reset();
+    for (const asked of [true, false]) {
+      await expect(create(`${own} 모임`, asked)).rejects.toMatchObject({ code: 'blocked' });
+      await expect(create(`${others} 모임`, asked)).rejects.toMatchObject({ code: 'unavailable' });
+    }
+    expect(await db().schedulingRequest.count({ where: { roomId } })).toBe(0);
+    expect(await db().approval.count({ where: { roomId } })).toBe(0);
+    const sent = () => JSON.stringify([guard.moderationCalls, guard.guardrailCalls]);
+    for (const value of [own, others]) expect(sent()).not.toContain(value);
+
+    expect(await create('송년회', true)).toMatchObject({ status: 'created' });
+    // The provider does see an ordinary title, so the absence above is not an idle check.
+    expect(sent()).toContain('송년회');
+  });
+
   it('keeps an @모두 answer when an earlier answer repeats a word its owner hides', async () => {
     const roomId = await freshRoom();
     await remember(c.token, WORD);

@@ -17,7 +17,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { ConnectionLinkService } from '../pairing/link.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { providerDisplayName } from './providers.js';
-import { SCOPE_LABELS, type Scope } from './scopes.js';
+import { type Scope, scopeLabels } from './scopes.js';
 import { TokensService } from './tokens.service.js';
 
 /**
@@ -61,7 +61,7 @@ export class ConnectionsController {
         id: g.id,
         provider: g.provider,
         provider_name: providerDisplayName(g.provider),
-        scopes: (g.scopes as Scope[]).map((scope) => ({ scope, label: SCOPE_LABELS[scope] })),
+        scopes: (g.scopes as Scope[]).map((scope) => ({ scope, label: scopeLabels()[scope] })),
         transport: g.transport,
         provider_verified: g.providerVerified,
         created_at: g.createdAt.toISOString(),

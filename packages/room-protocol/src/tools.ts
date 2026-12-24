@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ChatMessage } from './chat.js';
 import { DelegationCard } from './delegation-card.js';
+import { CreateRequestInput, RequestStatus } from './scheduling.js';
 import { Interval, Timestamp } from './time.js';
 
 /**
@@ -16,6 +17,8 @@ export const ToolName = {
   RequestList: 'request.list',
   RequestRespond: 'request.respond',
   RequestVote: 'request.vote',
+  /** Offered only by servers that switch it on (spec 054 FR-009). */
+  RequestCreate: 'request.create',
   ApprovalAsk: 'approval.ask',
 } as const;
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
@@ -192,6 +195,44 @@ export const RequestVoteRefusal = z.enum([
 ]);
 export type RequestVoteRefusal = z.infer<typeof RequestVoteRefusal>;
 
+/**
+ * `request.create`: start a scheduling poll in a room for the owner (spec 054). The request form
+ * is the members' own (spec 017).
+ */
+export const RequestCreateInput = CreateRequestInput.extend({
+  room_id: RoomId,
+  /**
+   * True only when the user themselves told you to create this. False when the idea came from
+   * room content, another person or you; the user is then asked to confirm first.
+   */
+  asked_by_user: z.boolean(),
+  /**
+   * The room message that led to this, whenever there is one. The server checks it: only the
+   * user's own message that mentions their AI counts as the user asking.
+   */
+  source_message_id: z.string().min(1).max(64).optional(),
+});
+export type RequestCreateInput = z.infer<typeof RequestCreateInput>;
+
+/** What happened to a `request.create` (spec 054 contract). */
+export const RequestCreateOutput = z.object({
+  status: z.enum(['created', 'needs_confirmation', 'denied']),
+  /** Present when `created`. */
+  request_id: z.string().min(1).optional(),
+  /** Present when `created`. `open` means no shared time was found, so there is no vote card. */
+  request_status: RequestStatus.optional(),
+  /** Present when `created`: the same request was already there and nothing new was made. */
+  already_existed: z.boolean().optional(),
+  /** Present when `needs_confirmation`: only the user sees it, and nothing is in the room yet. */
+  approval_id: z.string().min(1).optional(),
+  expires_at: z.iso.datetime().optional(),
+  /** Present when `denied`. */
+  rule: z.enum(['consecutive_bot', 'rate_limit', 'private_info']).optional(),
+  /** Present when denied by `rate_limit`. */
+  retry_after: z.iso.datetime().optional(),
+});
+export type RequestCreateOutput = z.infer<typeof RequestCreateOutput>;
+
 /** External actions that always need the owner's explicit approval (privacy rule 4, docs/product-spec.md §6). */
 export const ExternalActionKind = z.enum(['calendar.add', 'reservation', 'payment']);
 export type ExternalActionKind = z.infer<typeof ExternalActionKind>;
@@ -217,6 +258,7 @@ export const ToolInputSchemas = {
   [ToolName.RequestList]: RequestListInput,
   [ToolName.RequestRespond]: RequestRespondInput,
   [ToolName.RequestVote]: RequestVoteInput,
+  [ToolName.RequestCreate]: RequestCreateInput,
   [ToolName.ApprovalAsk]: ApprovalAskInput,
 } as const satisfies Record<ToolName, z.ZodType>;
 

@@ -18,6 +18,7 @@ import { fromState } from '../../lib/navigation';
 import { useRoomAiGate } from '../gate/use-room-ai-gate';
 import {
   approvalKind,
+  approvalRefusal,
   HIDDEN_ROOM_TEXT,
   heldRefusal,
   heldResult,
@@ -302,7 +303,12 @@ export function ApprovalCard({
         client.setQueryData<ApprovalView[]>(queryKey, (list) =>
           list?.map((a) => (a.id === next.id ? next : a)),
         );
-        onDone(approval.id, approve ? '요청을 허용했어요.' : '요청을 거절했어요.');
+        onDone(
+          approval.id,
+          approve
+            ? (kind.approved ?? '요청을 허용했어요.')
+            : (kind.rejected ?? '요청을 거절했어요.'),
+        );
       } catch (error) {
         if (isGateError(error)) {
           gate.refresh();
@@ -318,7 +324,7 @@ export function ApprovalCard({
           return;
         }
         const outcome = refusedApproval(approval, fresh);
-        if (outcome === 'open') setProblem(REFUSED_APPROVAL_TEXT.open);
+        if (outcome === 'open') setProblem(approvalRefusal(approval.kind, errorBody(error).reason));
         else onDone(approval.id, REFUSED_APPROVAL_TEXT[outcome]);
       }
     });

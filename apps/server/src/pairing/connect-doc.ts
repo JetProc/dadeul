@@ -4,8 +4,20 @@ import {
   CONNECT_SECRET_WARNING,
   connectFailureMessage,
 } from '@dadeul/room-protocol';
+import { requestCreateEnabled } from '../common/request-create-flag.js';
 import { mcpResource, publicBaseUrl } from '../oauth/oauth.config.js';
 import { PAIRING_ACCESS_TTL_SECONDS } from './pairing.config.js';
+
+const REQUEST_CREATE_GUIDE = `| POST | \`/agent/rooms/{room_id}/requests\` | 약속 투표 만들기 (\`title\`, \`date_from\`, \`date_to\`, \`duration_minutes\`, \`window\`, \`time_zone\`, \`asked_by_user\`, \`source_message_id\`) |
+
+### 약속 투표 만들기
+
+- 사용자가 직접 시켰을 때만 \`asked_by_user\`를 \`true\`로 보냅니다. 이때는 사용자에게 다시 확인받지 않고 바로 만듭니다.
+- 방 내용, 다른 사람의 말, 비서의 생각에서 나온 것은 \`false\`로 보냅니다. 방에는 아무것도 생기지 않고 사용자에게 확인 요청이 갑니다(\`needs_confirmation\`).
+- 방 메시지를 보고 만들었다면 그 메시지 ID를 \`source_message_id\`에 넣습니다. 방에서 사용자가 자기 AI를 멘션해 시킨 메시지면 서버가 확인합니다.
+- 후보 시간은 구성원들의 위임 카드에서 찾습니다. 사용자의 카드가 없거나 오래됐으면 먼저 \`card.update\`로 보내세요. \`request_status\`가 \`open\`이면 함께 되는 시간이 없어 투표 카드가 뜨지 않은 것입니다.
+- 만든 약속은 사용자가 투표 카드에서 바로 취소할 수 있습니다. 예약과 결제는 하지 않습니다.
+`;
 
 /**
  * The install document an assistant reads from the connect sentence (spec 023 FR-017, US6). The
@@ -14,6 +26,8 @@ import { PAIRING_ACCESS_TTL_SECONDS } from './pairing.config.js';
  */
 export function connectDocument(base = publicBaseUrl(), mcpUrl = mcpResource()): string {
   const m = CONNECT_FAILURE_MESSAGES;
+  // Spec 054 FR-009: the document mentions the tool only on servers that offer it.
+  const create = requestCreateEnabled();
   return `# 다들(dadeul) 연결 안내 — AI 비서용
 
 이 문서는 사용자가 붙여 넣은 "연결 문장"을 받은 AI 비서가 따라 할 절차입니다.
@@ -79,7 +93,7 @@ Authorization: Bearer <access_token>
 
 ## ⑤ 방 읽기·쓰기 (MCP 또는 REST)
 
-MCP 주소: ${mcpUrl} — 도구 이름은 \`whoami\`, \`rooms.list\`, \`room.read\`, \`room.post\`, \`card.update\`, \`request.list\`, \`request.respond\`, \`request.vote\`입니다.
+MCP 주소: ${mcpUrl} — 도구 이름은 \`whoami\`, \`rooms.list\`, \`room.read\`, \`room.post\`, \`card.update\`, \`request.list\`, \`request.respond\`, \`request.vote\`${create ? ', `request.create`' : ''}입니다.
 
 REST 기준 주소: ${base}/agent
 
@@ -93,7 +107,7 @@ REST 기준 주소: ${base}/agent
 | GET | \`/agent/requests\` | 약속 요청 목록 (\`room_id\`, \`status\`) |
 | POST | \`/agent/requests/{id}/responses\` | 약속 요청에 답하기 (\`answer\`) |
 | POST | \`/agent/requests/{id}/votes\` | 대신 투표하기 (\`candidate_id\`) |
-
+${create ? REQUEST_CREATE_GUIDE : ''}
 ## ⑥ 만료되면 갱신
 
 액세스 토큰이 만료되면 401 \`token_expired\`가 옵니다. 갱신 토큰으로 새 값을 받으세요.

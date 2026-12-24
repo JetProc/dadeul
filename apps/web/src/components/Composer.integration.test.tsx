@@ -84,6 +84,8 @@ describe('Composer with the room server (US2.4)', () => {
     const { socket, input, type, submit } = await openRoom();
     act(() => socket.drop());
     expect(screen.getByText(/연결이 끊겼어요/)).toBeInTheDocument();
+    // Korean words stay whole when the notice wraps on a narrow screen.
+    expect(screen.getByText(/연결이 끊겼어요/)).toHaveClass('break-keep');
     type('오프라인 초안');
     submit();
     expect(socket.sends).toBe(0);

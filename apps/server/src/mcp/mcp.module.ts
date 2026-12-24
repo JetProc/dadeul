@@ -375,6 +375,33 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               grantId,
             );
           },
+          async createRequest(userId, input, provider, grantId) {
+            const roomId = input.room_id;
+            const { roomName, ownerName } = await names(userId, roomId);
+            return scheduling.agentCreate(userId, input, {
+              provider,
+              ...(grantId ? { grantId } : {}),
+              // Runs after permission, duplicate and conversation-order checks (012 US5.1).
+              checkInput: async () => {
+                const verdict = await guard.checkInput({
+                  path: 'mcp_room_post',
+                  roomId,
+                  ownerId: userId,
+                  requesterId: userId,
+                  permissionVersion: await permissionVersion(userId, roomId),
+                  ...(input.source_message_id ? { sourceId: input.source_message_id } : {}),
+                  fields: [
+                    { source: 'room_name', text: roomName },
+                    { source: 'owner_name', text: ownerName },
+                    // Written by the AI, so hidden values are judged before any provider sees it.
+                    { source: 'candidate_message', text: input.title },
+                  ],
+                });
+                if (verdict.verdict !== 'allow')
+                  await refuseTool(userId, roomId, verdict, input.source_message_id);
+              },
+            });
+          },
           async readRoom(userId, roomId, cursor) {
             if (!(await hasAccess(userId, roomId))) return null;
             const { roomName, ownerName } = await names(userId, roomId);

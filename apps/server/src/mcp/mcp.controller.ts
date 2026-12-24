@@ -1,10 +1,11 @@
 import { Readable } from 'node:stream';
-import { JOIN_MESSAGES, type ToolName } from '@dadeul/room-protocol';
+import { JOIN_MESSAGES, ToolName } from '@dadeul/room-protocol';
 import { legacyStatelessFallback } from '@modelcontextprotocol/server';
 import { All, Controller, Inject, Logger, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/auth.decorators.js';
 import { sha256 } from '../auth/crypto.js';
+import { requestCreateEnabled } from '../common/request-create-flag.js';
 import { webOrigins } from '../env.js';
 import { mcpResource, protectedResourceMetadataUrl } from '../oauth/oauth.config.js';
 import { type Scope, SUPPORTED_SCOPES, TOOL_SCOPES } from '../oauth/scopes.js';
@@ -242,6 +243,8 @@ function requiredScope(body: unknown): Scope | undefined {
   const message = body as { method?: unknown; params?: { name?: unknown } };
   if (message.method !== 'tools/call') return undefined;
   const name = message.params?.name;
+  // A tool this server does not offer is unknown, whatever the token may do.
+  if (name === ToolName.RequestCreate && !requestCreateEnabled()) return undefined;
   return typeof name === 'string' && name in TOOL_SCOPES
     ? (TOOL_SCOPES[name as ToolName] ?? undefined)
     : undefined;

@@ -120,4 +120,52 @@ describe('approvals (spec 052 US2)', () => {
     expect(await screen.findByText(text)).toBeVisible();
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
   });
+
+  describe('request.create (spec 054 US6)', () => {
+    const create = (over = {}) =>
+      approvalOf({ kind: 'request.create', summary: '약속 투표 만들기: 송년회', ...over });
+    const card = () => screen.findByRole('article', { name: '약속 투표 만들기' });
+
+    it('US6.1 says before approving that it posts to the room at once', async () => {
+      reviewServer({ approvals: [create()] });
+      renderAt(PATH);
+      const shown = await card();
+      expect(shown).toHaveTextContent('송년회');
+      expect(
+        within(shown).getByText('허용하면 이 방에 약속 요청과 투표가 바로 올라가요.'),
+      ).toBeVisible();
+      expect(screen.queryByText(/바로 실행되지는 않아요/)).toBeNull();
+    });
+
+    it.each([
+      ['허용', 'approve', 'consumed', '방에 약속 요청을 올렸어요.'],
+      ['거절', 'reject', 'rejected', '거절했어요. 약속 요청을 만들지 않았어요.'],
+    ] as const)('US6.2 %s says what happened in the room', async (button, action, status, done) => {
+      reviewServer(
+        { approvals: [create()] },
+        { [`POST /approvals/a1/${action}`]: () => ok(create({ status })) },
+      );
+      renderAt(PATH);
+      press(await card(), button);
+      expect(await screen.findByText(done)).toBeVisible();
+      expect(screen.queryByRole('article')).toBeNull();
+    });
+
+    it.each([
+      ['consecutive_bot', /누군가 말한 뒤 다시 허용해 주세요/],
+      ['rate_limit', /잠시 후 다시 허용해 주세요/],
+      ['private_info', /제목을 바꿔 다시 시켜 주세요/],
+      ['ai_access_off', /방 설정에서 켠 뒤 다시 허용해 주세요/],
+      ['constructor', /처리하지 못했어요/],
+    ])('US6.3 explains %s and keeps the approval waiting', async (reason, text) => {
+      reviewServer(
+        { approvals: [create()] },
+        { 'POST /approvals/a1/approve': () => ({ status: 409, body: { reason } }) },
+      );
+      renderAt(PATH);
+      press(await card(), '허용');
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(within(await card()).getByRole('button', { name: '허용' })).toBeEnabled();
+    });
+  });
 });
