@@ -22,6 +22,16 @@
 - [x] T013 US4.1 — `profile-photo.e2e-spec.ts`의 탈퇴 뒤 행 없음
 - [ ] T014 AI 연결 토큰으로 사진 주소를 읽지 못하는지 확인하는 테스트가 없다
 
+## 백업 복원 뒤 사진 재삭제
+
+T016의 해결 방법이다. 모두 구현하고 확인하면 T016도 체크한다.
+
+- [ ] T023 `apps/server/prisma`에 `profile_photo_deletions`와 삭제, 교체 트리거 마이그레이션을 더하고, 삭제, 교체, 탈퇴마다 해시와 시각만 남는지 `apps/server/test/profile-photo.e2e-spec.ts`로 확인한다(FR-010)
+- [ ] T024 `deploy/restore.sh`가 사진 기록을 확보하고 다시 적용한다. 실제 스크립트로 US5.1~US5.6을 `apps/server/test/account-deletion-restore.e2e-spec.ts`에서 확인한다(FR-011, FR-012, FR-013)
+- [ ] T025 8일이 지난 기록의 자동 정리와 경계, 로그를 `apps/server/test/account-deletion.e2e-spec.ts`와 `apps/server/src/chat/account-deletion-purge.spec.ts`로 확인한다(US5.7, FR-012, FR-013)
+- [ ] T026 `deploy/README.md`의 복구 안내에 사진 삭제 기록을 적는다
+- [ ] T027 공개 개인정보 처리방침에 사진 삭제 기록의 항목과 보관 기간을 적을지, 문구를 어떻게 할지 정한다(주인 결정)
+
 ## 남은 일
 
 해결 방법은 여기서 정하지 않는다. 동작을 바꾸면 이 명세를 함께 고친다.
