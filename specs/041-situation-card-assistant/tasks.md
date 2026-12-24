@@ -124,6 +124,37 @@
 
 - [ ] T055 [US2] FR-003 규칙 답변 경로에서 질문을 비공개 카드 값과 비교해 막는 검사를 없애고, 다른 구성원이 질문의 단어를 숨겼을 때와 숨기지 않았을 때 방에 보이는 답이 같은지 `apps/server/test/situation-card.e2e-spec.ts`로 검증한다. 미완료 사유: 이 검사가 있는 `apps/server/src/situation-card/rule-answer.ts`를 #313(055)이 파일째 없애므로 #308에서는 고치지 않았다. #313을 병합한 뒤 결과를 확인하고 체크한다. 그때까지 이슈 #295를 닫지 않는다.
 
+## Phase 11 — User Story 7 연결한 AI가 읽는 내 사정 (2026-12-25 개정)
+
+이 명세 개정과 #313이 병합된 뒤 시작한다. 구현 PR의 나눔은 [plan.md](./plan.md)의 표를 따른다. 테스트를 먼저 쓰고 실패를 확인한다.
+
+### PR 1 — 도구와 카드 값(기본 끔)
+
+- [ ] T056 [US7] US7.9 — `apps/server/test/owner-context-off.e2e-spec.ts` — 제품 코드를 바꾸기 전에 서버 정보, 도구 목록 전체, 연결 안내, 동의 문구, 공개 설정과 기억 API의 응답, 없는 도구와 없는 REST 경로의 응답을 스냅숏으로 남긴다. 구현 뒤에도 스냅숏을 고치지 않고 통과해야 한다.
+- [ ] T057 [P] [US7] US7.3, US7.5, US7.6, US7.7 — `packages/privacy-guard/src/owner-context.test.ts` — 비공개, 미작성, 카드 없음의 결과가 같은지, 직접 적은 항목 우선과 만료 카드 제외, 로컬 검사로 뺀 값, 크기와 순서의 경계, 비공개 값의 양이 결과에 영향이 없는지 검사한다.
+- [ ] T058 [P] [US7] US7.1, US7.5 — `apps/server/test/owner-context.e2e-spec.ts` — 공개 값 전달과 그 값을 담은 게시 성공, MCP와 REST의 같은 결과, 두 카드가 있을 때의 선택을 검사한다.
+- [ ] T059 [P] [US7] US7.2, US7.3 — `apps/server/test/owner-context.e2e-spec.ts` — 다른 구성원의 AI, 허용하지 않은 방, 끊긴 연결, 임시 읽기 링크, 나간 방과 없는 방의 거부와 내 사정 0건, 비공개 값과 다른 구성원의 값에 심은 감시 문자열이 응답, 오류, 외부 검사 요청, 감사 기록, 로그에 0건인지 검사한다.
+- [ ] T060 [P] [US7] US7.4, US7.8 — `apps/server/test/owner-context.e2e-spec.ts` — 외부 검사 중 단계 축소, 카드 교체, 퇴장, 허용 해제 때 이전 값 0건, 읽은 항목 이름과 단계의 기록, 감사 저장 실패 때 전달 0건, 다른 구성원의 조회 거부를 검사한다.
+- [ ] T061 [P] [US7] US7.6 — `apps/server/test/owner-context.e2e-spec.ts` — 지시문과 링크가 든 값만 빠지고 응답이 데이터 표시를 갖는지, 외부 검사의 차단과 장애 때 값과 방 안내가 0건인지 검사한다.
+- [ ] T062 [P] [US7] US7.10 — `apps/server/test/owner-context.e2e-spec.ts` — 켠 서버에서 도구 하나만 늘고 기존 도구의 설명과 형식이 T056의 스냅숏과 같은지, 연결 안내와 동의 문구가 바뀌는지 검사한다.
+- [ ] T063 [P] [US7] US7.11 — `packages/privacy-guard/src/hidden-output.test.ts`와 `apps/server/test/owner-context.e2e-spec.ts` — 방 A에만 공개한 값의 방 B 게시 차단, 방 B에 이미 나온 말의 통과, 방 A에서의 통과, 끈 서버의 기존 판정 유지를 검사한다.
+- [ ] T064 [US7] `packages/privacy-guard/src/owner-context.ts`와 `packages/room-protocol/src/tools.ts`를 구현한다. T057 통과.
+- [ ] T065 [US7] `apps/server/src/mcp/`, `apps/server/src/audit/`, `apps/server/src/ai-guard/`, `apps/server/src/common/owner-context-flag.ts`를 구현한다. T056, T058–T063 통과.
+- [ ] T066 [US7] `apps/server/.env.example`, `deploy/compose.yaml`, `deploy/README.md`, `docs/product-spec.md`, `docs/directory/README.md`에 설정과 켜는 순서를 적는다.
+
+### PR 2 — 주인 화면
+
+- [ ] T067 [P] [US7] US7.12 — `apps/server/test/owner-context.e2e-spec.ts`와 `apps/web/src/features/disclosure/OwnerContextPreview.test.tsx` — 화면과 도구의 값이 같은지, 다른 사람의 조회 거부, 빈 상태, 허용 안 함, 뺀 값, 줄인 값, 조회 실패, 끈 서버에서 화면이 그대로인지 검사한다.
+- [ ] T068 [P] [US7] US7.8 — `apps/web/src/pages/ReviewHistory.test.tsx` — 활동 기록에 항목 이름과 단계, 기억 개수가 보이고 값이 없는지 검사한다.
+- [ ] T069 [US7] 공개 설정 화면과 활동 기록을 구현하고 390px과 1280px에서 합성 데이터로 확인한다. T067, T068 통과.
+
+### PR 4, 5 — 문구와 켜기
+
+- [ ] T070 [US7] FR-021 — [바꿀 문장](./contracts/privacy-notice.md)의 처리방침 전문을 `apps/web/src/pages/DirectoryPolicyPage.tsx`에 반영하고 `apps/web/src/pages/DirectoryPolicyPage.test.tsx`로 확인한다. **주인 승인 전 병합 금지.** 승인받은 문안과 시행일을 PR에 적는다.
+- [ ] T071 [US7] FR-021 — 카드 첫 안내, 소개 사이트, README 두 판의 문구를 바꾸고 `apps/web/src/features/situation-card/SituationCardPresets.test.tsx`와 `apps/hello/test/app.test.mjs`로 확인한다. 켜는 날 배포한다. **주인 승인 전 병합 금지.**
+- [ ] T072 [US7] 명세의 "주인 확인 필요" 1–5번의 답을 Clarifications에 옮긴다. 추천안과 다르면 명세를 먼저 고친다. 1번은 PR 1을 시작하기 전에 답을 받는다.
+- [ ] T073 [US7] 두 디렉터리의 심사 결과와 다시 제출할 필요가 있는지를 확인하고, 처리방침 시행 뒤 주인의 결정으로 `AI_OWNER_CONTEXT_ENABLED=1`을 넣는다. 합성 계정으로 읽기, 답, 감사 기록을 확인하고 문제가 있으면 값을 지워 끈다.
+
 ## Phase 10 — 마무리
 
 - [ ] T053 전체 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 실행하고 `specs/041-situation-card-assistant/spec.md`의 US1.1–US6.4와 T008–T040·T044–T051 결과를 대조한다. 증거가 없는 시나리오는 완료로 표시하지 않는다.
@@ -131,7 +162,7 @@
 
 ## 의존성과 실행 순서
 
-T001–T007(준비·공통) → US1(T008–T014)과 US2(T015–T021) → US3(T022–T029) → US4(T030–T036) → US5(T037–T041) → 검토 보강(T044–T052) → 숨긴 값 비교 개정(T055) → T053–T054. T001·T002·T004·T005는 파일이 달라 병렬 가능하다. US2의 규칙 모듈이 US3의 LLM 경로보다 먼저다.
+T001–T007(준비·공통) → US1(T008–T014)과 US2(T015–T021) → US3(T022–T029) → US4(T030–T036) → US5(T037–T041) → 검토 보강(T044–T052) → 숨긴 값 비교 개정(T055) → 연결한 AI가 읽는 내 사정(T056–T073) → T053–T054. T001·T002·T004·T005는 파일이 달라 병렬 가능하다. US2의 규칙 모듈이 US3의 LLM 경로보다 먼저다.
 
 ## 구현 전략
 

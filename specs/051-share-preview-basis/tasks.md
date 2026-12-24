@@ -55,6 +55,16 @@
 - [x] T019 [US1] apps/web/src/features/disclosure/DisclosurePreview.tsx의 제목과 안내, 조회 실패 처리를 고친다.
 - [x] T020 390px과 1280px에서 합성 데이터로 바뀐 미리보기를 확인하고 docs/ui/screenshots/051-share-preview-basis/에 캡처한다.
 
+## Phase 7 — 연결 AI가 읽어 간 정보 (2026-12-25)
+
+주인이 041의 "주인 확인 필요" 4번에서 추천안을 고른 뒤 041 PR 2에서 진행한다.
+
+- [ ] T021 [P] [US2] US2.7 — packages/privacy-guard/src/answer-basis.test.ts — `agent` 근거의 항목, 단계, 기억 개수, 읽은 시각과 잘못된 저장 값의 거부를 검사한다.
+- [ ] T022 [P] [US2] US2.3, US2.7 — apps/server/test/answer-basis.e2e-spec.ts — 마지막 읽기의 연결, 읽은 적 없음, 24시간 경계, 다시 연결한 뒤, AI가 주장한 근거, 다른 구성원의 조회, 값 0건을 검사한다.
+- [ ] T023 [P] [US2] US2.7 — apps/web/src/features/disclosure/AnswerBasis.test.tsx — 제목과 안내, 읽은 시각, 기억만 있는 경우를 검사한다.
+- [ ] T024 [US2] answer-basis.ts, MessagesService, AuditService, AnswerBasisLine.tsx를 구현한다. T021–T023 통과.
+- [ ] T025 390px과 1280px에서 합성 데이터로 확인하고 구현 PR에 캡처한다.
+
 ## 의존성과 실행 순서
 
 T001–T002를 마친 뒤 US1과 US2를 진행한다. US3은 US2의 시트를 쓴다. 각 단계에서 테스트를 먼저 작성해 실패를 확인한다.

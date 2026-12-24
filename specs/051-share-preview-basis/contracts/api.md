@@ -53,3 +53,21 @@
 
 - 기록이 없는 ID, 다른 방의 ID, 다른 사람의 ID, 없는 ID는 똑같이 빠진다.
 - `withheld`는 정해진 이름 목록만 담는다: `time`, `busy_titles`, `exact_times`, `location`, `budget`, `food`, `food_list`, `tastes`, `routines`, `routine_labels`, `routine_times`, `remember`.
+
+### 연결 AI의 답(2026-12-25 추가)
+
+041 US7을 켠 서버에서 읽어 간 기록이 있는 연결 AI의 답에는 아래 항목이 온다.
+
+```json
+{
+  "message_id": "b",
+  "made_by": "agent",
+  "used": [{ "item": "food", "level": "preferences" }],
+  "withheld": [],
+  "memory_count": 1,
+  "read_at": "2026-12-25T14:03:00.000Z"
+}
+```
+
+- `withheld`는 항상 비어 있다. `memory_count`와 `read_at`은 `agent`에만 있다. `used`가 비어도 `memory_count`가 1 이상이면 준다.
+- 기억의 분류와 내용은 넣지 않는다.
