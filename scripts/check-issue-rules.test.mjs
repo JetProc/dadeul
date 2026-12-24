@@ -10,6 +10,10 @@ const feature = `### 해결하려는 문제
 ### 제안하는 해결 방법
 
 가상의 해법
+
+### 수용 조건
+
+- [ ] 가상의 조건
 `;
 
 test('accepts a filled form and hand written level two headings', () => {
@@ -31,7 +35,9 @@ test('rejects missing or empty template sections', () => {
   const bug = checkIssue({ body: feature, labels: ['bug'] }).join('\n');
   assert.match(bug, /어떤 문제가 생겼나요/);
   assert.match(bug, /재현 순서/);
-  assert.equal(checkIssue({ body: null, labels: ['enhancement'] }).length, 2);
+  assert.equal(checkIssue({ body: null, labels: ['enhancement'] }).length, 3);
+  const noCriteria = feature.split('### 수용 조건')[0];
+  assert.match(checkIssue({ body: noCriteria, labels: ['enhancement'] }).join('\n'), /수용 조건/);
 });
 
 test('exempts bot authors', () => {
@@ -48,6 +54,5 @@ test('required sections stay in step with the issue forms', () => {
       'utf8',
     );
     for (const label of REQUIRED_SECTIONS[kind]) assert.ok(form.includes(`label: ${label}`), label);
-    assert.match(form, /label: 수용 조건/);
   }
 });

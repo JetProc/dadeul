@@ -45,6 +45,7 @@ function isBot(input) {
 /**
  * Return the list of rule violations for one PR; empty means the PR passes.
  * File rules run when `input.repo` (see loadRepository) is given.
+ * Non-blocking findings are pushed to `input.warnings` when it is an array.
  */
 export function checkPullRequest(input) {
   if (isBot(input)) return [];
@@ -88,7 +89,13 @@ export function checkPullRequest(input) {
   }
 
   if (input.repo) {
-    const context = { title, body, labels: input.labels ?? [], repo: input.repo };
+    const context = {
+      title,
+      body,
+      labels: input.labels ?? [],
+      repo: input.repo,
+      warnings: input.warnings,
+    };
     errors.push(
       ...checkChangedFiles(context),
       ...checkNewSpecs(context),
@@ -106,7 +113,9 @@ export function escapeAnnotation(message) {
 
 function main() {
   const env = process.env;
+  const warnings = [];
   const errors = checkPullRequest({
+    warnings,
     title: env['PR_TITLE'],
     body: env['PR_BODY'],
     branch: env['PR_HEAD_REF'],
@@ -118,6 +127,7 @@ function main() {
       ? undefined
       : loadRepository({ base: env['PR_BASE_SHA'], head: env['PR_HEAD_SHA'] }),
   });
+  for (const warning of warnings) console.log(`::warning::${escapeAnnotation(warning)}`);
   if (errors.length === 0) {
     console.log('PR rules passed.');
     return;

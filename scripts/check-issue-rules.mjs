@@ -5,8 +5,8 @@ import { escapeAnnotation, stripHtmlComments } from './check-pr-rules.mjs';
 const KIND_LABELS = ['bug', 'enhancement', 'documentation'];
 // Required fields of .github/ISSUE_TEMPLATE/*.yml, keyed by the label the template adds.
 export const REQUIRED_SECTIONS = {
-  bug: ['어떤 문제가 생겼나요?', '재현 순서'],
-  enhancement: ['해결하려는 문제', '제안하는 해결 방법'],
+  bug: ['어떤 문제가 생겼나요?', '재현 순서', '수용 조건'],
+  enhancement: ['해결하려는 문제', '제안하는 해결 방법', '수용 조건'],
 };
 
 // Forms render "### label"; hand written issues commonly use "## label".

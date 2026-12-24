@@ -27,6 +27,8 @@ body:
       description: 무엇이 확인되면 끝난 것으로 볼지 적어 주세요.
       placeholder: |
         - [ ] ...
+    validations:
+      required: true
   - type: textarea
     id: privacy
     attributes:

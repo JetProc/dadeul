@@ -160,14 +160,75 @@ test('newly checked tasks need existing tests and reported manual results', () =
   assert.equal(run(checking(tests), '- T004: 확인함\n| T005 | 확인함 |'), '');
 
   const missing = run(checking({}), '');
-  for (const expected of [/T001: 체크한/, /T002: 체크한/, /T003: 체크한/, /T004, T005: 수동/]) {
+  for (const expected of [/T001: 체크한/, /T002: 체크한/, /T004, T005: 수동/]) {
     assert.match(missing, expected);
   }
   assert.match(run(checking(tests), 'T004~T005 미실행 상태로 남겨 두었습니다'), /T004, T005/);
-  assert.match(run(checking(tests), 'T004: 미실행\nT005: 확인함'), /T004: 수동 확인/);
+  for (const body of ['**T004**: 확인함\n`T005`: 확인함', 'T004, T005: 확인함']) {
+    assert.equal(run(checking(tests), body), '', body);
+  }
 
   // Tasks that were already checked are not re-examined.
   assert.equal(run(repository({ [path]: tasks('x') }, { [path]: `${tasks('x')}\n` }), ''), '');
+});
+
+/** Errors and warnings for a PR that checks one task in the sample tasks.md. */
+function checkOne(line, { body = '', before = {}, after = {} } = {}) {
+  const path = 'specs/001-sample/tasks.md';
+  const repo = repository(
+    { [path]: `- [ ] ${line}`, ...before },
+    { [path]: `- [x] ${line}`, ...after },
+  );
+  const warnings = [];
+  return { errors: checkNewlyCheckedTasks({ body, repo, warnings }), warnings };
+}
+
+test('replaced, deleted and moved tests do not block an honest task', () => {
+  // PR #284, specs/012 T005.
+  const replaced = checkOne(
+    'T005 [P] [US1] US1.2 — packages/privacy-guard/src/approval.test.ts — owner_button 승인 시 approved **(근거: `apps/server/test/scheduling.e2e-spec.ts` US2.1–US2.7. `approval.test.ts` 대신 서버 e2e)**',
+    { before: { 'apps/server/test/scheduling.e2e-spec.ts': 'x' } },
+  );
+  assert.deepEqual(replaced.errors, []);
+  assert.match(replaced.warnings.join('\n'), /T005/);
+
+  const deleted = checkOne('T010 `old.test.ts` 삭제', {
+    before: { 'apps/web/src/old.test.ts': 'x' },
+    after: { 'apps/web/src/old.test.ts': null },
+  });
+  assert.deepEqual(deleted, { errors: [], warnings: [] });
+
+  const moved = checkOne('T011 `a.test.ts`를 `b.test.ts`로 옮긴다', {
+    before: { 'apps/web/src/a.test.ts': 'x' },
+    after: { 'apps/web/src/a.test.ts': null, 'apps/web/src/b.test.ts': 'x' },
+  });
+  assert.deepEqual(moved, { errors: [], warnings: [] });
+
+  // Deleted in an earlier PR: only the sentence tells, so warn.
+  assert.deepEqual(checkOne('T010 `old.test.ts` 삭제').errors, []);
+  assert.equal(checkOne('T012 `absent.test.ts` 검증').errors.length, 1);
+});
+
+test('results that mention not showing or not sending something are accepted', () => {
+  for (const result of [
+    '비공개 값을 표시하지 않는 것을 확인함',
+    '알림을 전송하지 않음을 확인함',
+    '감사 기록이 남았음을 확인',
+  ]) {
+    assert.deepEqual(
+      checkOne('T004 수동 확인: 화면', { body: `T004: ${result}` }),
+      { errors: [], warnings: [] },
+      result,
+    );
+  }
+  for (const result of ['미실행', '확인하지 못했습니다', 'TODO', '안 했음']) {
+    const outcome = checkOne('T004 수동 확인: 화면', { body: `T004: ${result}` });
+    assert.deepEqual(outcome.errors, [], result);
+    assert.equal(outcome.warnings.length, 1, result);
+  }
+  const suffixed = 'T004a 수동 확인: 화면';
+  assert.deepEqual(checkOne(suffixed, { body: 'T004a: 확인함' }).errors, []);
+  assert.equal(checkOne(suffixed, { body: 'T004: 확인함' }).errors.length, 1);
 });
 
 test('referencedTests ignores commands and globs', () => {

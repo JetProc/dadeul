@@ -27,7 +27,9 @@ const TEST_FILE = /(\.(test|spec|e2e-spec)\.[cm]?[jt]sx?)$/;
 const PRODUCT_CODE = /^(apps|packages)\/[^/]+\/(src|prisma)\//;
 const SCREEN_FILE = /^apps\/web\/src\/.+\.(tsx|css)$/;
 const MANUAL_TASK = /수동\s*(확인|검증|점검)/;
-const NOT_DONE = /미실행|미수행|미확인|남겨|남김|남았|하지\s*않|하지\s*못|확인하지|예정/;
+// Guessing what a sentence means only ever produces a warning, never a failure.
+const REPLACED = /또는|대신|대체|삭제|제거|옮|이동|통합|합쳤|합침/;
+const NOT_DONE = /미실행|미수행|미확인|(확인|실행|점검|검증)하지\s*(않|못)|안\s*(했|함)|TODO/;
 
 function isTestPath(path) {
   return TEST_FILE.test(path) || /(^|\/)(test|tests|__tests__)\//.test(path);
@@ -255,25 +257,42 @@ export function referencedTests(text) {
     .filter((code) => TEST_FILE.test(code) && !/[\s*<>…]/.test(code));
 }
 
-function reportedTaskIds(body) {
-  const ids = new Set();
-  const line = /^[\s>*|-]*(?:\[[ xX]\]\s*)?(T\d+)(?:\s*[~–-]\s*(T\d+))?\s*[:：|]\s*(.+)$/gm;
-  for (const [, first, last, result] of body.matchAll(line)) {
-    if (NOT_DONE.test(result) || !/[\p{L}\p{N}]/u.test(result)) continue;
-    const start = Number(first.slice(1));
-    const end = Number((last ?? first).slice(1));
-    for (let number = start; number <= end && number - start < 100; number += 1) ids.add(number);
+/** Manual results by task ID, from lines such as "T067~T069: …" or "T004, T005: …". */
+function reportedResults(body) {
+  const results = new Map();
+  const id = String.raw`T\d+[a-z]?(?:\s*[~–-]\s*T\d+)?`;
+  const line = new RegExp(
+    String.raw`^[\s>|-]*(?:\[[ xX]\]\s*)?(${id}(?:\s*,\s*${id})*)\s*[:：|]\s*(.+)$`,
+    'gm',
+  );
+  for (const [, ids, result] of body.replace(/[*`]/g, '').matchAll(line)) {
+    if (!/[\p{L}\p{N}]/u.test(result)) continue;
+    for (const part of ids.split(',')) {
+      const [first, last] = part.trim().split(/\s*[~–-]\s*/);
+      results.set(first, result);
+      if (!last) continue;
+      const width = first.length - 1;
+      const start = Number(first.slice(1));
+      const end = Number(last.slice(1));
+      for (let number = start; number <= end && number - start < 100; number += 1) {
+        results.set(`T${String(number).padStart(width, '0')}`, result);
+      }
+    }
   }
-  return ids;
+  return results;
 }
 
-/** Tasks newly checked by this PR must point at real tests and report manual results. */
-export function checkNewlyCheckedTasks({ body, repo }) {
+/**
+ * Tasks newly checked by this PR must point at real tests and report manual results.
+ * Cases that depend on the meaning of a sentence go to `warnings`.
+ */
+export function checkNewlyCheckedTasks({ body, repo, warnings = [] }) {
   const errors = [];
   const headPaths = [...repo.headFiles];
-  const exists = (reference) =>
-    headPaths.some((path) => path === reference || path.endsWith(`/${reference}`));
-  const reported = reportedTaskIds(body);
+  const deletedPaths = [...repo.mergeBaseFiles].filter((path) => !repo.headFiles.has(path));
+  const matches = (paths, reference) =>
+    paths.some((path) => path === reference || path.endsWith(`/${reference}`));
+  const reported = reportedResults(body);
 
   for (const { path } of repo.changed) {
     if (!/^specs\/[^/]+\/tasks\.md$/.test(path) || !repo.headFiles.has(path)) continue;
@@ -281,16 +300,29 @@ export function checkNewlyCheckedTasks({ body, repo }) {
     const unreported = [];
     for (const [id, task] of tasksOf(repo.readHead(path))) {
       if (!task.checked || before.get(id)?.checked) continue;
-      const references = referencedTests(task.text);
-      const missing = references.filter((reference) => !exists(reference));
-      // "`a.spec.ts` (또는 기존 `b.spec.ts`)" names alternatives: one of them is enough.
-      const satisfied = /또는/.test(task.text) && missing.length < references.length;
-      if (missing.length > 0 && !satisfied) {
-        errors.push(
-          `\`${path}\` ${id}: 체크한 작업의 테스트 파일이 없습니다(${list(missing)}). 테스트를 추가하거나 경로를 고치거나 체크를 풀어 주세요.`,
+      // A test this PR deletes (removed or moved) is expected to be gone.
+      const missing = referencedTests(task.text).filter(
+        (reference) => !matches(headPaths, reference) && !matches(deletedPaths, reference),
+      );
+      if (missing.length > 0) {
+        const message = `\`${path}\` ${id}: 체크한 작업의 테스트 파일이 없습니다(${list(missing)}).`;
+        if (REPLACED.test(task.text)) {
+          warnings.push(
+            `${message} 대체하거나 삭제한 것으로 적혀 있어 막지 않습니다. 확인해 주세요.`,
+          );
+        } else {
+          errors.push(`${message} 테스트를 추가하거나 경로를 고치거나 체크를 풀어 주세요.`);
+        }
+      }
+      if (!MANUAL_TASK.test(task.text)) continue;
+      const result = reported.get(id);
+      if (result === undefined) {
+        unreported.push(id);
+      } else if (NOT_DONE.test(result)) {
+        warnings.push(
+          `\`${path}\` ${id}: 수동 확인 결과가 실행하지 않았다는 뜻으로 보입니다. 실행하지 않았다면 체크를 풀어 주세요.`,
         );
       }
-      if (MANUAL_TASK.test(task.text) && !reported.has(Number(id.slice(1)))) unreported.push(id);
     }
     if (unreported.length > 0) {
       errors.push(
