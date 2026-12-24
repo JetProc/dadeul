@@ -1,4 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
@@ -461,6 +462,38 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
         where: { requestId: created.body.id },
       }),
     ).toBe(0);
+  });
+
+  it('request.list returns nothing when its audit entry cannot be stored (018 FR-001)', async () => {
+    const roomId = await room();
+    await http().post(`/rooms/${roomId}/requests`).set(auth(a)).send(form()).expect(201);
+    const token = (await connectAgentWithAccess(t, b.token)).access;
+    const client = new Client({ name: 'sched', version: '0.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${t.url}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
+    );
+    const audit = t.app.get(AuditService);
+    const record = audit.record.bind(audit);
+    const spy = vi.spyOn(audit, 'record').mockImplementation((entry, tx) => {
+      if (entry.kind === 'request_list') return Promise.reject(new AuditWriteFailedError());
+      return record(entry, tx);
+    });
+    try {
+      const listed = await client.callTool({
+        name: 'request.list',
+        arguments: { room_id: roomId },
+      });
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'request_list' }),
+        expect.anything(),
+      );
+      expect(listed).toEqual({ isError: true, content: [{ type: 'text', text: 'unavailable' }] });
+    } finally {
+      spy.mockRestore();
+      await client.close();
+    }
   });
 
   it('US3.1, US3.2 request.list and request.respond stay in the owner’s rooms', async () => {
@@ -1129,6 +1162,153 @@ describe.skipIf(!hasDatabase)('scheduling flow (spec 017, e2e, database)', () =>
       summary: expect.stringContaining('바뀐 합성 제목'),
     });
     expect(again.body.id).not.toBe(approval.id);
+  });
+
+  /** Holds the room lock so queued operations run in a known order once it is released. */
+  async function holdRoomLock(prisma: PrismaService, roomId: string) {
+    let unlock = () => {};
+    let locked = () => {};
+    const acquired = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${roomId} FOR UPDATE`;
+      locked();
+      await released;
+    });
+    await acquired;
+    return async () => {
+      unlock();
+      await holder;
+    };
+  }
+
+  it.each(['approval', 'change'] as const)(
+    '045 US1.2, US1.3 never revives A when the %s commits first and A returns',
+    async (firstJob) => {
+      const roomId = await room();
+      const prisma = t.app.get(PrismaService);
+      const scheduling = t.app.get(SchedulingService);
+      const ask = (summary: string) =>
+        scheduling.askApprovalForAgent(a.userId, {
+          action: { kind: 'reservation', room_id: roomId, summary },
+        });
+      const first = await ask('합성 A');
+      if (!first) throw new Error('Expected approval request');
+      const approve = () => scheduling.decide(a.userId, first.id, true);
+      const change = () => ask('합성 B');
+      const jobs: (() => Promise<unknown>)[] =
+        firstJob === 'approval' ? [approve, change] : [change, approve];
+
+      const release = await holdRoomLock(prisma, roomId);
+      const running: Promise<PromiseSettledResult<unknown>[]>[] = [];
+      try {
+        for (const job of [...jobs, () => ask('합성 A')]) {
+          running.push(Promise.allSettled([job()]));
+          await waitForApprovalRoomLock(prisma, running.length);
+        }
+      } finally {
+        await release();
+      }
+      const results = (await Promise.all(running)).flat();
+      const decision = results[firstJob === 'approval' ? 0 : 1];
+      expect(decision?.status).toBe(firstJob === 'approval' ? 'fulfilled' : 'rejected');
+      const rows = await prisma.approval.findMany({
+        where: { roomId, ownerId: a.userId },
+        orderBy: { requestOrder: 'asc' },
+      });
+      expect(rows.map((row) => [row.summary, row.status])).toEqual([
+        ['합성 A', 'expired'],
+        ['합성 B', 'expired'],
+        ['합성 A', 'pending'],
+      ]);
+      await expect(approve()).rejects.toThrow('not_pending');
+    },
+  );
+
+  it.each([
+    [1, 200, 'consumed'],
+    [0, 403, 'expired'],
+  ] as const)(
+    '045 US1.4 decides ICS use by the time after the lock wait (%i ms left → %i)',
+    async (msLeft, httpStatus, approvalStatus) => {
+      const roomId = await room();
+      const prisma = t.app.get(PrismaService);
+      await card(b, roomId, day(4));
+      const created = await http()
+        .post(`/rooms/${roomId}/requests`)
+        .set(auth(a))
+        .send(form())
+        .expect(201);
+      const id: string = created.body.id;
+      await http()
+        .post(`/requests/${id}/confirm`)
+        .set(auth(a))
+        .send({ candidate_id: created.body.candidates[0].id })
+        .expect(200);
+      const approval = await prisma.approval.findFirstOrThrow({
+        where: { ownerId: b.userId, requestId: id, status: 'pending' },
+      });
+      await http().post(`/approvals/${approval.id}/approve`).set(auth(b)).expect(200);
+
+      const at = (left: number) => new Date(approval.expiresAt.getTime() - left);
+      const now = vi.spyOn(clock, 'now').mockReturnValue(at(2));
+      try {
+        const release = await holdRoomLock(prisma, roomId);
+        const download = Promise.resolve(http().get(`/requests/${id}/ics`).set(auth(b)));
+        try {
+          await waitForApprovalRoomLock(prisma, 1);
+          now.mockReturnValue(at(msLeft));
+        } finally {
+          await release();
+        }
+        expect((await download).status).toBe(httpStatus);
+        // Reading at the deadline settles unused approvals and leaves consumed ones as they are.
+        now.mockReturnValue(at(0));
+        await http().get('/approvals').set(auth(b)).expect(200);
+        expect(
+          await prisma.approval.findUniqueOrThrow({ where: { id: approval.id } }),
+        ).toMatchObject({ status: approvalStatus });
+        await http().post(`/approvals/${approval.id}/approve`).set(auth(b)).expect(409);
+        await http().get(`/requests/${id}/ics`).set(auth(b)).expect(httpStatus);
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
+  it('045 US1.5 keeps summaries out of socket events, logs and room messages', async () => {
+    const roomId = await room();
+    const scheduling = t.app.get(SchedulingService);
+    const ask = (summary: string) =>
+      scheduling.askApprovalForAgent(a.userId, {
+        action: { kind: 'payment', room_id: roomId, summary },
+      });
+    const events: unknown[] = [];
+    const sockets = await Promise.all([a, b, c].map((user) => connectChat(t.url, user.token)));
+    const logs = (['log', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(Logger.prototype, level),
+    );
+    try {
+      for (const socket of sockets) socket.onAny((...args: unknown[]) => events.push(args));
+      await ask('합성 결제 표식 A');
+      await ask('합성 결제 표식 A');
+      const changed = await ask('합성 결제 표식 B');
+      await http().post(`/approvals/${changed?.id}/approve`).set(auth(a)).expect(200);
+      // A later room event reaches everyone, so anything sent for the approvals arrived before it.
+      await http().post(`/rooms/${roomId}/requests`).set(auth(a)).send(form()).expect(201);
+      await vi.waitFor(() => expect(events.length).toBeGreaterThanOrEqual(sockets.length));
+      expect(JSON.stringify(events)).not.toContain('합성 결제 표식');
+      expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toContain('합성 결제 표식');
+      const messages = await t.app.get(PrismaService).message.findMany({ where: { roomId } });
+      expect(JSON.stringify(messages)).not.toContain('합성 결제 표식');
+    } finally {
+      for (const log of logs) log.mockRestore();
+      for (const socket of sockets) socket.close();
+    }
   });
 
   it('045 never reissues a consumed ICS after a detected change, even if the previous title returns', async () => {
