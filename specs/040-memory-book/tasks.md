@@ -115,10 +115,10 @@
 
 ## Phase 14 — `건강과 주의` 분류 보류 (2026-12-24, FR-019, #291)
 
-- [ ] T073 [P] US2.7·US5.6 — `apps/server/test/memory-book.e2e-spec.ts` — 생성·수정 400, 행 수와 내용 불변, 저장된 `health`의 보기·삭제, 빈 `health`는 홈에서 제외, `health` 후보 `기억해` 410과 저장 0건.
-- [ ] T074 `apps/server/src/memory/memory.controller.ts`·`memory.service.ts` — 생성·수정·후보 거부와 홈 제외 구현. T073 통과.
-- [ ] T075 [P] US2.7 — `apps/web/src/pages/MemoryBookPage.test.tsx` — `health` 화면에 입력란·`수정` 없음, `지우기` 동작.
-- [ ] T076 `apps/web/src/pages/MemoryBookPage.tsx` — 읽기·삭제 전용 화면 구현. T075 통과, 390px 캡처.
+- [x] T073 [P] US2.7·US5.6 — `apps/server/test/memory-book.e2e-spec.ts` — 생성·수정 400, 행 수와 내용 불변, 저장된 `health`의 보기·삭제, 빈 `health`는 홈에서 제외, `health` 후보 `기억해` 410과 저장 0건.
+- [x] T074 `apps/server/src/memory/memory.controller.ts`·`memory.service.ts` — 생성·수정·후보 거부와 홈 제외 구현. T073 통과.
+- [x] T075 [P] US2.7 — `apps/web/src/pages/MemoryBookPage.test.tsx` — `health` 화면에 입력란·`수정` 없음, `지우기` 동작.
+- [x] T076 `apps/web/src/pages/MemoryBookPage.tsx` — 읽기·삭제 전용 화면 구현. T075 통과, 390px 캡처.
 
 ## 의존성과 실행 순서
 
