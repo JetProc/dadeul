@@ -260,6 +260,10 @@ export function createMockRoomApi(): MockRoomApi {
       return [...approvals.values()].map((a) => structuredClone(a));
     },
 
+    async listHeld() {
+      return [];
+    },
+
     async cancelRequest(id) {
       const r = findRequest(id);
       r.status = 'cancelled';

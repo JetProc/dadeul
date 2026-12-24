@@ -1,4 +1,5 @@
 import { withKoreanParticle } from '@dadeul/room-protocol';
+import type { ReactNode } from 'react';
 import type { AgentMessage, Member, TextMessage } from '../api';
 import { AiAvatar, AiBadge, aiName } from './AiAvatar';
 import { Avatar } from './Avatar';
@@ -137,9 +138,12 @@ export function aiSourceLabel(
 export function AiTextRow({
   message,
   owner,
+  basis,
 }: {
   message: TextMessage & { answeredBy: 'proxy' | 'agent' };
   owner: Member;
+  /** The owner's private view of what the server used (spec 051), instead of the shared line. */
+  basis?: ReactNode;
 }) {
   const custom = owner.profile?.name;
   const speaker =
@@ -166,7 +170,7 @@ export function AiTextRow({
           </p>
           <MessageTime sentAt={message.sentAt} />
         </div>
-        <Evidence owner={owner} message={message} />
+        {basis ?? <Evidence owner={owner} message={message} />}
       </div>
     </article>
   );

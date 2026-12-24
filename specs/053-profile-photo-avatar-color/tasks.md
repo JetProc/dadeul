@@ -1,0 +1,34 @@
+# 작업 — 053 프로필 사진과 아바타 색
+
+구현은 PR #257에 병합됐다. 체크는 2026-12-24에 코드나 테스트 파일에서 근거를 확인한 것이다. 테스트를 이번에 다시 실행하지는 않았다.
+
+## 병합된 구현
+
+- [x] T001 `apps/server/prisma`의 `profile_photos`, `users.avatar_color` 마이그레이션(FR-003, FR-007)
+- [x] T002 `apps/server/src/auth/profile-photo.controller.ts`의 업로드, 삭제, 읽기(FR-001~004)
+- [x] T003 `auth.controller.ts`, `auth.schemas.ts`, `rooms.service.ts`의 사진 ID와 색 전달(US2.3, US3.1)
+- [x] T004 `apps/web/src/components/ProfilePhotoEditor.tsx`, `ProfilePhoto.tsx`, `Avatar.tsx`(FR-005, FR-006)
+
+## 자동 테스트
+
+- [x] T005 US1.1, US1.3, US1.4 — `apps/server/test/profile-photo.e2e-spec.ts`(크기, WebP, EXIF 없음, 교체와 삭제 뒤 404)
+- [ ] T006 US1.2 — 그림이 아닌 파일, SVG, 10MB 초과는 같은 e2e에 있다. 움직이는 그림과 2500만 화소 초과 테스트가 없다
+- [ ] T007 US1.5 — 심사 계정의 업로드와 삭제 403 테스트가 없다
+- [x] T008 US1.6 — `apps/web/src/components/ProfilePhotoEditor.test.tsx`
+- [x] T009 US2.1~US2.3 — `profile-photo.e2e-spec.ts`(401, 방 참여 전후와 퇴장 뒤 404)
+- [ ] T010 US2.4 — e2e가 `no-store`만 확인한다. `nosniff` 단언이 없다
+- [x] T011 US3.1, US3.2 — `apps/server/test/auth.e2e-spec.ts`(색 저장, 9는 400, 구성원 응답)
+- [ ] T012 US3.3 — 색을 고르지 않은 사람의 기본 색을 확인하는 테스트를 찾지 못했다
+- [x] T013 US4.1 — `profile-photo.e2e-spec.ts`의 탈퇴 뒤 행 없음
+- [ ] T014 AI 연결 토큰으로 사진 주소를 읽지 못하는지 확인하는 테스트가 없다
+
+## 남은 일
+
+해결 방법은 여기서 정하지 않는다. 동작을 바꾸면 이 명세를 함께 고친다.
+
+- [ ] T015 사진 업로드, 삭제와 `PATCH /auth/me`에 035 FR-017의 세션 변경 보호 적용 여부를 정하고 시험한다
+- [ ] T016 `deploy/restore.sh`는 탈퇴만 다시 적용한다. 백업 뒤에 지우거나 바꾼 사진이 복원으로 되살아나는 문제를 정한다
+- [ ] T017 업로드 횟수 제한과 동시 이미지 처리 제한을 정한다
+- [ ] T018 부적절한 사진이나 남의 얼굴 사진을 신고하고 내리는 방법을 정한다(현재 없음, 주인 결정)
+- [ ] T019 고른 아바타 색을 기본 색으로 되돌리는 방법이 필요한지 정한다
+- [ ] T020 다른 사람이 사진이나 색을 바꿔도 실시간 알림이 없다. 다음 방 조회 때 반영되는 지금 동작을 유지할지 정한다

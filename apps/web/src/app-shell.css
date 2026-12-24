@@ -114,3 +114,18 @@
     margin-bottom: 4px;
   }
 }
+
+/* Disclosure preview (spec 051): stays above the choices on screens tall enough for both. */
+.disclosure-preview-list {
+  max-height: 30dvh;
+}
+@media (min-height: 600px) {
+  .disclosure-preview {
+    position: sticky;
+    top: 0;
+  }
+  /* Keep a focused choice out from under the preview and the save bar. */
+  .disclosure-page {
+    scroll-padding: calc(30dvh + 96px) 0 96px;
+  }
+}

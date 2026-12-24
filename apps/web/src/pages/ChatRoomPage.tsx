@@ -53,7 +53,10 @@ import { RequestCard } from '../components/RequestCard';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
+import { AnswerBasisLine } from '../features/disclosure/AnswerBasisLine';
+import { useAnswerBasis } from '../features/disclosure/answer-basis';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
+import { AskedMeLink, RoomReviewBar, useRoomReview } from '../features/review/RoomReview';
 import { type FromState, fromState, popOverlay } from '../lib/navigation';
 import { usePageTitle } from './RootLayout';
 
@@ -227,6 +230,11 @@ function RoomView({
   const leaveButtonRef = useRef<HTMLButtonElement>(null);
   const roomId = room.id;
   const replies = useReplies(api, roomId, timeline.messages);
+  const review = useRoomReview(
+    roomId,
+    `${timeline.messages.length}:${replies.rows.length}`,
+    me.data?.name,
+  );
   const wasReadOnly = useRef(false);
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -248,6 +256,13 @@ function RoomView({
     ownerId: memberId,
     enabled: handoffEnabled && timeline.messages.some(mentioned),
   });
+  const answerBasis = useAnswerBasis(
+    roomId,
+    memberId,
+    timeline.messages.flatMap((m) =>
+      m.kind === 'text' && m.answeredBy === 'proxy' && m.senderId === memberId ? [m.id] : [],
+    ),
+  );
   const mentionAllCount = timeline.messages.filter(
     (m) => m.kind === 'text' && m.mentionAll === true,
   ).length;
@@ -588,13 +603,29 @@ function RoomView({
   const renderMessage = (message: Message) => {
     switch (message.kind) {
       case 'system':
-        return <SystemLine text={message.text} />;
+        return (
+          <>
+            <SystemLine text={message.text} />
+            {review.asksMe(message.text) ? <AskedMeLink roomId={roomId} /> : null}
+          </>
+        );
       case 'text':
         if (message.answeredBy) {
+          const basis = message.senderId === memberId ? answerBasis.get(message.id) : undefined;
           return (
             <AiTextRow
               message={{ ...message, answeredBy: message.answeredBy }}
               owner={memberById(message.senderId)}
+              basis={
+                basis ? (
+                  <AnswerBasisLine
+                    roomId={roomId}
+                    text={message.text}
+                    basis={basis}
+                    readOnly={readOnly}
+                  />
+                ) : undefined
+              }
             />
           );
         }
@@ -865,6 +896,7 @@ function RoomView({
       <main className="flex min-h-0 flex-1 flex-col">
         {members.some((m) => m.service) ? <WatchBar members={members} /> : null}
         {readOnly ? <ReadOnlyBanner /> : null}
+        <RoomReviewBar roomId={roomId} count={review.count} />
         {inviteOpen ? <InvitePanel roomId={roomId} onClose={() => setInviteOpen(false)} /> : null}
         <ConnectionBanner />
         {leave === 'confirming' || leave === 'leaving' ? (
