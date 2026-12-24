@@ -393,7 +393,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                   fields: [
                     { source: 'room_name', text: roomName },
                     { source: 'owner_name', text: ownerName },
-                    { source: 'request_title', text: input.title },
+                    // Written by the AI, so hidden values are judged before any provider sees it.
+                    { source: 'candidate_message', text: input.title },
                   ],
                 });
                 if (verdict.verdict !== 'allow')

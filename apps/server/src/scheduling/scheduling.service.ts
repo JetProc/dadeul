@@ -287,8 +287,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     );
     if (existing) return { done: createdOutput(existing, true) };
     const doubt = await this.doubtAbout(tx, userId, roomId, form, now);
-    // Leaving the source out of a second call does not hide where the idea came from (US2.6).
-    fromOther ||= !mention && doubt.fromOther;
+    // Leaving out or swapping the source does not hide where the idea came from (US2.6).
+    fromOther ||= doubt.fromOther;
     // Any sign that the owner did not ask wins over the agent's claim (FR-002).
     const asked =
       input.asked_by_user &&
@@ -317,7 +317,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * When the owner last cancelled a request here, was asked about this content, or refused it.
+   * When the owner last cancelled or refused a request here, or was asked about this content.
    * For an hour after that the agent's word alone does not create; a newer mention does (FR-002).
    */
   private async doubtAbout(
@@ -340,10 +340,14 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         ownerId: userId,
         roomId,
         kind: REQUEST_CREATE_APPROVAL,
-        summary: { in: [createApprovalSummary(form), marked] },
         OR: [
-          { status: { in: ['pending', 'expired'] }, createdAt: recent },
+          // Whatever the content, as for a cancel: a changed title must not undo a refusal.
           { status: 'rejected', decidedAt: recent },
+          {
+            summary: { in: [createApprovalSummary(form), marked] },
+            status: { in: ['pending', 'expired'] },
+            createdAt: recent,
+          },
         ],
       },
       select: { summary: true, createdAt: true, decidedAt: true },

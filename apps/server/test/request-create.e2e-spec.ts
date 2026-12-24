@@ -457,6 +457,14 @@ describe.skipIf(!hasDatabase)('request.create (spec 054, e2e, database)', () => 
         // Dropping the source changes neither the question nor what it says.
         for (const asked_by_user of [false, true])
           expect(await call(roomId, { asked_by_user })).toEqual(asked);
+        // Nor does naming an earlier mention by the owner instead.
+        const earlier = await say(roomId, a, '이따 보자', { mentions: [a.userId] });
+        await prisma().message.update({
+          where: { id: earlier },
+          data: { createdAt: new Date(clock.now().getTime() - MINUTE) },
+        });
+        for (const asked_by_user of [false, true])
+          expect(await call(roomId, { asked_by_user, source_message_id: earlier })).toEqual(asked);
         expect((await traces(roomId)).requests).toBe(0);
       }
       const own = await room();
@@ -494,10 +502,23 @@ describe.skipIf(!hasDatabase)('request.create (spec 054, e2e, database)', () => 
       const again = await call(roomId);
       expect(again.status).toBe('needs_confirmation');
       expect(again.approval_id).not.toBe(id);
-      expect((await call(roomId, { source_message_id: before })).status).toBe('needs_confirmation');
+      // Changing the title or the time does not get around the refusal either.
+      for (const extra of [
+        { source_message_id: before },
+        { title: '송년회!' },
+        { duration_minutes: 180, source_message_id: before },
+      ]) {
+        await prisma().approval.updateMany({
+          where: { roomId, status: { not: 'rejected' } },
+          data: { createdAt: new Date(clock.now().getTime() - 11 * MINUTE) },
+        });
+        expect((await call(roomId, extra)).status).toBe('needs_confirmation');
+      }
       expect((await traces(roomId)).requests).toBe(0);
       const after = await at('역시 만들어 줘', 1000);
-      expect((await call(roomId, { source_message_id: after })).status).toBe('created');
+      expect((await call(roomId, { source_message_id: after, title: '신년회' })).status).toBe(
+        'created',
+      );
     });
 
     it('takes the agent at its word again after the hour', async () => {
@@ -509,7 +530,7 @@ describe.skipIf(!hasDatabase)('request.create (spec 054, e2e, database)', () => 
         where: { id },
         data: { createdAt: anHourAgo, decidedAt: anHourAgo },
       });
-      expect((await call(roomId)).status).toBe('created');
+      expect((await call(roomId, { title: '송년회!' })).status).toBe('created');
     });
   });
 
