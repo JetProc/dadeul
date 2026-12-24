@@ -343,7 +343,7 @@
 
 - 서버 공통 함수 `MemoryService.publicMemoryForAi(ownerId, roomId, now)`는 `filterMemoryForAi` 결과만 반환한다. 반환 필드는 기억 ID, 카테고리, 공개 값뿐이며 출처·숨긴 수·공개 범위 라벨·아는 정도·규칙·후보·감사는 넣지 않는다. 대리인·연결 비서·다른 방 AI·후보 추출·요약·묶음 등 모든 입력 조립기는 이 함수만 쓴다.
 - 주인 화면의 직접 입력·비공개 규칙이 숨긴 값(주인과 다른 구성원 포함)과 겹치면 모델 호출 전에 제외한다. 방 메시지, 질문, 방 이름, 약속 제목은 숨긴 값과 비교하지 않는다(039 FR-011). AI가 쓴 글은 `checkHiddenOutput`이 039 FR-012로 판정한다.
-- `MemoryService.outputForbiddenValues(ownerId, roomId, now)`는 주인과 다른 구성원의 숨긴 값을 포함한 출력 금지 목록을 `memoryOutputForbiddenValues`로 만들어 `checkOutput`에 넘긴다. 값은 로그·감사에 남기지 않는다.
+- `MemoryService.outputForbiddenValues(ownerId, roomId, now)`는 주인과 다른 구성원의 숨긴 값을 포함한 출력 비교 목록을 `memoryOutputForbiddenValues`로 만든다. 목록에 있다고 모두 막지 않고 `checkHiddenOutput`이 039 FR-012로 판정한다. 값은 로그·감사에 남기지 않는다.
 - AI 호출 전과 저장·소켓 전송 직전에 같은 공개 범위·철회·숨김·만료를 다시 읽는다. 생성 중 숨김·철회가 일어나면 저장·전송은 0건이다.
-- 숨긴 값이 AI 출력에 나타나면 `checkOutput`과 039 파이프라인이 차단·보류한다. 승인으로도 공개하지 않는다.
+- AI 출력에 039 FR-012가 막는 숨긴 값이 나타나면 게시 전에 차단한다. 승인으로도 공개하지 않는다.
 - 미리보기와 AI 공개 집합은 `visibleMemoryForRoom`에서 나오며 두 경로가 다른 함수를 쓰지 않는다. 테스트는 미리보기 기대 집합과 AI 기대 집합을 각각 고정해 한쪽이 잘못 넓어져도 실패하게 한다.
