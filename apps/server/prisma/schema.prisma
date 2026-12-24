@@ -194,6 +194,7 @@ model RoomMember {
   privacy  RoomPrivacySetting?
   voteDelegations VoteDelegation[]
   memoryCandidates MemoryCandidate[]
+  oneTimeShares OneTimeShare[]
   roomId   String              @map("room_id")
   userId   String              @map("user_id")
   joinedAt DateTime            @default(now()) @map("joined_at")
@@ -252,10 +253,13 @@ model Message {
   agentProvider    String?           @map("agent_provider")
   /// Source question/request id for a fixed AI guard refusal notice (spec 039). Unique per source.
   guardNoticeFor   String?           @unique @map("guard_notice_for")
+  /// The owner confirmed this exact sentence before it was sent (spec 055).
+  ownerConfirmed   Boolean           @default(false) @map("owner_confirmed")
   createdAt        DateTime          @default(now()) @map("created_at")
   room             Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
   mentionAllRequest MentionAllRequest?
+  oneTimeShare     OneTimeShare?
 
   @@index([roomId, createdAt])
   @@index([roomId, bundleId])
@@ -483,6 +487,29 @@ model OAuthToken {
 }
 
 /// Where a held message stands (spec 011). One way only: pending to one of the others.
+/// A sentence computed from private card values, waiting for its owner's one-time confirmation
+/// (spec 055). A row means pending: sending, declining and expiry all delete it.
+model OneTimeShare {
+  id              String     @id @default(cuid())
+  roomId          String     @map("room_id")
+  /// The only person who may see or act on it.
+  ownerId         String     @map("owner_id")
+  sourceMessageId String     @unique @map("source_message_id")
+  text            String
+  /// Names of what the sentence leaves out. Never values.
+  withheld        String[]
+  /// Card and disclosure settings the sentence was computed from. A change drops the row.
+  cardVersion     String     @map("card_version")
+  createdAt       DateTime   @map("created_at")
+  expiresAt       DateTime   @map("expires_at")
+  member          RoomMember @relation(fields: [roomId, ownerId], references: [roomId, userId], onDelete: Cascade)
+  source          Message    @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, roomId])
+  @@index([expiresAt])
+  @@map("one_time_shares")
+}
+
 enum HeldMessageStatus {
   pending
   approved

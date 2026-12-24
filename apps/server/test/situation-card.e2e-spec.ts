@@ -4,6 +4,7 @@ import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   purgeSituationCardAttempts,
@@ -255,6 +256,20 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     });
     expect(await ask('한국 시간 2026-12-26 20:00부터 21:00까지 돼?')).toEqual({
       text: '확인이 필요해요.',
+    });
+    // Private routines never answer in the room (spec 055); public ones do.
+    expect(await ask('토요일 00:00부터 00:30까지 생활 리듬 괜찮아?')).toBeNull();
+    await t.app.get(PrivacySettingsService).change(b.userId, roomId, {
+      levels: {
+        time: 'availability',
+        location: 'station',
+        budget: 'none',
+        food: 'none',
+        routines: 'summary',
+      },
+    });
+    await t.app.get(CardsService).saveManual(b.userId, roomId, {
+      routines: [{ days: [5], start: '23:00', end: '01:00', label: '합성 리듬 이름' }],
     });
     expect(await ask('토요일 00:00부터 00:30까지 생활 리듬 괜찮아?')).toEqual({
       text: '어려워요.',

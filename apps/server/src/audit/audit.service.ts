@@ -349,6 +349,10 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
         findings: Prisma.DbNull,
       },
     });
+    // A waiting one-time sentence is recorded the same way (spec 055 US3.3).
+    await tx.oneTimeShare.deleteMany({
+      where: { ownerId, roomId, ...(id !== undefined ? { id } : {}) },
+    });
   }
 
   logRoomDeleted(ownerId: string, roomId: string): void {
