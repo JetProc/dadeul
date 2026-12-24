@@ -102,7 +102,7 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
       <h2 id="review-pending" className="text-headline font-semibold text-ink">
         확인을 기다리는 것
       </h2>
-      <div ref={status} role="status" tabIndex={-1} className="outline-none">
+      <div ref={status} role="status" tabIndex={-1} className="outline-none empty:-mt-3">
         {message ? <p className="felt-toast px-4 py-3 text-sm text-ink">{message}</p> : null}
       </div>
       {rooms.isError && !rooms.data ? (

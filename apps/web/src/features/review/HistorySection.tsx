@@ -232,7 +232,7 @@ function HistoryList({
     : null;
   return (
     <>
-      <div ref={status} role="status" tabIndex={-1} className="outline-none">
+      <div ref={status} role="status" tabIndex={-1} className="outline-none empty:-mt-3">
         {message ? <p className="felt-toast px-4 py-3 text-sm text-ink">{message}</p> : null}
       </div>
       {failed ? (
