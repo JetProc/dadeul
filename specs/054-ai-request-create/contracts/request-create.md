@@ -6,27 +6,27 @@
 
 MCP 도구 `request.create`, REST `POST /agent/rooms/{room_id}/requests`(본문에서 `room_id` 생략).
 
-| 필드                | 필수 | 뜻                                                                                          |
-| ------------------- | ---- | ------------------------------------------------------------------------------------------- |
-| `room_id`           | O    | 만들 방                                                                                     |
-| `title`             | O    | 1~60자                                                                                      |
-| `date_from`         | O    | `YYYY-MM-DD`                                                                                |
-| `date_to`           | O    | `YYYY-MM-DD`                                                                                |
-| `duration_minutes`  | O    | 30~1440, 30분 단위                                                                          |
-| `window`            |      | 하루 중 시간 범위 `{ start, end }`, `HH:MM`                                                 |
-| `time_zone`         | O    | IANA 시간대                                                                                 |
-| `asked_by_user`     | O    | 사용자가 직접 시켰으면 `true`. 방 내용, 다른 사람의 말, AI의 생각에서 나왔으면 `false`      |
-| `source_message_id` |      | 만들게 된 방 메시지. 있으면 반드시 보낸다                                                   |
+| 필드                | 필수 | 뜻                                                                                     |
+| ------------------- | ---- | -------------------------------------------------------------------------------------- |
+| `room_id`           | O    | 만들 방                                                                                |
+| `title`             | O    | 1~60자                                                                                 |
+| `date_from`         | O    | `YYYY-MM-DD`                                                                           |
+| `date_to`           | O    | `YYYY-MM-DD`                                                                           |
+| `duration_minutes`  | O    | 30~1440, 30분 단위                                                                     |
+| `window`            |      | 하루 중 시간 범위 `{ start, end }`, `HH:MM`                                            |
+| `time_zone`         | O    | IANA 시간대                                                                            |
+| `asked_by_user`     | O    | 사용자가 직접 시켰으면 `true`. 방 내용, 다른 사람의 말, AI의 생각에서 나왔으면 `false` |
+| `source_message_id` |      | 만들게 된 방 메시지. 있으면 반드시 보낸다                                              |
 
 정의하지 않은 필드는 거부한다.
 
 ## 출력
 
-| `status`             | 함께 오는 값                                                    | 뜻                                                                |
-| -------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `created`            | `request_id`, `request_status`, `already_existed`               | 만들었거나 이미 있다. `open`이면 함께 되는 시간이 없어 카드가 없다 |
-| `needs_confirmation` | `approval_id`, `expires_at`                                     | 주인의 확인을 기다린다. 방에는 아무것도 없다                      |
-| `denied`             | `rule`, `rate_limit`이면 `retry_after`                          | `consecutive_bot`, `rate_limit`, `private_info`                   |
+| `status`             | 함께 오는 값                                      | 뜻                                                                 |
+| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------ |
+| `created`            | `request_id`, `request_status`, `already_existed` | 만들었거나 이미 있다. `open`이면 함께 되는 시간이 없어 카드가 없다 |
+| `needs_confirmation` | `approval_id`, `expires_at`                       | 주인의 확인을 기다린다. 방에는 아무것도 없다                       |
+| `denied`             | `rule`, `rate_limit`이면 `retry_after`            | `consecutive_bot`, `rate_limit`, `private_info`                    |
 
 오류 코드는 기존 도구와 같다: `not_found`, `insufficient_scope`, `invalid_arguments`, `ai_connection_required`, `blocked`, `limit`, `unavailable`. REST 상태는 `created` 201, 그 밖의 결과 200이다.
 
