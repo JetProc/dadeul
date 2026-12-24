@@ -278,7 +278,7 @@
 }
 ```
 
-- 미확인 입력은 서버 규칙으로 먼저 해석한다. 숨긴 값(주인·다른 구성원)과 겹치는 자유문·비공개 규칙 내용·공개 대화에 반복된 숨긴 값은 모델 호출 전에 제외한다. 저장·권한 변경 0건. 명확한 즉시 중지는 위 즉시 중지 응답으로 처리한다.
+- 미확인 입력은 서버 규칙으로 먼저 해석한다. 숨긴 값(주인·다른 구성원)과 겹치는 주인 화면의 자유문·비공개 규칙 내용은 모델 호출 전에 제외한다. 방 사람들이 한 말은 숨긴 값과 겹쳐도 제외하지 않는다(039 FR-011). 저장·권한 변경 0건. 명확한 즉시 중지는 위 즉시 중지 응답으로 처리한다.
 - 규칙 제안은 기한이 비어 있으면 `requires_expiry: true`다. 주인이 범위·행동·기한을 고르면 `POST /memory/confirmations/:id/preview`가 그 값을 반영한 최종 미리보기(`confirmation_id`, `scope`, `room_id`, `actions`, `valid_until`, `actions`별 공개 필드, 기존 대비 변경)를 다시 발급한다. 발급할 때마다 이전 미리보기에서 확인할 수 없다.
 
 ### `POST /memory/confirmations/:id/preview`
@@ -342,7 +342,7 @@
 ## 8. AI 입력·출력 경로 계약
 
 - 서버 공통 함수 `MemoryService.publicMemoryForAi(ownerId, roomId, now)`는 `filterMemoryForAi` 결과만 반환한다. 반환 필드는 기억 ID, 카테고리, 공개 값뿐이며 출처·숨긴 수·공개 범위 라벨·아는 정도·규칙·후보·감사는 넣지 않는다. 대리인·연결 비서·다른 방 AI·후보 추출·요약·묶음 등 모든 입력 조립기는 이 함수만 쓴다.
-- `MemoryService.checkInputBeforeModel(...)`은 직접 입력·비공개 규칙·공개 대화에 반복된 숨긴 값(주인과 다른 구성원 포함)을 `checkMemoryInput`으로 검사해 겹치면 모델 호출 전에 제외·차단한다.
+- 주인 화면의 직접 입력·비공개 규칙이 숨긴 값(주인과 다른 구성원 포함)과 겹치면 모델 호출 전에 제외한다. 방 메시지, 질문, 방 이름, 약속 제목은 숨긴 값과 비교하지 않는다(039 FR-011). AI가 쓴 글은 `checkHiddenOutput`이 039 FR-012로 판정한다.
 - `MemoryService.outputForbiddenValues(ownerId, roomId, now)`는 주인과 다른 구성원의 숨긴 값을 포함한 출력 금지 목록을 `memoryOutputForbiddenValues`로 만들어 `checkOutput`에 넘긴다. 값은 로그·감사에 남기지 않는다.
 - AI 호출 전과 저장·소켓 전송 직전에 같은 공개 범위·철회·숨김·만료를 다시 읽는다. 생성 중 숨김·철회가 일어나면 저장·전송은 0건이다.
 - 숨긴 값이 AI 출력에 나타나면 `checkOutput`과 039 파이프라인이 차단·보류한다. 승인으로도 공개하지 않는다.
