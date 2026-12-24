@@ -1,0 +1,7 @@
+const focus =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink';
+
+export const primary = `felt-brand felt-press inline-flex min-h-12 items-center justify-center rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50 ${focus}`;
+export const secondary = `felt-control felt-press inline-flex min-h-12 items-center justify-center rounded-action border border-line bg-surface px-4 text-base font-semibold text-ink hover:bg-fill disabled:opacity-50 ${focus}`;
+export const textAction = `inline-flex min-h-12 items-center rounded-action px-2 text-sm font-semibold text-brand-ink hover:bg-fill disabled:opacity-50 ${focus}`;
+export const card = 'felt-surface flex flex-col gap-3 rounded-card border border-line p-4';

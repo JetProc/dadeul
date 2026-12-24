@@ -11,6 +11,7 @@ import {
   MemoryHome,
   type MemoryHomeSummary,
 } from '../features/memory/MemoryHome';
+import { usePendingCount } from '../features/review/PendingSection';
 import { usePageTitle } from './RootLayout';
 
 const focus =
@@ -44,9 +45,13 @@ export function MemoryBookPage() {
     enabled: Boolean(owner),
     gcTime: 0,
   });
-  if (query.data) return <MemoryHome summary={query.data} showPreview={false} />;
   if (!owner) return null;
+  if (query.data) return <HomeWithReview owner={owner} summary={query.data} />;
   return <MemoryStatus failed={query.isError} retry={() => void query.refetch()} />;
+}
+
+function HomeWithReview({ owner, summary }: { owner: string; summary: MemoryHomeSummary }) {
+  return <MemoryHome summary={summary} showPreview={false} reviewCount={usePendingCount(owner)} />;
 }
 
 function MemoryStatus({ failed, retry }: { failed: boolean; retry: () => void }) {

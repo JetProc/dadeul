@@ -52,4 +52,13 @@ describe('memory home view', () => {
       screen.getByRole('link', { name: '새로 알게 된 것 3개, 맞는지 봐 주세요' }),
     ).toHaveAttribute('href', '/settings/agents/queue');
   });
+
+  it('always links to the review screen, with a number only when items wait (spec 052 US4.1)', () => {
+    view(summary);
+    expect(screen.getByRole('link', { name: '확인할 것과 지난 기록' })).toHaveAttribute(
+      'href',
+      '/settings/agents/review',
+    );
+    expect(screen.queryByRole('link', { name: /확인을 기다리는 것/ })).toBeNull();
+  });
 });

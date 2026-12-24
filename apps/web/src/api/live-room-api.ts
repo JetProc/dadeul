@@ -19,6 +19,7 @@ import type { Socket } from 'socket.io-client';
 import { notifyAiConnectionChanged } from './ai-events';
 import { acquireChatSocket, closeChatSocket } from './chat-socket';
 import { ApiError, apiFetch, apiFetchBlob } from './http';
+import { fetchHeld } from './review';
 import {
   AiConnectionRequiredError,
   errorBody,
@@ -393,6 +394,7 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
         apiFetch<ApprovalView>(`/requests/${encodeURIComponent(id)}/approval`, { method: 'POST' }),
       ),
     listApprovals: () => call(() => apiFetch<ApprovalView[]>('/approvals')),
+    listHeld: (roomId) => call(() => fetchHeld(roomId)),
     decideApproval: (id, approve) =>
       call(() =>
         apiFetch<ApprovalView>(
