@@ -16,13 +16,11 @@ dadeul is a messenger that makes this everyday load lighter. In a friends group 
 
 ### What is different
 
-- **An assistant anyone can use right away.** Without linking an AI of your own, fill in a
-  situation card (`내 사정 카드`) with your schedule, tastes, foods you cannot eat, routines and
-  things to remember, and dadeul's default assistant answers for you immediately. Questions that
-  rules can answer are handled first without calling an AI, and answers written by an AI are free
-  up to 10 per day. If you already use an AI, connecting it by copying one sentence is an upgrade
-  that also moves your AI answer cost to your own assistant. Every answer goes through the
-  protection flow.
+- **A messenger you use with your own AI.** To create or join a room and chat there, you first
+  connect your own AI. The situation card (`내 사정 카드`) and the memory book are places to write
+  down your own context; what you write there is not passed to your connected AI today. Once you
+  allow your AI in a room, dadeul answers a few fixed question formats by rule, using what you
+  shared on your situation card. Every answer goes through the protection flow.
 - **Privacy enforced by the server, not by prompting.** dadeul hides hidden values before
   anything is sent, so hidden values never reach any AI. The rules live in
   [`packages/privacy-guard`](packages/privacy-guard) as plain, tested code that anyone can read.
@@ -44,7 +42,7 @@ In the UI, **blue chips** mean "the AI checked its owner's real context" and **g
                        [Room server] ──MCP (OAuth 2.1)── [Dots / Duet]
                                ├ chat storage and real-time delivery
                                ├ privacy guard (every input and output passes through it; hidden values removed before sending)
-                               ├ default assistant (rules and templates first, AI answers only when needed with public info, 10 free per day)
+                               ├ default assistant (only in rooms where you connected and allowed your AI; rules and templates first, AI answers only when needed with public info, 10 free per day)
                                ├ room tools (candidate times, votes, map, place search)
                               └ events (Dots: MCP Events webhook, Duet: push to the owner)
 ```

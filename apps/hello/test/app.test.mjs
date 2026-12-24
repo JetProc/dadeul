@@ -78,6 +78,8 @@ describe('page (US1)', () => {
     assert.match(html, /내 사정 카드/);
     assert.match(html, /연결 문장 하나를/);
     assert.match(html, /각자 개인 AI를 연결해야 방에 들어가 대화할 수 있어요/);
+    assert.match(html, /지금은 연결한 AI에게 전달되지 않아요/);
+    assert.doesNotMatch(html, /AI가 내 상황을 이해|AI 확인/);
     assert.equal(html.match(/<form id="signup"/g)?.length, 1);
     assert.match(html, /친구 단톡방/);
     assert.match(html, /가족 톡방/);

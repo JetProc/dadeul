@@ -42,7 +42,7 @@ export function SituationCardPresets() {
     >
       <header className="flex flex-col gap-2">
         <h1 className="text-headline font-semibold">내 사정 카드</h1>
-        <p>내 사정 카드를 적으면 다들이 바로 답해 줄 수 있어요.</p>
+        <p>내 사정을 적어 두는 카드예요. 지금은 연결한 AI에게 전달되지 않아요.</p>
       </header>
       <fieldset className="grid grid-cols-2 gap-2">
         <legend className="mb-2 font-bold">방 종류</legend>

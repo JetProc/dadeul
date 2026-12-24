@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { SituationCardPresets } from './SituationCardPresets';
 
 describe('situation card preset content', () => {
+  it('says the card is not passed to the connected AI', () => {
+    render(<SituationCardPresets />);
+    expect(
+      screen.getByText('내 사정을 적어 두는 카드예요. 지금은 연결한 AI에게 전달되지 않아요.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/바로 답해/)).not.toBeInTheDocument();
+  });
+
   it('offers the four preset guides without selecting a room type by default', () => {
     render(<SituationCardPresets />);
     expect(screen.getAllByRole('radio')).toHaveLength(4);
