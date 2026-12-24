@@ -25,7 +25,7 @@
 
 ## `PUT /rooms/:roomId/one-time-shares/:id`
 
-`{"text": "..."}`를 받아 문장을 바꾸고 새 카드를 돌려준다. 앞뒤 공백을 뺀 1자 이상 500자 이하다. 검사에 걸리면 409와 `reason: "not_sendable"`이다. 메시지를 보내지 않는다.
+`{"text": "..."}`를 받아 문장을 바꾸고 새 카드를 돌려준다. 고친 문장에 무엇이 빠졌는지는 서버가 알 수 없으므로 `withheld`는 빈 배열이 된다. 앞뒤 공백을 뺀 1자 이상 500자 이하다. 검사에 걸리면 409와 `reason: "not_sendable"`이다. 메시지를 보내지 않는다.
 
 ## `POST /rooms/:roomId/one-time-shares/:id/send`
 
