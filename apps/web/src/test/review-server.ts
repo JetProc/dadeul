@@ -56,11 +56,11 @@ export function reviewServer(
     approvals: init.approvals ?? [],
     audit: init.audit ?? {},
     connection: init.connection ?? [],
+    rooms: [
+      { id: 'r1', name: '가족 모임' },
+      { id: 'r2', name: '캠핑 친구들' },
+    ],
   };
-  const rooms = [
-    { id: 'r1', name: '가족 모임' },
-    { id: 'r2', name: '캠핑 친구들' },
-  ];
   const connected = init.connected ?? true;
   const fetch = mockApi({
     'GET /auth/me': () =>
@@ -70,11 +70,11 @@ export function reviewServer(
         email: null,
         aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
       }),
-    'GET /rooms': () => ok(rooms),
+    'GET /rooms': () => ok(state.rooms),
     'GET /approvals': () => ok(state.approvals),
     'GET /audit/connection-entries': () => ok(state.connection),
     ...Object.fromEntries(
-      rooms.flatMap((r) => [
+      state.rooms.flatMap((r) => [
         [`GET /rooms/${r.id}/held`, () => ok(state.held[r.id] ?? [])],
         [`GET /audit/rooms/${r.id}/entries`, () => ok(state.audit[r.id] ?? [])],
       ]),
