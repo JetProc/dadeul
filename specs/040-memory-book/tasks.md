@@ -4,7 +4,7 @@
 
 ## Phase 1 — 준비
 
-- [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues`·`checkMemoryInput` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
+- [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
 - [ ] T002 [P] `apps/server/src/memory/knowledge-level.spec.ts` — US9.1·US9.2 경계값 0·1·2·3·4·5·6·7·8·9·20, 제외 항목, 나만 항목 포함, `owner_id+source_card_room_id+source_field` 안정된 키 중복 한 번 계산을 검증한다. 기대: 0→0칸, 1–2→1칸, 3–4→2칸, 5–6→3칸, 7–8→4칸, 9 이상→5칸과 이름 표.
 - [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `memory_card_candidate`, `card_field_override`, `memory_audit_entry`, `messages.version`, `RoomPrivacySetting.levels` 새 기억 분야 기본 `none`을 [data-model.md](./data-model.md)대로 추가한다. 기대: `db:check` 통과, `DelegationCard` 구조 유지, `memory_card_candidate`에 사람 메시지 FK 없음.
 - [x] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 `{ stitches, label, confirmed_items, active_rules }` 구현.
@@ -84,7 +84,7 @@
 
 - [ ] T052 [P] [US8] US8.1 — `packages/privacy-guard/src/memory.test.ts`·`memory-privacy.e2e-spec.ts` — 새 항목·규칙·후보 기본 `owner_only`, 손상 공개 의도·방·필드 단계·후보 상태가 더 좁게 닫힘.
 - [ ] T053 [P] [US8] US8.2 — `memory-privacy.e2e-spec.ts` — 나만 기억·카드 비공개·규칙·다른 구성원 숨긴 값·후보 감시 문자열이 방 응답·소켓·미리보기·즉시 답/연결 비서/다른 방 AI 입력·039 프롬프트·운영 로그 0건, 주인 인증 응답에만 자기 값.
-- [ ] T054 [P] [US8] US8.3 — `memory-privacy.e2e-spec.ts` — 연결 AI 읽기·즉시 답·후보 추출·요약·묶음·수정 후 승인 각각에서 호출 전·저장/소켓 직전 재검사, 직접 입력·비공개 규칙·공개 대화 반복 숨긴 값 모델 호출 전 제외, 다른 구성원 숨긴 값 표식, 생성 중 숨김·철회 시 저장·전송 0건, 출력 차단·보류·승인 불가.
+- [ ] T054 [P] [US8] US8.3 — `memory-privacy.e2e-spec.ts` — 연결 AI 읽기·즉시 답·후보 추출·요약·묶음·수정 후 승인 각각에서 호출 전·저장/소켓 직전 재검사, 주인 화면의 직접 입력·비공개 규칙과 겹친 숨긴 값 모델 호출 전 제외, 방 사람들의 말은 숨긴 값과 겹쳐도 유지(039 FR-011), 다른 구성원 숨긴 값 표식, 생성 중 숨김·철회 시 저장·전송 0건, 출력 차단·보류·승인 불가.
 - [ ] T055 [P] [US8] US8.4 — `memory.e2e-spec.ts` — 모든 변경·결정·확인·공개 의도 변경 감사 및 운영 로그에 ID·행동·결과·시각만, 필드 이름·카테고리·원문·값 0건, 30일 정리, 주인 삭제·계정 삭제.
 - [ ] T056 [P] [US8] US8.5 — `memory.e2e-spec.ts` — 지우기 뒤 DB·캐시·확인 카드·다음 AI 입력 0건, 지운 항목 재생성 확인 실패, 복구 사본 0건.
 - [ ] T057 [P] [US8] US8.6 — `memory-privacy.e2e-spec.ts` — A 방 카드 투영을 숨김·수정·삭제한 뒤 카드 교체·공개 단계 축소·만료·B 방 전환·늦은 A 응답에서 원래 방 원천 필드가 선택대로 숨김·대체·삭제, B 방 A 카드 필드 0건, 미리보기·AI 기대 집합 각각 검증, 늦은 응답 게시 직전 차단.
