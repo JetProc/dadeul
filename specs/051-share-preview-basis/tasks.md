@@ -49,6 +49,12 @@
 - [x] T016 390px과 1280px에서 합성 데이터로 주인과 다른 구성원의 실제 화면을 확인하고 docs/ui/screenshots/051-share-preview-basis/에 캡처한다.
 - [x] T017 pnpm lint, pnpm typecheck, DB를 포함한 pnpm test를 실행하고 구현 PR에 결과를 적는다.
 
+## Phase 6 — 최대 범위 안내와 조회 실패 보완
+
+- [x] T018 [US1] US1.1, US1.2, US1.7 — apps/web/src/pages/RoomPrivacyPreview.test.tsx — 최대 범위를 알리는 제목과 안내, 다시 조회하기에 실패하면 이전 결과 대신 오류와 다시 시도가 보이는지 검사한다.
+- [x] T019 [US1] apps/web/src/features/disclosure/DisclosurePreview.tsx의 제목과 안내, 조회 실패 처리를 고친다.
+- [x] T020 390px과 1280px에서 합성 데이터로 바뀐 미리보기를 확인하고 docs/ui/screenshots/051-share-preview-basis/에 캡처한다.
+
 ## 의존성과 실행 순서
 
 T001–T002를 마친 뒤 US1과 US2를 진행한다. US3은 US2의 시트를 쓴다. 각 단계에서 테스트를 먼저 작성해 실패를 확인한다.
