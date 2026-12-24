@@ -4,12 +4,30 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { Area } from 'react-easy-crop';
 import type { PersonTone } from '../api';
 import { type Me, meQueryKey } from '../api/auth';
-import { apiFetch } from '../api/http';
+import { ApiError, apiFetch } from '../api/http';
 import { ActionSheet } from './ActionSheet';
 import { Avatar } from './Avatar';
 import { ProfilePhoto } from './ProfilePhoto';
 
 const Cropper = lazy(() => import('react-easy-crop'));
+
+const LOCKED_TEXT = '이 계정에서는 사진을 바꿀 수 없어요.';
+
+/**
+ * The server's bare 403 for an account whose photo cannot change (053 US1.5). Origin and CSRF
+ * refusals carry an `error` code instead, and stay a retryable failure.
+ */
+export function isPhotoLockedError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 403) return false;
+  const body = error.body;
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    !('error' in body) &&
+    'message' in body &&
+    body.message === 'Forbidden'
+  );
+}
 
 async function cropPhoto(source: string, area: Area) {
   const image = new Image();
@@ -35,10 +53,13 @@ export function ProfilePhotoEditor({
   name,
   photoId,
   tone,
+  locked = false,
 }: {
   name: string;
   photoId?: string;
   tone: PersonTone;
+  /** The server refuses photo changes for this account (directory review session). */
+  locked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -63,17 +84,26 @@ export function ProfilePhotoEditor({
       <span role="status" className="sr-only">
         {notice}
       </span>
-      {open && <PhotoSheet hasPhoto={!!photoId} close={() => setOpen(false)} saved={setNotice} />}
+      {open && (
+        <PhotoSheet
+          hasPhoto={!!photoId}
+          locked={locked}
+          close={() => setOpen(false)}
+          saved={setNotice}
+        />
+      )}
     </>
   );
 }
 
 function PhotoSheet({
   hasPhoto,
+  locked: lockedByAccount,
   close,
   saved,
 }: {
   hasPhoto: boolean;
+  locked: boolean;
   close: () => void;
   saved: (text: string) => void;
 }) {
@@ -84,6 +114,8 @@ function PhotoSheet({
   const [zoom, setZoom] = useState(1);
   const [area, setArea] = useState<Area>();
   const [error, setError] = useState('');
+  const [refused, setRefused] = useState(false);
+  const locked = lockedByAccount || refused;
   useEffect(
     () => () => {
       if (source) URL.revokeObjectURL(source);
@@ -108,7 +140,15 @@ function PhotoSheet({
       saved(photoId ? '프로필 사진을 저장했어요.' : '기본 이미지로 변경했어요.');
       close();
     },
-    onError: () => setError('사진을 변경하지 못했어요. 다시 시도해 주세요.'),
+    onError: (failure) => {
+      if (!isPhotoLockedError(failure)) {
+        setError('사진을 변경하지 못했어요. 다시 시도해 주세요.');
+        return;
+      }
+      setError('');
+      setSource('');
+      setRefused(true);
+    },
   });
   const busy = update.isPending;
   function select(file: File) {
@@ -141,7 +181,11 @@ function PhotoSheet({
             if (file) select(file);
           }}
         />
-        {source ? (
+        {locked ? (
+          <p role="status" className="text-sm leading-relaxed text-sub">
+            {LOCKED_TEXT}
+          </p>
+        ) : source ? (
           <>
             <div className="relative mx-auto aspect-square w-full max-w-[min(40dvh,340px)] overflow-hidden rounded-action bg-ink">
               <Suspense fallback={<p className="p-4 text-white">사진을 불러오고 있어요</p>}>

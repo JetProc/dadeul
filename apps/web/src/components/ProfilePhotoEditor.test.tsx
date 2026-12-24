@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { apiFetch, setCsrfToken } from '../api/http';
+import { ApiError, apiFetch, setCsrfToken } from '../api/http';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render';
+import { isPhotoLockedError } from './ProfilePhotoEditor';
 
 const me = { id: 'u1', displayName: '하늘', email: null };
 async function openSettings(photoId?: string) {
@@ -107,4 +108,77 @@ it('saves the picked felt color with the name and shows it on the profile', asyn
   );
   const patch = request.mock.calls.find(([, init]) => init?.method === 'PATCH');
   expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ displayName: '하늘', avatarColor: 5 });
+});
+
+it('tells a review session before any upload that its photo cannot change', async () => {
+  const request = mockApi({
+    'GET /auth/me': () => ({
+      status: 200,
+      body: { ...me, reviewExemptRoomIds: ['r_review'] },
+    }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+  });
+  renderAt('/settings/account');
+  fireEvent.click(await screen.findByRole('button', { name: '프로필 사진 수정' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('이 계정에서는 사진을 바꿀 수 없어요.');
+  expect(screen.queryByRole('button', { name: '사진 선택' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '기본 이미지로 변경' })).not.toBeInTheDocument();
+  expect(dialog).not.toHaveTextContent('다시 시도');
+  expect(request.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
+});
+
+it('keeps the photo controls for an ordinary account', async () => {
+  await openSettings('abc');
+  expect(screen.getByRole('button', { name: '사진 선택' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '기본 이미지로 변경' })).toBeInTheDocument();
+  expect(screen.queryByText('이 계정에서는 사진을 바꿀 수 없어요.')).not.toBeInTheDocument();
+});
+
+it('shows the account notice instead of a retry when the server refuses this account', async () => {
+  mockApi({
+    'GET /auth/me': () => ({ status: 200, body: { ...me, photoId: 'abc' } }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'DELETE /auth/me/photo': () => ({
+      status: 403,
+      body: { message: 'Forbidden', statusCode: 403 },
+    }),
+  });
+  renderAt('/settings/account');
+  fireEvent.click(await screen.findByRole('button', { name: '프로필 사진 수정' }));
+  fireEvent.click(screen.getByRole('button', { name: '기본 이미지로 변경' }));
+  const dialog = screen.getByRole('dialog');
+  await waitFor(() => expect(dialog).toHaveTextContent('이 계정에서는 사진을 바꿀 수 없어요.'));
+  expect(dialog).not.toHaveTextContent('다시 시도');
+  expect(screen.queryByRole('button', { name: '사진 선택' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '기본 이미지로 변경' })).not.toBeInTheDocument();
+});
+
+it('still offers a retry when the server refuses the request for a CSRF reason', async () => {
+  mockApi({
+    'GET /auth/me': () => ({ status: 200, body: { ...me, photoId: 'abc' } }),
+    'GET /agent-connections': () => ({ status: 200, body: [] }),
+    'DELETE /auth/me/photo': () => ({
+      status: 403,
+      body: { error: 'csrf_forbidden', message: 'Forbidden', statusCode: 403 },
+    }),
+  });
+  renderAt('/settings/account');
+  fireEvent.click(await screen.findByRole('button', { name: '프로필 사진 수정' }));
+  fireEvent.click(screen.getByRole('button', { name: '기본 이미지로 변경' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('다시 시도');
+  expect(screen.getByRole('button', { name: '기본 이미지로 변경' })).toBeInTheDocument();
+});
+
+it('treats only the bare 403 as an account that cannot change its photo', () => {
+  const bare = { message: 'Forbidden', statusCode: 403 };
+  expect(isPhotoLockedError(new ApiError(403, 'Forbidden', bare))).toBe(true);
+  expect(
+    isPhotoLockedError(new ApiError(403, 'Forbidden', { ...bare, error: 'origin_forbidden' })),
+  ).toBe(false);
+  expect(
+    isPhotoLockedError(new ApiError(403, 'Origin not allowed', { message: 'Origin not allowed' })),
+  ).toBe(false);
+  expect(isPhotoLockedError(new ApiError(503, 'Service Unavailable', bare))).toBe(false);
+  expect(isPhotoLockedError(new Error('Forbidden'))).toBe(false);
 });
