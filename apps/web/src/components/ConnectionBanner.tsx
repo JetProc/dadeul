@@ -21,7 +21,7 @@ export function ConnectionBanner() {
 
   return (
     <div className="felt-strip flex items-center gap-2 border-b border-line px-4 py-1 text-footnote text-sub-chip">
-      <p role="status" className="flex-1">
+      <p role="status" className="flex-1 break-keep">
         {text}
       </p>
       {reconnect ? (
