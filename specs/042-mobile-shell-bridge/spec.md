@@ -2,7 +2,7 @@
 
 - **Feature Branch**: `docs/spec-042-mobile-shell-bridge`
 - **Created**: 2026-12-20
-- **Status**: 검토 초안
+- **Status**: 일부 구현 병합(PR #219, #226). 남은 작업: tasks.md T001, T011, T013~T015, T017(2026-12-24 확인)
 - **Issue**: [#14](https://github.com/JetProc/dadeul/issues/14), [#15](https://github.com/JetProc/dadeul/issues/15), [#16](https://github.com/JetProc/dadeul/issues/16)
 
 [001 FR-005](../001-monorepo-scaffold/spec.md)의 셸을 확장한다. #126에서 연결한 시스템 브라우저 로그인과 기기 보안 저장소는 [002 FR-009/010](../002-accounts-sign-in/spec.md)으로 추적한다. 이 명세는 #14의 푸시 부분, #15의 햅틱, #16의 셸 동작을 다룬다.

@@ -67,6 +67,7 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
     );
     shown.current = items;
     if (gone.length === 0) return;
+    const left = rooms.data !== undefined && gone.every((g) => !roomName.has(g.roomId));
     const changed = gone.some(
       (g) =>
         g.type === 'approval' && refusedApproval(g.approval, approvals.data ?? []) === 'changed',
@@ -74,12 +75,16 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
     setMessage(
       changed
         ? REFUSED_APPROVAL_TEXT.changed
-        : '기한이 지났거나 이미 처리된 항목을 목록에서 뺐어요.',
+        : left
+          ? '참여하지 않는 방의 항목을 목록에서 뺐어요.'
+          : '기한이 지났거나 이미 처리된 항목을 목록에서 뺐어요.',
     );
   }, [ids]);
 
   // Ask the server again at the next deadline. This device's clock alone never hides an item.
+  // Rooms too: one left on another device must take its items with it.
   const refetchAll = () => {
+    void rooms.refetch();
     void approvals.refetch();
     for (const q of held) void q.refetch();
   };
@@ -154,6 +159,7 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
                 type="button"
                 className={secondary}
                 onClick={() => {
+                  void rooms.refetch();
                   if (approvals.isError) void approvals.refetch();
                   for (const q of held) if (q.isError) void q.refetch();
                 }}

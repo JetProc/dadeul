@@ -2,7 +2,7 @@
 
 **Feature Branch**: `docs/spec-009-web-chat-integration`
 **Created**: 2026-12-16
-**Status**: 초안
+**Status**: 구현 완료(PR #44, #46). 남은 작업: tasks.md T025(2026-12-24 확인)
 **Issue**: #12
 **Input**: 로그인한 사람이 웹과 네이티브 셸에서 자신이 참여한 방의 실제 대화를 읽고 주고받는다.
 

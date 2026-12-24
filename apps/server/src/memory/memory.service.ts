@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -110,6 +111,8 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
           items.filter((item) => item.category === name),
         ),
       )
+      // 040 FR-019: only shown while the owner still has saved rows to view or delete.
+      .filter((category) => category.slug !== 'health' || category.filled)
       .sort((a, b) => (b.last_activity_at ?? '').localeCompare(a.last_activity_at ?? ''));
     return {
       owner: { display_name: owner.displayName },
@@ -160,8 +163,12 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
       await this.gate.assertAccountGate(tx, ownerId, this.clock.now(), {
         ...(auth ? { auth } : {}),
       });
-      const row = await tx.memoryItem.findFirst({ where: { id, ownerId }, select: { id: true } });
+      const row = await tx.memoryItem.findFirst({
+        where: { id, ownerId },
+        select: { category: true },
+      });
       if (!row) throw new NotFoundException();
+      if (row.category === 'health') throw new BadRequestException('category_unavailable');
       const changed = await tx.memoryItem.updateMany({
         where: { id, ownerId, version },
         data: { content, source: 'manual', ownerEdited: true, version: { increment: 1 } },
@@ -241,6 +248,7 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
     if (!candidate) return null;
     const source = candidate.sourceMessage;
     if (
+      candidate.category === 'health' ||
       candidate.expiresAt <= this.clock.now() ||
       source.roomId !== roomId ||
       source.version !== candidate.sourceMessageVersion ||

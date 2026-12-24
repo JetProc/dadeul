@@ -36,7 +36,6 @@ const summary: MemoryHomeSummary = {
       ['errands', '심부름·집안일'],
       ['location', '장소·이동'],
       ['contact', '연락·말투'],
-      ['health', '건강·주의'],
     ].map(([slug = '', name = '']) => ({
       slug,
       name,
