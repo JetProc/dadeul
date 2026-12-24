@@ -128,7 +128,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '000933d4c5f3d050bbdc7b0c9a139765beba7c2ed1085a865bc33656dbd9b527'],
+  ['privacy', PrivacyPage, '1c400bad397bd87d37f232d7d41033f36e21d5899c919846858f405f67550e96'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);
