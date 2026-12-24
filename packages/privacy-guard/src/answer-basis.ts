@@ -11,6 +11,7 @@ export const WITHHELD_NAMES = [
   'budget',
   'food',
   'food_list',
+  'food_like',
   'tastes',
   'routines',
   'routine_labels',
@@ -56,6 +57,7 @@ export function modelAnswerBasis(card: Card, levels: DisclosureLevels): AnswerBa
     budget: Boolean(priv.budget),
     food: Boolean(priv.food?.avoid.length || priv.food?.like.length),
     food_list: false,
+    food_like: false,
     tastes: Boolean(priv.tastes?.like.length || priv.tastes?.dislike.length),
     // The private part always keeps the original routines, also when a summary is public.
     routines: !given.routines && Boolean(priv.routines?.length),
@@ -70,7 +72,7 @@ export function modelAnswerBasis(card: Card, levels: DisclosureLevels): AnswerBa
   };
 }
 
-/** Rules R1–R3 (spec 041) compute on the whole item and say only whether it works. */
+/** What rules R1–R3 (spec 041) used, and the parts of that item their sentence leaves out. */
 export function ruleAnswerBasis(
   rule: string,
   card: Card,
@@ -91,6 +93,10 @@ export function ruleAnswerBasis(
     }
     case 'R2':
       return basis('food', ['food_list']);
+    case 'R2_LIST': {
+      const food = pub.food ?? priv.food;
+      return basis('food', food?.like.length ? ['food_like'] : []);
+    }
     case 'R3':
       return basis(
         'routines',
