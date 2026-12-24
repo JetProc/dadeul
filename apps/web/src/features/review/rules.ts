@@ -1,5 +1,5 @@
 import type { ApprovalView } from '@dadeul/room-protocol';
-import type { AuditEntry, ConnectionEntry } from '../../api/review';
+import type { AuditEntry, ConnectionEntry, HeldDecision } from '../../api/review';
 
 export const REVIEW_PATH = '/settings/agents/review';
 
@@ -61,6 +61,9 @@ export function approvalKind(kind: string) {
   return APPROVAL_KIND[kind] ?? { label: '승인 요청', note: '허용해도 바로 실행되지는 않아요.' };
 }
 
+/** The server posts a fixed notice to the whole room whenever its safety check refuses (spec 039). */
+const ROOM_NOTICE = '방에는 답할 수 없다는 안내가 남아요.';
+
 /** Refusals of a held message (spec 011). Unknown reasons get the generic text. */
 const HELD_REFUSAL: Record<string, string> = {
   disclosure_remains:
@@ -73,9 +76,10 @@ const HELD_REFUSAL: Record<string, string> = {
   empty: '가리고 나면 남는 내용이 없어요. 고쳐 써 주세요.',
   not_eligible: '이 질문에는 더 답할 수 없어요.',
   source_missing: '답하려던 메시지가 지워져 보낼 수 없어요.',
-  blocked: '안전 확인을 통과하지 못했어요. 고쳐 써 주세요.',
-  unavailable: '지금은 안전 확인을 할 수 없어요. 잠시 후 다시 시도해 주세요.',
-  limit: '지금은 안전 확인을 더 할 수 없어요. 나중에 다시 시도해 주세요.',
+  // Also what the server answers for a private card value, without saying which it was.
+  blocked: `안전 확인을 통과하지 못했어요. 고쳐 써 주세요. 비공개로 둔 정보가 있다면 이 방의 공개 설정을 바꿔도 돼요. ${ROOM_NOTICE}`,
+  unavailable: `지금은 안전 확인을 할 수 없어요. 잠시 후 다시 시도해 주세요. ${ROOM_NOTICE}`,
+  limit: `지금은 안전 확인을 더 할 수 없어요. 나중에 다시 시도해 주세요. ${ROOM_NOTICE}`,
   bundle_changed: '그사이 다른 답이 올라왔어요. 다시 시도해 주세요.',
 };
 
@@ -85,6 +89,17 @@ export function heldRefusal(reason: unknown): string {
       ? HELD_REFUSAL[reason]
       : undefined) ?? '보내지 못했어요. 잠시 후 다시 시도해 주세요.'
   );
+}
+
+/** Refusals the owner may solve by changing what this room can see. */
+export const mayNeedDisclosure = (reason: unknown) =>
+  reason === 'blocked' || reason === 'disclosure_remains';
+
+/** What happened to a held message, naming what the server masked while posting it. */
+export function heldResult(action: HeldDecision['action'], masked: readonly string[]): string {
+  if (action === 'reject') return '거절했어요. 방에 보내지 않았어요.';
+  const posted = action === 'revise' ? '고친 글을 방에 보냈어요.' : '방에 보냈어요.';
+  return masked.length > 0 ? `${posted} 일부는 가려서 보냈어요: ${masked.join(', ')}` : posted;
 }
 
 const DENIED_ACTION: Record<string, string> = {

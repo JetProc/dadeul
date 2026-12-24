@@ -29,7 +29,8 @@ const categories = z.enum([
   'health',
 ]);
 const createItem = z.strictObject({
-  category: categories,
+  // 040 FR-019: health is read and delete only until the legal review.
+  category: categories.exclude(['health']),
   content: z.string().trim().min(1).max(200),
   public_field: z.literal('none'),
   field_level: z.literal('none'),

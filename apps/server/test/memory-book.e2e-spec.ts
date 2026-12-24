@@ -72,6 +72,77 @@ describe.skipIf(!hasDatabase)('040 owner memory book', () => {
     expect(JSON.stringify(audit.body)).not.toContain('수정된 합성 기억');
   });
 
+  it('refuses new or edited health memories but keeps saved ones viewable and deletable', async () => {
+    const { a, b } = await twoUsersThreeRooms(t);
+    const db = t.app.get(PrismaService);
+    const body = {
+      category: 'health',
+      content: '합성 건강 기억',
+      public_field: 'none',
+      field_level: 'none',
+      source: 'manual',
+    };
+    await http().post('/memory/items').set(auth(a.token)).send(body).expect(400);
+    expect(await db.memoryItem.count({ where: { ownerId: a.userId } })).toBe(0);
+    const empty = await http().get('/memory').set(auth(a.token)).expect(200);
+    expect(empty.body.categories).toHaveLength(7);
+    expect(JSON.stringify(empty.body)).not.toContain('health');
+
+    const saved = await db.memoryItem.create({
+      data: {
+        ownerId: a.userId,
+        category: 'health',
+        content: body.content,
+        source: 'manual',
+        publicField: 'none',
+        fieldLevel: 'none',
+      },
+    });
+    const edit = await http()
+      .patch(`/memory/items/${saved.id}`)
+      .set(auth(a.token))
+      .send({ content: '고친 합성 기억', version: 1 })
+      .expect(400);
+    expect(edit.body.message).toBe('category_unavailable');
+    expect(await db.memoryItem.findUniqueOrThrow({ where: { id: saved.id } })).toMatchObject({
+      category: 'health',
+      content: body.content,
+      version: 1,
+    });
+    const home = await http().get('/memory').set(auth(a.token)).expect(200);
+    expect(home.body.categories[0]).toMatchObject({ slug: 'health', confirmed_items: 1 });
+    const owned = await http().get('/memory/categories/health').set(auth(a.token)).expect(200);
+    expect(owned.body.items).toMatchObject([{ content: body.content, visibility: 'owner_only' }]);
+    const other = await http().get('/memory/categories/health').set(auth(b.token)).expect(200);
+    expect(other.body.items).toEqual([]);
+    await http().delete(`/memory/items/${saved.id}`).set(auth(a.token)).expect(204);
+    expect(await db.memoryItem.count({ where: { ownerId: a.userId } })).toBe(0);
+  });
+
+  it('drops a health candidate without saving it under any category', async () => {
+    const { a, rooms } = await twoUsersThreeRooms(t);
+    await t.app
+      .get(PrivacySettingsService)
+      .change(a.userId, rooms.shared, { scope: 'full_room', consent: true });
+    const db = t.app.get(PrismaService);
+    await t.app.get(MessagesService).post({
+      roomId: rooms.shared,
+      userId: a.userId,
+      authorKind: 'human',
+      text: '나 요즘 커피 끊었어',
+    });
+    const candidate = await db.memoryCandidate.findFirstOrThrow({ where: { ownerId: a.userId } });
+    expect(candidate.category).toBe('food');
+    await db.memoryCandidate.update({ where: { id: candidate.id }, data: { category: 'health' } });
+    await http()
+      .post(`/memory/candidates/utterance/${candidate.id}/decision`)
+      .set(auth(a.token))
+      .send({ decision: 'remember' })
+      .expect(410);
+    expect(await db.memoryItem.count({ where: { ownerId: a.userId } })).toBe(0);
+    expect(await db.memoryCandidate.count({ where: { ownerId: a.userId } })).toBe(0);
+  });
+
   it('holds only a source reference, allows one owner decision, and invalidates changed messages', async () => {
     const { a, b, rooms } = await twoUsersThreeRooms(t);
     const sender = t.app.get(MessagesService);
