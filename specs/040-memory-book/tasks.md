@@ -4,7 +4,7 @@
 
 ## Phase 1 — 준비
 
-- [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues`·`checkMemoryInput` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
+- [ ] T001 [P] `packages/privacy-guard/src/memory.test.ts` — 공개 의도 `owner_only`/`room`+방/`all_rooms` 명시 저장·손상 값 나만 닫힘, 새 분야 `none` 기본값, 방별 필드 단계 교집합, `visibleMemoryForRoom`·`filterMemoryForAi`·`hiddenMemoryCount`·`memoryOutputForbiddenValues` 허용·차단을 검증한다. 기대: 나만·필드 막힘·다른 방·다른 구성원 숨긴 값·만료 카드 값은 0건, AI 입력에는 주인 메타데이터 0건.
 - [ ] T002 [P] `apps/server/src/memory/knowledge-level.spec.ts` — US9.1·US9.2 경계값 0·1·2·3·4·5·6·7·8·9·20, 제외 항목, 나만 항목 포함, `owner_id+source_card_room_id+source_field` 안정된 키 중복 한 번 계산을 검증한다. 기대: 0→0칸, 1–2→1칸, 3–4→2칸, 5–6→3칸, 7–8→4칸, 9 이상→5칸과 이름 표.
 - [ ] T003 `apps/server/prisma/schema.prisma`와 새 마이그레이션 — `memory_item`, `decision_rule`, `memory_candidate`, `memory_candidate_suppression`, `memory_card_candidate`, `card_field_override`, `memory_audit_entry`, `messages.version`, `RoomPrivacySetting.levels` 새 기억 분야 기본 `none`을 [data-model.md](./data-model.md)대로 추가한다. 기대: `db:check` 통과, `DelegationCard` 구조 유지, `memory_card_candidate`에 사람 메시지 FK 없음.
 - [x] T004 [P] `apps/server/src/memory/knowledge-level.ts` — 서버 순수 함수와 응답 `{ stitches, label, confirmed_items, active_rules }` 구현.

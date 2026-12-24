@@ -49,7 +49,7 @@
 - 문서 — `specs/040-memory-book/`에 `spec.md`, `plan.md`, `tasks.md`, `data-model.md`, `contracts/memory-api.md`.
 - 공용 개인정보 필터 — `packages/privacy-guard/src/memory.ts`와 `memory.test.ts`; `policy.ts`의 `DisclosureLevels`·`parseRoomPrivacySettings`에 새 기억 분야 기본 `none` 확장; `index.ts`에서 내보낸다.
 - 서버 — `apps/server/src/memory/`에 `memory.module.ts`, `memory.controller.ts`, `memory.service.ts`, `knowledge-level.ts`, `candidate.service.ts`, `natural-language.service.ts`, `preview.service.ts`, `audit.service.ts`, `card-override.service.ts`, `memory.schemas.ts`. `prisma/schema.prisma`와 새 마이그레이션에 테이블·`messages.version`·방 공개 단계 확장을 추가한다.
-- 서버 통합 — `apps/server/src/privacy/`, `cards/`, `chat/`, `proxy/`, `mcp/`, `audit/`의 AI·방 입력 경로가 `filterMemoryForAi`, `checkMemoryInput`, `memoryOutputForbiddenValues`를 호출하고 호출 전·저장/소켓 직전에 현재 상태를 다시 읽는다.
+- 서버 통합 — `apps/server/src/privacy/`, `cards/`, `chat/`, `proxy/`, `mcp/`, `audit/`의 AI·방 입력 경로가 `filterMemoryForAi`, `memoryOutputForbiddenValues`, `checkHiddenOutput`을 호출하고 호출 전·저장/소켓 직전에 현재 상태를 다시 읽는다.
 - 웹 — `apps/web/src/pages/MemoryHomePage.tsx`, `MemoryCategoryPage.tsx`, `MemoryQueuePage.tsx`, `MemoryPreviewPage.tsx`; `components/memory/`의 `MemoryCategoryCard.tsx`, `KnowledgeCells.tsx`(단순 5칸), `DecisionSwitch.tsx`, `MemoryConfirmationCard.tsx`, `MemoryRow.tsx`, `MemoryFeltSkeleton.tsx`, `MemoryEmptyState.tsx`. API 훅 `apps/web/src/api/memory.ts`.
 - 라우트 — 가운데 탭 주소 `/settings/agents`는 기억장 홈. 카테고리 `/settings/agents/memory/:category`, 확인 대기 `/settings/agents/queue`, 미리보기 `/settings/agents/preview`, 기존 연결 관리 `/settings/agents/connect`. 기존 `MentionHandoff.tsx`·`AccountSettingsPage.tsx` 링크와 023·028 링크를 새 하위 경로로 바꾼다. #167이 접두사로 활성 탭을 판정하므로 탭 주소는 바꾸지 않고 탭 컴포넌트·아이콘도 수정하지 않는다. 홈에는 연결 시 칩, 미연결 시에도 항상 `비서 연결하기` 동작을 둔다.
 - 테스트 — 서버 `apps/server/test/memory.e2e-spec.ts`, `apps/server/test/memory-privacy.e2e-spec.ts`; 웹 `apps/web/src/pages/Memory*.test.tsx`; 개인정보 `packages/privacy-guard/src/memory.test.ts`; 아는 정도 `apps/server/src/memory/knowledge-level.spec.ts`.
@@ -85,11 +85,11 @@
 | 홈·카테고리 주인 응답                  | 소유자 인증 + `parseMemoryVisibility`                                                 | 주인만 자기 기억·규칙·후보를 본다. 손상 값은 나만으로 닫힌다                                                                                                                                                   |
 | 방 미리보기                            | `visibleMemoryForRoom`, `hiddenMemoryCount`                                           | 공개 의도와 방별 필드 단계 통과분만 반환하고 숨긴 개수만 보인다. 숨긴 내용·다른 방·규칙·후보·필드 막힌 값은 0건                                                                                                |
 | 방 구성원·소켓 응답                    | `visibleMemoryForRoom`                                                                | 그 방 공개분만 보인다. 규칙·후보·나만·필드 막힌 값은 0건                                                                                                                                                       |
-| 서버 즉시 답·연결 비서·다른 방 AI 입력 | `filterMemoryForAi`, `checkMemoryInput`                                               | 공개 값만 인용 데이터로 들어간다. 주인용 메타데이터(출처·숨긴 수·공개 라벨·아는 정도)와 규칙·후보·다른 방·카드 비공개·필드 막힌 값은 0건. 직접 입력·비공개 규칙·공개 대화에 반복된 숨긴 값은 모델 호출 전 제외 |
-| AI 호출 직전·게시 직전 재검사          | `filterMemoryForAi`, `checkMemoryInput`, `memoryOutputForbiddenValues`, `checkOutput` | 저장 직전·소켓 직전에 현재 공개 상태·철회·숨김을 다시 읽는다. 생성 중 숨김·철회 시 저장·전송 0건                                                                                                               |
+| 서버 즉시 답·연결 비서·다른 방 AI 입력 | `filterMemoryForAi`                                                                   | 공개 값만 인용 데이터로 들어간다. 저장된 값 중 주인용 메타데이터(출처·숨긴 수·공개 라벨·아는 정도)와 규칙·후보·다른 방·카드 비공개·필드 막힌 값은 0건. 방 사람들이 한 말은 숨긴 값과 겹쳐도 거르지 않는다(039 FR-011) |
+| AI 호출 직전·게시 직전 재검사          | `filterMemoryForAi`, `memoryOutputForbiddenValues`, `checkHiddenOutput`, `checkOutput` | 저장 직전·소켓 직전에 현재 공개 상태·철회·숨김을 다시 읽는다. 생성 중 숨김·철회 시 저장·전송 0건                                                                                                               |
 | AI 출력 검사                           | `memoryOutputForbiddenValues` + `checkOutput` + 039 파이프라인                        | 주인·다른 구성원의 숨긴 값 합성 표식이 출력에 섞이면 차단·보류이고 승인으로도 공개하지 않는다                                                                                                                  |
-| 대화 후보 추출                         | `resolveScope`/`filterForScope`, `checkMemoryInput`, `checkOutput`(입력)              | 주인 본인 사람 메시지, 공개 범위로 거른 방 내용·공개 기억만 인용 데이터로 쓴다. 인용·타인·AI 문장 제외, 숨긴 값·규칙 내용 입력 0건                                                                             |
-| 자연어 해석                            | 소유자 세션 + zod 허용 목록 + `checkMemoryInput` + 037 잠금 확인                      | 서버 규칙 우선. 숨긴 값 겹침 입력은 모델 호출 전 제외. 주인 입력만 구조화하고 방 인용문·AI 출력·`card.update`·타인 발화는 근거가 아니다. 명확한 중지는 즉시 적용                                               |
+| 대화 후보 추출                         | `resolveScope`/`filterForScope`, `checkOutput`(입력)                                  | 주인 본인 사람 메시지, 공개 범위로 거른 방 내용·공개 기억만 인용 데이터로 쓴다. 인용·타인·AI 문장 제외, 숨긴 값·규칙 내용 입력 0건                                                                             |
+| 자연어 해석                            | 소유자 세션 + zod 허용 목록 + 숨긴 값 겹침 확인 + 037 잠금 확인                       | 서버 규칙 우선. 숨긴 값 겹침 입력은 모델 호출 전 제외. 주인 입력만 구조화하고 방 인용문·AI 출력·`card.update`·타인 발화는 근거가 아니다. 명확한 중지는 즉시 적용                                               |
 | 지우기                                 | 삭제 트랜잭션 + 다음 읽기 무캐시 판정                                                 | 즉시 행 삭제, 후보·확인 카드·캐시 무효화, 카드 투영 억제는 내용 없는 키만. 감사에는 ID·결과만                                                                                                                  |
 
 `packages/privacy-guard/src/memory.ts`의 새 함수는 다음과 같다.
@@ -101,7 +101,7 @@
 - `filterMemoryForAi(items, roomId, roomFieldLevels, now?)`: AI·모델 입력용 공개 값 투영. 출처·숨긴 수·공개 라벨·아는 정도 제외
 - `hiddenMemoryCount(items, roomId, roomFieldLevels, now?)`: 숨긴 개수만
 - `memoryOutputForbiddenValues(items, memberHiddenValues, roomId, roomFieldLevels, now?)`: 현재 방에 공개하지 않은 값(주인 + 다른 구성원) 목록을 출력 금지 값으로 반환. 로그·감사에 남기지 않는다
-- `checkMemoryInput(text, hiddenValues)`: 숨긴 값과 겹치는 자유문·구간을 모델 호출 전에 제외/차단
+- `checkHiddenOutput(text, options)`: AI가 쓴 글에 나온 숨긴 값을 039 FR-012로 판정. 2026-12-24 개정으로 `checkMemoryInput`을 대체
 
 방별 필드 단계는 `policy.ts`의 `DisclosureLevels`에 `favorites`, `dates`, `errands`, `contact`, `health`(`none`/`shared`, 기본 `none`)를 추가하고 `parseRoomPrivacySettings`가 손상 값을 `none`으로 닫는다.
 
