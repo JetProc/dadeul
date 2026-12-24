@@ -46,3 +46,15 @@ export class CardsController {
     return this.cards.deleteManual(auth.userId, roomId);
   }
 }
+
+/** What each disclosure level would show the room, for the signed-in member only (spec 051). */
+@Controller('rooms/:roomId/privacy/preview')
+export class DisclosurePreviewController {
+  constructor(@Inject(CardsService) private readonly cards: CardsService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  preview(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string) {
+    return this.cards.preview(auth.userId, roomId);
+  }
+}

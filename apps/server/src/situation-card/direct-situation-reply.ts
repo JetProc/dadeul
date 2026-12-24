@@ -1,10 +1,12 @@
 import {
+  type AnswerBasis,
   coarsenCard,
   filterForScope,
   type PrivateCard,
   type PublicCard,
   resolveScope,
   restoreCard,
+  ruleAnswerBasis,
 } from '@dadeul/privacy-guard';
 import { Interval } from '@dadeul/room-protocol';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -146,7 +148,7 @@ export async function directSituationReplyContext(
     targetGrantId: input.grantId ?? null,
     cardVersion: stored.manualVersion,
   });
-  return { source, question, stored, publicPart, snapshot };
+  return { source, question, stored, publicPart, levels, snapshot };
 }
 
 export async function checkDirectSituationReply(
@@ -154,7 +156,7 @@ export async function checkDirectSituationReply(
   input: DirectSituationReplyInput,
   context: NonNullable<Awaited<ReturnType<typeof directSituationReplyContext>>>,
   now: Date,
-) {
+): Promise<{ text: string; basis: AnswerBasis | null } | null> {
   const rows = await tx.delegationCard.findMany({
     where: {
       roomId: input.roomId,
@@ -195,6 +197,6 @@ export async function checkDirectSituationReply(
     roomPrivateCards,
   );
   return result.status === 'checked' && ['R1', 'R2', 'R3'].includes(result.rule)
-    ? result.text
+    ? { text: result.text, basis: ruleAnswerBasis(result.rule, card, context.levels) }
     : null;
 }

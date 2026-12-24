@@ -95,4 +95,29 @@ describe('ReplyConfirm (spec 035 US4.5–US4.7)', () => {
     fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.send }));
     expect(await screen.findByText(JOIN_MESSAGES.reply_used)).toBeVisible();
   });
+
+  it('links a held reply to the review screen (spec 052 US4.4)', async () => {
+    setup({
+      'POST /r/ref-1/prepare': (body) => ({
+        status: 200,
+        body: {
+          preview: (body as { draft: string }).draft,
+          display_hash: 'hash-1',
+          confirm_nonce: 'nonce-1',
+          expires_at: new Date(Date.now() + 120_000).toISOString(),
+        },
+      }),
+      'POST /r/ref-1/confirm': () => ({ status: 200, body: { status: 'held' } }),
+    });
+    renderAt('/r/ref-1');
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '제가 챙길게요' } });
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.send }));
+    await screen.findByText(JOIN_MESSAGES.reply_confirm);
+    expect(screen.queryByRole('link', { name: '보류된 메시지 확인하기' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.send }));
+    expect(await screen.findByRole('link', { name: '보류된 메시지 확인하기' })).toHaveAttribute(
+      'href',
+      '/settings/agents/review',
+    );
+  });
 });

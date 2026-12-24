@@ -2,17 +2,28 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Inject,
   NotFoundException,
   Param,
+  Query,
   UseFilters,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { ChatHttpErrorFilter } from '../chat/chat-error-log.js';
+import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { AuditService } from './audit.service.js';
 import { ConnectionEventsService } from './connection-events.service.js';
+
+const AnswerBasisQuery = z.strictObject({
+  message_ids: z
+    .string()
+    .transform((ids) => ids.split(','))
+    .pipe(z.array(z.string().min(1).max(64)).min(1).max(100)),
+});
 
 /**
  * Owner-only audit view and deletion (spec 018 FR-003). Every query is scoped to the signed-in
@@ -52,6 +63,16 @@ export class AuditController {
   @Get('rooms/:roomId/entries')
   list(@CurrentUser() auth: AuthUser, @Param('roomId') roomId: string) {
     return this.audit.listForOwner(auth.userId, roomId);
+  }
+
+  @Get('rooms/:roomId/answer-basis')
+  @Header('Cache-Control', 'no-store')
+  answerBasis(
+    @CurrentUser() auth: AuthUser,
+    @Param('roomId') roomId: string,
+    @Query(new ZodValidationPipe(AnswerBasisQuery)) query: z.infer<typeof AnswerBasisQuery>,
+  ) {
+    return this.audit.answerBasis(auth.userId, roomId, query.message_ids);
   }
 
   @Delete('rooms/:roomId/entries')

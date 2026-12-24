@@ -15,35 +15,18 @@ import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
 import { SettingsLink } from '../components/SettingsLink';
+import { DisclosurePreview } from '../features/disclosure/DisclosurePreview';
+import {
+  type DisclosureItem,
+  disclosureFields,
+  levelRank,
+  type Privacy,
+  privacyKey,
+} from '../features/disclosure/fields';
 import { type AiGateState, useAiGate } from '../features/gate/context';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { usePageTitle } from './RootLayout';
 
-const fields = [
-  ['time', '시간', { none: '비공개', availability: '가능 여부만', details: '제목까지' }],
-  ['location', '출발지', { none: '비공개', station: '출발역 이름' }],
-  ['budget', '예산', { none: '비공개', amount: '정확한 금액' }],
-  ['food', '음식 취향', { none: '비공개', preferences: '좋아하거나 피하는 음식' }],
-  ['tastes', '취향', { none: '비공개', preferences: '좋아하거나 피하는 것' }],
-  ['routines', '생활 리듬', { none: '비공개', summary: '요일과 시간대' }],
-  ['remember', '기억해 둘 일', { none: '비공개', shared: '이 방 사람들' }],
-] as const;
-interface Privacy {
-  levels: Partial<Record<(typeof fields)[number][0], string>>;
-  scope: string;
-  fullRoomForbidden: boolean;
-  canChangePolicy: boolean;
-}
-
-const LEVEL_ORDER: Record<string, string[]> = {
-  time: ['none', 'availability', 'details'],
-  location: ['none', 'station'],
-  budget: ['none', 'amount'],
-  food: ['none', 'preferences'],
-  tastes: ['none', 'preferences'],
-  routines: ['none', 'summary'],
-  remember: ['none', 'shared'],
-};
 const SCOPE_ORDER = ['mentions', 'schedule_signals', 'full_room'];
 
 function rank(order: string[], value: string | undefined): number {
@@ -69,7 +52,7 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
   const client = useQueryClient();
   const aiAccess = useRoomAiAccess(roomId);
   const setAiAccess = useSetRoomAiAccess(roomId ?? '');
-  const queryKey = ['privacy', room];
+  const queryKey = privacyKey(roomId);
   const query = useQuery({
     queryKey,
     queryFn: () => apiFetch<Privacy>(`${room}/privacy`),
@@ -78,7 +61,10 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
   const save = useMutation({
     mutationFn: ({ path, body }: { path: string; body: object }) =>
       apiFetch<Privacy>(room + path, { method: 'POST', body }),
-    onSuccess: (data) => client.setQueryData(queryKey, data),
+    onSuccess: (data) => {
+      client.setQueryData(queryKey, data);
+      void client.invalidateQueries({ queryKey: [...queryKey, 'preview'] });
+    },
     onError: () => client.invalidateQueries({ queryKey }),
   });
   return (
@@ -89,7 +75,7 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
           이 방의 공개 설정
         </h1>
       </header>
-      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <main className="disclosure-page flex min-h-0 flex-1 flex-col overflow-y-auto">
         {gate.readOnly ? <ReadOnlyBanner /> : null}
         <div className="mx-4 mt-3">
           <SettingsLink to={`${room}/situation-card`} label="내 사정 카드" />
@@ -155,6 +141,7 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
         {query.data ? (
           <PrivacyForm
             key={room + query.dataUpdatedAt}
+            roomId={roomId}
             data={query.data}
             pending={save.isPending}
             submit={save.mutate}
@@ -182,6 +169,7 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
 }
 
 function PrivacyForm({
+  roomId,
   data,
   pending,
   submit,
@@ -189,6 +177,7 @@ function PrivacyForm({
   saved,
   readOnly,
 }: {
+  roomId: string | undefined;
   data: Privacy;
   pending: boolean;
   submit: (request: { path: string; body: object }) => void;
@@ -199,16 +188,19 @@ function PrivacyForm({
   const [scope, setScope] = useState(data.scope);
   const [consent, setConsent] = useState(false);
   const [levels, setLevels] = useState(data.levels);
+  const [latest, setLatest] = useState<DisclosureItem | null>(null);
   const activating = scope === 'full_room' && scope !== data.scope;
   const widening =
     rank(SCOPE_ORDER, scope) > rank(SCOPE_ORDER, data.scope) ||
-    fields.some(
-      ([key]) =>
-        rank(LEVEL_ORDER[key] ?? [], levels[key]) > rank(LEVEL_ORDER[key] ?? [], data.levels[key]),
+    disclosureFields.some(
+      ([key]) => levelRank(key, levels[key]) > levelRank(key, data.levels[key]),
     );
   const blocked = readOnly && widening;
   return (
     <div className="flex flex-1 flex-col gap-3 px-4 py-4">
+      {roomId ? (
+        <DisclosurePreview roomId={roomId} saved={data.levels} chosen={levels} latest={latest} />
+      ) : null}
       <FeltPanel className="felt-guard flex items-start gap-3 rounded-card border border-guard-soft p-4">
         <span className="felt-control felt-round flex size-9 shrink-0 items-center justify-center rounded-full text-guard-chip">
           <Icon name="shield" size={18} />
@@ -237,8 +229,8 @@ function PrivacyForm({
           <legend className="px-1 pb-1 text-headline leading-tight font-semibold text-ink">
             내 AI가 이 방에 공개할 정보
           </legend>
-          <div className="felt-surface flex flex-col divide-y divide-dashed divide-line rounded-card border border-line">
-            {fields.map(([key, label, options]) => (
+          <div className="felt-surface flex flex-col divide-y divide-line rounded-card border border-line">
+            {disclosureFields.map(([key, label, options]) => (
               <fieldset key={key} className="min-w-0 px-3 pt-3 pb-3">
                 <legend className="float-left w-full px-1 pb-2 text-base font-semibold text-ink">
                   {label}
@@ -251,12 +243,10 @@ function PrivacyForm({
                       value={value}
                       label={text}
                       checked={levels[key] === value}
-                      onChange={() =>
-                        setLevels((old) => ({
-                          ...old,
-                          [key]: value,
-                        }))
-                      }
+                      onChange={() => {
+                        setLatest(key);
+                        setLevels((old) => ({ ...old, [key]: value }));
+                      }}
                     />
                   ))}
                 </div>

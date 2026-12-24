@@ -1,7 +1,7 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import {
   confirmReply,
   fetchReplyView,
@@ -11,6 +11,7 @@ import {
 } from '../../api/agents';
 import { ApiError } from '../../api/http';
 import { PublicCard } from '../../components/PublicCard';
+import { REVIEW_PATH } from '../review/rules';
 
 const primary =
   'felt-brand felt-press min-h-12 flex-1 rounded-action bg-brand px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
@@ -47,6 +48,7 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);
 
   if (viewQuery.isPending)
     return (
@@ -69,6 +71,7 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
     setPrepared(null);
     setProblem(null);
     setDone(null);
+    setHeld(false);
   };
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -88,6 +91,7 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
         prepared.display_hash,
         prepared.confirm_nonce,
       );
+      setHeld(result.status === 'held');
       if (result.status === 'posted') setDone('답장을 보냈어요.');
       else if (result.status === 'held') setDone('이 답장은 확인이 필요해요. 주인에게만 보여요.');
       else setDone(result.message ?? JOIN_MESSAGES.ai_blocked);
@@ -129,6 +133,11 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
           <p role="status" className="text-sm">
             {done}
           </p>
+        ) : null}
+        {held ? (
+          <Link to={REVIEW_PATH} className={`${secondary} inline-flex items-center justify-center`}>
+            보류된 메시지 확인하기
+          </Link>
         ) : null}
         <div className="flex gap-3">
           <button type="button" className={secondary} onClick={() => changeDraft('')}>
