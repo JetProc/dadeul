@@ -44,6 +44,11 @@ describe('AI records (spec 052 US3)', () => {
     expect(within(read as HTMLElement).getByText('준비물 뭐였지?')).not.toBeVisible();
     fireEvent.click(within(read as HTMLElement).getByText('메시지 보기'));
     expect(within(read as HTMLElement).getByText('지워진 메시지예요')).toBeInTheDocument();
+    // An open list says how to close it, and messages wrap between words, not inside one.
+    expect(await within(read as HTMLElement).findByText('메시지 접기')).toBeInTheDocument();
+    expect(within(read as HTMLElement).getByText('준비물 뭐였지?')).toHaveClass('break-keep');
+    fireEvent.click(within(read as HTMLElement).getByText('메시지 접기'));
+    expect(await within(read as HTMLElement).findByText('메시지 보기')).toBeInTheDocument();
     expect(post).toHaveTextContent('바로 답변');
     pickSource('room:r2');
     expect(await screen.findByText('나 대신 투표했어요')).toBeVisible();

@@ -68,6 +68,7 @@ export function AccountSettingsPage() {
                 name={displayName}
                 photoId={me?.photoId}
                 tone={editing ? draftTone : tone}
+                locked={(me?.reviewExemptRoomIds?.length ?? 0) > 0}
               />
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold text-ink">{displayName}</p>

@@ -15,6 +15,7 @@
 - [ ] T006 US1.2 — 그림이 아닌 파일, SVG, 10MB 초과는 같은 e2e에 있다. 움직이는 그림과 2500만 화소 초과 테스트가 없다
 - [ ] T007 US1.5 — 심사 계정의 업로드와 삭제 403 테스트가 없다
 - [x] T008 US1.6 — `apps/web/src/components/ProfilePhotoEditor.test.tsx`
+- [x] T028 US1.5 화면 — 심사 세션은 올리기 전에 바꿀 수 없다고 알리고, 오류 코드 없는 403은 다시 시도 대신 같은 문구를 보인다. CSRF 거부와 일반 계정은 그대로다 — `apps/web/src/components/ProfilePhotoEditor.test.tsx`. 서버 403 테스트는 T007에 남는다
 - [x] T009 US2.1~US2.3 — `profile-photo.e2e-spec.ts`(401, 방 참여 전후와 퇴장 뒤 404)
 - [ ] T010 US2.4 — e2e가 `no-store`만 확인한다. `nosniff` 단언이 없다
 - [x] T011 US3.1, US3.2 — `apps/server/test/auth.e2e-spec.ts`(색 저장, 9는 400, 구성원 응답)
