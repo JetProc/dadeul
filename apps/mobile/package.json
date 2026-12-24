@@ -14,16 +14,16 @@
   },
   "dependencies": {
     "@dadeul/native-bridge": "workspace:*",
-    "expo": "~58.1.3",
+    "expo": "~59.0.5",
     "expo-notifications": "~58.1.12",
     "expo-secure-store": "~58.0.4",
-    "expo-splash-screen": "~58.0.15",
+    "expo-splash-screen": "~59.0.3",
     "expo-status-bar": "~58.0.6",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
-    "react-native-webview": "14.0.1"
+    "react-native-webview": "17.1.0"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
