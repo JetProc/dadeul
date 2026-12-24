@@ -38,7 +38,7 @@
 - [x] T014 [P] [US2] US2.2 — packages/privacy-guard/src/conversation-order.test.ts — 연속 세 번 뒤 다음 봇 발언 deny(bot_streak) **(근거: `packages/privacy-guard/src/conversation-order.test.ts`, 규칙 이름은 `consecutive_bot`)**
 - [x] T015 [P] [US2] US2.3 — packages/privacy-guard/src/conversation-order.test.ts — 사람 메시지 후 초기화 **(근거: `packages/privacy-guard/src/conversation-order.test.ts`)**
 - [x] T016 [P] [US2] US2.4 — packages/privacy-guard/src/conversation-order.test.ts — system 메시지는 세지도 끊지도 않음(D-26 a) **(근거: `packages/privacy-guard/src/conversation-order.test.ts`)**
-- [x] T017 [P] [US2] US2.5 — packages/privacy-guard/src/conversation-order.test.ts — 같은 입력 반복 시 동일 결과, 입력 불변 **(근거: `packages/privacy-guard/src/conversation-order.test.ts` "is deterministic". 입력 불변 단언은 없음)**
+- [ ] T017 [P] [US2] US2.5 — packages/privacy-guard/src/conversation-order.test.ts — 같은 입력 반복 시 동일 결과, 입력 불변 **(일부: "is deterministic"만 있고 입력 불변 단언이 없음)**
 
 ## Phase 5 — User Story 3 빈도 제한 (P1)
 
@@ -50,7 +50,7 @@
 ## Phase 6 — User Story 4 대표 답변 (P2)
 
 - [x] T022 [P] [US4] US4.1 — packages/privacy-guard/src/conversation-order.test.ts — 대표 정확히 1명, 입력 순서를 바꿔도 동일(D-29 a) **(근거: `packages/privacy-guard/src/conversation-order.test.ts` "picks one deterministic representative")**
-- [x] T023 [P] [US4] US4.2 — packages/privacy-guard/src/conversation-order.test.ts — 비대표 답 deny(not_representative) **(근거: `apps/server/test/conversation-order.e2e-spec.ts` US4.2. 순수 함수 테스트 대신 e2e)**
+- [ ] T023 [P] [US4] US4.2 — packages/privacy-guard/src/conversation-order.test.ts — 비대표 답 deny(not_representative) **(일부: not_representative 규칙이 코드에 없고, e2e US4.2는 같은 주인의 에이전트가 먼저 답한 경우만 봄)**
 - [ ] T024 [P] [US4] US4.3 — packages/privacy-guard/src/conversation-order.test.ts — 같은 질문 판정이 연결 ID로만 결정(D-30 a) **(연결 ID만으로 판정한다는 전용 테스트를 찾지 못함)**
 
 ## Phase 7 — User Story 5 서버 연결 (P1)

@@ -62,7 +62,7 @@
 ## Phase 9 — 문구 규칙과 마무리
 
 - [x] T027 화면 문구 전수 점검 — 개발 용어·금지 표현·용어 통일·시각 표기를 앱과 소개 페이지 전체에서 확인하고 테스트로 고정한다. **(근거: `apps/web/src/pages/CopyRules.test.tsx`)**
-- [x] T028 전체 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs` 통과 확인. **(근거: PR #167의 CI 성공과 본문의 검사 체크. 웹 build와 hello 테스트의 개별 실행 결과는 따로 확인하지 않음)**
+- [ ] T028 전체 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs` 통과 확인. **(일부: PR #167 CI는 성공했지만 웹 build와 hello 테스트 실행은 확인하지 못함)**
 - [ ] T029 7개 화면을 390·320·1280에서 시안 HTML과 구현을 나란히 캡처해 `docs/ui/screenshots/034-stitch/`에 저장하고 PR에 첨부한다. **(일부: `docs/ui/screenshots/034-stitch/compare/`에 세 폭 캡처가 있음. PR 첨부는 확인하지 못함)**
 - [ ] T030 PR 문서 정리 — 시안과 기존 확정 사항 충돌 표, 서버 기능 없어 미표시한 시안 요소 목록, 확인 방법, English summary를 채운다. **(PR 문서 기록을 확인하지 못함)**
 - [ ] T031 로컬 프리뷰 상시 실행 — 5173의 다른 프리뷰를 이 작업공간으로 교체하고 합성 시드·`/sign-in?review`로 띄운 뒤 주소·로그인·재시작 명령을 보고한다. **(로컬 프리뷰 실행은 확인할 수 없음)**

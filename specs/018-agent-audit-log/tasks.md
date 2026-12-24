@@ -24,7 +24,7 @@
 
 ## Phase 4 — User Story 2 말한 것과 막은 것 (P1)
 
-- [x] T008 [P] [US2] US2.1 — apps/server/test/audit.e2e-spec.ts — allow 게시 항목과 답변자 **(근거: `apps/server/test/mcp.e2e-spec.ts` 021 US1.1, US1.3)**
+- [x] T008 [P] [US2] US2.1 — apps/server/test/audit.e2e-spec.ts — allow 게시 항목과 답변자 **(근거: `apps/server/test/mcp.e2e-spec.ts` 021 US1.1, US1.3. 메시지의 답변자만 단언하고 감사 항목의 answerer는 단언하지 않음)**
 - [x] T009 [P] [US2] US2.2 — apps/server/test/audit.e2e-spec.ts — redact 결과·레이블, 가리기 전 원문 미표시(A-02) **(근거: `apps/server/test/audit.e2e-spec.ts` A-02)**
 - [x] T010 [P] [US2] US2.3 — apps/server/src/audit/audit-redaction.spec.ts 및 audit.e2e-spec.ts — 보류 항목에 다른 방 복사 원문 0건 **(근거: `apps/server/src/audit/audit-redaction.spec.ts`, `apps/server/test/audit.e2e-spec.ts` A-02)**
 - [x] T011 [P] [US2] US2.4 — apps/server/test/audit.e2e-spec.ts — 대화 질서 거부와 규칙 이름(012 의존) **(근거: `apps/server/test/mcp.e2e-spec.ts`의 `consecutive_bot` 거부 기록, `silence.e2e-spec.ts`)**

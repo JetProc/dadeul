@@ -6,7 +6,7 @@
 
 ## Phase 1 — 준비
 
-- [x] T001 [US1] `apps/web/src/design-tokens.test.ts` — US1.1·US1.6: 크림 펠트·라즈베리 토큰, 라이트 모드 단일, `neu-*`·`glass-*`·`backdrop-filter`·`prefers-reduced-transparency` 부재를 검증한다. **(근거: `apps/web/src/design-tokens.test.ts`)**
+- [ ] T001 [US1] `apps/web/src/design-tokens.test.ts` — US1.1·US1.6: 크림 펠트·라즈베리 토큰, 라이트 모드 단일, `neu-*`·`glass-*`·`backdrop-filter`·`prefers-reduced-transparency` 부재를 검증한다. **(대체: #257 뒤 토큰이 바뀌어 테스트는 #fcfaf7, #ffffff를 단언함. US1.1의 #F2E7D3, #FBF3E2와 다름)**
 - [ ] T002 [US1] `apps/web/src/design-tokens.test.ts` — US1.2·US1.3·US1.4·US1.5: 인라인 SVG `feTurbulence` 노이즈 데이터 URI, 외부 이미지 없음, 점선 바느질이 하단 탭 바·슬라이딩 필에만 있고 화면 가장자리 틀·카드·입력·버튼·구분선·배지·소개 페이지에는 없음, Gaegu·제목 그림자 부재와 산세리프 전용, `tabular-nums`·16px 입력을 검증한다. **(대체: #257에서 앱 바탕의 섬유 노이즈를 없애고 목록 구분선에 점선을 씀. 명세와 헌법 XIV에는 반영되지 않아 주인 확인 필요)**
 - [x] T003 [US2] `apps/web/src/felt-controls.test.tsx` — US2.1·US2.3·US2.4·US2.5·US2.6·US2.8: Felt 공용 컴포넌트 렌더, 주요/보조/비활성 펠트 버튼, 입력 포커스 실선 링, 선택 상태 비그림자 단서, 떠 있는 레이어 blur 없음, 대비 4.5:1을 검증한다. **(근거: `apps/web/src/felt-controls.test.tsx`)**
 - [x] T004 [US2] `apps/web/src/felt-controls.test.tsx` — US2.2·US2.7: `.felt-press` 아주 작은 눌림과 차분한 복귀, reduced-motion 변형 제거와 페이드, 멘션 시트 오버슈트 없는 보정·reduced-motion 즉시 전환을 검증한다. **(근거: `apps/web/src/felt-controls.test.tsx`, `components/Mentions.test.tsx`)**
@@ -30,9 +30,9 @@
 
 **목표와 독립 검증** — 탭 경로·aria-current·필 스프링·reduced-motion 테스트와 390px 캡처로 확인한다.
 
-- [x] T012 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.1·US3.2·US3.3·US3.5: 3탭 아이콘 전용·경로·`aria-label`·`aria-current`, 크림 펠트 캡슐 바와 슬라이딩 필에만 있는 안쪽 바느질·44px 이상, 필 여백(위아래 16%·좌우 4.67% 이상), 라즈베리 필 질감, 선택/비선택 아이콘 모양 유지와 색 반전을 검증한다. **(근거: `apps/web/src/components/AppTabs.test.tsx`)**
-- [x] T013 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.4·US3.6: 탭 전환 시 탭 바·아이콘·화면은 고정되고 슬라이딩 필만 1.2배 이내로 은은하게 늘어나며 높이가 살짝 줄었다가 오버슈트 없이 정착하는지, reduced-motion에서 즉시/페이드로 이동하는지 검증한다. **(근거: `apps/web/src/components/AppTabs.test.tsx`)**
-- [x] T014 [US3] `apps/web/src/components/AppTabs.tsx` — 하단 3탭 바와 슬라이딩 필(위치 계산, rAF 스프링, 이동 방향 1.2배 이내 스트레치·높이 스쿼시·오버슈트 없음, reduced-motion 대체, `aria-current`)을 구현하고 바·아이콘·화면은 고정한다. **(근거: `apps/web/src/components/AppTabs.tsx`)**
+- [ ] T012 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.1·US3.2·US3.3·US3.5: 3탭 아이콘 전용·경로·`aria-label`·`aria-current`, 크림 펠트 캡슐 바와 슬라이딩 필에만 있는 안쪽 바느질·44px 이상, 필 여백(위아래 16%·좌우 4.67% 이상), 라즈베리 필 질감, 선택/비선택 아이콘 모양 유지와 색 반전을 검증한다. **(일부: `AppTabs.test.tsx`는 필에 background-image가 없어야 한다고 단언해 라즈베리 필 질감과 반대)**
+- [ ] T013 [P] [US3] `apps/web/src/components/AppTabs.test.tsx` — US3.4·US3.6: 탭 전환 시 탭 바·아이콘·화면은 고정되고 슬라이딩 필만 1.2배 이내로 은은하게 늘어나며 높이가 살짝 줄었다가 오버슈트 없이 정착하는지, reduced-motion에서 즉시/페이드로 이동하는지 검증한다. **(일부: 테스트 허용치는 1.3배이고 1.2배 이내를 검증하지 않음)**
+- [ ] T014 [US3] `apps/web/src/components/AppTabs.tsx` — 하단 3탭 바와 슬라이딩 필(위치 계산, rAF 스프링, 이동 방향 1.2배 이내 스트레치·높이 스쿼시·오버슈트 없음, reduced-motion 대체, `aria-current`)을 구현하고 바·아이콘·화면은 고정한다. **(일부: `AppTabs.tsx`의 스트레치가 최대 1.22배로 1.2배 이내가 아님)**
 - [x] T015 [US3] `apps/web/src/pages/ChatListPage.tsx`, `AccountSettingsPage.tsx`, `AgentConnectionsPage.tsx`, `ChatRoomPage.tsx` — US3.7·US3.8·US4.1·US4.2·US4.4: 채팅 목록·내 정보·내 AI 화면에는 탭 바를 연결하고, 채팅방에서는 탭 바를 숨겨 입력 바가 화면 맨 아래에 닿게 하며, 중복 내비게이션 항목 없이 네 화면을 펠트 스타일로 바꾼다. **(근거: `apps/web/src/pages/`의 `AppTabs` 사용, `AppTabs.test.tsx`의 대화방 탭 숨김)**
 - [x] T016 [P] [US3] `apps/web/src/pages/ChatRoomPage.test.tsx`, `ChatListPage.test.tsx`, `CopyRules.test.tsx` — US3.7·US3.8: 채팅방에 3탭 바가 없고 입력 바가 화면 맨 아래에 있으며, 중복 항목 없음, 기존 방 메뉴·입력·전송 유지, 문구 규칙을 검증한다. **(근거: `apps/web/src/pages/ChatRoomPage.test.tsx`, `AppTabs.test.tsx`, `CopyRules.test.tsx`)**
 
@@ -52,14 +52,14 @@
 **목표와 독립 검증** — 모션·대비·문구·배치 회귀 테스트로 확인한다.
 
 - [x] T023 [P] [US5] `apps/web/src/components/Icon.test.tsx`, `MessageRow.test.tsx`, `Chip.test.tsx` — US5.5: 둥근 선 인라인 SVG·이모지 없음, 펠트 말풍선·칩 대비·크기를 검증한다. **(근거: `apps/web/src/components/Icon.test.tsx`, `MessageRow.test.tsx`, `felt-controls.test.tsx` 대비)**
-- [x] T024 [P] [US5] `apps/web/src/layout-regression.test.tsx` — US5.4: 메뉴·참가자 목록 `absolute`, 공개 설정 헤더·저장 바 `sticky`가 펠트 데코레이터에 덮이지 않음을 검증한다. **(근거: `apps/web/src/layout-regression.test.tsx`, `pages/RoomPrivacySettingsPage.test.tsx`)**
+- [ ] T024 [P] [US5] `apps/web/src/layout-regression.test.tsx` — US5.4: 메뉴·참가자 목록 `absolute`, 공개 설정 헤더·저장 바 `sticky`가 펠트 데코레이터에 덮이지 않음을 검증한다. **(일부: 헤더와 저장 바 sticky만 확인됨. 테스트는 메뉴 fixed와 참가자 시트를 봄)**
 - [x] T025 [P] [US5] `apps/web/src/pages/CopyRules.test.tsx`, `Accessibility.test.tsx` — US5.2·US5.3: 금지 문구·이모지 0건, 키보드 포커스·ARIA·포커스 트랩 유지, 포커스 표시·대비를 검증한다. **(근거: `apps/web/src/pages/CopyRules.test.tsx`, `Accessibility.test.tsx`)**
-- [x] T026 [US5] `apps/web/src/index.css`, `apps/web/src/app-shell.css`, `apps/hello/public/assets/hello.css` — US5.1: 페이지 전환은 확대·축소·스쿼시·오버슈트 없이 즉시 또는 짧은 페이드, 하단 탭 바는 고정되고 필만 1.2배 이내로 차분하게 이동하며 오버슈트가 없는지 점검한다. reduced-motion에서 모든 스쿼시·스프링·변형을 끄고 짧은 페이드(또는 즉시)로 대체한다. **(근거: `apps/web/src/design-tokens.test.ts`, `felt-controls.test.tsx`의 reduced-motion 단언)**
+- [ ] T026 [US5] `apps/web/src/index.css`, `apps/web/src/app-shell.css`, `apps/hello/public/assets/hello.css` — US5.1: 페이지 전환은 확대·축소·스쿼시·오버슈트 없이 즉시 또는 짧은 페이드, 하단 탭 바는 고정되고 필만 1.2배 이내로 차분하게 이동하며 오버슈트가 없는지 점검한다. reduced-motion에서 모든 스쿼시·스프링·변형을 끄고 짧은 페이드(또는 즉시)로 대체한다. **(일부: 필 스트레치가 최대 1.22배로 1.2배 이내가 아님. reduced-motion 단언만 확인됨)**
 
 ## Phase 7 — 마무리
 
 - [ ] T027 `apps/web/src/index.css`, `apps/web/src/**/*.tsx`, `apps/hello/public/assets/hello.css` — `neu-`·`glass-`·`backdrop-filter`·글래스 클래스 잔존 검색으로 0건 확인. `Gaegu` 잔존 0건과 `dashed`가 하단 탭 바·슬라이딩 필 외에 없는지 확인한다. **(대체: 점선 위치 규칙은 #257에서 앱 바탕의 섬유 노이즈를 없애고 목록 구분선에 점선을 씀. 명세와 헌법 XIV에는 반영되지 않아 주인 확인 필요)**
-- [x] T028 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs` — 전체 검증을 통과시킨다. **(근거: PR #167의 CI 성공과 본문의 검사 체크. 웹 build와 hello 테스트의 개별 실행 결과는 따로 확인하지 않음)**
+- [ ] T028 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/web build`, `node --test apps/hello/test/app.test.mjs` — 전체 검증을 통과시킨다. **(일부: PR #167 CI는 성공했지만 웹 build와 hello 테스트 실행은 확인하지 못함)**
 - [ ] T029 로컬 미리보기 `apps/server/.local-preview/start.sh` 실행 후 `http://localhost:5173/sign-in?review` 접속·로그인과 주요 화면 렌더를 확인한다. **(로컬 프리뷰 실행 결과 기록을 확인하지 못함)**
 - [x] T030 구현 PR(#167) 제목·본문을 펠트 재설계로 갱신하고 명세·이슈·스크린샷 경로·영어 요약을 연결한다. **(근거: PR #167 제목과 본문)**
 
