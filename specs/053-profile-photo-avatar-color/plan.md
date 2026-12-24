@@ -4,13 +4,13 @@ PR #257에서 병합된 구현의 기록이다. 새 코드는 없다.
 
 ## 구현 방식
 
-| 영역 | 위치 |
-| --- | --- |
+| 영역               | 위치                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | 업로드, 삭제, 읽기 | `apps/server/src/auth/profile-photo.controller.ts` (`PUT`/`DELETE /auth/me/photo`, `GET /profile-photos/:id?size=thumb`) |
-| 내 정보와 색 저장 | `apps/server/src/auth/auth.controller.ts`, `auth.schemas.ts` (`GET`/`PATCH /auth/me`) |
-| 방 구성원 응답 | `apps/server/src/chat/rooms.service.ts`, `packages/room-protocol/src/chat.ts` (`photo_id`, `avatar_color`) |
-| 저장 | `apps/server/prisma/migrations/20261227000000_profile_photos`, `20261228000000_avatar_color` |
-| 화면 | `apps/web/src/components/ProfilePhotoEditor.tsx`, `ProfilePhoto.tsx`, `Avatar.tsx` |
+| 내 정보와 색 저장  | `apps/server/src/auth/auth.controller.ts`, `auth.schemas.ts` (`GET`/`PATCH /auth/me`)                                    |
+| 방 구성원 응답     | `apps/server/src/chat/rooms.service.ts`, `packages/room-protocol/src/chat.ts` (`photo_id`, `avatar_color`)               |
+| 저장               | `apps/server/prisma/migrations/20261227000000_profile_photos`, `20261228000000_avatar_color`                             |
+| 화면               | `apps/web/src/components/ProfilePhotoEditor.tsx`, `ProfilePhoto.tsx`, `Avatar.tsx`                                       |
 
 - 새 의존성: 서버 `sharp` 0.35.6(Apache-2.0, 함께 설치되는 libvips는 LGPL-3.0-or-later), 웹 `react-easy-crop`(MIT). #257의 다른 새 의존성은 이 기능 범위가 아니다.
 - 이미지는 데이터베이스 `BYTEA`에 둔다. 객체 저장소나 외부 CDN을 쓰지 않는다.
@@ -18,14 +18,14 @@ PR #257에서 병합된 구현의 기록이다. 새 코드는 없다.
 
 ## 헌법 점검
 
-| 원칙 | 결과 |
-| --- | --- |
-| I, V | 사진과 색은 AI 전달 경로에 없다. privacy-guard 변경 없음 |
-| II | 위임 카드의 공개 필드가 아니다. 올리기 전에 볼 수 있는 사람을 화면에 알린다 |
-| VIII | 원본과 EXIF를 저장하지 않는다. 백업 복원 시 재삭제는 남은 일(T016) |
-| IX, X | 제3자 텔레메트리 없음. 사진 내용을 기록하지 않는다 |
-| XI | 아래 보안 검토. CSRF 검사는 남은 일(T015) |
-| XII | 개인정보 guard 변경 아님. 허용과 차단 e2e가 있다 |
+| 원칙  | 결과                                                                        |
+| ----- | --------------------------------------------------------------------------- |
+| I, V  | 사진과 색은 AI 전달 경로에 없다. privacy-guard 변경 없음                    |
+| II    | 위임 카드의 공개 필드가 아니다. 올리기 전에 볼 수 있는 사람을 화면에 알린다 |
+| VIII  | 원본과 EXIF를 저장하지 않는다. 백업 복원 시 재삭제는 남은 일(T016)          |
+| IX, X | 제3자 텔레메트리 없음. 사진 내용을 기록하지 않는다                          |
+| XI    | 아래 보안 검토. CSRF 검사는 남은 일(T015)                                   |
+| XII   | 개인정보 guard 변경 아님. 허용과 차단 e2e가 있다                            |
 
 ## 보안 검토
 
