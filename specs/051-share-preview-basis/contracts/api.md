@@ -11,8 +11,16 @@
   "items": {
     "time": {
       "none": { "text": null, "source": "saved", "pending": null },
-      "availability": { "text": "12월 26일 토요일 18:00~23:00 가능해요", "source": "saved", "pending": null },
-      "details": { "text": "12월 26일 토요일 18:00~23:00 가능해요", "source": "saved", "pending": "card_save" }
+      "availability": {
+        "text": "12월 26일 토요일 18:00~23:00 가능해요",
+        "source": "saved",
+        "pending": null
+      },
+      "details": {
+        "text": "12월 26일 토요일 18:00~23:00 가능해요",
+        "source": "saved",
+        "pending": "card_save"
+      }
     }
   }
 }
@@ -44,4 +52,4 @@
 ```
 
 - 기록이 없는 ID, 다른 방의 ID, 다른 사람의 ID, 없는 ID는 똑같이 빠진다.
-- `withheld`는 정해진 이름 목록만 담는다: `time`, `busy_titles`, `exact_times`, `location`, `budget`, `food`, `tastes`, `routines`, `routine_labels`, `routine_times`, `remember`.
+- `withheld`는 정해진 이름 목록만 담는다: `time`, `busy_titles`, `exact_times`, `location`, `budget`, `food`, `food_list`, `tastes`, `routines`, `routine_labels`, `routine_times`, `remember`.
