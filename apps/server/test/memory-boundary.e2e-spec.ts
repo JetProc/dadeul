@@ -147,7 +147,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
     });
   }
 
-  it('hides private memories and pending candidates from agent room/request lists and external guard calls, keeping normal values', async () => {
+  it('shows agents the room names, titles and messages people wrote, and still redacts card arguments for external guard calls', async () => {
     const s = await owner();
     const secretMemory = '합성 비공개 기억 7f3a';
     const secretCandidate = '나 요즘 두유 끊었어';
@@ -195,52 +195,44 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
     };
 
     const rooms = await rest.get('/agent/rooms').expect(200);
-    expect(JSON.stringify(rooms.body)).not.toContain(secretMemory);
-    expect(JSON.stringify(rooms.body)).not.toContain(secretCandidate);
     expect(rooms.body.rooms).toEqual(
       expect.arrayContaining([
-        { room_id: privateRoom.body.id, name: PLACEHOLDER },
-        { room_id: candidateRoom.body.id, name: PLACEHOLDER },
+        { room_id: privateRoom.body.id, name: `비밀 ${secretMemory}` },
+        { room_id: candidateRoom.body.id, name: `대기 ${secretCandidate}` },
         { room_id: normalRoom.body.id, name: '정상 방' },
       ]),
     );
 
     const requests = await rest.get('/agent/requests').expect(200);
-    const requestText = JSON.stringify(requests.body);
-    expect(requestText).not.toContain(secretMemory);
-    expect(requestText).not.toContain(secretCandidate);
     expect(requests.body.requests.map((r: { title: string }) => r.title)).toEqual(
-      expect.arrayContaining([PLACEHOLDER, '정상 약속']),
+      expect.arrayContaining([`약속 ${secretMemory}`, `약속 ${secretCandidate}`, '정상 약속']),
     );
 
     const read = await rest.get(`/agent/rooms/${normalRoom.body.id}/messages`).expect(200);
     const readText = JSON.stringify(read.body);
-    expect(readText).not.toContain(secretMemory);
-    expect(readText).not.toContain(secretCandidate);
+    expect(readText).toContain(`공개 문장 ${secretMemory} 포함`);
     expect(readText).toContain('정상 공개 문장');
-    // Reading a room whose name repeats hidden memory is blocked before any data is returned.
-    const blockedRead = await rest.get(`/agent/rooms/${privateRoom.body.id}/messages`).expect(403);
-    expect(JSON.stringify(blockedRead.body)).not.toContain(secretMemory);
+    // A room whose name repeats a hidden memory reads like any other room.
+    const namedRead = await rest.get(`/agent/rooms/${privateRoom.body.id}/messages`).expect(200);
+    expect(JSON.stringify(namedRead.body)).toContain(secretCandidate);
 
     const mcp = await sdkClient(agent.access);
     const mcpRooms = await mcp.callTool({ name: 'rooms.list', arguments: {} });
-    expect(JSON.stringify(mcpRooms)).not.toContain(secretMemory);
-    expect(JSON.stringify(mcpRooms)).not.toContain(secretCandidate);
     expect(mcpRooms.structuredContent).toMatchObject({
       rooms: expect.arrayContaining([
-        { room_id: privateRoom.body.id, name: PLACEHOLDER },
-        { room_id: candidateRoom.body.id, name: PLACEHOLDER },
+        { room_id: privateRoom.body.id, name: `비밀 ${secretMemory}` },
+        { room_id: candidateRoom.body.id, name: `대기 ${secretCandidate}` },
         { room_id: normalRoom.body.id, name: '정상 방' },
       ]),
     });
     const mcpRequests = await mcp.callTool({ name: 'request.list', arguments: {} });
-    expect(JSON.stringify(mcpRequests)).not.toContain(secretMemory);
-    expect(JSON.stringify(mcpRequests)).not.toContain(secretCandidate);
     expect(
       (mcpRequests.structuredContent as { requests: { title: string }[] }).requests.map(
         (r) => r.title,
       ),
-    ).toEqual(expect.arrayContaining([PLACEHOLDER, '정상 약속']));
+    ).toEqual(
+      expect.arrayContaining([`약속 ${secretMemory}`, `약속 ${secretCandidate}`, '정상 약속']),
+    );
 
     // The owner card path skips local hidden-value blocking for owner input, but external
     // provider fields still replace the hidden room name before any classifier call.
@@ -370,7 +362,7 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
     expect(directProvider).toContain('정상 방 이름');
   });
 
-  it('hides hidden memory text from the read-only summary room name', async () => {
+  it('keeps what people wrote in the read-only summary even when it repeats a hidden memory', async () => {
     const s = await owner();
     const secretMemory = '합성 요약 비공개 기억 c81d';
     const secretCandidate = '나 요즘 보리차 끊었어';
@@ -404,13 +396,10 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
       .expect(200);
     const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
     const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
-    const bodyText = JSON.stringify(summary.body);
-    expect(bodyText).not.toContain(secretMemory);
-    expect(bodyText).not.toContain(secretCandidate);
-    expect(summary.body.room).toEqual({ id: room.body.id, name: PLACEHOLDER });
-    expect(summary.body.summary.messages.map((m: { text: string }) => m.text)).toEqual([
-      '공개 요약 문장',
-    ]);
+    expect(summary.body.room).toEqual({ id: room.body.id, name: `가족 ${secretMemory}` });
+    expect(summary.body.summary.messages.map((m: { text: string }) => m.text)).toEqual(
+      expect.arrayContaining([secretCandidate, '공개 요약 문장']),
+    );
 
     // A normal room keeps its real name.
     const normal = await s.room('정상 가족방');
@@ -474,29 +463,27 @@ describe.skipIf(!hasDatabase)('040 memory boundary for connected agents (e2e, da
       provider: 'dots',
     });
 
-    // Requests hide hidden memory text and keep ordinary titles.
+    // Titles people wrote are not masked.
     const requests = await agent.get('/agent/requests').expect(200);
-    expect(JSON.stringify(requests.body)).not.toContain(secretMemory);
     expect(requests.body.requests.map((r: { title: string }) => r.title)).toEqual(
-      expect.arrayContaining([PLACEHOLDER, '연결 정상 약속']),
+      expect.arrayContaining([`연결 약속 ${secretMemory}`, '연결 정상 약속']),
     );
 
-    // Message and MCP reads drop private memories and pending candidates.
+    // Message reads keep a sentence that is also a pending candidate; the stored memory stays out.
     const mcp = await sdkClient(access, '127.0.0.1');
     const mcpRooms = await mcp.callTool({ name: 'rooms.list', arguments: {} });
     expect(mcpRooms.structuredContent).toEqual({
       rooms: [{ room_id: boundRoom.body.id, name: '연결 정상 방' }],
     });
     const mcpRequests = await mcp.callTool({ name: 'request.list', arguments: {} });
-    expect(JSON.stringify(mcpRequests)).not.toContain(secretMemory);
     expect(
       (mcpRequests.structuredContent as { requests: { title: string }[] }).requests.map(
         (r) => r.title,
       ),
-    ).toEqual(expect.arrayContaining([PLACEHOLDER, '연결 정상 약속']));
+    ).toEqual(expect.arrayContaining([`연결 약속 ${secretMemory}`, '연결 정상 약속']));
     const messages = await agent.get(`/agent/rooms/${boundRoom.body.id}/messages`).expect(200);
     expect(JSON.stringify(messages.body)).not.toContain(secretMemory);
-    expect(JSON.stringify(messages.body)).not.toContain(secretCandidate);
+    expect(JSON.stringify(messages.body)).toContain(secretCandidate);
     expect(JSON.stringify(messages.body)).toContain('연결 공개 대화');
 
     // Narrowing the owner's room scope removes chat from the linked agent immediately.

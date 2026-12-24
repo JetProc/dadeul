@@ -1,4 +1,3 @@
-import { checkGuardInput } from './ai-guard.js';
 import { type DisclosureLevels, type MemorySharedField, MemorySharedFields } from './policy.js';
 
 export interface ConfirmedMemory {
@@ -99,10 +98,4 @@ export function memoryOutputForbiddenValues(
       ),
     ),
   ];
-}
-
-export function checkMemoryInput(text: string, forbiddenValues: readonly string[]) {
-  return checkGuardInput([{ source: 'memory_input', text }], {
-    strictHiddenValues: forbiddenValues,
-  });
 }

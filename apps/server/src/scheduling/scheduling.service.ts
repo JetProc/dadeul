@@ -31,7 +31,6 @@ import { MessagesService, storeSystemNotice } from '../chat/messages.service.js'
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { hideMemoryText, memoryHiddenValues } from '../memory/filter-memory-messages.js';
 import { providerDisplayName } from '../oauth/providers.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -971,15 +970,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         }
       });
     }
-    const requests = await Promise.all(rows.map((r) => this.view(userId, r.id)));
-    const hiddenByRoom = new Map<string, string[]>();
-    for (const roomId of new Set(requests.map((request) => request.room_id))) {
-      hiddenByRoom.set(roomId, await memoryHiddenValues(this.prisma, roomId, this.clock.now()));
-    }
-    return requests.map((request) => {
-      const title = hideMemoryText(request.title, hiddenByRoom.get(request.room_id) ?? []);
-      return title === request.title ? request : { ...request, title };
-    });
+    return Promise.all(rows.map((r) => this.view(userId, r.id)));
   }
 
   /**

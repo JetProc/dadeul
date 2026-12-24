@@ -322,13 +322,13 @@ describe.skipIf(!hasDatabase)('link onboarding and full connection (spec 035 e2e
     const next = await agentGet(
       `/agent/events?wait=0&cursor=${encodeURIComponent(events.body.cursor)}`,
     ).expect(200);
-    expect(JSON.stringify(next.body.events)).not.toContain(candidateText);
-    expect(JSON.stringify(next.body.events)).not.toContain(privateText);
+    expect(JSON.stringify(next.body.events)).toContain(candidateText);
+    expect(JSON.stringify(next.body.events)).toContain(privateText);
     expect(JSON.stringify(next.body.events)).toContain('공개 대화 확인');
 
     const restRead = await agentGet(`/agent/rooms/${roomId}/messages`).expect(200);
-    expect.soft(JSON.stringify(restRead.body)).not.toContain(candidateText);
-    expect.soft(JSON.stringify(restRead.body)).not.toContain(privateText);
+    expect.soft(JSON.stringify(restRead.body)).toContain(candidateText);
+    expect.soft(JSON.stringify(restRead.body)).toContain(privateText);
     expect.soft(JSON.stringify(restRead.body)).toContain('공개 대화 확인');
     // Query secrets on agent endpoints are refused.
     await agentGet(`/agent/whoami?token=${claimed.body.access_token}`).expect(400);

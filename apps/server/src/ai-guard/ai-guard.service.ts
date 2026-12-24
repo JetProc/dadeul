@@ -2,19 +2,20 @@ import { randomBytes } from 'node:crypto';
 import {
   checkGuardInput,
   checkGuardOutput,
-  checkMemoryInput,
+  checkHiddenOutput,
   collectPrivateCardValues,
+  containsHiddenValue,
   type GuardRuleVerdict,
   type GuardTextField,
+  type MemberHiddenValues,
   type PrivateCard,
   type PublicCard,
-  restoreCard,
   sanitizeForProvider,
 } from '@dadeul/privacy-guard';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { memoryHiddenValues } from '../memory/filter-memory-messages.js';
+import { memoryHiddenValues } from '../memory/hidden-memory-values.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   AI_GUARD_NOTICE,
@@ -48,6 +49,19 @@ const TOOL_RESULT_PATHS: ReadonlySet<AiGuardPath> = new Set([
   'request_list',
   'whoami',
 ]);
+/** Checked as output, but the text is what people wrote or the server built, not AI speech. */
+const NOT_AI_SPEECH_PATHS: ReadonlySet<AiGuardPath> = new Set([
+  ...TOOL_RESULT_PATHS,
+  'request_vote',
+]);
+/** Input fields an AI wrote. They are judged before any external classifier sees them. */
+const AI_SPEECH_FIELDS: ReadonlySet<string> = new Set([
+  'candidate_message',
+  'answer',
+  'approval_summary',
+]);
+/** Newest room messages that count as already visible to the room (spec 039 FR-012). */
+const VISIBLE_MESSAGE_LIMIT = 500;
 
 export interface GuardBudgetConfig {
   budgetKey: string;
@@ -420,17 +434,8 @@ export class GuardBudget {
   }
 }
 
-interface RoomPrivateData {
-  cards: PrivateCard<string | null>[];
-  values: string[];
-  memoryValues: string[];
-}
-
 function redactMemoryText(text: string, memoryValues: readonly string[]): string {
-  if (memoryValues.length === 0) return text;
-  return checkMemoryInput(text, memoryValues).matches.some(({ code }) => code === 'hidden_value')
-    ? '[비공개]'
-    : text;
+  return containsHiddenValue(text, memoryValues) ? '[비공개]' : text;
 }
 
 function redactText(text: string, hiddenValues: readonly string[]): string {
@@ -566,13 +571,15 @@ export class AiGuardService {
     return null;
   }
 
-  private async roomPrivateData(roomId: string | undefined): Promise<RoomPrivateData> {
-    if (!roomId) return { cards: [], values: [], memoryValues: [] };
+  private async roomHiddenValues(roomId: string | undefined): Promise<MemberHiddenValues[]> {
+    if (!roomId) return [];
     const now = this.clock.now();
-    const [rows, memoryValues] = await Promise.all([
+    const [rows, memories] = await Promise.all([
       this.prisma.delegationCard.findMany({
         where: { roomId, OR: [{ validUntil: { gt: now } }, { manualOwnerId: { not: null } }] },
         select: {
+          userId: true,
+          publicPart: true,
           privatePart: true,
           validUntil: true,
           manualPublicPart: true,
@@ -581,22 +588,87 @@ export class AiGuardService {
       }),
       memoryHiddenValues(this.prisma, roomId, now),
     ]);
-    const cards: PrivateCard<string | null>[] = [];
-    for (const row of rows) {
-      if (row.validUntil && row.validUntil > now)
-        cards.push(row.privatePart as unknown as PrivateCard);
-      // Manual values stay out of existing AI paths until the memory intersection and
-      // separate 037 publication checks have been connected.
-      if (row.manualPublicPart && row.manualPrivatePart) {
-        cards.push(
-          restoreCard(
-            row.manualPublicPart as unknown as PublicCard<null>,
-            row.manualPrivatePart as unknown as PrivateCard<null>,
-          ),
-        );
-      }
+    const cards = rows.map((row): MemberHiddenValues => {
+      const current = row.validUntil !== null && row.validUntil > now;
+      const parts = (values: unknown[]) => values.filter((value) => value != null);
+      return {
+        ownerId: row.userId,
+        // Only the private parts are hidden: a value its owner made public is not (041 FR-003).
+        cards: parts([current ? row.privatePart : null, row.manualPrivatePart]) as PrivateCard<
+          string | null
+        >[],
+        publicCards: parts([current ? row.publicPart : null, row.manualPublicPart]) as PublicCard<
+          string | null
+        >[],
+        memoryValues: [],
+      };
+    });
+    const owners = new Set([...cards, ...memories].map(({ ownerId }) => ownerId));
+    return [...owners].map((ownerId) => {
+      const own = cards.filter((card) => card.ownerId === ownerId);
+      return {
+        ownerId,
+        cards: own.flatMap((card) => card.cards),
+        publicCards: own.flatMap((card) => card.publicCards),
+        memoryValues: memories.filter((m) => m.ownerId === ownerId).map((m) => m.value),
+      };
+    });
+  }
+
+  /** Text every member of the room can already see. AI messages are not evidence. */
+  private async roomVisibleTexts(roomId: string): Promise<string[]> {
+    const [messages, room, members, requests] = await Promise.all([
+      this.prisma.message.findMany({
+        where: { roomId, authorKind: { in: ['human', 'system'] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: VISIBLE_MESSAGE_LIMIT,
+        select: { text: true },
+      }),
+      this.prisma.room.findUnique({ where: { id: roomId }, select: { name: true } }),
+      this.prisma.roomMember.findMany({
+        where: { roomId },
+        select: { user: { select: { displayName: true } } },
+      }),
+      this.prisma.schedulingRequest.findMany({ where: { roomId }, select: { title: true } }),
+    ]);
+    return [
+      ...messages.map(({ text }) => text),
+      ...(room ? [room.name] : []),
+      ...members.flatMap(({ user }) => (user.displayName ? [user.displayName] : [])),
+      ...requests.map(({ title }) => title),
+    ];
+  }
+
+  /** Judge hidden values in text an AI wrote (spec 039 FR-012, FR-013). */
+  private async hiddenValueVerdict(
+    phase: 'input' | 'output',
+    text: string,
+    request: Pick<GuardOutputRequest, 'path' | 'roomId' | 'ownerId'>,
+  ): Promise<GuardVerdict | null> {
+    if (!request.roomId) return null;
+    const options = {
+      members: await this.roomHiddenValues(request.roomId),
+      speakerId: request.ownerId,
+      combined: request.path === 'mention_all_combined',
+    };
+    let hidden = checkHiddenOutput(text, options);
+    if (hidden === 'other') {
+      const visibleTexts = await this.roomVisibleTexts(request.roomId);
+      hidden = checkHiddenOutput(text, { ...options, visibleTexts });
     }
-    return { cards, values: collectPrivateCardValues(cards), memoryValues };
+    if (hidden === 'clear') return null;
+    const blocked: GuardVerdict = {
+      verdict: 'block',
+      phase,
+      stage: 'rules',
+      code: 'hidden_value',
+    };
+    this.noticeLog(blocked, request);
+    // Callers see a provider outage: the real reason would tell the speaker's side that another
+    // member hides this value. Only the log above, which names no room or person, keeps it.
+    return hidden === 'own'
+      ? blocked
+      : { verdict: 'unavailable', phase, stage: 'guardrail', code: 'unavailable' };
   }
 
   private ruleVerdict(phase: 'input' | 'output', rules: GuardRuleVerdict): GuardVerdict | null {
@@ -788,22 +860,29 @@ export class AiGuardService {
     return { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' };
   }
 
-  /** Input check: local rules -> Moderation -> Bedrock Guardrails (INPUT). Blocks before any model call. */
+  /**
+   * Input check: local rules -> Moderation -> Bedrock Guardrails (INPUT). Blocks before any model
+   * call. People's words are never compared with hidden values (spec 039 FR-011).
+   */
   async checkInput(request: GuardInputRequest): Promise<GuardVerdict> {
-    const room = await this.roomPrivateData(request.roomId);
-    const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
-    const memoryValues = room.memoryValues;
-    const rules = checkGuardInput(request.fields, {
-      ...(request.skipHiddenValueBlock ? {} : { hiddenValues, strictHiddenValues: memoryValues }),
-      ...(request.canary ? { canary: request.canary } : {}),
-      ...(request.skipHiddenValueBlock ? {} : { cards: room.cards }),
-      ...(request.allow ? { allow: request.allow } : {}),
-    });
+    const rules = checkGuardInput(request.fields, request.canary ? { canary: request.canary } : {});
     const blocked = this.ruleVerdict('input', rules);
     if (blocked) {
       this.noticeLog(blocked, request);
       return blocked;
     }
+    const speech = request.fields.filter(({ source }) => AI_SPEECH_FIELDS.has(source));
+    if (speech.length > 0) {
+      const text = speech.map((field) => field.text).join('\n');
+      const hidden = await this.hiddenValueVerdict('input', text, request);
+      if (hidden) return hidden;
+    }
+    const members = request.skipHiddenValueBlock ? await this.roomHiddenValues(request.roomId) : [];
+    const hiddenValues = [
+      ...(request.hiddenValues ?? []),
+      ...collectPrivateCardValues(members.flatMap(({ cards }) => cards)),
+    ];
+    const memoryValues = members.flatMap((member) => member.memoryValues);
     const safeFields = this.safeFields(
       request.providerFields ?? request.fields,
       hiddenValues,
@@ -856,28 +935,22 @@ export class AiGuardService {
     return allowed;
   }
 
-  /** Output check: local rules + hidden values + canary, then Moderation and Guardrails. */
+  /** Output check: local rules + canary + hidden values, then Moderation and Guardrails. */
   async checkOutput(request: GuardOutputRequest): Promise<GuardVerdict> {
-    const room = await this.roomPrivateData(request.roomId);
-    const hiddenValues = [...(request.hiddenValues ?? []), ...room.values];
-    const memoryValues = room.memoryValues;
     const rules = checkGuardOutput(request.text, {
-      hiddenValues,
-      strictHiddenValues: memoryValues,
+      ...(request.hiddenValues ? { hiddenValues: request.hiddenValues } : {}),
       ...(request.canary ? { canary: request.canary } : {}),
-      cards: room.cards,
-      ...(request.allow ? { allow: request.allow } : {}),
     });
     const blocked = this.ruleVerdict('output', rules);
     if (blocked) {
       this.noticeLog(blocked, request);
       return blocked;
     }
-    const safeFields = this.safeFields(
-      [{ source: 'candidate_output', text: request.text }],
-      hiddenValues,
-      memoryValues,
-    );
+    if (!NOT_AI_SPEECH_PATHS.has(request.path)) {
+      const hidden = await this.hiddenValueVerdict('output', request.text, request);
+      if (hidden) return hidden;
+    }
+    const safeFields = this.safeFields([{ source: 'candidate_output', text: request.text }]);
     const chunks = guardrailChunkFields(safeFields);
     if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
       const verdict: GuardVerdict = {
@@ -932,7 +1005,10 @@ export function noticeKindFor(verdict: GuardVerdict): AiGuardNoticeKind | null {
     case 'allow':
       return null;
     case 'block':
-      return 'blocked';
+      // The room must not learn that a hidden value was the reason (spec 039 FR-013).
+      return verdict.code === 'hidden_value' || verdict.code === 'private_data'
+        ? 'unavailable'
+        : 'blocked';
     case 'unavailable':
       return 'unavailable';
     case 'limit':
