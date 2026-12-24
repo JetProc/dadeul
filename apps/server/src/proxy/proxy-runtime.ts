@@ -63,6 +63,14 @@ function approvalKindFor(text: string): 'calendar.add' | 'reservation' | 'paymen
   return 'calendar.add';
 }
 
+/** Prisma's fixed error code, or the error's class name. Never its message, which can hold user text. */
+function errorKind(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && /^P\d{4}$/.test(code)) return code;
+  return error.constructor.name;
+}
+
 /**
  * Proxies answer in the room for mentioned members from their public card part only (spec 015).
  * Order: pick one proxy (012 D-29) → conversation order (012) → card → standing rules →
@@ -298,12 +306,13 @@ export class ProxyRuntime {
     };
     try {
       await this.answerMentionAll(trigger, ownerId, progress, finish);
-    } catch {
+    } catch (error) {
       this.logger.error(
         JSON.stringify({
           event: 'proxy.mention_all_failed',
           room_id: trigger.room_id,
           message_id: trigger.id,
+          error: errorKind(error),
         }),
       );
       await this.mentionAll.markHandoff(trigger.id, ownerId);

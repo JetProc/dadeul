@@ -135,11 +135,21 @@ export async function createTestApp(
   }
   const app = moduleRef.createNestApplication();
   configureHttp(app);
-  await app.listen(0);
-  const url = (await app.getUrl()).replace('[::1]', 'localhost').replace('127.0.0.1', 'localhost');
+  // Social login accepts plain http only for localhost.
+  const url = (await listenOnLoopback(app)).replace('127.0.0.1', 'localhost');
   // Issuer and MCP resource follow the test server's address.
   process.env.PUBLIC_BASE_URL = url;
   return { app, url, outbox };
+}
+
+/**
+ * Listen on a random port of 127.0.0.1, the address supertest connects to, and return the URL.
+ * `listen(0)` binds every address, and macOS lets that share a port with another process already
+ * listening on 127.0.0.1. Requests then reach that process and fail with its 404 or 405.
+ */
+export async function listenOnLoopback(app: INestApplication): Promise<string> {
+  await app.listen(0, '127.0.0.1');
+  return app.getUrl();
 }
 
 /** A clock tests can move forward. Starts at the real time. */

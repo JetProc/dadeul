@@ -27,6 +27,7 @@ import {
   connectChat,
   FakeGuardProvider,
   hasDatabase,
+  listenOnLoopback,
   signIn,
   signInConnected,
   type TestApp,
@@ -74,8 +75,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       .useValue(new FakeGuardProvider())
       .compile();
     const app = moduleRef.createNestApplication({ logger: logs });
-    await app.listen(0);
-    t = { app, url: await app.getUrl(), outbox };
+    t = { app, url: await listenOnLoopback(app), outbox };
     prisma = app.get(PrismaService);
     messages = app.get(MessagesService);
     held = app.get(HeldMessagesService);
