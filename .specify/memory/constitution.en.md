@@ -1,33 +1,18 @@
 <!--
 Sync Impact Report
 ==================
-- Version change: 2.0.0 → 3.0.0 (MAJOR)
-- Approval: explicit owner approval on 2026-12-21 (issue #246)
-- Reason: the personal-AI-connection-only service gate changes the meaning of Principles IV and XV
+- Version change: 3.0.0 → 4.0.0 (MAJOR)
+- Approval: project owner decision on 2026-12-18 (spec 038, Clarifications 16, removal of the handwriting font)
+- Reason: the Gaegu heading font required by Principle XIV contradicted the owner decision, spec 038 FR-004 and the implementation
 - Modified principles:
-  - IV. Within the delegation scope, distinguish the instant proxy from the real answerer
-    → title unchanged; situation cards and the memory book are limited to context stores for the connected personal AI, and unconnected automatic proxy answers are removed
-  - XV. An everyday messenger everyone can use immediately, with a situation card
-    → XV. A personal-AI-gated everyday messenger with a situation card and memory book
-- Replaced clauses:
-  - “Anyone can enter and chat without AI” and “Anyone can fill in a situation card and receive an immediate answer from dadeul's default assistant without linking their own AI”
-  - “A member who has not linked an AI still gets proxy answers while their situation card exists”
-  - “automatic proxy answers from a situation card when unconnected” and the premise of free LLM answers while unconnected
-- Principles preserved:
-  - Strict security, privacy, no-third-party-telemetry, log-minimization, privacy-test, open-source-independence and accessibility/felt-design rules in I–III and V–XIV
-  - The central security harness and privacy-guard enforcement, least privilege per room, and execution only after explicit owner approval (no prior blanket automatic execution)
-  - Spec-driven development (merge the spec PR before the implementation PR), accessibility, UX and data protection
-  - The 039 AI response guard pipeline, private-by-default new situation card fields, rules and templates first, and the cap of 10 free LLM answers per day
-- Changes and additions:
-  - Redefined the bodies of IV and XV
-  - Personal-AI-connection-only service and the definition of a valid connection (OAuth MCP grant, pairing code grant, account-level link-copy connection grant)
-  - Limited role of situation cards and the memory book; account-level pre-connection without a room allowed (initial room access count zero)
-  - Read-only exception instead of forced removal on disconnect, with allowed and blocked actions
-  - Preserving invite intent for unconnected visitors arriving through invite links or codes, and returning after connection completes
-  - Narrow exception for the ChatGPT and Claude directory review (044) portal synthetic sessions and designated review rooms
-- Follow-up spec: `specs/046-personal-ai-gate` (not included in this amendment PR)
-- Template and CONTRIBUTING check: reviewed `.specify/templates/*` (including `overrides/`) and `CONTRIBUTING.md`. No wording assumes unconnected automatic proxy answers or conflicts with the v3 principles, so no mandatory sync change was needed.
-- Follow-up work: none for the English translation; `constitution.en.md` is synced in this amendment PR.
+  - XIV. Accessible, consistent UI
+    → title unchanged; "Gaegu headings and Noto Sans KR body text" becomes "only Noto Sans KR and system fonts"
+- Replaced clauses: the Gaegu heading font requirement
+- Principles preserved: all of I–XIII and XV, and the non-font accessibility and felt-design rules in XIV
+- Template and CONTRIBUTING check: reviewed `.specify/templates/*` (including `overrides/`) and `CONTRIBUTING.md`.
+  Nothing requires Gaegu, and the "system fonts" wording in CONTRIBUTING and the PR template does not conflict with this amendment.
+- Follow-up work: CONTRIBUTING still points to `docs/ui/flow-v4.html` as the approved mockup, which predates the 038 felt system;
+  handle it in a separate documentation PR (not part of this amendment PR).
 -->
 
 # dadeul Constitution
@@ -193,9 +178,10 @@ license-compatible?
 
 Web screens meet WCAG 2.2 AA. UI copy is written in Korean first. Product UI and the intro page follow
 the stitched-felt patchwork design system (038): a cream/ivory felt background with felt patches,
-inset dashed stitching, CSS inline SVG fiber noise, raspberry `#B52462` accents, Gaegu headings and
-Noto Sans KR body text, and rounded-line inline SVG icons. Neumorphism, glass, blur, dark mode, emoji
-and external icon fonts are not used. The bottom three-tab bar (채팅, 내 AI, 내 정보) uses a sliding
+inset dashed stitching, CSS inline SVG fiber noise, raspberry `#B52462` accents and
+rounded-line inline SVG icons. Neumorphism, glass, blur, dark mode, emoji
+and external icon fonts are not used. Only Noto Sans KR and system fonts are used, and weight and size
+create the hierarchy between headings and body text. The bottom three-tab bar (채팅, 내 AI, 내 정보) uses a sliding
 pill; spring and squash-and-stretch motion falls back to fades under
 `prefers-reduced-motion: reduce`. Every interactive target is at least 44×44px, input text is at
 least 16px, text and icon contrast is at least 4.5:1, and state is never shown by shadow alone. A blue
@@ -306,4 +292,4 @@ CONTRIBUTING.md still match it. Versioning follows semantic versioning: MAJOR wh
 removed or its meaning changes, MINOR when a principle or section is added, PATCH for wording that
 keeps meaning. Reviewers check compliance on every spec and implementation pull request.
 
-**Version**: 3.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-21
+**Version**: 4.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-24
