@@ -125,7 +125,7 @@
 041의 PR 1(T056–T066)이 병합된 뒤 시작한다. 테스트를 먼저 쓰고 실패를 확인한다.
 
 - [ ] T077 [P] [US11] US11.2, US11.3, US11.4 — `packages/privacy-guard/src/memory.test.ts` — 공유한 방과 단계의 교집합, `places`와 `health` 제외, 손상 값과 다른 방, 다른 주인의 기억이 0건인지 검사한다.
-- [ ] T078 [P] [US11] US11.6, US11.7 — `packages/privacy-guard/src/hidden-output.test.ts`와 `apps/server/test/memory-sharing.e2e-spec.ts` — 공유한 방의 통과, 다른 방과 숨긴 뒤의 차단, 끈 서버의 차단을 검사한다.
+- [ ] T078 [P] [US11] US11.6, US11.7 — `packages/privacy-guard/src/hidden-output.test.ts`와 `apps/server/test/memory-sharing.e2e-spec.ts` — 공유한 방의 통과, 다른 방과 숨긴 뒤의 차단(`room.post`와 `request.create` 제목), 끈 서버의 차단을 검사한다.
 - [ ] T079 [P] [US11] US11.1, US11.3, US11.8 — `apps/server/test/memory-sharing.e2e-spec.ts` — 공유와 숨기기, 새 기억과 후보의 기본 나만, 분류와 방의 거부, 읽기 전용에서 공유 거부와 숨기기 허용을 검사한다.
 - [ ] T080 [P] [US11] US11.4 — `apps/server/test/memory-sharing.e2e-spec.ts` — `context.read`에 허용된 기억의 분류와 내용만 있고 나만 기억, 후보, 다른 방, 다른 구성원의 감시 문자열이 0건인지 검사한다.
 - [ ] T081 [P] [US11] US11.5 — `apps/server/test/memory-sharing.e2e-spec.ts` — 숨기기, 지우기, 단계 축소, 퇴장, 방 삭제, 재가입 뒤의 읽기를 검사한다.
