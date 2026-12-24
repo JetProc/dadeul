@@ -1,7 +1,9 @@
 import {
   isCardExpired,
+  modelAnswerBasis,
   type PrivateCard,
   type PublicCard,
+  parseRoomPrivacySettings,
   pickRepresentative,
 } from '@dadeul/privacy-guard';
 import type { ChatMessage } from '@dadeul/room-protocol';
@@ -139,7 +141,7 @@ export class ProxyRuntime {
 
   private async targetContext(trigger: ChatMessage, ownerId: string) {
     const roomId = trigger.room_id;
-    const [room, owner, author, card] = await Promise.all([
+    const [room, owner, author, { card, levels }] = await Promise.all([
       this.prisma.room.findUnique({
         where: { id: roomId },
         select: { name: true },
@@ -154,20 +156,43 @@ export class ProxyRuntime {
             select: { displayName: true },
           })
         : Promise.resolve(null),
-      this.prisma.delegationCard.findUnique({
-        where: { roomId_userId: { roomId, userId: ownerId } },
-        select: {
-          publicPart: true,
-          privatePart: true,
-          validUntil: true,
-          manualVersion: true,
-          updatedAt: true,
-        },
+      // One lock, so the recorded levels are the ones this card part was split with (spec 051).
+      this.prisma.$transaction(async (tx) => {
+        await lockRoom(tx, roomId);
+        const key = { roomId_userId: { roomId, userId: ownerId } };
+        const card = await tx.delegationCard.findUnique({
+          where: key,
+          select: {
+            publicPart: true,
+            privatePart: true,
+            validUntil: true,
+            manualVersion: true,
+            updatedAt: true,
+          },
+        });
+        const privacy = await tx.roomPrivacySetting.findUnique({
+          where: key,
+          select: { levels: true },
+        });
+        return { card, levels: parseRoomPrivacySettings({ levels: privacy?.levels }).levels };
       }),
     ]);
     const ownerName = owner?.displayName ?? '구성원';
     const publicCard = card?.publicPart as unknown as PublicCard;
-    return { room, ownerName, authorName: author?.displayName ?? '구성원', card, publicCard };
+    const basis = card
+      ? modelAnswerBasis(
+          { public: publicCard, private: card.privatePart as unknown as PrivateCard },
+          levels,
+        )
+      : null;
+    return {
+      room,
+      ownerName,
+      authorName: author?.displayName ?? '구성원',
+      card,
+      publicCard,
+      basis,
+    };
   }
 
   private async replyWithBudget(
@@ -312,7 +337,7 @@ export class ProxyRuntime {
       return;
     }
     progress?.(ownerId, 'reading');
-    const { room, ownerName, authorName, card, publicCard } = await this.targetContext(
+    const { room, ownerName, authorName, card, publicCard, basis } = await this.targetContext(
       trigger,
       ownerId,
     );
@@ -430,6 +455,7 @@ export class ProxyRuntime {
     const result = await this.messages.post({
       ...bot,
       text,
+      ...(basis ? { basis } : {}),
       guard: {
         path: 'mention_all',
         inputChecked: true,
@@ -491,7 +517,7 @@ export class ProxyRuntime {
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
     progress(ownerId, 'reading');
-    const { room, ownerName, authorName, card, publicCard } = await this.targetContext(
+    const { room, ownerName, authorName, card, publicCard, basis } = await this.targetContext(
       trigger,
       ownerId,
     );
@@ -620,6 +646,7 @@ export class ProxyRuntime {
     const result = await this.messages.post({
       ...bot,
       text,
+      ...(basis ? { basis } : {}),
       guard: {
         path,
         inputChecked: true,

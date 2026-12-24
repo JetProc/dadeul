@@ -140,6 +140,10 @@ function buildPrisma(state) {
       findUnique: async ({ where }) => state.cards.find((c) => matchesWhere(c, where)) ?? null,
       findMany: async ({ where }) => state.cards.filter((c) => matchesWhere(c, where)),
     },
+    // No saved row means every item is private, as on the real server.
+    roomPrivacySetting: {
+      findUnique: async () => null,
+    },
     memoryCandidate: {
       findMany: async () => [],
     },

@@ -53,6 +53,8 @@ import { RequestCard } from '../components/RequestCard';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
 import { WatchBar } from '../components/WatchBar';
+import { AnswerBasisLine } from '../features/disclosure/AnswerBasisLine';
+import { useAnswerBasis } from '../features/disclosure/answer-basis';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { type FromState, fromState, popOverlay } from '../lib/navigation';
 import { usePageTitle } from './RootLayout';
@@ -248,6 +250,13 @@ function RoomView({
     ownerId: memberId,
     enabled: handoffEnabled && timeline.messages.some(mentioned),
   });
+  const answerBasis = useAnswerBasis(
+    roomId,
+    memberId,
+    timeline.messages.flatMap((m) =>
+      m.kind === 'text' && m.answeredBy === 'proxy' && m.senderId === memberId ? [m.id] : [],
+    ),
+  );
   const mentionAllCount = timeline.messages.filter(
     (m) => m.kind === 'text' && m.mentionAll === true,
   ).length;
@@ -591,10 +600,21 @@ function RoomView({
         return <SystemLine text={message.text} />;
       case 'text':
         if (message.answeredBy) {
+          const basis = message.senderId === memberId ? answerBasis.get(message.id) : undefined;
           return (
             <AiTextRow
               message={{ ...message, answeredBy: message.answeredBy }}
               owner={memberById(message.senderId)}
+              basis={
+                basis ? (
+                  <AnswerBasisLine
+                    roomId={roomId}
+                    text={message.text}
+                    basis={basis}
+                    readOnly={readOnly}
+                  />
+                ) : undefined
+              }
             />
           );
         }
