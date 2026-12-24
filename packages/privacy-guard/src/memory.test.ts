@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { containsHiddenValue } from './ai-guard.js';
 import {
   type ConfirmedMemory,
-  checkMemoryInput,
   filterMemoryForAi,
   hiddenMemoryCount,
   memoryOutputForbiddenValues,
@@ -72,11 +72,11 @@ describe('memory room projection', () => {
     } as const;
     expect(filterMemoryForAi(items, open)).toEqual(['숨긴 일정 이름', '숨긴 음식', '숨긴 취향']);
     const forbidden = memoryOutputForbiddenValues([{ items, room }]);
-    expect(checkMemoryInput('숨긴 음식', forbidden)).toMatchObject({ verdict: 'block' });
-    expect(checkMemoryInput('이름은 봄이에요', ['봄'])).toMatchObject({ verdict: 'block' });
-    expect(checkMemoryInput('☕ 모임', ['☕'])).toMatchObject({ verdict: 'block' });
-    expect(checkMemoryInput('정상 방', ['☕'])).toMatchObject({ verdict: 'allow' });
-    expect(checkMemoryInput('정상 방', ['   '])).toMatchObject({ verdict: 'allow' });
-    expect(checkMemoryInput('안녕하세요', forbidden)).toMatchObject({ verdict: 'allow' });
+    expect(containsHiddenValue('숨긴 음식', forbidden)).toBe(true);
+    expect(containsHiddenValue('이름은 봄이에요', ['봄'])).toBe(true);
+    expect(containsHiddenValue('☕ 모임', ['☕'])).toBe(true);
+    expect(containsHiddenValue('정상 방', ['☕'])).toBe(false);
+    expect(containsHiddenValue('정상 방', ['   '])).toBe(false);
+    expect(containsHiddenValue('안녕하세요', forbidden)).toBe(false);
   });
 });

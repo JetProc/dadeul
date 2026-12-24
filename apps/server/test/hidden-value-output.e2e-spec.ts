@@ -1,7 +1,9 @@
 import type { ChatMessage } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { AI_GUARD_NOTICE, GuardProviderError } from '../src/ai-guard/ai-guard.types.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { ROOM_ACCESS } from '../src/mcp/mcp.controller.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
@@ -154,12 +156,142 @@ describe.skipIf(!hasDatabase)('hidden values guard AI output only (039, 040, 041
   it('does not treat a value its owner made public as hidden (041 FR-003)', async () => {
     const roomId = await freshRoom();
     await t.app.get(PrivacySettingsService).change(c.userId, roomId, {
-      levels: { food: 'preferences' },
+      levels: {
+        time: 'availability',
+        location: 'station',
+        budget: 'none',
+        food: 'preferences',
+      },
     });
     await t.app.get(CardsService).saveManual(c.userId, roomId, {
       food: { avoid: [], like: [WORD] },
     });
     expect(await agentPost(roomId, b.userId, '치킨 좋아요')).toMatchObject({ status: 'posted' });
     expect(await agentPost(roomId, c.userId, '치킨 좋아해요')).toMatchObject({ status: 'posted' });
+  });
+
+  const deniedAudit = async (roomId: string, ownerId: string) => {
+    const rows = await db().agentAuditEntry.findMany({
+      where: { roomId, ownerId, kind: 'denied' },
+    });
+    return rows.map((row) => row.snapshot);
+  };
+
+  it('blocks a word nobody used and looks exactly like a check outage (FR-013)', async () => {
+    model.answer = '치킨 추천해요';
+    const question = '오늘 뭐 먹지?';
+    await remember(c.token, WORD);
+    const hiddenRoom = await freshRoom();
+    const hidden = await ask(hiddenRoom, question);
+
+    const outageRoom = await freshRoom();
+    model.answer = '피자 추천해요';
+    const allow = guard.guardrailResult;
+    guard.guardrailResult = async (input) => {
+      if (input.source === 'OUTPUT') throw new GuardProviderError('http', 503);
+      return allow(input);
+    };
+    let outage: Awaited<ReturnType<typeof ask>>;
+    try {
+      outage = await ask(outageRoom, question);
+    } finally {
+      guard.guardrailResult = allow;
+    }
+    expect(hidden).toEqual([['system', AI_GUARD_NOTICE.unavailable]]);
+    expect(hidden).toEqual(outage);
+    // B owns the AI and can read this record, so it must not say C hides something.
+    const audit = await deniedAudit(hiddenRoom, b.userId);
+    expect(audit).toHaveLength(1);
+    expect(audit).toEqual(await deniedAudit(outageRoom, b.userId));
+    expect(await agentPost(hiddenRoom, b.userId, '치킨 추천해요')).toEqual({
+      status: 'denied',
+      reason: 'guard_unavailable',
+    });
+  });
+
+  it('never posts the speaker’s own hidden value, even after people used the word', async () => {
+    const roomId = await freshRoom();
+    await remember(b.token, WORD);
+    expect(await ask(roomId)).toEqual([['system', AI_GUARD_NOTICE.unavailable]]);
+    expect(await deniedAudit(roomId, b.userId)).toEqual([
+      expect.objectContaining({ code: 'hidden_value' }),
+    ]);
+    expect(await db().message.count({ where: { roomId, authorKind: 'proxy' } })).toBe(0);
+  });
+
+  it('never puts a stored hidden value in model input, tool results or posted AI text', async () => {
+    const values = ['합성 카드 비밀 7a1f', '합성 기억 비밀 9c2e', '합성 일정 비밀 3d4b'];
+    const [cardValue, memoryValue, titleValue] = values as [string, string, string];
+    const roomId = await freshRoom();
+    const until = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    for (const user of [b, c]) {
+      await t.app.get(CardsService).update(user.userId, {
+        room_id: roomId,
+        card: {
+          room_id: roomId,
+          valid_until: until,
+          busy_reasons: [
+            { start: '2026-12-24T18:00+09:00', end: '2026-12-24T22:00+09:00', title: titleValue },
+          ],
+        },
+      });
+      await t.app.get(CardsService).saveManual(user.userId, roomId, {
+        remember: [{ text: cardValue }],
+      });
+      await remember(user.token, memoryValue);
+    }
+    guard.reset();
+    for (const value of values) {
+      model.answer = `제가 알기로는 ${value}`;
+      await ask(roomId, '요즘 어때?');
+      await agentPost(roomId, b.userId, `전해요 ${value}`);
+      await agentPost(roomId, c.userId, `전해요 ${value}`);
+    }
+    const rooms = t.app.get(ROOM_ACCESS);
+    const read = await rooms.readRoom(b.userId, roomId, {});
+    const seen = JSON.stringify([
+      model.inputs,
+      read,
+      guard.moderationCalls,
+      guard.guardrailCalls,
+      await db().message.findMany({ where: { roomId } }),
+    ]);
+    expect(model.inputs).toHaveLength(3);
+    for (const value of values) expect(seen).not.toContain(value);
+  });
+
+  it('checks the approval summary an AI wrote before storing it', async () => {
+    const roomId = await freshRoom();
+    await remember(b.token, '합성 승인 비밀 5e6f');
+    const rooms = t.app.get(ROOM_ACCESS);
+    const askFor = (summary: string) =>
+      rooms.askApproval(b.userId, { action: { room_id: roomId, kind: 'reservation', summary } });
+    await expect(askFor('합성 승인 비밀 5e6f 예약')).rejects.toMatchObject({ code: 'blocked' });
+    expect(await db().approval.count({ where: { roomId } })).toBe(0);
+    expect(await askFor('저녁 자리 예약')).toMatchObject({ status: 'pending' });
+  });
+
+  it('keeps an @모두 answer when an earlier answer repeats a word its owner hides', async () => {
+    const roomId = await freshRoom();
+    await remember(c.token, WORD);
+    const question = await say(roomId, QUESTION);
+    await db().message.create({
+      data: {
+        roomId,
+        userId: b.userId,
+        authorKind: 'agent',
+        text: '치킨 좋아요',
+        bundleId: question.id,
+      },
+    });
+    const answer = {
+      roomId,
+      userId: c.userId,
+      authorKind: 'agent' as const,
+      text: '저는 다 괜찮아요',
+      bundleId: question.id,
+    };
+    const checked = await t.app.get(MessagesService).prepareBundleCheck(answer, answer.text);
+    expect(checked.verdict).toMatchObject({ verdict: 'allow' });
   });
 });

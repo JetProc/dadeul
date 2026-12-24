@@ -8,6 +8,7 @@ export * from './detectors/money.js';
 export * from './detectors/phone.js';
 export * from './detectors/shared-text.js';
 export * from './detectors/span.js';
+export * from './hidden-output.js';
 export * from './memory.js';
 export * from './output-filter.js';
 export * from './policy.js';
