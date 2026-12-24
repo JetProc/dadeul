@@ -76,6 +76,8 @@ services:
       AI_PROMPT_CACHE_SECRET: ${AI_PROMPT_CACHE_SECRET:-}
       # Keep cache partitions separate per deployment even when NODE_ENV is the same.
       AI_PROMPT_CACHE_ENV: ${AI_PROMPT_CACHE_ENV:-${PUBLIC_ORIGIN}}
+      # Agent tool request.create (spec 054). Off unless exactly 1; see deploy/README.md first.
+      AI_REQUEST_CREATE_ENABLED: ${AI_REQUEST_CREATE_ENABLED:-0}
       # AI connection allow list (spec 022). Empty = built-in default (Claude only).
       AGENT_PROVIDERS: ${AGENT_PROVIDERS:-}
       # Never on staging. The server also ignores it when NODE_ENV=production.

@@ -66,15 +66,16 @@
 
 ## 4. MCP 도구 (에이전트가 쓰는 것)
 
-| 도구                                                   | 설명                                           |
-| ------------------------------------------------------ | ---------------------------------------------- |
-| rooms.list                                             | 내가 속한 방 목록                              |
-| room.read(room_id, since)                              | 보는 범위 설정에 따라 걸러진 메시지와 신호     |
-| room.post(room_id, text)                               | 방에 말하기. 출력 필터 통과 필요               |
-| card.update(room_id, card)                             | 위임 카드 갱신                                 |
-| request.list / request.respond(id, answer)             | 약속 요청 확인과 응답 (가능 시간, 장소 의견)   |
-| approval.ask(action)                                   | 외부 행동(캘린더 등록, 예약) 전 주인 승인 요청 |
-| 이벤트: room.mention, request.created, request.updated | Dots 깨우기용 (MCP Events)                     |
+| 도구                                                   | 설명                                                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| rooms.list                                             | 내가 속한 방 목록                                                                                                   |
+| room.read(room_id, since)                              | 보는 범위 설정에 따라 걸러진 메시지와 신호                                                                          |
+| room.post(room_id, text)                               | 방에 말하기. 출력 필터 통과 필요                                                                                    |
+| card.update(room_id, card)                             | 위임 카드 갱신                                                                                                      |
+| request.list / request.respond(id, answer)             | 약속 요청 확인과 응답 (가능 시간, 장소 의견)                                                                        |
+| request.create(room_id, 양식, asked_by_user)           | 약속과 투표 만들기. 주인이 시킨 것이 아니면 확인을 받는다. 기본 꺼짐([054](../specs/054-ai-request-create/spec.md)) |
+| approval.ask(action)                                   | 외부 행동(캘린더 등록, 예약) 전 주인 승인 요청                                                                      |
+| 이벤트: room.mention, request.created, request.updated | Dots 깨우기용 (MCP Events)                                                                                          |
 
 ## 5. 방 공용 도구 (서버 기능, 결과는 카드로 표시)
 
