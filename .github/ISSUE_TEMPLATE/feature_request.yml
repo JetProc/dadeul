@@ -21,6 +21,13 @@ body:
     validations:
       required: true
   - type: textarea
+    id: acceptance
+    attributes:
+      label: 수용 조건
+      description: 무엇이 확인되면 끝난 것으로 볼지 적어 주세요.
+      placeholder: |
+        - [ ] ...
+  - type: textarea
     id: privacy
     attributes:
       label: 개인정보 보호에 미치는 영향

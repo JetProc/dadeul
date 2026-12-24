@@ -1,5 +1,11 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  checkChangedFiles,
+  checkNewlyCheckedTasks,
+  checkNewSpecs,
+  loadRepository,
+} from './check-pr-files.mjs';
 
 export const CONVENTIONAL_TITLE =
   /^(build|chore|ci|docs|feat|fix|perf|refactor|test)(\([a-z0-9][a-z0-9-]*\))?!?: .+$/;
@@ -36,7 +42,10 @@ function isBot(input) {
   return String(input.authorType ?? '').toLowerCase() === 'bot';
 }
 
-/** Return the list of rule violations for one PR; empty means the PR passes. */
+/**
+ * Return the list of rule violations for one PR; empty means the PR passes.
+ * File rules run when `input.repo` (see loadRepository) is given.
+ */
 export function checkPullRequest(input) {
   if (isBot(input)) return [];
   const title = String(input.title ?? '').trim();
@@ -78,7 +87,21 @@ export function checkPullRequest(input) {
     );
   }
 
+  if (input.repo) {
+    const context = { title, body, labels: input.labels ?? [], repo: input.repo };
+    errors.push(
+      ...checkChangedFiles(context),
+      ...checkNewSpecs(context),
+      ...checkNewlyCheckedTasks(context),
+    );
+  }
+
   return errors;
+}
+
+// Workflow commands are line based; keep file names from starting a new command.
+export function escapeAnnotation(message) {
+  return message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 }
 
 function main() {
@@ -89,12 +112,17 @@ function main() {
     branch: env['PR_HEAD_REF'],
     author: env['PR_AUTHOR'],
     authorType: env['PR_AUTHOR_TYPE'],
+    labels: JSON.parse(env['PR_LABELS'] || '[]'),
+    // Bots are exempt from every rule, so their history is never read.
+    repo: isBot({ authorType: env['PR_AUTHOR_TYPE'] })
+      ? undefined
+      : loadRepository({ base: env['PR_BASE_SHA'], head: env['PR_HEAD_SHA'] }),
   });
   if (errors.length === 0) {
     console.log('PR rules passed.');
     return;
   }
-  for (const error of errors) console.error(`::error::${error}`);
+  for (const error of errors) console.error(`::error::${escapeAnnotation(error)}`);
   process.exitCode = 1;
 }
 
