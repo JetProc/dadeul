@@ -241,9 +241,9 @@ function HistoryList({
         </p>
       ) : null}
       {entries.length === 0 ? (
-        <p className="felt-surface rounded-card border border-line px-4 py-4 text-sm text-sub-chip">
+        <div className="felt-surface rounded-card border border-line px-4 py-4 text-sm text-sub-chip">
           {connection ? 'AI 연결에 남은 기록이 없어요.' : '이 방에 남은 기록이 없어요.'}
-        </p>
+        </div>
       ) : (
         <>
           <ul

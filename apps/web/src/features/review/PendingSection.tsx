@@ -164,9 +164,9 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
           ) : loading ? (
             <Notice compact loading title="확인할 것을 불러오는 중이에요" />
           ) : items.length === 0 ? (
-            <p className="felt-surface rounded-card border border-line px-4 py-4 text-sm text-sub-chip">
+            <div className="felt-surface rounded-card border border-line px-4 py-4 text-sm text-sub-chip">
               지금 확인할 것이 없어요.
-            </p>
+            </div>
           ) : null}
         </>
       )}
