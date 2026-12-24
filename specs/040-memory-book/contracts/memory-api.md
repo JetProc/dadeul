@@ -11,6 +11,7 @@
 | `unauthorized`          | 401     | 다시 로그인해 주세요                                    |
 | `not_found`             | 404     | 찾을 수 없어요                                          |
 | `invalid_input`         | 400     | 다시 확인해 주세요                                      |
+| `category_unavailable`  | 400     | 이 분류는 지금 새로 적거나 고칠 수 없어요               |
 | `not_member`            | 403     | 이 방에서 볼 수 없어요                                  |
 | `room_field_blocked`    | 403/422 | 이 방에서는 아직 보여 주지 않는 분야예요                |
 | `stale`                 | 409     | 내용이 바뀌었어요. 새로 불러와 다시 해 주세요           |
@@ -155,6 +156,13 @@
 ### `POST /memory/categories/:category/hide-all`
 
 - 그 카테고리의 모든 기억 항목을 `visibility = owner_only`, `visibility_room_id = null`로 바꾼다. 응답 200: 카테고리 상태와 `changed_count`. 끄는 엔드포인트는 없다.
+
+### `health` 분류 (2026-12-24, FR-019)
+
+- `POST /memory/items`의 `category: "health"`는 400 입력 검증 오류다.
+- `health` 기억의 `PATCH /memory/items/:id`는 400 `category_unavailable`이다.
+- `GET /memory/categories/health`와 `DELETE /memory/items/:id`는 그대로 된다.
+- `GET /memory`의 `categories`에는 저장된 `health` 기억이 있을 때만 `health`가 있다.
 
 ## 4. 결정 규칙
 
