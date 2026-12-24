@@ -85,6 +85,30 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   );
 });
 
+it('discloses what the memory book keeps and how long, with seven categories', () => {
+  render(<PrivacyPage />);
+  const memory = screen.getByText(/기억장\(모인이 아는 나\)/);
+  for (const name of [
+    '시간과 일정',
+    '먹는 것',
+    '좋아하는 것',
+    '챙길 날',
+    '심부름과 집안일',
+    '장소와 이동',
+    '연락과 말투',
+    '7가지',
+    '200자 이내',
+  ])
+    expect(memory).toHaveTextContent(name);
+  expect(memory).not.toHaveTextContent('건강');
+  expect(screen.getByText(/기억은 본인이 지우거나 탈퇴할 때까지/)).toHaveTextContent(
+    '메시지 작성 후 7일',
+  );
+  expect(screen.getByText(/비서의 방 접근을 확인하는 감사 기록/)).toHaveTextContent(
+    '방에서 나가도 바로 삭제하지 않습니다',
+  );
+});
+
 it.each([PrivacyPage, TermsPage, SupportPage])(
   'keeps the subpage title beside the back link on %s',
   (Page) => {
@@ -104,7 +128,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '4991051ada53d5a26520c81e3bf5c4c1611fdae97e1d5167838fc8d799e2a9f6'],
+  ['privacy', PrivacyPage, '1c400bad397bd87d37f232d7d41033f36e21d5899c919846858f405f67550e96'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);

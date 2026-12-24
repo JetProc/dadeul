@@ -154,46 +154,55 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
     else mutation.mutate({ content: content.trim() });
   }
 
+  // 040 FR-019: saved health memories can only be viewed and deleted.
+  const readOnly = category === 'health';
+
   return (
     <SubPage title={query.data.category.name}>
       <p className="text-sm text-sub-chip">{query.data.category.label}</p>
-      <form
-        className="felt-surface flex flex-col gap-3 rounded-card border border-line p-4"
-        onSubmit={create}
-      >
-        <label htmlFor="new-memory" className="text-sm font-semibold text-ink">
-          기억해 둘 내용
-        </label>
-        <textarea
-          id="new-memory"
-          value={content}
-          onChange={(event) => setContent(event.target.value)}
-          maxLength={200}
-          rows={3}
-          className="felt-input min-h-24 w-full resize-none rounded-action px-3 py-2 text-base text-ink placeholder:text-sub-chip"
-        />
-        <div className="flex gap-2">
-          {editing && (
+      {readOnly ? (
+        <p className="felt-surface rounded-card border border-line px-4 py-4 text-sm break-keep text-sub-chip">
+          이 분류는 지금 새로 적거나 고칠 수 없어요. 저장한 기억은 보고 지울 수 있어요.
+        </p>
+      ) : (
+        <form
+          className="felt-surface flex flex-col gap-3 rounded-card border border-line p-4"
+          onSubmit={create}
+        >
+          <label htmlFor="new-memory" className="text-sm font-semibold text-ink">
+            기억해 둘 내용
+          </label>
+          <textarea
+            id="new-memory"
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            maxLength={200}
+            rows={3}
+            className="felt-input min-h-24 w-full resize-none rounded-action px-3 py-2 text-base text-ink placeholder:text-sub-chip"
+          />
+          <div className="flex gap-2">
+            {editing && (
+              <button
+                className={`${secondary} flex-1`}
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setContent('');
+                }}
+              >
+                수정 취소
+              </button>
+            )}
             <button
-              className={`${secondary} flex-1`}
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setContent('');
-              }}
+              className={`${primary} flex-1`}
+              type="submit"
+              disabled={mutation.isPending || !content.trim()}
             >
-              수정 취소
+              {editing ? '수정 저장' : '나만 볼 수 있게 저장'}
             </button>
-          )}
-          <button
-            className={`${primary} flex-1`}
-            type="submit"
-            disabled={mutation.isPending || !content.trim()}
-          >
-            {editing ? '수정 저장' : '나만 볼 수 있게 저장'}
-          </button>
-        </div>
-      </form>
+          </div>
+        </form>
+      )}
       {query.data.items.length > 0 && (
         <ul aria-label="기억한 내용" className="flex flex-col gap-3">
           {query.data.items.map((item) => (
@@ -208,18 +217,20 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
                 </p>
               </div>
               <div className="flex gap-2">
-                <button
-                  className={`${secondary} felt-compact flex-1 text-sm`}
-                  type="button"
-                  disabled={mutation.isPending}
-                  onClick={() => {
-                    setEditing(item);
-                    setContent(item.content);
-                    document.querySelector<HTMLElement>('#new-memory')?.focus();
-                  }}
-                >
-                  수정
-                </button>
+                {!readOnly && (
+                  <button
+                    className={`${secondary} felt-compact flex-1 text-sm`}
+                    type="button"
+                    disabled={mutation.isPending}
+                    onClick={() => {
+                      setEditing(item);
+                      setContent(item.content);
+                      document.querySelector<HTMLElement>('#new-memory')?.focus();
+                    }}
+                  >
+                    수정
+                  </button>
+                )}
                 <button
                   className={`${secondary} felt-compact flex-1 text-sm text-brand-ink`}
                   type="button"

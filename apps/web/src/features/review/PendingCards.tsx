@@ -20,6 +20,8 @@ import {
   approvalKind,
   HIDDEN_ROOM_TEXT,
   heldRefusal,
+  heldResult,
+  mayNeedDisclosure,
   REFUSED_APPROVAL_TEXT,
   REVIEW_PATH,
   refusedApproval,
@@ -102,11 +104,13 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
   const { busy, run } = useOnce();
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [offerSettings, setOfferSettings] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const fieldId = useId();
   const editing = draft !== null;
-  const hasHiddenRoomText = held.findings.some((f) => f.kind === 'other_room');
+  const hasHiddenRoomText =
+    held.findings.some((f) => f.kind === 'other_room') || held.text.includes(HIDDEN_ROOM_TEXT);
   const hasPrivateValue = held.findings.some((f) => f.kind === 'disclosure');
 
   useEffect(() => {
@@ -116,22 +120,16 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
   const decide = (decision: HeldDecision) =>
     run(async () => {
       setProblem(null);
+      setOfferSettings(false);
       const queryKey = reviewKeys.held(owner, held.room_id);
       try {
-        await decideHeld(held, decision);
+        const masked = await decideHeld(held, decision);
         // A read that started before the decision must not bring the item back.
         await client.cancelQueries({ queryKey });
         client.setQueryData<HeldMessage[]>(queryKey, (list) =>
           list?.filter((h) => h.id !== held.id),
         );
-        onDone(
-          held.id,
-          decision.action === 'reject'
-            ? '거절했어요. 방에 보내지 않았어요.'
-            : decision.action === 'revise'
-              ? '고친 글을 방에 보냈어요.'
-              : '방에 보냈어요.',
-        );
+        onDone(held.id, heldResult(decision.action, masked));
       } catch (error) {
         if (isGateError(error)) {
           gate.refresh();
@@ -144,6 +142,7 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
           (reason === 'not_pending' || (error instanceof ApiError && error.status === 404));
         if (isRefusal(error) && !gone) {
           setProblem(heldRefusal(reason));
+          setOfferSettings(mayNeedDisclosure(reason));
           return;
         }
         const fresh = await client
@@ -185,16 +184,9 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
         </ChipRow>
       ) : null}
       {hasPrivateValue ? (
-        <div className="text-sm text-sub-chip">
-          <p>비공개로 둔 정보가 있어 멈췄어요. 고쳐 쓰거나 공개 설정을 바꾸면 보낼 수 있어요.</p>
-          <Link
-            to={`/rooms/${encodeURIComponent(held.room_id)}/privacy`}
-            state={fromState(REVIEW_PATH)}
-            className={`${textAction} -ml-2`}
-          >
-            이 방의 공개 설정
-          </Link>
-        </div>
+        <p className="text-sm text-sub-chip">
+          비공개로 둔 정보가 있어 멈췄어요. 고쳐 쓰거나 공개 설정을 바꾸면 보낼 수 있어요.
+        </p>
       ) : null}
       {hasHiddenRoomText ? (
         <p className="text-sm text-sub-chip">
@@ -205,6 +197,15 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
         <p role="alert" className="text-sm text-brand-ink">
           {problem}
         </p>
+      ) : null}
+      {hasPrivateValue || offerSettings ? (
+        <Link
+          to={`/rooms/${encodeURIComponent(held.room_id)}/privacy`}
+          state={fromState(REVIEW_PATH)}
+          className={`${textAction} -ml-2 self-start`}
+        >
+          이 방의 공개 설정
+        </Link>
       ) : null}
       {editing ? (
         <form className="flex flex-col gap-3" onSubmit={submit}>

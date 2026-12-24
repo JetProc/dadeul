@@ -76,6 +76,23 @@ describe('AI records (spec 052 US3)', () => {
     );
   });
 
+  it('US3.2 does not claim a deleted message for a refusal that may have no question', async () => {
+    const gone = [{ id: 'x', deleted: true as const }];
+    reviewServer({
+      audit: {
+        r1: [
+          auditOf({ kind: 'denied', action: 'guard', rule: 'ai_guard', messages: gone }),
+          auditOf({ id: 'e2', messages: gone }),
+        ],
+      },
+    });
+    renderAt(PATH);
+    const [refused, read] = await rows();
+    expect(refused).toHaveTextContent('메시지가 지워졌거나 원래 질문이 없어요');
+    expect(refused).not.toHaveTextContent('지워진 메시지예요');
+    expect(read).toHaveTextContent('지워진 메시지예요');
+  });
+
   it('US3.3 deletes one entry after confirming, and nothing when cancelled', async () => {
     const { writes } = reviewServer(
       { audit: { r1: [auditOf(), auditOf({ id: 'e2', kind: 'vote' })] } },
