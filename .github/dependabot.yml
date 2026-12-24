@@ -27,6 +27,14 @@ updates:
       # React Native moves only with an Expo SDK upgrade (SDK 58 needs 0.88.x; #272 broke expo install --check).
       - dependency-name: react-native
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # Expo SDK packages move together in one SDK upgrade; SDK 59 lands with the native app work (#301 bumped only some).
+      # ignore applies to version updates only, so security updates still open.
+      - dependency-name: expo
+        update-types: [version-update:semver-major]
+      - dependency-name: "expo-*"
+        update-types: [version-update:semver-major]
+      - dependency-name: react-native-webview
+        update-types: [version-update:semver-major]
       - dependency-name: typescript
         update-types: [version-update:semver-major, version-update:semver-minor]
 
