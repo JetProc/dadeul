@@ -2,7 +2,7 @@
 
 **Feature Branch**: `docs/046-personal-ai-gate-spec`
 **Created**: 2026-12-21
-**Status**: 명세 검토
+**Status**: 구현 완료(PR #252, #253, 2026-12-24 확인)
 **Issue**: #246
 **Input**: 헌법 v3.0.0(2026-12-21 주인 명시 승인, 이슈 #246, [PR #247](https://github.com/JetProc/dadeul/pull/247))의 개인 AI 연결 전용 서비스·사정 카드·기억장 역할 한정·방 없는 계정 단위 선연결·연결 해제 시 읽기 전용 예외·초대 링크 의도 보존·디렉터리 심사 예외 한정 원칙을 구현 가능한 명세로 구체화한다.
 **선행**: [헌법 v3.0.0](../../.specify/memory/constitution.md), [PR #247](https://github.com/JetProc/dadeul/pull/247)

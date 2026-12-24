@@ -2,7 +2,7 @@
 
 **Issue**: #136
 
-**상태**: 명세 검토
+**상태**: 구현 병합(PR #233). 남은 작업: tasks.md T009, T010(2026-12-24 확인)
 
 **선행 명세**: [030 디렉터리 심사](../030-directory-review/spec.md) FR-003·FR-004, [디렉터리 심사 전용 로그인](../directory-review-login/spec.md)
 
