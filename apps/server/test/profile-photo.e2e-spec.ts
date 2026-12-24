@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import request from 'supertest';
+import { csrfTokenFor } from '../src/pairing/join-secret.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp, hasDatabase, signInConnected, type TestApp } from './helpers.js';
 
@@ -12,10 +13,15 @@ describe.skipIf(!hasDatabase)('private profile photos', () => {
     await t.app.close();
   });
   const http = () => request(t.app.getHttpServer());
+  const ORIGIN = 'http://localhost:5173';
+  const webWrite = (token: string) => ({
+    Origin: ORIGIN,
+    'X-CSRF-Token': csrfTokenFor(token),
+  });
   const upload = (token: string, bytes: Buffer) =>
     http()
       .put('/auth/me/photo')
-      .set('Authorization', `Bearer ${token}`)
+      .set({ Authorization: `Bearer ${token}`, ...webWrite(token) })
       .attach('photo', bytes, 'photo.png');
   const image = () =>
     sharp({ create: { width: 600, height: 720, channels: 3, background: '#26789d' } })
@@ -63,7 +69,10 @@ describe.skipIf(!hasDatabase)('private profile photos', () => {
     const next = await upload(owner.token, bytes).expect(200);
     expect(next.body.photoId).not.toBe(photoId);
     await http().get(path).set('Authorization', a).expect(404);
-    await http().delete('/auth/me/photo').set('Authorization', a).expect(204);
+    await http()
+      .delete('/auth/me/photo')
+      .set({ Authorization: a, ...webWrite(owner.token) })
+      .expect(204);
     await http().get(`/profile-photos/${next.body.photoId}`).set('Authorization', a).expect(404);
     expect((await http().get('/auth/me').set('Authorization', a)).body.photoId).toBeUndefined();
   });
@@ -83,5 +92,52 @@ describe.skipIf(!hasDatabase)('private profile photos', () => {
     expect(
       await t.app.get(PrismaService).profilePhoto.findUnique({ where: { id: photoId } }),
     ).toBeNull();
+  });
+
+  it('requires the session CSRF token and an exact allowed Origin to change the photo', async () => {
+    const owner = await signInConnected(t);
+    const other = await signInConnected(t);
+    const bytes = await image();
+    const Cookie = `dadeul_session=${owner.token}`;
+    const valid = { Cookie, ...webWrite(owner.token) };
+    const put = (headers: Record<string, string>) =>
+      http().put('/auth/me/photo').set(headers).attach('photo', bytes, 'photo.png');
+    const remove = (headers: Record<string, string>) =>
+      http().delete('/auth/me/photo').set(headers);
+    const photoId = async () =>
+      (await http().get('/auth/me').set('Cookie', Cookie).expect(200)).body.photoId;
+    const rejected: Record<string, string>[] = [
+      { Cookie },
+      { Cookie, Origin: ORIGIN },
+      { Cookie, 'X-CSRF-Token': csrfTokenFor(owner.token) },
+      { ...valid, Origin: 'https://evil.example' },
+      { ...valid, 'X-CSRF-Token': 'wrong' },
+      { ...valid, 'X-CSRF-Token': csrfTokenFor(other.token) },
+      { Authorization: `Bearer ${owner.token}` },
+    ];
+
+    for (const headers of rejected) await put(headers).expect(403);
+    expect(await photoId()).toBeUndefined();
+
+    const saved = (await put(valid).expect(200)).body.photoId;
+    for (const headers of rejected) await remove(headers).expect(403);
+    expect(await photoId()).toBe(saved);
+
+    await remove(valid).expect(204);
+    expect(await photoId()).toBeUndefined();
+  });
+
+  it('limits photo uploads per person and leaves removal available', async () => {
+    const owner = await signInConnected(t);
+    const other = await signInConnected(t);
+    const bytes = Buffer.from('not an image');
+    for (let i = 0; i < 10; i += 1) await upload(owner.token, bytes).expect(400);
+    const limited = await upload(owner.token, bytes).expect(429);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+    await upload(other.token, bytes).expect(400);
+    await http()
+      .delete('/auth/me/photo')
+      .set({ Authorization: `Bearer ${owner.token}`, ...webWrite(owner.token) })
+      .expect(204);
   });
 });

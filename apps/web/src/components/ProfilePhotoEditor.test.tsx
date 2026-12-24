@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { apiFetch } from '../api/http';
+import { apiFetch, setCsrfToken } from '../api/http';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render';
 
@@ -52,6 +52,23 @@ it('leaves multipart boundaries to the browser and sends session credentials', a
   expect(init?.body).toBe(form);
   expect(init?.credentials).toBe('include');
   expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+});
+
+it('sends the session CSRF token when saving and removing the photo', async () => {
+  const send = vi.fn(
+    async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }),
+  );
+  vi.stubGlobal('fetch', send);
+  setCsrfToken('example-csrf');
+  try {
+    await apiFetch('/auth/me/photo', { method: 'PUT', body: new FormData() });
+    await apiFetch('/auth/me/photo', { method: 'DELETE' });
+  } finally {
+    setCsrfToken(null);
+  }
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const [, init] of send.mock.calls)
+    expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('example-csrf');
 });
 
 it('lets the user retry a failed photo removal without dismissing the sheet', async () => {
