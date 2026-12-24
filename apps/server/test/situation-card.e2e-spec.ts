@@ -291,8 +291,8 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     const seen = async (hide: (userId: string, roomId: string) => Promise<unknown>) => {
       const { a, b, rooms } = await twoUsersThreeRooms(t);
       const roomId = rooms.shared;
-      const levels = { time: 'none', location: 'none', budget: 'none', food: 'none' };
-      const owner = { ...levels, food: 'preferences' };
+      const levels = { time: 'none', location: 'none', budget: 'none', food: 'none' } as const;
+      const owner = { ...levels, food: 'preferences' } as const;
       await t.app.get(PrivacySettingsService).change(b.userId, roomId, { levels: owner });
       await t.app
         .get(CardsService)
