@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore a trusted staging backup while preserving withdrawals made after that backup.
+# Restore a trusted staging backup while preserving withdrawals and photo deletions made after it.
 set -euo pipefail
 cd "$(dirname "$0")"
 backup=${1:?usage: restore.sh backups/dadeul-TIMESTAMP.sql.gz}
@@ -90,6 +90,9 @@ fi
 if [[ ! -r "$work/ledger" ]]; then
   fail "could not read preserved deletion ledger"
 fi
+if ! sql -d dadeul -c "COPY profile_photo_deletions TO STDOUT" > "$work/photo-ledger" 2> "$work/psql.err"; then
+  fail "could not preserve the photo deletion ledger"
+fi
 reconcile="$work/reconcile.sql"
 if ! cat > "$reconcile" <<'SQL'
 BEGIN;
@@ -104,6 +107,17 @@ if ! cat "$work/ledger" >> "$reconcile"; then
 fi
 if ! cat >> "$reconcile" <<'SQL'
 \.
+CREATE TEMP TABLE latest_photo_deletions (LIKE profile_photo_deletions);
+COPY latest_photo_deletions FROM STDIN;
+SQL
+then
+  fail "could not build deletion ledger restore"
+fi
+if ! cat "$work/photo-ledger" >> "$reconcile"; then
+  fail "could not read preserved photo deletion ledger"
+fi
+if ! cat >> "$reconcile" <<'SQL'
+\.
 DELETE FROM account_deletions
  WHERE deleted_at <= now() - interval '30 days';
 INSERT INTO account_deletions (account_hash, deleted_at)
@@ -112,6 +126,16 @@ INSERT INTO account_deletions (account_hash, deleted_at)
  ON CONFLICT (account_hash) DO NOTHING;
 DELETE FROM users u USING account_deletions d
  WHERE encode(sha256(convert_to(u.id, 'UTF8')), 'hex') = d.account_hash;
+-- Restorable backups are at most 7 days old; entries are kept one day longer.
+DELETE FROM profile_photo_deletions
+ WHERE deleted_at <= now() - interval '8 days';
+-- Overwrite entries the withdrawal cascade above just added, keeping the original times.
+INSERT INTO profile_photo_deletions (photo_hash, deleted_at)
+ SELECT photo_hash, deleted_at FROM latest_photo_deletions
+  WHERE deleted_at > now() - interval '8 days'
+ ON CONFLICT (photo_hash) DO UPDATE SET deleted_at = EXCLUDED.deleted_at;
+DELETE FROM profile_photos p USING profile_photo_deletions d
+ WHERE encode(sha256(convert_to(p.id, 'UTF8')), 'hex') = d.photo_hash;
 COMMIT;
 SQL
 then
