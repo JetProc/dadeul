@@ -26,8 +26,19 @@ const when = new Intl.DateTimeFormat('ko-KR', {
 });
 
 const DELETED_MESSAGE = '지워진 메시지예요';
+/**
+ * A safety refusal without a source question carries the hold's id as its message id, which reads
+ * like a deleted message. The record cannot tell the two apart.
+ */
+const NO_SOURCE_MESSAGE = '메시지가 지워졌거나 원래 질문이 없어요';
 
-function SeenMessages({ messages }: { messages: AuditEntry['messages'] }) {
+function SeenMessages({
+  messages,
+  missing,
+}: {
+  messages: AuditEntry['messages'];
+  missing: string;
+}) {
   if (messages.length === 0) return null;
   const list = (
     <ul className="flex flex-col gap-2 pb-2">
@@ -36,7 +47,7 @@ function SeenMessages({ messages }: { messages: AuditEntry['messages'] }) {
           key={m.id}
           className={`rounded-action bg-fill px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${m.deleted ? 'text-sub-chip' : 'text-ink'}`}
         >
-          {m.deleted ? DELETED_MESSAGE : m.text}
+          {m.deleted ? missing : m.text}
         </li>
       ))}
     </ul>
@@ -77,7 +88,10 @@ function AuditText({ entry }: { entry: AuditEntry }) {
           ))}
         </ChipRow>
       ) : null}
-      <SeenMessages messages={entry.messages} />
+      <SeenMessages
+        messages={entry.messages}
+        missing={entry.rule === 'ai_guard' ? NO_SOURCE_MESSAGE : DELETED_MESSAGE}
+      />
     </>
   );
 }

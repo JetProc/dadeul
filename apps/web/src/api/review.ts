@@ -61,11 +61,19 @@ export const fetchApprovals = () => apiFetch<ApprovalView[]>('/approvals');
 
 export type HeldDecision = { action: 'approve' | 'reject' } | { action: 'revise'; text: string };
 
-export function decideHeld(held: HeldMessage, decision: HeldDecision): Promise<unknown> {
-  return apiFetch(`/rooms/${enc(held.room_id)}/held/${enc(held.id)}/${decision.action}`, {
-    method: 'POST',
-    ...(decision.action === 'revise' ? { body: { text: decision.text } } : {}),
-  });
+/**
+ * Post, revise or reject one hold. Resolves with the labels of what the server masked while
+ * posting; empty when it posted the text unchanged or posted nothing.
+ */
+export async function decideHeld(held: HeldMessage, decision: HeldDecision): Promise<string[]> {
+  const posted = await apiFetch<{ protection_labels?: string[] } | undefined>(
+    `/rooms/${enc(held.room_id)}/held/${enc(held.id)}/${decision.action}`,
+    {
+      method: 'POST',
+      ...(decision.action === 'revise' ? { body: { text: decision.text } } : {}),
+    },
+  );
+  return posted?.protection_labels ?? [];
 }
 
 /** Decide exactly the approval that was on screen; a changed summary has another id (spec 045). */

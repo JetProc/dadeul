@@ -92,6 +92,61 @@ describe('held messages (spec 052 US1)', () => {
     expect(within(card).getByRole('button', { name: '수정' })).toBeEnabled();
   });
 
+  it('US1.3 offers the disclosure settings and mentions the room notice when blocked', async () => {
+    let reason = 'blocked';
+    reviewServer(
+      { held: { r1: [heldOf()] } },
+      { 'POST /rooms/r1/held/h1/approve': () => conflict(reason)() },
+    );
+    renderAt(PATH);
+    const card = await heldCard();
+    expect(within(card).queryByRole('link', { name: '이 방의 공개 설정' })).toBeNull();
+    press(card, '승인');
+    const alert = await within(card).findByRole('alert');
+    expect(alert).toHaveTextContent('이 방의 공개 설정을 바꿔도 돼요');
+    expect(alert).toHaveTextContent('방에는 답할 수 없다는 안내가 남아요');
+    expect(within(card).getByRole('link', { name: '이 방의 공개 설정' })).toHaveAttribute(
+      'href',
+      '/rooms/r1/privacy',
+    );
+
+    // Not a disclosure problem: no settings link, but the room still gets a notice.
+    reason = 'unavailable';
+    press(card, '승인');
+    await waitFor(() =>
+      expect(within(card).getByRole('alert')).toHaveTextContent('지금은 안전 확인을 할 수 없어요'),
+    );
+    expect(within(card).getByRole('alert')).toHaveTextContent('안내가 남아요');
+    expect(within(card).queryByRole('link', { name: '이 방의 공개 설정' })).toBeNull();
+
+    // An order refusal posts nothing to the room.
+    reason = 'rate_limit';
+    press(card, '승인');
+    await waitFor(() =>
+      expect(within(card).getByRole('alert')).toHaveTextContent('짧은 시간에 많이 보내'),
+    );
+    expect(within(card).getByRole('alert')).not.toHaveTextContent('안내가 남아요');
+  });
+
+  it('US1.2 says what the server masked while posting', async () => {
+    reviewServer(
+      { held: { r1: [heldOf()] } },
+      {
+        'POST /rooms/r1/held/h1/revise': () =>
+          ok({ id: 'm1', protection_labels: ['전화번호 가림', '주소 가림'] }),
+      },
+    );
+    renderAt(PATH);
+    const card = await heldCard();
+    press(card, '수정');
+    press(card, '고쳐서 보내기');
+    expect(
+      await screen.findByText(
+        '고친 글을 방에 보냈어요. 일부는 가려서 보냈어요: 전화번호 가림, 주소 가림',
+      ),
+    ).toBeVisible();
+  });
+
   it('US1.4 keeps the revised draft when it is held again, then posts the next one', async () => {
     const sent: unknown[] = [];
     reviewServer(
@@ -139,6 +194,14 @@ describe('held messages (spec 052 US1)', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('US1.5 warns about hidden text even when no reason says so', async () => {
+    reviewServer({ held: { r1: [heldOf({ text: '그건 [다른 방 내용] 이래요' })] } });
+    renderAt(PATH);
+    expect(
+      within(await heldCard()).getByText(/그대로 승인하면 가린 말도 함께 보내요/),
+    ).toBeVisible();
+  });
+
   it('US1.6 reports a message that was already handled elsewhere', async () => {
     const { state } = reviewServer(
       { held: { r1: [heldOf()] } },
@@ -168,6 +231,32 @@ describe('held messages (spec 052 US1)', () => {
       await screen.findByText('기한이 지났거나 이미 처리된 항목을 목록에서 뺐어요.'),
     ).toBeVisible();
     expect(screen.queryByRole('article')).toBeNull();
+  });
+
+  it('drops the items of a room left on another device at the deadline', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state } = reviewServer({
+      held: { r1: [heldOf({ expires_at: new Date(Date.now() + 60_000).toISOString() })] },
+    });
+    renderAt(PATH);
+    await heldCard();
+    state.rooms = state.rooms.filter((r) => r.id !== 'r1');
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(await screen.findByText('참여하지 않는 방의 항목을 목록에서 뺐어요.')).toBeVisible();
+    expect(screen.queryByRole('article')).toBeNull();
+  });
+
+  it('drops a room left on another device when retrying a failed read', async () => {
+    const { state } = reviewServer(
+      { held: { r1: [heldOf()] } },
+      { 'GET /rooms/r2/held': () => ({ status: 403 }) },
+    );
+    renderAt(PATH);
+    const alert = await screen.findByRole('alert');
+    state.rooms = state.rooms.filter((r) => r.id !== 'r2');
+    press(alert, '다시 시도');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(await heldCard()).toBeVisible();
   });
 
   it.each([
