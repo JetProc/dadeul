@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/hello-shared-chat`
 **Created**: 2026-12-21
-**Status**: 검토 요청
+**Status**: 구현 완료(PR #266, 2026-12-24 확인)
 **Issue**: #264
 **Input**: 소개 첫 화면 바로 아래에서 혼자 쓰는 AI와 함께 쓰는 다들의 차이를 보여 준다.
 
