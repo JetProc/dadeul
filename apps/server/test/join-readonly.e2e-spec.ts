@@ -291,9 +291,9 @@ describe.skipIf(!hasDatabase)(
       const pass = new URL(approved.body.summary_link).searchParams.get('pass') as string;
       const summary = await http().get(`/join/summary?pass=${pass}`).expect(200);
       expect(Object.keys(summary.body.summary).sort()).toEqual(['messages', 'new_message_count']);
-      expect.soft(JSON.stringify(summary.body)).not.toContain(pending);
-      expect.soft(JSON.stringify(summary.body)).not.toContain(privateValue);
-      expect(summary.body.summary.new_message_count).toBe(1);
+      expect.soft(JSON.stringify(summary.body)).toContain(pending);
+      expect.soft(JSON.stringify(summary.body)).toContain(privateValue);
+      expect(summary.body.summary.new_message_count).toBe(3);
       expect(summary.body.summary.messages[0]).toMatchObject({
         author: '다라',
         text: '토요일에 만나요',

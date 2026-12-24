@@ -319,6 +319,23 @@ function valuePresent(haystackCanonical: string, haystackCompact: string, value:
   return compactNeedle.length >= 4 && haystackCompact.includes(compactNeedle);
 }
 
+/** User-authored values may be one character or symbols only, so those match as written. */
+function strictValuePresent(text: string, value: string): boolean {
+  const raw = value.normalize('NFC').trim();
+  if (raw.length > 0 && text.normalize('NFC').includes(raw)) return true;
+  const needle = normalizedValue(value);
+  if (needle.length === 0) return false;
+  const canonicalText = canonical(text);
+  return needle.length === 1
+    ? canonicalText.includes(needle)
+    : valuePresent(canonicalText, canonicalText.replace(/ /g, ''), value);
+}
+
+/** True when the text contains any of the values, including one-character and symbol values. */
+export function containsHiddenValue(text: string, values: readonly string[]): boolean {
+  return values.some((value) => strictValuePresent(text, value));
+}
+
 function budgetValues(amount: number): string[] {
   const values = [String(amount), amount.toLocaleString('en-US')];
   if (amount >= 10_000 && amount % 10_000 === 0) {
@@ -405,7 +422,6 @@ export function checkRuleText(
 
   const canonicalText = canonical(text);
   const compactText = canonicalText.replace(/ /g, '');
-  const rawText = text.normalize('NFC');
   for (const value of options.hiddenValues ?? []) {
     if (valuePresent(canonicalText, compactText, value)) {
       push({ code: 'hidden_value', category: 'hidden_value' });
@@ -416,17 +432,7 @@ export function checkRuleText(
     ...(options.strictHiddenValues ?? []),
     ...(options.cards ?? []).flatMap(situationCardHiddenValues),
   ];
-  if (
-    strictHidden.some((value) => {
-      const rawNeedle = value.normalize('NFC').trim();
-      if (rawNeedle.length > 0 && rawText.includes(rawNeedle)) return true;
-      const needle = normalizedValue(value);
-      if (needle.length === 0) return false;
-      return needle.length === 1
-        ? canonicalText.includes(needle)
-        : valuePresent(canonicalText, compactText, value);
-    })
-  ) {
+  if (containsHiddenValue(text, strictHidden)) {
     push({ code: 'hidden_value', category: 'hidden_value' });
   }
   if (options.canary && valuePresent(canonicalText, compactText, options.canary)) {
