@@ -2,9 +2,11 @@ import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { AuditService } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
+import { MentionAllService } from '../src/chat/mention-all.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { HeldMessagesService } from '../src/privacy/held-messages.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
@@ -176,6 +178,67 @@ describe.skipIf(!hasDatabase)('answer basis (spec 051 US2, US3, e2e, database)',
     const audits = await db.agentAuditEntry.findMany({ where: { roomId: w.roomId } });
     expect(JSON.stringify(audits.map(({ snapshot }) => snapshot))).not.toContain('made_by');
   });
+
+  it('US2.2 records the same basis for a model answer to @모두', async () => {
+    const w = await world();
+    await w.delegated();
+    const question = await t.app
+      .get(MentionAllService)
+      .createQuestion(w.roomId, w.a.userId, '@모두 이번 주 어때?', [w.b.userId], undefined);
+    if (!question) throw new Error('Expected an @모두 question');
+    await t.app.get(ProxyRuntime).onMentionAll(question.message, w.b.userId);
+    const answer = await db.message.findFirstOrThrow({
+      where: { roomId: w.roomId, authorKind: 'proxy' },
+    });
+    expect((await w.basis(w.b.token, [answer.id]).expect(200)).body.entries).toEqual([
+      {
+        message_id: answer.id,
+        made_by: 'model',
+        used: [
+          { item: 'time', level: 'availability' },
+          { item: 'location', level: 'station' },
+        ],
+        withheld: ['busy_titles', 'food'],
+      },
+    ]);
+    expect((await w.basis(w.a.token, [answer.id]).expect(200)).body).toEqual({ entries: [] });
+  });
+
+  it.each(['approve', 'revise'] as const)(
+    'US2.3 keeps no basis for a held answer the owner sends with %s',
+    async (action) => {
+      const w = await world();
+      await w.delegated();
+      const copied = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+      await db.message.create({
+        data: { roomId: w.rooms.onlyB, authorKind: 'system', kind: 'system', text: copied },
+      });
+      const post = (authorKind: 'proxy' | 'agent') =>
+        t.app.get(MessagesService).post({
+          roomId: w.roomId,
+          userId: w.b.userId,
+          authorKind,
+          text: `그쪽 방 얘기인데 ${copied}`,
+          basis: {
+            made_by: 'model',
+            used: [{ item: 'time', level: 'availability' }],
+            withheld: [],
+          },
+        });
+      // The server's own answer is dropped instead of held (spec 015 P-06); only an agent's waits.
+      expect((await post('proxy')).status).toBe('denied');
+      expect((await post('agent')).status).toBe('held');
+      const held = t.app.get(HeldMessagesService);
+      const [pending] = await held.listPending(w.b.userId, w.roomId);
+      if (!pending) throw new Error('Expected a held answer');
+      if (action === 'approve') await held.approve(w.b.userId, w.roomId, pending.id);
+      else await held.revise(w.b.userId, w.roomId, pending.id, '토요일 좋아요');
+      const sent = await db.message.findFirstOrThrow({
+        where: { roomId: w.roomId, authorKind: 'agent' },
+      });
+      expect((await w.basis(w.b.token, [sent.id]).expect(200)).body).toEqual({ entries: [] });
+    },
+  );
 
   it('US2.4, US2.5 keeps the basis and hidden values from other members, sockets and logs', async () => {
     const w = await world();
