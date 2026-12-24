@@ -25,6 +25,15 @@ body:
         3. ...
     validations:
       required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 수용 조건
+      description: 무엇이 확인되면 고쳐진 것으로 볼지 적어 주세요.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
   - type: dropdown
     id: area
     attributes:
