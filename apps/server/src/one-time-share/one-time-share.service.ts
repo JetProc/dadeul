@@ -159,10 +159,11 @@ export class OneTimeShareService implements OnModuleInit, OnModuleDestroy {
       const text = checkOneTimeText(input);
       if (text === null) throw refused('not_sendable');
       // The server cannot tell what a sentence the owner wrote leaves out, so it claims nothing.
-      const edited = await tx.oneTimeShare.update({
+      const [edited] = await tx.oneTimeShare.updateManyAndReturn({
         where: { id: row.id },
         data: { text, withheld: [] },
       });
+      if (!edited) return null;
       return viewOf(edited, await this.audience(tx, roomId));
     });
     if (!view) throw missing();
@@ -197,11 +198,13 @@ export class OneTimeShareService implements OnModuleInit, OnModuleDestroy {
       if (denied?.reason === 'connection_changed') throw new AiConnectionRequiredException();
       if (denied?.reason === 'empty') {
         // The owner's own AI already answered this question.
-        await tx.oneTimeShare.delete({ where: { id: row.id } });
+        await tx.oneTimeShare.deleteMany({ where: { id: row.id } });
         return null;
       }
       if (denied) return 'order' as const;
-      await tx.oneTimeShare.delete({ where: { id: row.id } });
+      // Expiry does not wait for the room, so the row can be gone by now: then nothing goes out.
+      const { count } = await tx.oneTimeShare.deleteMany({ where: { id: row.id } });
+      if (count === 0) return null;
       const message = await this.messages.persistChecked(tx, bot, {
         action: 'allow',
         text: row.text,
@@ -221,6 +224,8 @@ export class OneTimeShareService implements OnModuleInit, OnModuleDestroy {
   async decline(ownerId: string, roomId: string, id: string): Promise<void> {
     await this.rooms.assertMember(ownerId, roomId);
     const found = await this.prisma.$transaction(async (tx) => {
+      // Same order as sending: the room, then the row. The other way round they can deadlock.
+      await lockRoom(tx, roomId);
       const { count } = await tx.oneTimeShare.deleteMany({
         where: { id, ownerId, roomId, expiresAt: { gt: this.clock.now() } },
       });
@@ -270,7 +275,7 @@ export class OneTimeShareService implements OnModuleInit, OnModuleDestroy {
     if (!row) return null;
     const { cardVersion } = await publicCardState(tx, roomId, ownerId, now);
     if (row.expiresAt > now && row.cardVersion === cardVersion) return row;
-    await tx.oneTimeShare.delete({ where: { id: row.id } });
+    await tx.oneTimeShare.deleteMany({ where: { id: row.id } });
     return null;
   }
 

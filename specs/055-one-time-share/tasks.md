@@ -48,7 +48,7 @@
 - [x] T013 바뀐 041 동작에 맞춰 apps/server/test/situation-card.e2e-spec.ts와 answer-basis.e2e-spec.ts를 고친다.
 - [x] T014 390px과 1280px에서 합성 데이터로 주인과 다른 구성원의 실제 화면을 확인하고 docs/ui/screenshots/055-one-time-share/에 캡처한다.
 - [x] T015 pnpm lint, pnpm typecheck, DB를 포함한 pnpm test, pnpm test:promptfoo를 실행하고 구현 PR에 결과를 적는다.
-- [ ] T018 처리방침(apps/web/src/pages/DirectoryPolicyPage.tsx)에 확인 전 문장과 항목 이름의 저장(본인만 열람, 처리나 만료 즉시 삭제, 최대 1시간, 백업 최대 7일), 보낸 문장과 확인 표시가 방 메시지로 남는 점, 문장 없는 기록의 최대 30일 보관을 적는다. 별도 PR로 내고 주인이 문장을 승인하기 전에는 병합하지 않으며, 이 기능을 배포하기 전에 반영한다.
+- [ ] T018 처리방침(apps/web/src/pages/DirectoryPolicyPage.tsx)에 확인 전 문장과 항목 이름의 저장(본인만 열람, 처리나 만료 즉시 삭제, 최대 1시간, 백업 최대 7일), 보낸 문장과 확인 표시가 방 메시지로 남는 점, 문장 없는 기록의 최대 30일 보관을 적는다. 별도 PR로 내고 주인이 문장을 승인하기 전에는 병합하지 않으며, 이 기능을 배포하기 전에 반영한다. 미완료 사유: 문장과 시험은 #321에 있고 주인 승인을 기다린다. #321을 병합한 뒤 체크한다.
 
 ## 의존성과 실행 순서
 

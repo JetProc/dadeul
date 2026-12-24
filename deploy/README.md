@@ -164,6 +164,10 @@ docker image prune -f
 ./check.sh https://<SITE_ADDRESS>
 ```
 
+### 이전 버전으로 되돌릴 때 (055)
+
+055(이번만 보내기) 이전 서버는 `messages.owner_confirmed`를 모르기 때문에, 주인이 확인하고 보낸 비공개 문장을 연결한 AI의 방 읽기, 이벤트, 요약에 그대로 넣는다. 055를 배포한 뒤에는 그 이전 버전으로 되돌리지 말고 고친 버전을 새로 배포한다.
+
 ## 6. 백업과 복구
 
 DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose down`은 볼륨을 남기지만

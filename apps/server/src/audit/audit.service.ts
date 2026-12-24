@@ -319,7 +319,11 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
   /** Owner's bulk delete for one room they are in (US4.2). */
   async deleteRoom(ownerId: string, roomId: string): Promise<void> {
     await this.assertMember(ownerId, roomId);
-    await this.prisma.$transaction((tx) => this.deleteRoomIn(tx, ownerId, roomId));
+    await this.prisma.$transaction(async (tx) => {
+      // Sending a waiting sentence locks the room first (spec 055), so this must too.
+      await tx.$queryRaw`SELECT 1 FROM rooms WHERE id = ${roomId} FOR UPDATE`;
+      await this.deleteRoomIn(tx, ownerId, roomId);
+    });
     this.logRoomDeleted(ownerId, roomId);
   }
 

@@ -14,8 +14,30 @@ export type FixedQuestion = Extract<
 /** Longest sentence an owner can confirm (spec 055 contract). */
 export const ONE_TIME_TEXT_MAX_LENGTH = 500;
 
-/** Links of any form, including ones without a scheme. */
-export const PUBLIC_LINK = /(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\]\s*\(|\b(?:javascript|data):)/iu;
+/** Schemes, `www.` and Markdown links. */
+const PUBLIC_LINK = /(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\]\s*\(|\b(?:javascript|data):)/iu;
+/**
+ * Addresses without a scheme, which also covers email. A name with a Latin letter counts with any
+ * ending. Names in other scripts or digits count only with a common ending, so that a missing
+ * space ("좋아요.MSG는") or a numbered list ("1.MSG") is not taken for an address.
+ */
+const BARE_ADDRESS = new RegExp(
+  [
+    String.raw`(?=[a-z0-9-]*[a-z])[a-z0-9-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![a-z0-9])`,
+    String.raw`[\p{L}\p{N}-]\.(?:com|net|org|info|biz|io|co|kr|jp|cn|app|dev|me|shop|site|xyz|link|ly)(?![a-z0-9])`,
+    String.raw`(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])`,
+  ].join('|'),
+  'iu',
+);
+
+function hasLink(text: string): boolean {
+  // Full-width dots and invisible characters read as the plain address to people and apps.
+  const plain = text
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/。/gu, '.');
+  return PUBLIC_LINK.test(plain) || BARE_ADDRESS.test(plain);
+}
 
 /**
  * The fields the room may hear right now: in the public part and still at a public level. The
@@ -101,7 +123,7 @@ export function checkOneTimeText(input: string): string | null {
 /** Local checks only, without any member's private values: a refusal must not hint at them. */
 function isPublishable(text: string): boolean {
   return (
-    !PUBLIC_LINK.test(text) &&
+    !hasLink(text) &&
     checkGuardInput([{ source: 'question', text }]).verdict === 'allow' &&
     checkGuardOutput(text).verdict === 'allow' &&
     checkOutput(text).action === 'allow'
