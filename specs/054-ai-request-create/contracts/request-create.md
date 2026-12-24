@@ -32,7 +32,19 @@ MCP 도구 `request.create`, REST `POST /agent/rooms/{room_id}/requests`(본문�
 
 ## 승인
 
-`GET /approvals`에 `kind: "request.create"`로 나온다. `POST /approvals/{id}/approve`가 요청을 만들고 `consumed`를 돌려준다. 만들 수 없으면 409와 이유(`consecutive_bot`, `rate_limit`, `private_info`, `not_pending` 등)를 돌려준다.
+`GET /approvals`에 `kind: "request.create"`로 나온다. `POST /approvals/{id}/approve`가 요청을 만들어 방에 올리고 `consumed`를 돌려준다.
+
+만들 수 없으면 409이다. 이 종류의 게시가 거부되면 본문의 `reason`에 이유가 있다.
+
+| `reason`                          | 승인 상태 | 화면 안내                                                                        |
+| --------------------------------- | --------- | -------------------------------------------------------------------------------- |
+| `consecutive_bot`                 | 대기 유지 | AI끼리 대화가 길어져 지금은 올릴 수 없어요. 누군가 말한 뒤 다시 허용해 주세요.   |
+| `rate_limit`                      | 대기 유지 | 짧은 시간에 많이 올려 지금은 만들 수 없어요. 잠시 후 다시 허용해 주세요.         |
+| `private_info`                    | 대기 유지 | 제목에 보호할 정보가 있어 올릴 수 없어요. 거절하고 제목을 바꿔 다시 시켜 주세요. |
+| `blocked`, `limit`, `unavailable` | 대기 유지 | 052의 일반 실패 안내                                                             |
+| 없음(`not_pending`)               | 이미 끝남 | 052의 만료, 처리됨, 내용 변경 안내                                               |
+
+연결이 끊긴 계정은 403 `ai_connection_required`이다.
 
 ## 감사 기록
 
