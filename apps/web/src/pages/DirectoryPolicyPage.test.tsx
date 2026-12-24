@@ -85,6 +85,15 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   );
 });
 
+it('discloses the 8-day record that keeps deleted photos from returning', () => {
+  render(<PrivacyPage />);
+  const record = screen.getByText(/탈퇴로 삭제한 사진이/);
+  expect(record).toHaveTextContent('지우거나 바꾼 프로필 사진');
+  expect(record).toHaveTextContent(
+    '사진 식별자를 일방향으로 변환한 값과 삭제 시각을 삭제일부터 8일간 보관한 뒤 파기합니다',
+  );
+});
+
 it.each([PrivacyPage, TermsPage, SupportPage])(
   'keeps the subpage title beside the back link on %s',
   (Page) => {
@@ -104,7 +113,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '4991051ada53d5a26520c81e3bf5c4c1611fdae97e1d5167838fc8d799e2a9f6'],
+  ['privacy', PrivacyPage, '9de8833916fdb5dcb80d44674790b21456fc61d907461574c2d1aac8c2558da7'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);
