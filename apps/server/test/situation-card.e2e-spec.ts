@@ -204,10 +204,11 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     await t.app.get(CardsService).saveManual(b.userId, rooms.shared, {
       remember: [{ text: sentinel }],
     });
-    const guard = await t.app.get(AiGuardService).checkInput({
+    const guard = await t.app.get(AiGuardService).checkOutput({
       path: 'proxy',
       roomId: rooms.shared,
-      fields: [{ source: 'message', text: sentinel }],
+      ownerId: b.userId,
+      text: sentinel,
     });
     expect(guard).toMatchObject({ verdict: 'block', stage: 'rules' });
     const posted = await t.app.get(MessagesService).post({

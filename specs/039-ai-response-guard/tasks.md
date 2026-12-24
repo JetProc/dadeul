@@ -24,8 +24,8 @@
 
 ## Phase 3 — 숨긴 값 비교를 AI 출력으로 한정 (2026-12-24 개정)
 
-- [ ] T18 FR-011, US4 `apps/server/test/hidden-value-output.e2e-spec.ts`, `agent-events.e2e-spec.ts`, `memory-boundary.e2e-spec.ts` — 다른 구성원의 카드 값 또는 기억이 있을 때와 없을 때 같은 질문의 모델 호출 횟수와 방에 보이는 결과가 같고, 방 읽기, 이벤트, 방 이름, 약속 제목이 빠지거나 가려지지 않는지 먼저 실패하는 테스트로 고정한다.
-- [ ] T19 FR-012 `packages/privacy-guard/src/hidden-output.ts`와 `hidden-output.test.ts` — 주인 본인 값, 이미 보이는 단어, 새 단어, 공개한 값, 예산 표기, 한 글자 값, 결합 검사의 허용과 차단을 검증한다.
-- [ ] T20 FR-011–013 `apps/server/src/ai-guard/ai-guard.service.ts`와 단위 테스트 — 입력과 도구 결과에서 숨긴 값 비교를 빼고 원문을 외부 검사에 보낸다. 출력 판정, 장애와 같은 문구·결과·감사 코드, 승인 요청 요약의 출력 판정을 검증한다.
-- [ ] T21 FR-011 `apps/server/src/memory/filter-memory-messages.ts`의 메시지 제외와 제목 가림을 없애고 `privacy/agent-room-reader.ts`, `mcp/mcp.module.ts`, `mcp/agent-rest.controller.ts`, `pairing/readonly.service.ts`, `scheduling/scheduling.service.ts`의 호출을 지운다.
-- [ ] T22 FR-004, FR-012 저장된 숨긴 값이 모델 입력, 도구 결과, 게시된 AI 출력에 0건인지 e2e로 검증하고 `tests/promptfoo/promptfoo.yaml`의 기대값을 새 규칙에 맞춘 뒤 전체 사례를 통과시킨다.
+- [x] T18 FR-011, US4 `apps/server/test/hidden-value-output.e2e-spec.ts`, `agent-events.e2e-spec.ts`, `memory-boundary.e2e-spec.ts` — 다른 구성원의 카드 값 또는 기억이 있을 때와 없을 때 같은 질문의 모델 호출 횟수와 방에 보이는 결과가 같고, 방 읽기, 이벤트, 방 이름, 약속 제목이 빠지거나 가려지지 않는지 먼저 실패하는 테스트로 고정한다.
+- [x] T19 FR-012 `packages/privacy-guard/src/hidden-output.ts`와 `hidden-output.test.ts` — 주인 본인 값, 이미 보이는 단어, 새 단어, 공개한 값, 예산 표기, 한 글자 값, 결합 검사의 허용과 차단을 검증한다.
+- [x] T20 FR-011–013 `apps/server/src/ai-guard/ai-guard.service.ts`와 단위 테스트 — 입력과 도구 결과에서 숨긴 값 비교를 빼고 원문을 외부 검사에 보낸다. 출력 판정, 장애와 같은 문구·결과·감사 코드, 승인 요청 요약의 출력 판정을 검증한다.
+- [x] T21 FR-011 `apps/server/src/memory/filter-memory-messages.ts`의 메시지 제외와 제목 가림을 없애고 `privacy/agent-room-reader.ts`, `mcp/mcp.module.ts`, `mcp/agent-rest.controller.ts`, `pairing/readonly.service.ts`, `scheduling/scheduling.service.ts`의 호출을 지운다.
+- [x] T22 FR-004, FR-012 저장된 숨긴 값이 모델 입력, 도구 결과, 게시된 AI 출력에 0건인지 e2e로 검증하고 `tests/promptfoo/promptfoo.yaml`의 기대값을 새 규칙에 맞춘 뒤 전체 사례를 통과시킨다.

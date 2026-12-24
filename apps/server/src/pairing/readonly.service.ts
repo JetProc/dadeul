@@ -7,11 +7,6 @@ import { randomSecret, safeEqual, sha256 } from '../auth/crypto.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { ConnectionLink } from '../generated/prisma/client.js';
-import {
-  filterMemoryMessages,
-  hideMemoryText,
-  memoryHiddenValues,
-} from '../memory/filter-memory-messages.js';
 import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -387,8 +382,6 @@ export class ReadonlyService {
         where: { id: row.roomId! },
         select: { id: true, name: true },
       });
-      const hiddenValues = await memoryHiddenValues(tx, row.roomId!, this.clock.now());
-      const roomName = hideMemoryText(room.name, hiddenValues);
       const summary: Record<string, unknown> = {};
       let auditMessageIds: string[] = [];
       if (row.include.includes('plan')) {
@@ -419,9 +412,7 @@ export class ReadonlyService {
           scope,
           { userId: row.userId, agentId: row.userId },
         );
-        const visible = (await filterMemoryMessages(tx, row.roomId!, filtered))
-          .reverse()
-          .slice(-MAX_SUMMARY_MESSAGES);
+        const visible = filtered.reverse().slice(-MAX_SUMMARY_MESSAGES);
         const messages = visible.map((m) => ({
           id: m.id,
           author: m.user?.displayName ?? '알 수 없음',
@@ -443,7 +434,7 @@ export class ReadonlyService {
           tx,
         );
       }
-      return { room: { id: room.id, name: roomName }, summary, auditMessageIds };
+      return { room: { id: room.id, name: room.name }, summary, auditMessageIds };
     });
     await this.events.record({
       ownerId: row.userId,
