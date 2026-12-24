@@ -83,6 +83,8 @@ export interface TextMessage {
   providerName?: string;
   replyTo?: string;
   evidence?: 'direct' | 'calendar';
+  /** The owner confirmed this exact sentence before it was sent (spec 055). */
+  ownerConfirmed?: true;
 }
 
 /**
