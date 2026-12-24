@@ -7,20 +7,26 @@ import {
   Get,
   Header,
   HttpCode,
+  HttpException,
   Inject,
   NotFoundException,
   Param,
   Put,
   Query,
+  Req,
+  Res,
   StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Request, Response } from 'express';
 import sharp from 'sharp';
+import { RateLimiter } from '../mcp/rate-limiter.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentUser } from './auth.decorators.js';
 import type { AuthUser } from './auth.types.js';
+import { assertSessionWrite } from './csrf.js';
 import { isReviewer } from './review-accounts.js';
 
 async function normalizePhoto(bytes: Buffer) {
@@ -39,14 +45,27 @@ async function normalizePhoto(bytes: Buffer) {
 
 @Controller()
 export class ProfilePhotoController {
+  private readonly uploads = new RateLimiter(10, Date.now);
+
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   @Put('auth/me/photo')
   @UseInterceptors(
     FileInterceptor('photo', { limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0 } }),
   )
-  async save(@CurrentUser() auth: AuthUser, @UploadedFile() file?: { buffer: Buffer }) {
+  async save(
+    @CurrentUser() auth: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @UploadedFile() file?: { buffer: Buffer },
+  ) {
+    assertSessionWrite(req, auth);
     if (isReviewer(auth.userId)) throw new ForbiddenException();
+    const wait = this.uploads.take(auth.userId);
+    if (wait) {
+      res.setHeader('Retry-After', String(wait));
+      throw new HttpException({ error: 'rate_limited' }, 429);
+    }
     if (!file?.buffer.length) throw new BadRequestException();
     const photo = await normalizePhoto(file.buffer);
     const { id } = await this.prisma.profilePhoto.upsert({
@@ -60,7 +79,8 @@ export class ProfilePhotoController {
 
   @Delete('auth/me/photo')
   @HttpCode(204)
-  async remove(@CurrentUser() auth: AuthUser) {
+  async remove(@CurrentUser() auth: AuthUser, @Req() req: Request) {
+    assertSessionWrite(req, auth);
     if (isReviewer(auth.userId)) throw new ForbiddenException();
     await this.prisma.profilePhoto.deleteMany({ where: { userId: auth.userId } });
   }
