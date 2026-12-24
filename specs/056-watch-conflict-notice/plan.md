@@ -20,9 +20,9 @@
 
 ## 저장 구조
 
-| 위치                                | 필드                                                       | 근거           | 삭제                                                |
-| ----------------------------------- | ---------------------------------------------------------- | -------------- | --------------------------------------------------- |
-| `agent_room_bindings.watch_enabled` | `boolean not null default false`                           | FR-001, FR-009 | 허용 기록과 함께                                    |
+| 위치                                | 필드                                                        | 근거           | 삭제                                              |
+| ----------------------------------- | ----------------------------------------------------------- | -------------- | ------------------------------------------------- |
+| `agent_room_bindings.watch_enabled` | `boolean not null default false`                            | FR-001, FR-009 | 허용 기록과 함께                                  |
 | `watch_notices`                     | `id`, `binding_id`, `message_id`, `created_at`, `dismissed` | FR-005, FR-008 | 24시간 뒤 정리, 끄기, 허용 기록이나 메시지와 함께 |
 
 - `binding_id`는 `agent_room_bindings`, `message_id`는 `messages`를 가리키고 둘 다 연쇄 삭제한다. `(binding_id, message_id)`는 유일하다.
