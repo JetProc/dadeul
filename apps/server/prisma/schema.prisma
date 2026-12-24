@@ -774,6 +774,15 @@ model AccountDeletion {
   @@map("account_deletions")
 }
 
+/// Removed or replaced photo IDs as hashes, so a restored backup cannot bring the photo back
+/// (spec 053 FR-010). Written by triggers on profile_photos; purged after 8 days.
+model ProfilePhotoDeletion {
+  photoHash String @id @map("photo_hash")
+  deletedAt DateTime @default(now()) @map("deleted_at") @db.Timestamptz(6)
+
+  @@map("profile_photo_deletions")
+}
+
 
 /// Shared AI guard check budget window across server restarts and replicas (spec 039 FR-007).
 /// Holds only costs, counts and reservation ids; no user content. Reset after its 24h window.
