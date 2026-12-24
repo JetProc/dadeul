@@ -33,14 +33,15 @@ export const UpdatePrivacy = z
   .strictObject({
     levels: z
       .strictObject({
-        time: z.enum(TimeDisclosure),
-        location: z.enum(LocationDisclosure),
-        budget: z.enum(BudgetDisclosure),
-        food: z.enum(FoodDisclosure),
+        time: z.enum(TimeDisclosure).optional(),
+        location: z.enum(LocationDisclosure).optional(),
+        budget: z.enum(BudgetDisclosure).optional(),
+        food: z.enum(FoodDisclosure).optional(),
         tastes: z.enum(TastesDisclosure).optional(),
         routines: z.enum(RoutinesDisclosure).optional(),
         remember: z.enum(RememberDisclosure).optional(),
       })
+      .refine((levels) => Object.keys(levels).length > 0)
       .optional(),
     scope: z.enum(VisibilityScope).optional(),
     consent: z.boolean().optional(),

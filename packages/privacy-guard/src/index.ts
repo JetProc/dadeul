@@ -1,4 +1,5 @@
 export * from './ai-guard.js';
+export * from './answer-basis.js';
 export * from './coarsen.js';
 export * from './conversation-order.js';
 export * from './detectors/account.js';
@@ -8,9 +9,11 @@ export * from './detectors/money.js';
 export * from './detectors/phone.js';
 export * from './detectors/shared-text.js';
 export * from './detectors/span.js';
+export * from './disclosure-preview.js';
 export * from './memory.js';
 export * from './output-filter.js';
 export * from './policy.js';
 export * from './proxy-vote.js';
+export * from './reproject.js';
 export * from './scope.js';
 export * from './situation-card-rules.js';

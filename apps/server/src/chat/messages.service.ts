@@ -1,4 +1,5 @@
 import {
+  type AnswerBasis,
   evaluateUnmentioned,
   isCardExpired,
   judgeConversationOrder,
@@ -72,6 +73,8 @@ export interface OutgoingMessage {
   bundleId?: string;
   /** Spec 039 guard metadata; proxy sets inputChecked after checking the question before model. */
   guard?: BotGuardMetadata;
+  /** What the server used to make this proxy answer (spec 051). Never set from agent input. */
+  basis?: AnswerBasis;
   /** Source question/request id for one fixed guard notice per source (spec 039). */
   guardNoticeFor?: string;
   /** Review-session context for the human write gate (spec 046). */
@@ -477,6 +480,7 @@ export class MessagesService {
         answerer: bot.authorKind,
         messageId: stored.id,
         findings: decision.findings,
+        ...(bot.authorKind === 'proxy' && bot.basis ? { basis: bot.basis } : {}),
       },
       tx,
     );
@@ -732,8 +736,8 @@ export class MessagesService {
       const now = this.clock.now();
       const context = await directSituationReplyContext(tx, input, now);
       if (!context || (await this.refuseByOrder(bot, tx))) return null;
-      const text = await checkDirectSituationReply(tx, input, context, now);
-      return text ? { text, snapshot: context.snapshot } : null;
+      const answer = await checkDirectSituationReply(tx, input, context, now);
+      return answer ? { text: answer.text, snapshot: context.snapshot } : null;
     });
     if (!prepared) return null;
 
@@ -745,9 +749,13 @@ export class MessagesService {
         if (context?.snapshot !== prepared.snapshot || (await this.refuseByOrder(bot, tx))) {
           return null;
         }
-        const text = await checkDirectSituationReply(tx, input, context, now);
-        if (text !== prepared.text) return null;
-        const row = await this.persistChecked(tx, bot, { action: 'allow', text, findings: [] });
+        const answer = await checkDirectSituationReply(tx, input, context, now);
+        if (answer?.text !== prepared.text) return null;
+        const row = await this.persistChecked(
+          tx,
+          { ...bot, ...(answer.basis ? { basis: answer.basis } : {}) },
+          { action: 'allow', text: answer.text, findings: [] },
+        );
         // Any mismatch or error here rolls back both the message and its audit. No history
         // reader can see the row before this transaction commits.
         const final = await directSituationReplyContext(tx, input, this.clock.now());
@@ -770,7 +778,8 @@ export class MessagesService {
       const now = this.clock.now();
       const context = await directSituationReplyContext(tx, input, now);
       if (context?.snapshot !== prepared.snapshot) return null;
-      if ((await checkDirectSituationReply(tx, input, context, now)) !== row.text) return null;
+      if ((await checkDirectSituationReply(tx, input, context, now))?.text !== row.text)
+        return null;
       // The message is already committed. Hold the room lock through the synchronous emit.
       const final = await directSituationReplyContext(tx, input, this.clock.now());
       return final?.snapshot === prepared.snapshot ? this.deliver(row) : null;

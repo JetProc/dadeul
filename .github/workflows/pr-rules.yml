@@ -2,7 +2,7 @@ name: PR rules
 
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -15,12 +15,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # File rules compare the base and head commits.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      # Script tests always run; bot author type exempts metadata checks only.
-      - name: Test PR rule script
-        run: node --test scripts/check-pr-rules.test.mjs
+      # Script tests always run; bot author type exempts the PR checks only.
+      - name: Test rule scripts
+        run: node --test scripts/*.test.mjs
       - name: Check PR rules
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -29,4 +31,7 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/check-pr-rules.mjs

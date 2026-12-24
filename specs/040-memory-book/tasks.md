@@ -113,6 +113,13 @@
 - [ ] T071 루트 검증 — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`와 320·390·1280 기억장 화면 캡처·reduced-motion 확인을 구현 PR에 첨부한다.
 - [ ] T072 명세·구현 대조 — US1.1–US10.4와 tasks의 테스트 경로·근거를 대조하고 증거 없는 항목은 완료로 표시하지 않는다. 사정 카드 명세 PR #195(이슈 #192, 번호 재정 중)·#177·#167 상태에 따라 이름·경로를 맞춘다.
 
+## Phase 14 — `건강과 주의` 분류 보류 (2026-12-24, FR-019, #291)
+
+- [ ] T073 [P] US2.7·US5.6 — `apps/server/test/memory-book.e2e-spec.ts` — 생성·수정 400, 행 수와 내용 불변, 저장된 `health`의 보기·삭제, 빈 `health`는 홈에서 제외, `health` 후보 `기억해` 410과 저장 0건.
+- [ ] T074 `apps/server/src/memory/memory.controller.ts`·`memory.service.ts` — 생성·수정·후보 거부와 홈 제외 구현. T073 통과.
+- [ ] T075 [P] US2.7 — `apps/web/src/pages/MemoryBookPage.test.tsx` — `health` 화면에 입력란·`수정` 없음, `지우기` 동작.
+- [ ] T076 `apps/web/src/pages/MemoryBookPage.tsx` — 읽기·삭제 전용 화면 구현. T075 통과, 390px 캡처.
+
 ## 의존성과 실행 순서
 
 - T001–T005 준비·아는 정도 함수가 Phase 2 기반이다. T003 스키마가 T006–T009의 선행 조건이다.
