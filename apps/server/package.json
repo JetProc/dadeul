@@ -18,7 +18,7 @@
     "db:check": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.1192.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1194.0",
     "@dadeul/privacy-guard": "workspace:*",
     "@dadeul/room-protocol": "workspace:*",
     "@modelcontextprotocol/server": "2.5.0",
