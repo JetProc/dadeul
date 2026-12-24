@@ -81,6 +81,21 @@ describe('AI records (spec 052 US3)', () => {
     );
   });
 
+  it('054 FR-011 says when the AI made or proposed a scheduling request', async () => {
+    reviewServer({
+      audit: {
+        r1: [
+          auditOf({ kind: 'request_create', stage: 'created' }),
+          auditOf({ id: 'e2', kind: 'request_create', stage: 'asked' }),
+        ],
+      },
+    });
+    renderAt(PATH);
+    const [created, asked] = await rows();
+    expect(created).toHaveTextContent('방에 약속 요청을 만들었어요');
+    expect(asked).toHaveTextContent('약속 투표를 만들어도 되는지 물어봤어요');
+  });
+
   it('US3.2 does not claim a deleted message for a refusal that may have no question', async () => {
     const gone = [{ id: 'x', deleted: true as const }];
     reviewServer({

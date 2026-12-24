@@ -306,6 +306,8 @@ enum AgentAuditKind {
   /// An @모두 target delivery reference, distinct from an actual room.read (spec 036).
   mention_all_delivery
   delegation_vote
+  /// The agent created a request, or asked its owner to confirm one (spec 054 FR-008). Ids only.
+  request_create
 }
 
 /// One thing the owner's agent or proxy saw or said in a room (spec 018, constitution VII).
@@ -588,6 +590,8 @@ model SchedulingRequest {
   timeZone        String             @map("time_zone")
   status          RequestStatus      @default(open)
   confirmedId     String?            @map("confirmed_id")
+  /// The owner's own message that told their AI to create this (spec 054 FR-006). One request each.
+  sourceMessageId String?            @unique @map("source_message_id")
   createdAt       DateTime           @default(now()) @map("created_at")
   closedAt        DateTime?          @map("closed_at")
   room            Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
@@ -709,6 +713,8 @@ model Approval {
   supersededAt DateTime?   @map("superseded_at")
   /// Server insertion order. Null for rows created before ordering was recorded.
   requestOrder BigInt? @default(autoincrement()) @map("request_order")
+  /// What a `request.create` approval creates (spec 054 FR-003). Lives and dies with the row.
+  payload   Json?
   room      Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, status])
