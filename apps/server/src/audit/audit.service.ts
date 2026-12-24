@@ -61,6 +61,15 @@ export type AuditRecord = Base &
     | { kind: 'request_list'; requestIds: readonly string[] }
     /** The agent recorded the owner's opinion with request.respond (spec 017/018). */
     | { kind: 'request_respond'; requestId: string }
+    /** The agent created a request, or asked its owner to confirm one (spec 054 FR-008). */
+    | {
+        kind: 'request_create';
+        stage: 'created' | 'asked';
+        /** Why it was allowed: checked by the server, claimed by the agent, or confirmed. */
+        origin: 'room_mention' | 'agent_claim' | 'owner_confirmed';
+        requestId?: string;
+        approvalId?: string;
+      }
     /** An @모두 question delivered to one target; not an actual agent room.read (spec 036). */
     | { kind: 'mention_all_delivery'; messageId: string; stage: 'immediate' | 'handoff' }
     | {
@@ -84,6 +93,7 @@ export interface AuditRefs {
   holdId?: string;
   requestId?: string;
   requestIds?: string[];
+  approvalId?: string;
   candidateId?: string;
   provider?: string;
 }
@@ -95,6 +105,7 @@ export interface AuditSnapshot {
   stage?: string;
   code?: string;
   verdict?: string;
+  origin?: string;
   policy_version?: string;
   basis?: AnswerBasis;
 }
@@ -268,6 +279,7 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
             }
           : {}),
         ...(refs.requestIds ? { request_ids: refs.requestIds } : {}),
+        ...(refs.approvalId ? { approval_id: refs.approvalId } : {}),
         ...((r.snapshot as AuditSnapshot | null) ?? {}),
       };
     });
@@ -416,6 +428,11 @@ function refsOf(entry: AuditRecord): AuditRefs {
       return { requestIds: [...entry.requestIds] };
     case 'request_respond':
       return { requestId: entry.requestId };
+    case 'request_create':
+      return {
+        ...(entry.requestId ? { requestId: entry.requestId } : {}),
+        ...(entry.approvalId ? { approvalId: entry.approvalId } : {}),
+      };
     case 'denied':
       return entry.sourceId ? { messageIds: [entry.sourceId] } : {};
   }
@@ -445,6 +462,8 @@ function snapshotOf(entry: AuditRecord): AuditSnapshot | undefined {
       return { stage: entry.stage };
     case 'delegation_vote':
       return { stage: entry.result };
+    case 'request_create':
+      return { stage: entry.stage, origin: entry.origin };
     default:
       return undefined;
   }

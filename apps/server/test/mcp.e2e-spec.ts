@@ -113,7 +113,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       { src: `${t.url}/moin-1024.png`, mimeType: 'image/png', sizes: ['1024x1024'] },
     ]);
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual(Object.values(ToolName).sort());
+    // `request.create` is defined but not offered until it is switched on (spec 054 FR-009).
+    const offered = Object.values(ToolName).filter((name) => name !== ToolName.RequestCreate);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(offered.sort());
     for (const tool of tools) {
       const expected = z.toJSONSchema(ToolInputSchemas[tool.name as ToolName], { io: 'input' });
       const { $schema: _a, ...actual } = tool.inputSchema as Record<string, unknown>;
