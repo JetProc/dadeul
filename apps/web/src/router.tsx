@@ -10,6 +10,7 @@ import { ConnectAgentPage } from './pages/ConnectAgentPage';
 import { PrivacyPage, SupportPage, TermsPage } from './pages/DirectoryPolicyPage';
 import { InvitePage } from './pages/InvitePage';
 import { MemoryBookPage, MemoryCategoryPage, MemoryQueuePage } from './pages/MemoryBookPage';
+import { ReviewPage } from './pages/ReviewPage';
 import { RoomLayout } from './pages/RoomLayout';
 import { RoomPrivacySettingsPage } from './pages/RoomPrivacySettingsPage';
 import { NotFoundPage, RootLayout, RouteErrorPage } from './pages/RootLayout';
@@ -31,6 +32,7 @@ export const routes = [
   { path: '/settings/agents/change', element: <AgentChangePage /> },
   { path: '/settings/agents/memory/:category', element: <MemoryCategoryPage /> },
   { path: '/settings/agents/queue', element: <MemoryQueuePage /> },
+  { path: '/settings/agents/review', element: <ReviewPage /> },
 ];
 
 export const appRoutes = [

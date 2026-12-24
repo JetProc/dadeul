@@ -4,6 +4,7 @@ import type {
   CreateRequestInput,
   RequestView,
 } from '@dadeul/room-protocol';
+import type { HeldMessage } from './review';
 import type {
   ConnectionState,
   CurrentUser,
@@ -92,6 +93,8 @@ export interface RoomApi {
   rerequestApproval(requestId: string): Promise<ApprovalView>;
   /** The signed-in user's own approvals (012). */
   listApprovals(): Promise<ApprovalView[]>;
+  /** The signed-in user's own held AI messages in a room (011). */
+  listHeld(roomId: string): Promise<HeldMessage[]>;
   decideApproval(approvalId: string, approve: boolean): Promise<ApprovalView>;
   /** The confirmed time as an ICS file, after the user's own approval (spec 017 US2.5). */
   downloadIcs(requestId: string): Promise<Blob>;

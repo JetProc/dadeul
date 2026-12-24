@@ -4,6 +4,7 @@ import { AppTabs } from '../../components/AppTabs';
 import { FeltAccordion } from '../../components/FeltControls';
 import { Icon } from '../../components/Icon';
 import { MetaList } from '../../components/MetaList';
+import { REVIEW_PATH } from '../review/rules';
 
 export interface MemoryCategorySummary {
   slug: string;
@@ -100,9 +101,12 @@ function EmptyCategory({ category }: { category: MemoryCategorySummary }) {
 export function MemoryHome({
   summary,
   showPreview = true,
+  reviewCount,
 }: {
   summary: MemoryHomeSummary;
   showPreview?: boolean;
+  /** Items waiting for the owner's decision; undefined while unknown. */
+  reviewCount?: number;
 }) {
   const filled = summary.categories.filter((category) => category.filled);
   const empty = summary.categories.filter((category) => !category.filled);
@@ -130,6 +134,13 @@ export function MemoryHome({
             {summary.connect_action.label}
           </Link>
         )}
+        <Link
+          to={REVIEW_PATH}
+          className={`felt-surface felt-press flex min-h-12 items-center justify-between gap-3 rounded-card border border-line p-4 text-base font-semibold hover:bg-fill ${reviewCount ? 'text-brand-ink' : 'text-ink'} ${focus}`}
+        >
+          {reviewCount ? `확인을 기다리는 것 ${reviewCount}개` : '확인할 것과 지난 기록'}
+          <Icon name="chevron-right" size={18} className="shrink-0" />
+        </Link>
         {summary.pending_count > 0 && (
           <Link
             to="/settings/agents/queue"
