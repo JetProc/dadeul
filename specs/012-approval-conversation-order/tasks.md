@@ -26,7 +26,7 @@
 - [x] T008 [P] [US1] US1.5 — packages/privacy-guard/src/approval.test.ts — 생성 후 1시간 경과 시 expired, 승인·소비 거부(D-22) **(근거: `apps/server/test/scheduling.e2e-spec.ts` US2.1–US2.7의 61분 경과 뒤 승인 409, ICS 403)**
 - [ ] T009 [P] [US1] US1.6 — packages/privacy-guard/src/approval.test.ts — 두 번째 소비, 다른 종류·다른 방 행동 거부 **(대체: 045 내용 변경 승인 규칙. 사용한 승인의 ICS 재다운로드를 허용함. 범위 구분은 `apps/server/test/scheduling.e2e-spec.ts` "045 preserves approval scope")**
 - [x] T010 [P] [US1] US1.7 — apps/server/test/approvals.e2e-spec.ts — 서버 통제 실행 경로가 비유효 승인에서 실행 0건(D-21: M1은 서버 통제 경로만) **(근거: `apps/server/test/scheduling.e2e-spec.ts`의 대기, 거절, 만료 상태 ICS 403)**
-- [ ] T011 [P] [US1] US1.8 — apps/server/test/approvals.e2e-spec.ts — summary가 방 메시지·이벤트에 0건(D-24) **(일부: `mcp.e2e-spec.ts`가 방 메시지에 summary 0건 확인. 방 이벤트 0건 단언 없음)**
+- [x] T011 [P] [US1] US1.8 — apps/server/test/approvals.e2e-spec.ts — summary가 방 메시지·이벤트에 0건(D-24) **(근거: `apps/server/test/scheduling.e2e-spec.ts` "045 US1.5 keeps summaries out of socket events, logs and room messages")**
 
 ### 구현
 
