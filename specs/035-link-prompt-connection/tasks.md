@@ -2,6 +2,8 @@
 
 **Input**: `specs/035-link-prompt-connection/`의 spec.md, plan.md, contracts/join-api.md. 039(입력·출력 검사)는 이미 병합된 규칙을 전제로 한다.
 
+> **2026-12-24 대조** T051, T062, T066, T067~T073, T076, T077의 체크를 근거 부족으로 풀었습니다. 그 밖의 체크는 이번에 다시 검증하지 않았습니다.
+
 ## Phase 1 — 준비
 
 - [x] T001 [P] `packages/room-protocol/src/join.ts`와 `connect.ts`에 단일 복사 문장(`/join?token=`), 화면 머리말·승인/지원 안내·복사 전 경고·여섯 서비스 이름·팁·숫자 맞춤·잠금·이상 징후·피싱·읽기만·별도 요약 링크 경고와 항목 선택·답장·고급 연결 문구, `data_untrusted` 봉투, 응답 스키마를 정의하고 `join.test.ts` 스냅숏을 만든다. 길 B Markdown 안내는 “이 비서는 요청을 보낼 수 없어요. 두 숫자가 같을 때만 다들 앱에서 ‘읽기만 허용’을 눌러 주세요.”, A 대기 409 문구는 “아직 승인되지 않았어요. 두 숫자가 같을 때만 다들에서 ‘내 AI 맞아요’를 눌러 주세요.”, 별도 요약 링크 복사 전 경고는 “이 링크를 가진 사람은 5분 동안 선택한 내용을 볼 수 있어요.”로 고정한다(US1.1–US1.6, US2.2–US2.3, US4.2, US5.1).
@@ -86,7 +88,7 @@
 - [x] T048 [P] [US4] US4.1 — `apps/server/test/join-readonly.e2e-spec.ts` — 두 GET-only 비서가 같은 원래 링크를 미리 읽음, Markdown 읽기만 안내·4자리 숫자, 무소비, 승인 전 `?token=`/`?pass=` 모두 403·방 정보 0바이트 검증.
 - [x] T049 [P] [US4] US4.2 — `apps/server/test/join-readonly.e2e-spec.ts` + `apps/web/src/features/connect/ReadOnlyApproval.test.tsx` — 링크 방·표시 항목·같은 4자리 숫자·“두 숫자가 같을 때만 ‘읽기만 허용’을 눌러 주세요.”, 5번째 불일치 즉시 폐기·429·별도 이상 징후 알림 없음, 숫자 불일치·타 계정 승인 0건, `include` 생략·빈 배열·알 수 없는 값 400·승인/열쇠 0건, 한 번 승인, 기존 연결 유지, 별도 요약 열쇠 응답 한 번(재표시 없음)·TTL 5분·발급 뒤 최대 15분, 복사 직전 “이 링크를 가진 사람은 5분 동안 선택한 내용을 볼 수 있어요.” 경고 검증.
 - [x] T050 [P] [US4] US4.3 — `apps/server/test/join-readonly.e2e-spec.ts` — 승인 뒤 원래 `/join?token=`·`/join/summary?token=` 0바이트, 두 번째 비서도 0바이트, 주인이 건넨 별도 열쇠를 가진 사람(비서·미리보기·스크래퍼 포함)이 5분 동안 `GET /join/summary?pass=`로 같은 요약을 반복 열람 가능, 열쇠 없음·만료·철회·다른 링크 403/404, 원래 링크 10분 만료와 별도 열쇠 만료 독립 검증.
-- [x] T051 [P] [US4] US4.4 — `packages/privacy-guard/src/join-summary.test.ts` + `apps/server/test/join-readonly.e2e-spec.ts` — 숨긴 값·만료 카드·다른 방·범위 밖 메시지 0건, `data_untrusted` 표시, 감사 ID 검증. `include: ["plan"]`이면 `stage`·`visible_candidates`만, `messages`·`new_message_count` 키 없음; `include: ["messages"]`면 `new_message_count`·`messages`만, `stage`·`visible_candidates` 키 없음; 둘 다면 모두 포함 검증.
+- [ ] T051 [P] [US4] US4.4 — `packages/privacy-guard/src/join-summary.test.ts` + `apps/server/test/join-readonly.e2e-spec.ts` — 숨긴 값·만료 카드·다른 방·범위 밖 메시지 0건, `data_untrusted` 표시, 감사 ID 검증. `include: ["plan"]`이면 `stage`·`visible_candidates`만, `messages`·`new_message_count` 키 없음; `include: ["messages"]`면 `new_message_count`·`messages`만, `stage`·`visible_candidates` 키 없음; 둘 다면 모두 포함 검증. **(체크 해제: `packages/privacy-guard/src/join-summary.test.ts`가 없음. `join-readonly.e2e-spec.ts` US4.3/US4.4가 숨긴 값, 다른 방, 선택 키, `data_untrusted`는 확인하지만 만료 카드와 요약 감사 ID 검증이 없음)**
 - [x] T052 [P] [US4] US4.5 — `apps/server/test/join-readonly.e2e-spec.ts` + `apps/web/src/features/connect/ReplyConfirm.test.tsx` — 답장 URL·Referer·로그·브라우저 기록에 초안 0건, GET 게시 0건, 다른 계정 403·방 이름/초안 0건, 주인에게 보여 주는 공식 답장 URL만 답장 참조 대화 표시 예외이고 다른 비밀 값은 대화에 남기지 않는지, 로그인 복귀 내부 경로만·외부 주소 거부 검증.
 - [x] T053 [P] [US4] US4.6 — `apps/server/test/join-readonly.e2e-spec.ts` + `ReplyConfirm.test.tsx` — prepare 미리보기·표시 해시·nonce(세션·주인·방·승인 버전·만료 묶음), confirm 검증·1회 게시, 새 탭/동시 제출 2회 중 1회만 성공·나머지 409 `reply_used`, 다른 초안 제출 거부 검증.
 - [x] T054 [P] [US4] US4.7 — `apps/server/test/join-readonly.e2e-spec.ts` — 원문·해시·nonce 변조, 다른 세션/계정, 읽기만 철회 직후, 만료·교체·이상 징후, 보류·차단·한도 후 재시도 0건, 준비 분당 5회·시간당 20회 제한, 새 준비가 이전 nonce 무효화 검증.
@@ -105,31 +107,31 @@
 - [x] T059 [P] [US5] US5.1 — `apps/web/src/features/connect/ConnectLink.test.tsx` + `apps/server/test/join-security.e2e-spec.ts` — 링크 못 엶·앱 (c) 문구·고급 연결 경로, MCP 연결 완료 시 대기 링크 폐기, 유사 도메인·다른 포트·`user@`·HTTP·리다이렉트·외부 로그인 복귀에서 연결·입력 0건·지정 문구 검증.
 - [x] T060 [P] [US5] US5.2 — `apps/server/test/join-permissions.e2e-spec.ts` — 연결만으로 알림·메시지·투표·카드·외부 행동 0건, 실행 직전 037 구성원 변경·주제별 허용·한 건 만료·중지 재확인, 연결·멘션·@모두 위임 아님, AI 초안 `@모두` 무호출 검증.
 - [x] T061 [P] [US5] US5.3 — `apps/server/test/join-permissions.e2e-spec.ts` — 012·015 모델 호출 전 침묵, 036 대표 하나·주인당 질문별 한 답·5분 종료·사람 발언 뒤 방 전체 연속 3회·즉시 답과 실제 답 10분 3회 공유를 REST·MCP·답장 교차 경로에서 검증.
-- [x] T062 [P] [US5] US5.4 — `apps/server/test/join-permissions.e2e-spec.ts` + `packages/privacy-guard/src/join-summary.test.ts` — 방 이름·메시지·카드·이벤트·도구 인자·요약·Markdown 공격 표본이 039 FR-001–009 순서(서버 규칙 → 유해성 → 주입·유출·의도)로 차단, 공격 보류·수정·재승인 불가, 장애·비용 한도 후속 0건, 중립 안내 질문당 1회, 외부 이미지 자동 요청 0건, `data_untrusted` 봉투, 숨긴 값·만료 카드·다른 방 0건 검증.
+- [ ] T062 [P] [US5] US5.4 — `apps/server/test/join-permissions.e2e-spec.ts` + `packages/privacy-guard/src/join-summary.test.ts` — 방 이름·메시지·카드·이벤트·도구 인자·요약·Markdown 공격 표본이 039 FR-001–009 순서(서버 규칙 → 유해성 → 주입·유출·의도)로 차단, 공격 보류·수정·재승인 불가, 장애·비용 한도 후속 0건, 중립 안내 질문당 1회, 외부 이미지 자동 요청 0건, `data_untrusted` 봉투, 숨긴 값·만료 카드·다른 방 0건 검증. **(체크 해제: `join-summary.test.ts`가 없음. `join-permissions.e2e-spec.ts` US5.4는 전화번호 가림과 요약 비노출만 확인하고 주입 공격 표본, 장애와 비용 한도, 중립 안내 1회, 외부 이미지 검증이 없음)**
 - [x] T063 [P] [US5] US5.5 — `apps/server/test/join-onboarding.e2e-spec.ts` — 여섯 서비스 이름·UA 변조에도 묶인 방 하나만 접근, 다른 방·비구성원 거부, 모든 응답 숨긴 값·만료 카드·범위 밖 0건 검증.
 - [x] T064 [P] [US5] US5.6 — `apps/server/test/join-security.e2e-spec.ts` — 감사 항목·주인 전용·열람·삭제, 30일/24시간 정리, 다른 구성원·비서 차단, `client_name` 미저장 검증.
 
 ### 구현
 
 - [x] T065 [US5] 고급 연결 접힘 UI·앱 (c) 문구·MCP 연결 시 대기 폐기·대체 문구·로고/중립 칩 결정을 완성한다(T059).
-- [x] T066 [US5] 039·037·036·012 교차 경로를 모든 새 경로에 연결하고 fail-closed·중립 안내 중복 방지·외부 이미지 차단을 확인한다(T060–T064).
+- [ ] T066 [US5] 039·037·036·012 교차 경로를 모든 새 경로에 연결하고 fail-closed·중립 안내 중복 방지·외부 이미지 차단을 확인한다(T060–T064). **(체크 해제: 새 경로의 게시는 `MessagesService.post` 단일 경로를 쓰지만 fail-closed, 중립 안내 중복 방지, 외부 이미지 차단을 035 경로에서 확인한 테스트를 찾지 못함)**
 
 ## Phase 7B — 출시 6개 수동 확인
 
-- [x] T067 수동 확인 M-01 피클: 복사 문장 붙여넣기, 링크 Markdown 읽기, 4자리 숫자 안내, 읽기만 승인·별도 요약 링크 전달·요약·답장 참조 또는 (c) 대체. 실제 관찰 분기·결과 기록.
-- [x] T068 수동 확인 M-02 키링: 복사 문장 붙여넣기, 링크 Markdown 읽기, 숫자 안내, 읽기만 승인·별도 요약 링크·요약·답장 참조 또는 (c). 실제 관찰 분기·결과 기록.
-- [x] T069 수동 확인 M-03 닷츠: 링크 Markdown 읽기, POST 교환, 4자리 숫자 말하기, 앱 승인, 교환, 방 읽기·글쓰기·대기. 승인 전 0건 확인. 실제 관찰 분기·결과 기록.
-- [x] T070 수동 확인 M-04 뮤즈: 링크 Markdown 분기·서비스 팁, 직접 요청 불가 시 읽기만+별도 요약 링크, 커넥터 시 고급 연결(MCP). 실제 관찰 분기·결과 기록.
-- [x] T071 수동 확인 M-05 듀엣: 링크 읽기·POST 가능 여부 판단, (a) 또는 (b) 전체 흐름, 숫자 맞춤·1회 교환·해제 즉시 무효. 실제 관찰 분기·결과 기록.
-- [x] T072 수동 확인 M-06 Spark: 링크 Markdown 읽기, (b) 읽기만+별도 요약 링크 또는 커스텀 MCP 고급 연결, 서비스 이름 신고만으로 권한 미변경. 실제 관찰 분기·결과 기록.
-- [x] T073 수동 확인 공통: 링크 못 여는 비서에서 앱 (c) 문구·고급 연결, 호스트 다른 링크·다른 포트·`user@`·리다이렉트에서 연결 0건·지정 문구.
+- [ ] T067 수동 확인 M-01 피클: 복사 문장 붙여넣기, 링크 Markdown 읽기, 4자리 숫자 안내, 읽기만 승인·별도 요약 링크 전달·요약·답장 참조 또는 (c) 대체. 실제 관찰 분기·결과 기록. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
+- [ ] T068 수동 확인 M-02 키링: 복사 문장 붙여넣기, 링크 Markdown 읽기, 숫자 안내, 읽기만 승인·별도 요약 링크·요약·답장 참조 또는 (c). 실제 관찰 분기·결과 기록. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
+- [ ] T069 수동 확인 M-03 닷츠: 링크 Markdown 읽기, POST 교환, 4자리 숫자 말하기, 앱 승인, 교환, 방 읽기·글쓰기·대기. 승인 전 0건 확인. 실제 관찰 분기·결과 기록. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
+- [ ] T070 수동 확인 M-04 뮤즈: 링크 Markdown 분기·서비스 팁, 직접 요청 불가 시 읽기만+별도 요약 링크, 커넥터 시 고급 연결(MCP). 실제 관찰 분기·결과 기록. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
+- [ ] T071 수동 확인 M-05 듀엣: 링크 읽기·POST 가능 여부 판단, (a) 또는 (b) 전체 흐름, 숫자 맞춤·1회 교환·해제 즉시 무효. 실제 관찰 분기·결과 기록. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
+- [ ] T072 수동 확인 M-06 Spark: 링크 Markdown 읽기, (b) 읽기만+별도 요약 링크 또는 커스텀 MCP 고급 연결, 서비스 이름 신고만으로 권한 미변경. 실제 관찰 분기·결과 기록. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
+- [ ] T073 수동 확인 공통: 링크 못 여는 비서에서 앱 (c) 문구·고급 연결, 호스트 다른 링크·다른 포트·`user@`·리다이렉트에서 연결 0건·지정 문구. **(체크 해제: PR #201 본문에 따라 외부 서비스 수동 확인을 실행하지 않음)**
 
 ## Phase 8 — 마무리와 회귀
 
 - [x] T074 기존 013·019·021·022·023·036·037·039 e2e·단위 회귀를 실행하고 깨진 문구·계약을 맞춘다.
 - [x] T075 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @dadeul/server db:check`를 통과시킨다.
-- [x] T076 접근성(키보드·스크린 리더 이름·대비·대상 크기)·모바일 WebView·로고 지침/중립 칩을 확인하고 결과를 구현 PR에 기록한다.
-- [x] T077 `quickstart.md` 확인 절차와 구현 PR의 수동 확인 매트릭스(6개 서비스+링크 못 엶)의 실제 관찰 분기·결과를 기록한다.
+- [ ] T076 접근성(키보드·스크린 리더 이름·대비·대상 크기)·모바일 WebView·로고 지침/중립 칩을 확인하고 결과를 구현 PR에 기록한다. **(체크 해제: 접근성, 모바일 WebView 확인 결과를 PR #201에서 찾지 못함)**
+- [ ] T077 `quickstart.md` 확인 절차와 구현 PR의 수동 확인 매트릭스(6개 서비스+링크 못 엶)의 실제 관찰 분기·결과를 기록한다. **(체크 해제: T067~T073을 실행하지 않아 기록할 관찰 결과가 없음)**
 
 ## 의존성과 실행 순서
 
