@@ -34,10 +34,12 @@ describe.skipIf(!hasDatabase)('US2.9 confirmed sentences stay out of AI input (s
   const http = () => request(t.app.getHttpServer());
 
   beforeAll(async () => {
+    process.env.AI_REQUEST_CREATE_ENABLED = '1';
     t = await createTestApp(undefined, { proxyModel: model, guardProvider: guard });
     db = t.app.get(PrismaService);
   });
   afterAll(async () => {
+    delete process.env.AI_REQUEST_CREATE_ENABLED;
     await t.app.close();
   });
   beforeEach(() => {
@@ -235,6 +237,43 @@ describe.skipIf(!hasDatabase)('US2.9 confirmed sentences stay out of AI input (s
     expect(texts(summary.messages)).toEqual(['앞 문장', '못 먹는 거 있어?']);
     expect(summary.new_message_count).toBe(2);
     expect(JSON.stringify(summary)).not.toContain(confirmed);
+  });
+
+  it('is no source for a scheduling request (spec 054)', async () => {
+    const w = await world();
+    const confirmed = await w.confirm();
+    const plain = await w.say('토요일에 만날까?');
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const ask = async (ai: Awaited<ReturnType<typeof connectAi>>, source: string) => {
+      const { status, body } = await ai.post(`/agent/rooms/${w.roomId}/requests`, {
+        title: '송년회',
+        date_from: day(3),
+        date_to: day(5),
+        duration_minutes: 120,
+        window: { start: '18:00', end: '23:00' },
+        time_zone: 'Asia/Seoul',
+        asked_by_user: false,
+        source_message_id: source,
+      });
+      return { status, body };
+    };
+    for (const person of [w.asker, w.owner]) {
+      const ai = await connectAi(person, w.roomId);
+      guard.reset();
+      const refused = await ask(ai, confirmed);
+      expect(refused).toEqual(await ask(ai, 'unknown-id'));
+      expect(refused.status).toBe(404);
+      // Nothing is asked, made or sent out for it.
+      expect([guard.moderationCalls, guard.guardrailCalls]).toEqual([[], []]);
+      // The same call works with a message the AI can read.
+      expect((await ask(ai, plain.id)).body.status).toBe('needs_confirmation');
+      expect(JSON.stringify([guard.moderationCalls, guard.guardrailCalls])).not.toMatch(
+        /합성마라|합성땅콩/,
+      );
+    }
+    expect(await db.schedulingRequest.count({ where: { roomId: w.roomId } })).toBe(0);
+    expect(await db.approval.count({ where: { roomId: w.roomId } })).toBe(2);
   });
 
   it('gives it to no model or external check when the server answers later', async () => {
