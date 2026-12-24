@@ -122,7 +122,7 @@
 
 ## Phase 9 — 숨긴 값 비교를 AI 출력으로 한정 (2026-12-24 개정)
 
-- [ ] T055 [US2] FR-003 규칙 답변 경로에서 질문을 비공개 카드 값과 비교해 막는 검사를 없애고, 다른 구성원이 질문의 단어를 숨겼을 때와 숨기지 않았을 때 방에 보이는 답이 같은지 `apps/server/test/situation-card.e2e-spec.ts`로 검증한다. 미완료 사유: 이 검사가 있는 `apps/server/src/situation-card/rule-answer.ts`를 #313(055)이 파일째 없애므로 #308에서는 고치지 않았다. #313을 병합한 뒤 결과를 확인하고 체크한다. 그때까지 이슈 #295를 닫지 않는다.
+- [x] T055 [US2] FR-003 규칙 답변 경로에서 질문을 비공개 카드 값과 비교해 막는 검사를 없애고, 다른 구성원이 질문의 단어를 숨겼을 때와 숨기지 않았을 때 방에 보이는 답이 같은지 `apps/server/test/situation-card.e2e-spec.ts`로 검증한다. 이 검사가 있던 `apps/server/src/situation-card/rule-answer.ts`는 055 구현(#313)에서 없앴다.
 
 ## Phase 10 — 마무리
 
