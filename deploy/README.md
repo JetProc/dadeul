@@ -223,6 +223,17 @@ docker compose down -v && rm .env
 
 EC2 인스턴스 종료 → EBS 볼륨 삭제 확인 → Elastic IP 해제 → 남은 스냅샷 삭제.
 
+## AI의 약속 만들기 켜기 (054)
+
+`AI_REQUEST_CREATE_ENABLED`는 기본값이 `0`이고 정확히 `1`일 때만 켜진다. 켜면 도구 목록과 연결 안내, 동의 문구가 바뀐다. 다음 순서로 켠다.
+
+1. ChatGPT와 Claude 디렉터리 심사가 끝났는지 확인한다. 심사 중에는 켜지 않는다.
+2. "허용하면 이 방에 약속 요청과 투표가 바로 올라가요."를 보이는 웹이 배포됐는지 `/settings/agents/review`을 열어 확인한다. 이전 화면은 실행되지 않는다고 안내하므로 먼저 켜지 않는다.
+3. `deploy/.env`에 `AI_REQUEST_CREATE_ENABLED=1`을 넣고 서버를 다시 시작한다.
+4. 시험 계정으로 도구 목록에 `request.create`가 하나 늘었는지, 만든 투표를 취소할 수 있는지 확인한다.
+
+되돌릴 때는 값을 `0`으로 바꾸고 서버를 다시 시작한다. 이미 만든 투표는 남고, 대기 중이던 승인은 허용해도 만들어지지 않는다.
+
 ## 디렉터리 심사
 
 기존 `REVIEW_USER_ID`, `REVIEW_ROOM_ID`, `REVIEW_PASSWORD_HASH`는 Claude에 사용한다. ChatGPT는 각각 `CHATGPT_REVIEW_USER_ID`, `CHATGPT_REVIEW_ROOM_ID`, `CHATGPT_REVIEW_PASSWORD_HASH`로 다른 합성 계정과 방을 지정한다. 계정마다 전용 방 한 곳만 가입하고 서로 다른 비밀번호와 소금을 사용한다. 인증 서버에는 해시만 전달한다.

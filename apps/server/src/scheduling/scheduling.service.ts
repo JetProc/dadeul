@@ -1,19 +1,23 @@
 import {
   judgeProxyVote,
+  MAX_EXCEPTION_POSTS,
   type PrivateCard,
   type PublicCard,
+  RATE_WINDOW_MS,
   restoreCard,
 } from '@dadeul/privacy-guard';
-import type {
-  AgentVoteNoticeView,
-  ApprovalAskInput,
-  ApprovalView,
-  CandidateView,
+import {
+  type AgentVoteNoticeView,
+  type ApprovalAskInput,
+  type ApprovalView,
+  type CandidateView,
   CreateRequestInput,
-  MemberSlotStatus,
-  RequestStatus,
-  RequestView,
-  RequestVoteRefusal,
+  type MemberSlotStatus,
+  type RequestCreateInput,
+  type RequestCreateOutput,
+  type RequestStatus,
+  type RequestView,
+  type RequestVoteRefusal,
 } from '@dadeul/room-protocol';
 import {
   BadRequestException,
@@ -25,17 +29,25 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { z } from 'zod';
+import { GuardRefusedError } from '../ai-guard/ai-guard.types.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { MessagesService, storeSystemNotice } from '../chat/messages.service.js';
+import { type BotOutgoing, MessagesService, storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { requestCreateEnabled } from '../common/request-create-flag.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { providerDisplayName } from '../oauth/providers.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
-import { type CandidateCard, CandidateRequestError, computeCandidates } from './candidates.js';
+import {
+  type Candidate,
+  type CandidateCard,
+  CandidateRequestError,
+  computeCandidates,
+} from './candidates.js';
 
 /** Approval lifetime (spec 012 D-22). */
 export const APPROVAL_TTL_MS = 60 * 60 * 1000;
@@ -48,6 +60,8 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 /** Fixed server texts. */
 export const SCHEDULING_TEXT = {
   requested: (title: string) => `약속 요청: ${title}`,
+  /** The web shows request messages as plain notices, so the text says whose AI asked (054). */
+  requestedByAgent: (owner: string, title: string) => `${owner}의 AI가 대신 약속 요청: ${title}`,
   vote: (title: string) => `후보 시간 투표: ${title}`,
   none: '함께 되는 시간이 없어요. 날짜나 시간 범위를 넓혀 다시 요청해 주세요.',
   confirmed: (title: string) => `약속 확정: ${title}`,
@@ -57,6 +71,49 @@ export const SCHEDULING_TEXT = {
 export function calendarApprovalSummary(title: string, start: string, end: string): string {
   return `${title} 캘린더에 추가 (${start} ~ ${end})`.slice(0, 300);
 }
+
+/** Approval kind for a request the owner did not ask for (spec 054 FR-003). */
+export const REQUEST_CREATE_APPROVAL = 'request.create';
+
+/** Everything the approval would create, so approving never covers unseen details (045). */
+export function createApprovalSummary(form: CreateRequestInput, fromOther = false): string {
+  const window = form.window ? `, ${form.window.start}~${form.window.end}` : '';
+  // Says only that it came from someone else: no name, no text (US2.6).
+  const origin = fromOther ? '\n다른 구성원의 메시지를 보고 AI가 제안했어요.' : '';
+  return `약속 투표 만들기: ${form.title} (${form.date_from}~${form.date_to}${window}, ${form.duration_minutes}분, ${form.time_zone})${origin}`;
+}
+
+/** An older mention no longer speaks for the owner (US2.5). */
+const MENTION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** How long a cancel, an open question or a refusal outweighs the agent's word (US2.7, US4.2). */
+const DOUBT_MS = 60 * 60 * 1000;
+
+const CreatePayload = z.object({ form: CreateRequestInput, provider: z.string().min(1) });
+type CreatePayload = z.infer<typeof CreatePayload>;
+type CreateBasis = 'room_mention' | 'agent_claim' | 'owner_confirmed';
+
+export interface AgentCreateContext {
+  provider: string;
+  grantId?: string;
+  /** Input guard; throws `GuardRefusedError` when refused. */
+  checkInput: () => Promise<void>;
+}
+
+type StoredMessage = Prisma.MessageGetPayload<object>;
+/** A request stored with its room messages, to be delivered once the transaction commits. */
+interface StoredRequest {
+  id: string;
+  roomId: string;
+  status: RequestStatus;
+  messages: StoredMessage[];
+}
+
+type AgentCreateJudgement =
+  | { done: RequestCreateOutput | null }
+  /** Create now. */
+  | { basis: Exclude<CreateBasis, 'owner_confirmed'>; bot: BotOutgoing }
+  /** Ask the owner first. */
+  | { basis: null; fromOther: boolean };
 
 type Db = Prisma.TransactionClient;
 type ApprovalScope = { ownerId: string; roomId: string; requestId: string | null; kind: string };
@@ -102,32 +159,12 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         roomId,
       });
       return tx.schedulingRequest.create({
-        data: {
-          roomId,
-          requesterId: userId,
-          title: input.title,
-          dateFrom: input.date_from,
-          dateTo: input.date_to,
-          durationMinutes: input.duration_minutes,
-          windowStart: input.window?.start ?? null,
-          windowEnd: input.window?.end ?? null,
-          timeZone: input.time_zone,
-        },
+        data: requestData(roomId, userId, input),
       });
     });
-    let candidates: ReturnType<typeof computeCandidates>;
+    let candidates: Candidate[];
     try {
-      candidates = computeCandidates(
-        {
-          date_from: input.date_from,
-          date_to: input.date_to,
-          duration_minutes: input.duration_minutes,
-          ...(input.window ? { window: input.window } : {}),
-          time_zone: input.time_zone,
-        },
-        await this.publicTimes(roomId, now),
-        { now },
-      );
+      candidates = await this.candidatesFor(this.prisma, roomId, input, now);
     } catch (error) {
       await this.prisma.schedulingRequest.delete({ where: { id: request.id } });
       if (error instanceof CandidateRequestError) throw new BadRequestException(error.code);
@@ -146,18 +183,421 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       await this.say(roomId, null, 'system', SCHEDULING_TEXT.none);
     } else {
       await this.prisma.$transaction(async (tx) => {
-        await tx.requestCandidate.createMany({
-          data: candidates.map((c, rank) => ({ requestId: request.id, rank, ...c })),
-        });
-        await tx.schedulingRequest.update({
-          where: { id: request.id },
-          data: { status: 'voting' },
-        });
+        await this.openVoting(tx, request.id, candidates);
       });
       await this.say(roomId, null, 'vote', SCHEDULING_TEXT.vote(input.title), request.id);
       this.event(roomId, request.id, 'voting');
     }
     return this.view(userId, request.id);
+  }
+
+  /**
+   * `request.create` (spec 054): create at once when the owner asked, otherwise ask the owner.
+   * Permission, duplicates and conversation order are judged before the checks that call out, and
+   * again under the room lock right before storing. Null when the room or source message is not
+   * visible. Throws `CandidateRequestError` for impossible dates.
+   */
+  async agentCreate(
+    userId: string,
+    input: RequestCreateInput,
+    ctx: AgentCreateContext,
+  ): Promise<RequestCreateOutput | null> {
+    const { room_id: roomId, asked_by_user: _asked, source_message_id: _source, ...form } = input;
+    // Refuse impossible dates before anything is judged, asked or stored.
+    computeCandidates(toCandidateRequest(form), [], { now: this.clock.now() });
+    const first = await this.prisma.$transaction((tx) =>
+      this.judgeAgentCreate(tx, userId, input, form, ctx),
+    );
+    if ('done' in first) return first.done;
+    await ctx.checkInput();
+    const refusal = await this.checkTitle(
+      { roomId, userId, authorKind: 'agent', text: form.title },
+      'mcp_room_post',
+      input.source_message_id,
+    );
+    if (refusal === 'private_info') return { status: 'denied', rule: refusal };
+    if (refusal) throw new GuardRefusedError(refusal);
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const now = this.clock.now();
+      const again = await this.judgeAgentCreate(tx, userId, input, form, ctx);
+      if ('done' in again) return { output: again.done };
+      if (again.basis === null)
+        return {
+          output: await this.askToCreate(tx, userId, roomId, form, again.fromOther, ctx, now),
+        };
+      const stored = await this.storeAgentRequest(tx, again.bot, form, now, {
+        basis: again.basis,
+        ...(again.basis === 'room_mention' && input.source_message_id
+          ? { sourceMessageId: input.source_message_id }
+          : {}),
+      });
+      return { stored };
+    });
+    if (!('stored' in outcome) || !outcome.stored) return outcome.output ?? null;
+    this.publish(outcome.stored);
+    return createdOutput(outcome.stored, false);
+  }
+
+  /** Locks the room. A refusal is audited in `tx`, so callers must let the transaction commit. */
+  private async judgeAgentCreate(
+    tx: Db,
+    userId: string,
+    input: RequestCreateInput,
+    form: CreateRequestInput,
+    ctx: AgentCreateContext,
+  ): Promise<AgentCreateJudgement> {
+    const { room_id: roomId, source_message_id: sourceId } = input;
+    await lockRoom(tx, roomId);
+    const now = this.clock.now();
+    const grant = ctx.grantId ? { grantId: ctx.grantId } : {};
+    if (!(await this.gate.canAccessAgentRoom(tx, userId, roomId, now, grant)))
+      return { done: null };
+    let mention: { createdAt: Date } | null = null;
+    let fromOther = false;
+    if (sourceId !== undefined) {
+      const source = await tx.message.findFirst({
+        where: { id: sourceId, roomId },
+        select: {
+          authorKind: true,
+          userId: true,
+          mentions: true,
+          mentionAll: true,
+          createdAt: true,
+        },
+      });
+      if (!source) return { done: null };
+      // The owner's own words to their own AI. An AI is mentioned by its owner's id (M1).
+      if (
+        source.authorKind === 'human' &&
+        source.userId === userId &&
+        source.mentions.includes(userId) &&
+        !source.mentionAll
+      )
+        mention = source;
+      fromOther = source.authorKind !== 'system' && source.userId !== userId;
+    }
+    const existing = await this.existingRequest(
+      tx,
+      userId,
+      roomId,
+      form,
+      now,
+      input.asked_by_user && mention ? sourceId : undefined,
+    );
+    if (existing) return { done: createdOutput(existing, true) };
+    const doubt = await this.doubtAbout(tx, userId, roomId, form, now);
+    // Leaving out or swapping the source does not hide where the idea came from (US2.6).
+    fromOther ||= doubt.fromOther;
+    // Any sign that the owner did not ask wins over the agent's claim (FR-002).
+    const asked =
+      input.asked_by_user &&
+      (mention
+        ? mention.createdAt.getTime() >= now.getTime() - MENTION_MAX_AGE_MS &&
+          (doubt.since === null || mention.createdAt > doubt.since)
+        : sourceId === undefined && doubt.since === null);
+    if (!asked) return this.judgeAsk(tx, userId, roomId, form, fromOther, now);
+    const mentioned = mention !== null;
+    const bot = await this.requestMessage(tx, userId, roomId, form.title, ctx.provider);
+    Object.assign(bot, grant, mentioned ? { replyToId: sourceId } : {});
+    const refused = await this.messages.refuseByOrder(bot, tx);
+    if (!refused) return { basis: mentioned ? 'room_mention' : 'agent_claim', bot };
+    if (refused.reason === 'rate_limit' && 'retryAfter' in refused)
+      return {
+        done: {
+          status: 'denied',
+          rule: 'rate_limit',
+          retry_after: refused.retryAfter.toISOString(),
+        },
+      };
+    return {
+      done:
+        refused.reason === 'consecutive_bot' ? { status: 'denied', rule: 'consecutive_bot' } : null,
+    };
+  }
+
+  /**
+   * When the owner last cancelled or refused a request here, or was asked about this content.
+   * For an hour after that the agent's word alone does not create; a newer mention does (FR-002).
+   */
+  private async doubtAbout(
+    tx: Db,
+    userId: string,
+    roomId: string,
+    form: CreateRequestInput,
+    now: Date,
+  ): Promise<{ since: Date | null; fromOther: boolean }> {
+    const recent = { gt: new Date(now.getTime() - DOUBT_MS) };
+    const marked = createApprovalSummary(form, true);
+    const cancelled = await tx.schedulingRequest.findFirst({
+      where: { roomId, requesterId: userId, status: 'cancelled', closedAt: recent },
+      orderBy: { closedAt: 'desc' },
+      select: { closedAt: true },
+    });
+    // A question replaced by one with other content still counts: the owner never answered it.
+    const questions = await tx.approval.findMany({
+      where: {
+        ownerId: userId,
+        roomId,
+        kind: REQUEST_CREATE_APPROVAL,
+        OR: [
+          // Whatever the content, as for a cancel: a changed title must not undo a refusal.
+          { status: 'rejected', decidedAt: recent },
+          {
+            summary: { in: [createApprovalSummary(form), marked] },
+            status: { in: ['pending', 'expired'] },
+            createdAt: recent,
+          },
+        ],
+      },
+      select: { summary: true, createdAt: true, decidedAt: true },
+    });
+    const times = [cancelled?.closedAt, ...questions.map((q) => q.decidedAt ?? q.createdAt)]
+      .filter((at) => at instanceof Date)
+      .map((at) => at.getTime());
+    return {
+      since: times.length > 0 ? new Date(Math.max(...times)) : null,
+      fromOther: questions.some((q) => q.summary === marked),
+    };
+  }
+
+  /** Reuse the owner's pending question about the same content; cap new ones like posts. */
+  private async judgeAsk(
+    tx: Db,
+    userId: string,
+    roomId: string,
+    form: CreateRequestInput,
+    fromOther: boolean,
+    now: Date,
+  ): Promise<AgentCreateJudgement> {
+    const scope = { ownerId: userId, roomId, kind: REQUEST_CREATE_APPROVAL };
+    const pending = await tx.approval.findFirst({
+      where: {
+        ...scope,
+        summary: createApprovalSummary(form, fromOther),
+        status: 'pending',
+        supersededAt: null,
+        expiresAt: { gt: now },
+      },
+    });
+    if (pending) return { done: askedOutput(pending) };
+    const recent = await tx.approval.findMany({
+      where: { ...scope, createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) } },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_EXCEPTION_POSTS,
+      select: { createdAt: true },
+    });
+    const oldest = recent[MAX_EXCEPTION_POSTS - 1];
+    if (!oldest) return { basis: null, fromOther };
+    await this.audit.record(
+      {
+        kind: 'denied',
+        action: 'post',
+        rule: 'rate_limit',
+        roomId,
+        ownerId: userId,
+        answerer: 'agent',
+      },
+      tx,
+    );
+    return {
+      done: {
+        status: 'denied',
+        rule: 'rate_limit',
+        retry_after: new Date(oldest.createdAt.getTime() + RATE_WINDOW_MS).toISOString(),
+      },
+    };
+  }
+
+  /** One pending question per owner and room: new content replaces the old (045). */
+  private async askToCreate(
+    tx: Db,
+    userId: string,
+    roomId: string,
+    form: CreateRequestInput,
+    fromOther: boolean,
+    { provider }: AgentCreateContext,
+    now: Date,
+  ): Promise<RequestCreateOutput> {
+    const scope = { ownerId: userId, roomId, kind: REQUEST_CREATE_APPROVAL, requestId: null };
+    await this.supersedeApprovals(tx, scope, now);
+    const approval = await tx.approval.create({
+      data: {
+        ...scope,
+        summary: createApprovalSummary(form, fromOther),
+        payload: { form, provider } satisfies CreatePayload,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + APPROVAL_TTL_MS),
+      },
+    });
+    await this.audit.record(
+      {
+        kind: 'request_create',
+        stage: 'asked',
+        origin: 'agent_claim',
+        approvalId: approval.id,
+        roomId,
+        ownerId: userId,
+        answerer: 'agent',
+      },
+      tx,
+    );
+    return askedOutput(approval);
+  }
+
+  /**
+   * The owner's request a repeated call means (FR-006): the one made from the same verified
+   * message, or one with the same content that is being voted on or was made moments ago.
+   */
+  private async existingRequest(
+    tx: Db,
+    userId: string,
+    roomId: string,
+    form: CreateRequestInput,
+    now: Date,
+    sourceMessageId?: string,
+  ) {
+    if (sourceMessageId !== undefined) {
+      const made = await tx.schedulingRequest.findUnique({ where: { sourceMessageId } });
+      if (made) return made;
+    }
+    return tx.schedulingRequest.findFirst({
+      where: {
+        ...requestData(roomId, userId, form),
+        OR: [
+          { status: 'voting' },
+          { status: 'open', createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** The room message announcing a request as the owner's AI (FR-004). */
+  private async requestMessage(
+    db: Db,
+    userId: string,
+    roomId: string,
+    title: string,
+    provider: string,
+  ): Promise<BotOutgoing> {
+    const owner = await db.user.findUnique({
+      where: { id: userId },
+      select: { displayName: true },
+    });
+    return {
+      roomId,
+      userId,
+      authorKind: 'agent',
+      agentProvider: provider,
+      kind: 'request',
+      text: SCHEDULING_TEXT.requestedByAgent(owner?.displayName ?? '구성원', title),
+    };
+  }
+
+  /**
+   * Output checks on the title. A title that would be redacted or held is refused instead: a
+   * masked poll is useless. Null when it may be posted.
+   */
+  private async checkTitle(
+    bot: BotOutgoing,
+    path: 'mcp_room_post' | 'held_release',
+    sourceId?: string,
+  ): Promise<'private_info' | GuardRefusedError['code'] | null> {
+    const assessment = await this.messages.assessBotOutput(bot, {
+      path,
+      ...(sourceId ? { sourceId } : {}),
+    });
+    if (assessment.status === 'guard_refused') {
+      const { reason } = await this.messages.refuseGuard(bot, assessment.verdict, sourceId);
+      return reason === 'guard_blocked'
+        ? 'blocked'
+        : reason === 'guard_limit'
+          ? 'limit'
+          : 'unavailable';
+    }
+    if (assessment.status === 'assessed' && assessment.decision.action === 'allow') return null;
+    await this.audit.record({
+      kind: 'denied',
+      action: 'post',
+      rule: 'output_filter',
+      roomId: bot.roomId,
+      ownerId: bot.userId,
+      answerer: 'agent',
+    });
+    return 'private_info';
+  }
+
+  /** Request, candidates, room messages and audit entries commit together, or not at all. */
+  private async storeAgentRequest(
+    tx: Db,
+    bot: BotOutgoing,
+    form: CreateRequestInput,
+    now: Date,
+    source: { basis: CreateBasis; sourceMessageId?: string },
+  ): Promise<StoredRequest> {
+    const { roomId, userId } = bot;
+    const { id } = await tx.schedulingRequest.create({
+      data: {
+        ...requestData(roomId, userId, form),
+        sourceMessageId: source.sourceMessageId ?? null,
+        createdAt: now,
+      },
+      select: { id: true },
+    });
+    const candidates = await this.candidatesFor(tx, roomId, form, now);
+    // The title passed `checkTitle`; the rest of the text is the server's.
+    const announced = await this.messages.persistChecked(
+      tx,
+      { ...bot, requestId: id },
+      { action: 'allow', text: bot.text, findings: [] },
+    );
+    if (!announced) throw new Error('Request message was not stored');
+    if (candidates.length > 0) await this.openVoting(tx, id, candidates);
+    const card =
+      candidates.length > 0
+        ? await storeSystemNotice(tx, roomId, SCHEDULING_TEXT.vote(form.title), {
+            kind: 'vote',
+            requestId: id,
+          })
+        : await storeSystemNotice(tx, roomId, SCHEDULING_TEXT.none);
+    await this.audit.record(
+      {
+        kind: 'request_create',
+        stage: 'created',
+        origin: source.basis,
+        requestId: id,
+        roomId,
+        ownerId: userId,
+        answerer: 'agent',
+      },
+      tx,
+    );
+    return {
+      id,
+      roomId,
+      status: candidates.length > 0 ? 'voting' : 'open',
+      messages: [announced, card],
+    };
+  }
+
+  private publish(stored: StoredRequest) {
+    for (const message of stored.messages) this.messages.deliver(message);
+    this.event(stored.roomId, stored.id, 'open', true);
+    if (stored.status === 'voting') this.event(stored.roomId, stored.id, 'voting');
+  }
+
+  private async candidatesFor(db: Db, roomId: string, form: CreateRequestInput, now: Date) {
+    return computeCandidates(toCandidateRequest(form), await this.publicTimes(roomId, now, db), {
+      now,
+    });
+  }
+
+  private async openVoting(tx: Db, requestId: string, candidates: readonly Candidate[]) {
+    await tx.requestCandidate.createMany({
+      data: candidates.map((c, rank) => ({ requestId, rank, ...c })),
+    });
+    await tx.schedulingRequest.update({ where: { id: requestId }, data: { status: 'voting' } });
   }
 
   async list(userId: string, roomId: string): Promise<RequestView[]> {
@@ -633,9 +1073,13 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   ): Promise<ApprovalView> {
     const approval = await this.prisma.approval.findFirst({
       where: { id: approvalId, ownerId: userId },
-      select: { roomId: true },
+      select: { roomId: true, kind: true, payload: true, status: true, expiresAt: true },
     });
     if (!approval) throw new NotFoundException();
+    const create =
+      approve && approval.kind === REQUEST_CREATE_APPROVAL
+        ? await this.prepareApprovedCreate(userId, approval, auth)
+        : null;
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, approval.roomId);
       if (!(await this.isMember(userId, approval.roomId, tx))) throw new NotFoundException();
@@ -673,14 +1117,70 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           return null;
         }
       }
+      let stored: StoredRequest | null = null;
+      if (create) {
+        // A request with the same content may have appeared since; approving then adds nothing.
+        const { form } = create;
+        const access = await this.gate.canAccessAgentRoom(tx, userId, row.roomId, now, {
+          ...(auth ? { auth } : {}),
+        });
+        if (!access) return { refused: 'ai_access_off' };
+        if (!(await this.existingRequest(tx, userId, row.roomId, form, now))) {
+          const refused = await this.messages.refuseByOrder(create.bot, tx);
+          if (refused) return { refused: refused.reason };
+          stored = await this.storeAgentRequest(tx, create.bot, form, now, {
+            basis: 'owner_confirmed',
+          });
+        }
+      }
       const { count } = await tx.approval.updateMany({
         where: { id: approvalId, status: 'pending' },
-        data: { status: approve ? 'approved' : 'rejected', decidedAt: now },
+        // Creating is the whole action, so that approval is used up at once.
+        data: {
+          status: create ? 'consumed' : approve ? 'approved' : 'rejected',
+          decidedAt: now,
+        },
       });
-      return count === 1 ? tx.approval.findUnique({ where: { id: approvalId } }) : null;
+      if (count !== 1) return null;
+      const decided = await tx.approval.findUniqueOrThrow({ where: { id: approvalId } });
+      return { decided, stored };
     });
     if (!updated) throw new ConflictException('not_pending');
-    return toApprovalView(updated);
+    if (updated.refused !== undefined) throw createRefused(updated.refused);
+    if (updated.stored) this.publish(updated.stored);
+    return toApprovalView(updated.decided);
+  }
+
+  /** Check the approved content again before the room lock, as held messages are (011 D-11). */
+  private async prepareApprovedCreate(
+    userId: string,
+    approval: { roomId: string; payload: unknown; status: string; expiresAt: Date },
+    auth?: AuthUser,
+  ): Promise<{ form: CreateRequestInput; bot: BotOutgoing }> {
+    const { roomId } = approval;
+    const payload = CreatePayload.safeParse(approval.payload);
+    if (
+      !requestCreateEnabled() ||
+      !payload.success ||
+      approval.status !== 'pending' ||
+      approval.expiresAt <= this.clock.now()
+    )
+      throw new ConflictException('not_pending');
+    await this.prisma.$transaction(async (tx) => {
+      if (!(await this.isMember(userId, roomId, tx))) throw new NotFoundException();
+      await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
+        ...(auth ? { auth } : {}),
+        roomId,
+      });
+    });
+    const { form, provider } = payload.data;
+    const refusal = await this.checkTitle(
+      { roomId, userId, authorKind: 'agent', text: form.title },
+      'held_release',
+    );
+    if (refusal) throw createRefused(refusal);
+    const bot = await this.requestMessage(this.prisma, userId, roomId, form.title, provider);
+    return { form, bot: { ...bot, humanApproved: true } };
   }
 
   /** Only the currently confirmed content can issue or re-download an ICS file. */
@@ -1064,10 +1564,10 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Public time fields only, never the private part (US1.4, FR-002). */
-  private async publicTimes(roomId: string, now: Date) {
+  private async publicTimes(roomId: string, now: Date, db: Db = this.prisma) {
     const [members, cards] = await Promise.all([
-      this.prisma.roomMember.findMany({ where: { roomId }, select: { userId: true } }),
-      this.prisma.delegationCard.findMany({
+      db.roomMember.findMany({ where: { roomId }, select: { userId: true } }),
+      db.delegationCard.findMany({
         where: { roomId, validUntil: { gt: now } },
         select: { userId: true, publicPart: true },
       }),
@@ -1151,6 +1651,55 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
   private async assertMember(userId: string, roomId: string) {
     if (!(await this.isMember(userId, roomId))) throw new NotFoundException();
   }
+}
+
+function requestData(roomId: string, requesterId: string, form: CreateRequestInput) {
+  return {
+    roomId,
+    requesterId,
+    title: form.title,
+    dateFrom: form.date_from,
+    dateTo: form.date_to,
+    durationMinutes: form.duration_minutes,
+    windowStart: form.window?.start ?? null,
+    windowEnd: form.window?.end ?? null,
+    timeZone: form.time_zone,
+  };
+}
+
+/** The approval stays pending; `reason` tells the owner what to do (US6.3), as for held messages. */
+function createRefused(reason: string) {
+  return new ConflictException({ statusCode: 409, message: reason, reason });
+}
+
+function toCandidateRequest(form: CreateRequestInput) {
+  return {
+    date_from: form.date_from,
+    date_to: form.date_to,
+    duration_minutes: form.duration_minutes,
+    ...(form.window ? { window: form.window } : {}),
+    time_zone: form.time_zone,
+  };
+}
+
+function createdOutput(
+  request: { id: string; status: RequestStatus },
+  existed: boolean,
+): RequestCreateOutput {
+  return {
+    status: 'created',
+    request_id: request.id,
+    request_status: request.status,
+    already_existed: existed,
+  };
+}
+
+function askedOutput(approval: { id: string; expiresAt: Date }): RequestCreateOutput {
+  return {
+    status: 'needs_confirmation',
+    approval_id: approval.id,
+    expires_at: approval.expiresAt.toISOString(),
+  };
 }
 
 /** Computed statuses; members without shared time info show as `private` (S-03). */
