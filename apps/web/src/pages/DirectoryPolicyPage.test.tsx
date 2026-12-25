@@ -92,6 +92,15 @@ it('tells what a backup restore deletes again and what may return', () => {
   );
 });
 
+it('discloses the 8-day record that keeps deleted photos from returning', () => {
+  render(<PrivacyPage />);
+  const record = screen.getByText(/탈퇴로 삭제한 사진이/);
+  expect(record).toHaveTextContent('지우거나 바꾼 프로필 사진');
+  expect(record).toHaveTextContent(
+    '사진 식별자를 일방향으로 변환한 값과 삭제 시각을 삭제일부터 8일간 보관한 뒤 파기합니다',
+  );
+});
+
 it('discloses what the memory book keeps and how long, with seven categories', () => {
   render(<PrivacyPage />);
   const memory = screen.getByText(/기억장\(모인이 아는 나\)/);
@@ -116,6 +125,21 @@ it('discloses what the memory book keeps and how long, with seven categories', (
   );
 });
 
+it('discloses sentences waiting for the owner and what stays after sending (spec 055)', () => {
+  render(<PrivacyPage />);
+  const stored = screen.getByText(/전하지 않는 항목의 이름을 저장합니다/);
+  for (const fact of [
+    '본인만 볼 수 있고',
+    '확인하기 전에는 방이나 외부 AI 서비스에 보내지 않습니다',
+    '본인이 확인했다는 표시를 방 메시지로 저장',
+    '보낸 문장도 비서나 외부 AI 서비스에 전달하지 않습니다',
+  ])
+    expect(stored).toHaveTextContent(fact);
+  const kept = screen.getByText(/본인의 확인을 기다리는 문장/);
+  for (const fact of ['늦어도 1시간 뒤에 삭제', '백업에는 최대 7일', '문장 없이 최대 30일 보관'])
+    expect(kept).toHaveTextContent(fact);
+});
+
 it.each([PrivacyPage, TermsPage, SupportPage])(
   'keeps the subpage title beside the back link on %s',
   (Page) => {
@@ -135,7 +159,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '3f79b88df8a5b0b3fc6fb696d3723fe4e73d53a70213acb5a3a8f12be4a8bc6c'],
+  ['privacy', PrivacyPage, 'e06664ada587523c60f7b93b4a82484bf0aeb6efe214e0926c28d155e024ebbf'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);
