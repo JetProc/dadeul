@@ -48,17 +48,52 @@ export const REFUSED_APPROVAL_TEXT: Record<RefusedApproval, string> = {
   ended: '기한이 지났거나 내용이 바뀌어 더 처리할 수 없는 요청이에요.',
 };
 
-const APPROVAL_KIND: Record<string, { label: string; note: string }> = {
+const pick = <T>(table: Record<string, T>, key: string | undefined): T | undefined =>
+  key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
+
+interface ApprovalKind {
+  label: string;
+  note: string;
+  approved?: string;
+  rejected?: string;
+  /** Why the server refused to act on a pending approval; the approval stays pending. */
+  refusal?: Record<string, string>;
+}
+
+const APPROVAL_KIND: Record<string, ApprovalKind> = {
   reservation: { label: '예약 승인', note: '허용해도 다들이 대신 예약하지는 않아요.' },
   payment: { label: '결제 승인', note: '허용해도 다들이 대신 결제하지는 않아요.' },
   'calendar.add': {
     label: '캘린더 추가 승인',
     note: '허용해도 캘린더에 바로 추가되지는 않아요.',
   },
+  // Unlike the others, approving this one acts at once (spec 054).
+  'request.create': {
+    label: '약속 투표 만들기',
+    note: '허용하면 이 방에 약속 요청과 투표가 바로 올라가요.',
+    approved: '방에 약속 요청을 올렸어요.',
+    rejected: '거절했어요. 약속 요청을 만들지 않았어요.',
+    refusal: {
+      consecutive_bot:
+        'AI끼리 대화가 길어져 지금은 올릴 수 없어요. 누군가 말한 뒤 다시 허용해 주세요.',
+      rate_limit: '짧은 시간에 많이 올려 지금은 만들 수 없어요. 잠시 후 다시 허용해 주세요.',
+      private_info:
+        '제목에 보호할 정보가 있어 올릴 수 없어요. 거절하고 제목을 바꿔 다시 시켜 주세요.',
+      ai_access_off: '이 방에서 내 AI 허용이 꺼져 있어요. 방 설정에서 켠 뒤 다시 허용해 주세요.',
+    },
+  },
 };
 
-export function approvalKind(kind: string) {
-  return APPROVAL_KIND[kind] ?? { label: '승인 요청', note: '허용해도 바로 실행되지는 않아요.' };
+/** Shown while a refused approval still waits. Unknown reasons get the generic text. */
+export function approvalRefusal(kind: string, reason: unknown): string {
+  const known = typeof reason === 'string' ? reason : undefined;
+  return pick(approvalKind(kind).refusal ?? {}, known) ?? REFUSED_APPROVAL_TEXT.open;
+}
+
+export function approvalKind(kind: string): ApprovalKind {
+  return (
+    pick(APPROVAL_KIND, kind) ?? { label: '승인 요청', note: '허용해도 바로 실행되지는 않아요.' }
+  );
 }
 
 /** The server posts a fixed notice to the whole room whenever its safety check refuses (spec 039). */
@@ -125,9 +160,6 @@ const DELEGATION: Record<string, string> = {
   invalidated: '맡긴 투표를 쓸 수 없게 됐어요',
 };
 
-const pick = (table: Record<string, string>, key: string | undefined) =>
-  key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
-
 /** One audit entry in plain words. Unknown kinds and rules never show their raw code. */
 export function describeAudit(entry: AuditEntry): { title: string; reason?: string } {
   const count = entry.messages.length;
@@ -156,6 +188,13 @@ export function describeAudit(entry: AuditEntry): { title: string; reason?: stri
       return { title: `약속 요청 ${entry.request_ids?.length ?? 0}개를 봤어요` };
     case 'request_respond':
       return { title: '약속 요청에 내 의견을 남겼어요' };
+    case 'request_create':
+      return {
+        title:
+          entry.stage === 'asked'
+            ? '약속 투표를 만들어도 되는지 물어봤어요'
+            : '방에 약속 요청을 만들었어요',
+      };
     case 'mention_all_delivery':
       return { title: '@모두 질문을 전달받았어요' };
     case 'denied': {

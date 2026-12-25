@@ -34,9 +34,11 @@ import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import {
-  checkDirectSituationReply,
   type DirectSituationReplyInput,
+  directSituationReplyBasis,
   directSituationReplyContext,
+  fixedQuestionContext,
+  fixedQuestionRoute,
 } from '../situation-card/direct-situation-reply.js';
 import { toChatMessage } from './chat-room.js';
 import { MentionAllService } from './mention-all.service.js';
@@ -75,6 +77,8 @@ export interface OutgoingMessage {
   guard?: BotGuardMetadata;
   /** What the server used to make this proxy answer (spec 051). Never set from agent input. */
   basis?: AnswerBasis;
+  /** The owner confirmed this exact text (spec 055). Never set from agent input. */
+  ownerConfirmed?: boolean;
   /** Source question/request id for one fixed guard notice per source (spec 039). */
   guardNoticeFor?: string;
   /** Review-session context for the human write gate (spec 046). */
@@ -426,14 +430,17 @@ export class MessagesService {
     return { status: 'denied', reason };
   }
 
-  /** Post a fixed server notice to the whole room at most once per source question. */
-  async noticeOnce(roomId: string, sourceId: string | undefined, text: string): Promise<void> {
+  /**
+   * Post a fixed server notice to the whole room at most once per source question. True when
+   * this call posted it.
+   */
+  async noticeOnce(roomId: string, sourceId: string | undefined, text: string): Promise<boolean> {
     if (sourceId) {
       const existing = await this.prisma.message.findUnique({
         where: { guardNoticeFor: sourceId },
         select: { id: true },
       });
-      if (existing) return;
+      if (existing) return false;
     }
     try {
       await this.post({
@@ -444,12 +451,13 @@ export class MessagesService {
         text,
         ...(sourceId ? { guardNoticeFor: sourceId } : {}),
       });
+      return true;
     } catch (error) {
       const code =
         typeof error === 'object' && error !== null && 'code' in error
           ? (error as { code?: unknown }).code
           : undefined;
-      if (sourceId && code === 'P2002') return;
+      if (sourceId && code === 'P2002') return false;
       throw error;
     }
   }
@@ -722,6 +730,17 @@ export class MessagesService {
       : { status: 'denied', reason: 'consecutive_bot' };
   }
 
+  /** What the room gets for this question, decided from the owner's public part alone (055). */
+  async routeFixedQuestion(
+    input: DirectSituationReplyInput,
+  ): Promise<ReturnType<typeof fixedQuestionRoute> | 'other' | 'silent'> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockRoom(tx, input.roomId);
+      const context = await fixedQuestionContext(tx, input, this.clock.now());
+      return typeof context === 'string' ? context : fixedQuestionRoute(context);
+    });
+  }
+
   /** Prepare privately, then authorize and commit the direct reply together. */
   async postDirectSituationReply(input: DirectSituationReplyInput): Promise<ChatMessage | null> {
     const bot: BotOutgoing = {
@@ -736,8 +755,7 @@ export class MessagesService {
       const now = this.clock.now();
       const context = await directSituationReplyContext(tx, input, now);
       if (!context || (await this.refuseByOrder(bot, tx))) return null;
-      const answer = await checkDirectSituationReply(tx, input, context, now);
-      return answer ? { text: answer.text, snapshot: context.snapshot } : null;
+      return { text: context.answer.text, snapshot: context.snapshot };
     });
     if (!prepared) return null;
 
@@ -749,12 +767,12 @@ export class MessagesService {
         if (context?.snapshot !== prepared.snapshot || (await this.refuseByOrder(bot, tx))) {
           return null;
         }
-        const answer = await checkDirectSituationReply(tx, input, context, now);
-        if (answer?.text !== prepared.text) return null;
+        if (context.answer.text !== prepared.text) return null;
+        const basis = await directSituationReplyBasis(tx, input, context);
         const row = await this.persistChecked(
           tx,
-          { ...bot, ...(answer.basis ? { basis: answer.basis } : {}) },
-          { action: 'allow', text: answer.text, findings: [] },
+          { ...bot, ...(basis ? { basis } : {}) },
+          { action: 'allow', text: prepared.text, findings: [] },
         );
         // Any mismatch or error here rolls back both the message and its audit. No history
         // reader can see the row before this transaction commits.
@@ -777,9 +795,7 @@ export class MessagesService {
       if (!row || row.text !== prepared.text) return null;
       const now = this.clock.now();
       const context = await directSituationReplyContext(tx, input, now);
-      if (context?.snapshot !== prepared.snapshot) return null;
-      if ((await checkDirectSituationReply(tx, input, context, now))?.text !== row.text)
-        return null;
+      if (context?.snapshot !== prepared.snapshot || context.answer.text !== row.text) return null;
       // The message is already committed. Hold the room lock through the synchronous emit.
       const final = await directSituationReplyContext(tx, input, this.clock.now());
       return final?.snapshot === prepared.snapshot ? this.deliver(row) : null;
@@ -856,6 +872,7 @@ export class MessagesService {
       mentionAll: outgoing.authorKind === 'human' ? (outgoing.mentionAll ?? false) : false,
       bundleId: outgoing.bundleId ?? null,
       guardNoticeFor: outgoing.guardNoticeFor ?? null,
+      ownerConfirmed: outgoing.authorKind === 'proxy' && (outgoing.ownerConfirmed ?? false),
       agentProvider: outgoing.authorKind === 'agent' ? (outgoing.agentProvider ?? null) : null,
     };
   }
@@ -883,7 +900,8 @@ export class MessagesService {
    * One read window for an agent (spec 019 FR-003), before any scope filtering. Without a cursor
    * or with `before`, the newest `limit` messages (older than `before`); with `since` or `after`,
    * the oldest `limit` messages created after that time or message. Returns null when `before`
-   * or `after` is not a message of this room.
+   * or `after` is not a message of this room. Sentences an owner confirmed for the people in the
+   * room (spec 055 FR-012) do not exist here; excluding them in the query keeps pages full.
    * Callers check membership.
    */
   async readWindow(
@@ -896,20 +914,21 @@ export class MessagesService {
       let where: Prisma.MessageWhereInput;
       if (cursor.after) {
         const anchor = await db.message.findFirst({
-          where: { id: cursor.after, roomId },
+          where: { id: cursor.after, roomId, ownerConfirmed: false },
           select: { id: true, createdAt: true },
         });
         if (!anchor) return null;
         // (createdAt, id) order, so messages in the same millisecond are neither lost nor repeated.
         where = {
           roomId,
+          ownerConfirmed: false,
           OR: [
             { createdAt: { gt: anchor.createdAt } },
             { createdAt: anchor.createdAt, id: { gt: anchor.id } },
           ],
         };
       } else {
-        where = { roomId, createdAt: { gt: cursor.since } };
+        where = { roomId, ownerConfirmed: false, createdAt: { gt: cursor.since } };
       }
       const rows = await db.message.findMany({
         where,
@@ -927,12 +946,12 @@ export class MessagesService {
     }
     if (cursor.before) {
       const anchor = await db.message.findFirst({
-        where: { id: cursor.before, roomId },
+        where: { id: cursor.before, roomId, ownerConfirmed: false },
         select: { id: true },
       });
       if (!anchor) return null;
     }
-    const page = await this.history(roomId, limit, cursor.before, db);
+    const page = await this.history(roomId, limit, cursor.before, db, { ownerConfirmed: false });
     const first = page.messages[0];
     return {
       ...page,
@@ -946,9 +965,10 @@ export class MessagesService {
     limit: number,
     before?: string,
     db: Prisma.TransactionClient = this.prisma,
+    only: Prisma.MessageWhereInput = {},
   ): Promise<MessageHistoryPage> {
     const rows = await db.message.findMany({
-      where: { roomId },
+      where: { ...only, roomId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(before ? { cursor: { id: before }, skip: 1 } : {}),
@@ -965,8 +985,13 @@ export class MessagesService {
 }
 
 /** Keep the notice atomic with consent. The caller broadcasts only after commit. */
-export function storeSystemNotice(tx: Prisma.TransactionClient, roomId: string, text: string) {
-  return tx.message.create({ data: { roomId, kind: 'system', authorKind: 'system', text } });
+export function storeSystemNotice(
+  tx: Prisma.TransactionClient,
+  roomId: string,
+  text: string,
+  card: { kind: 'vote'; requestId: string } | { kind: 'system' } = { kind: 'system' },
+) {
+  return tx.message.create({ data: { roomId, authorKind: 'system', text, ...card } });
 }
 
 /** The single message-row creation helper used by plain human messages and @모두 questions. */

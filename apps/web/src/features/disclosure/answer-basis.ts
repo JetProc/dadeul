@@ -53,6 +53,7 @@ const withheldLabels: Record<string, string> = {
   budget: '예산',
   food: '음식 취향',
   food_list: '적어 둔 음식 목록',
+  food_like: '좋아하는 음식',
   tastes: '취향',
   routines: '생활 리듬',
   routine_labels: '생활 리듬 이름',
@@ -60,8 +61,8 @@ const withheldLabels: Record<string, string> = {
   remember: '기억해 둘 일',
 };
 
-export function withheldText(basis: AnswerBasis): string {
-  return basis.withheld
+export function withheldText(names: readonly string[]): string {
+  return names
     .map((name) => withheldLabels[name])
     .filter(Boolean)
     .join(', ');

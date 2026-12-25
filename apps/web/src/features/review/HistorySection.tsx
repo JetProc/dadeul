@@ -39,13 +39,14 @@ function SeenMessages({
   messages: AuditEntry['messages'];
   missing: string;
 }) {
+  const [open, setOpen] = useState(false);
   if (messages.length === 0) return null;
   const list = (
     <ul className="flex flex-col gap-2 pb-2">
       {messages.map((m) => (
         <li
           key={m.id}
-          className={`rounded-action bg-fill px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${m.deleted ? 'text-sub-chip' : 'text-ink'}`}
+          className={`rounded-action bg-fill px-3 py-2 text-sm break-keep whitespace-pre-wrap [overflow-wrap:anywhere] ${m.deleted ? 'text-sub-chip' : 'text-ink'}`}
         >
           {m.deleted ? missing : m.text}
         </li>
@@ -53,9 +54,9 @@ function SeenMessages({
     </ul>
   );
   return (
-    <details>
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="min-h-12 cursor-pointer rounded-action py-3 text-sm font-semibold text-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink">
-        메시지 보기
+        {open ? '메시지 접기' : '메시지 보기'}
       </summary>
       {list}
     </details>

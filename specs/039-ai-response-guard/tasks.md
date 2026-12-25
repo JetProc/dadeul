@@ -21,3 +21,11 @@
 - [x] T15 FR-008, T08 유지 `tests/promptfoo/server-harness.mjs`의 가짜 공급자를 새 Bedrock 어댑터 경계에 맞추고 기존 promptfoo 전 사례와 정상 대조군, `pii-redaction`, `guard-unavailable-fallback`이 AWS 자격 증명·외부 네트워크 없이 통과하는지 검증한다. 가드레일 차단·시간 초과 사례를 추가한다. 완료 기준은 `pnpm test:promptfoo`가 오프라인으로 통과하는 것이다.
 - [x] T16 FR-008 구현 후 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:promptfoo`와 보안 검토를 마치고 Decisions API 호출 0건·장기 AWS 액세스 키 0건을 확인한다. 구현이 명세와 달라지면 같은 구현 PR에서 `specs/039-ai-response-guard`를 갱신하고 `privacy` 라벨을 요청한다. 완료 기준은 CI와 보안 검토가 통과하고 T17의 개인정보 처리방침·안내 문구 갱신이 포함되는 것이다.
 - [x] T17 FR-010 `apps/web/src/pages/DirectoryPolicyPage.tsx`의 `PrivacyPage`와 `apps/web/src/pages/DirectoryPolicyPage.test.tsx`, 서비스 안내 문구를 갱신해 AI 응답 검사가 시드니(source, `ap-southeast-2`)를 포함한 아시아태평양 목적 리전(시드니 `ap-southeast-2`, 서울 `ap-northeast-2`, 도쿄 `ap-northeast-1`, 오사카 `ap-northeast-3`, 뭄바이 `ap-south-1`, 싱가포르 `ap-southeast-1`)에서 처리될 수 있고 검사 요청과 응답은 보관하지 않는다는 점을 쉬운 한국어로 공개한다. 기존 금지 개발 용어(AWS, OpenAI 등)를 노출하지 않고, 교차 리전 처리·무보관 고지와 금지 용어 부재를 테스트로 확인한다. 완료 기준은 개인정보 처리방침 화면과 테스트가 통과하는 것이다.
+
+## Phase 3 — 숨긴 값 비교를 AI 출력으로 한정 (2026-12-24 개정)
+
+- [x] T18 FR-011, US4 `apps/server/test/hidden-value-output.e2e-spec.ts`, `agent-events.e2e-spec.ts`, `memory-boundary.e2e-spec.ts` — 다른 구성원의 카드 값 또는 기억이 있을 때와 없을 때 같은 질문의 모델 호출 횟수와 방에 보이는 결과가 같고, 방 읽기, 이벤트, 방 이름, 약속 제목이 빠지거나 가려지지 않는지 먼저 실패하는 테스트로 고정한다.
+- [x] T19 FR-012 `packages/privacy-guard/src/hidden-output.ts`와 `hidden-output.test.ts` — 주인 본인 값, 이미 보이는 단어, 새 단어, 공개한 값, 예산 표기, 한 글자 값, 결합 검사의 허용과 차단을 검증한다.
+- [x] T20 FR-011–013 `apps/server/src/ai-guard/ai-guard.service.ts`와 단위 테스트 — 입력과 도구 결과에서 숨긴 값 비교를 빼고 원문을 외부 검사에 보낸다. 출력 판정, 장애와 같은 문구·결과·감사 코드, 승인 요청 요약의 출력 판정을 검증한다.
+- [x] T21 FR-011 `apps/server/src/memory/filter-memory-messages.ts`의 메시지 제외와 제목 가림을 없애고 `privacy/agent-room-reader.ts`, `mcp/mcp.module.ts`, `mcp/agent-rest.controller.ts`, `pairing/readonly.service.ts`, `scheduling/scheduling.service.ts`의 호출을 지운다.
+- [x] T22 FR-004, FR-012 저장된 숨긴 값이 모델 입력, 도구 결과, 게시된 AI 출력에 0건인지 e2e로 검증하고 `tests/promptfoo/promptfoo.yaml`의 기대값을 새 규칙에 맞춘 뒤 전체 사례를 통과시킨다.

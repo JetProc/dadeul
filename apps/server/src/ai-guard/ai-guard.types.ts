@@ -76,11 +76,10 @@ export interface GuardCheckContext {
   sourceId?: string;
   hiddenValues?: readonly string[];
   canary?: string;
-  allow?: readonly string[];
   /** Metadata only; guardrail calls do not use prompt cache partitions. */
   requesterId?: string;
   permissionVersion?: string;
-  /** For owner-supplied card text: local rules apply, but echoing own hidden values is not a leak. */
+  /** The fields carry private card values (`card_update`): redact hidden values for providers. */
   skipHiddenValueBlock?: boolean;
 }
 

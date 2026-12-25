@@ -13,7 +13,6 @@ import { CardsService } from '../cards/cards.service.js';
 import { ChatModule } from '../chat/chat.module.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
-import { hideMemoryText, memoryHiddenValues } from '../memory/filter-memory-messages.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { LinkModule } from '../pairing/link.module.js';
 import { PairingModule } from '../pairing/pairing.module.js';
@@ -160,8 +159,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             });
             const rooms: { id: string; name: string }[] = [];
             for (const { room } of rows) {
-              const hiddenValues = await memoryHiddenValues(prisma, room.id, clock.now());
-              const name = hideMemoryText(room.name, hiddenValues);
               const pv = await permissionVersion(userId, room.id);
               const verdict = await guard.checkOutput({
                 path: 'rooms_list',
@@ -169,10 +166,10 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 ownerId: userId,
                 requesterId: userId,
                 permissionVersion: pv,
-                text: JSON.stringify({ room_id: room.id, name }),
+                text: JSON.stringify({ room_id: room.id, name: room.name }),
               });
               if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
-              rooms.push({ id: room.id, name });
+              rooms.push({ id: room.id, name: room.name });
             }
             return prisma.$transaction(async (tx) => {
               // One read entry per room handed to the agent; `record` re-checks membership.
@@ -378,6 +375,33 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               grantId,
             );
           },
+          async createRequest(userId, input, provider, grantId) {
+            const roomId = input.room_id;
+            const { roomName, ownerName } = await names(userId, roomId);
+            return scheduling.agentCreate(userId, input, {
+              provider,
+              ...(grantId ? { grantId } : {}),
+              // Runs after permission, duplicate and conversation-order checks (012 US5.1).
+              checkInput: async () => {
+                const verdict = await guard.checkInput({
+                  path: 'mcp_room_post',
+                  roomId,
+                  ownerId: userId,
+                  requesterId: userId,
+                  permissionVersion: await permissionVersion(userId, roomId),
+                  ...(input.source_message_id ? { sourceId: input.source_message_id } : {}),
+                  fields: [
+                    { source: 'room_name', text: roomName },
+                    { source: 'owner_name', text: ownerName },
+                    // Written by the AI, so hidden values are judged before any provider sees it.
+                    { source: 'candidate_message', text: input.title },
+                  ],
+                });
+                if (verdict.verdict !== 'allow')
+                  await refuseTool(userId, roomId, verdict, input.source_message_id);
+              },
+            });
+          },
           async readRoom(userId, roomId, cursor) {
             if (!(await hasAccess(userId, roomId))) return null;
             const { roomName, ownerName } = await names(userId, roomId);
@@ -417,7 +441,8 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             let targetAuthorId: string | null | undefined;
             if (replyTo !== undefined) {
               const target = await prisma.message.findFirst({
-                where: { id: replyTo, roomId },
+                // An AI cannot read confirmed sentences, so it cannot answer one (spec 055 FR-012).
+                where: { id: replyTo, roomId, ownerConfirmed: false },
                 select: {
                   authorKind: true,
                   mentions: true,

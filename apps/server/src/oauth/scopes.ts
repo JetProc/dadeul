@@ -1,4 +1,5 @@
 import { ToolName } from '@dadeul/room-protocol';
+import { requestCreateEnabled } from '../common/request-create-flag.js';
 
 /** Smallest permission per tool group (spec 013 D5). */
 export const Scope = {
@@ -22,17 +23,25 @@ export const TOOL_SCOPES: Record<ToolName, Scope | null> = {
   [ToolName.CardUpdate]: Scope.CardsWrite,
   [ToolName.RequestRespond]: Scope.RequestsWrite,
   [ToolName.RequestVote]: Scope.RequestsWrite,
+  // Also needs `rooms:write`, checked by `runAgentTool`: it leaves messages (spec 054 FR-007).
+  [ToolName.RequestCreate]: Scope.RequestsWrite,
   [ToolName.ApprovalAsk]: Scope.ApprovalsWrite,
 };
 
-/** Korean description of each scope for the consent screen. */
-export const SCOPE_LABELS: Record<Scope, string> = {
+const SCOPE_LABELS: Record<Scope, string> = {
   [Scope.RoomsRead]: '내가 속한 방 목록과 방 내용 읽기',
   [Scope.RoomsWrite]: '방에 메시지 쓰기',
   [Scope.CardsWrite]: '위임 카드 보내기',
   [Scope.RequestsWrite]: '약속 요청에 답하고 대신 투표하기',
   [Scope.ApprovalsWrite]: '외부 행동 승인 요청하기',
 };
+
+/** Korean description of each scope for the consent screen. */
+export function scopeLabels(): Record<Scope, string> {
+  return requestCreateEnabled()
+    ? { ...SCOPE_LABELS, [Scope.RequestsWrite]: '약속과 투표를 만들고, 답하고, 대신 투표하기' }
+    : SCOPE_LABELS;
+}
 
 /**
  * Parse a space-separated `scope` parameter. Missing means every supported scope; any unknown
