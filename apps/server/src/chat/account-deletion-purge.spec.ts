@@ -47,7 +47,11 @@ describe('AccountDeletionPurge', () => {
   it('runs once at start-up, repeats hourly, and clears its timer on destroy', async () => {
     const now = new Date('2026-12-20T12:00:00.000Z');
     const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
-    const prisma = { accountDeletion: { deleteMany } } as unknown as PrismaService;
+    const deletePhotos = vi.fn().mockResolvedValue({ count: 0 });
+    const prisma = {
+      accountDeletion: { deleteMany },
+      profilePhotoDeletion: { deleteMany: deletePhotos },
+    } as unknown as PrismaService;
     const service = new AccountDeletionPurge(prisma, { now: () => now });
 
     let tick: (() => void) | undefined;
@@ -63,6 +67,7 @@ describe('AccountDeletionPurge', () => {
 
     service.onModuleInit();
     await vi.waitFor(() => expect(deleteMany).toHaveBeenCalledTimes(1));
+    expect(deletePhotos).toHaveBeenCalledTimes(1);
     expect(setIntervalSpy).toHaveBeenCalledWith(
       expect.any(Function),
       ACCOUNT_DELETION_PURGE_INTERVAL_MS,
@@ -72,6 +77,7 @@ describe('AccountDeletionPurge', () => {
 
     tick?.();
     await vi.waitFor(() => expect(deleteMany).toHaveBeenCalledTimes(2));
+    expect(deletePhotos).toHaveBeenCalledTimes(2);
 
     service.onModuleDestroy();
     expect(clearIntervalSpy).toHaveBeenCalledWith(timer);
@@ -98,5 +104,20 @@ describe('AccountDeletionPurge', () => {
     });
     expect(line).not.toContain(secretHash);
     expect(line).not.toContain(secretEmail);
+  });
+
+  it('logs a fixed line without the hash when purging photo deletions fails', async () => {
+    const secretHash = 'c'.repeat(64);
+    const error = new Error(`failed for ${secretHash}`);
+    const prisma = {
+      profilePhotoDeletion: { deleteMany: vi.fn().mockRejectedValue(error) },
+    } as unknown as PrismaService;
+    const logs = capture('error');
+    const service = new AccountDeletionPurge(prisma, { now: () => new Date() });
+
+    await expect(service.purgeExpiredPhotos()).rejects.toBe(error);
+    expect(logs.lines.map((line) => JSON.parse(line))).toEqual([
+      { event: 'photo_deletion.purge_failed', error: 'purge_error' },
+    ]);
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import request from 'supertest';
 import { csrfTokenFor } from '../src/pairing/join-secret.js';
@@ -139,5 +140,33 @@ describe.skipIf(!hasDatabase)('private profile photos', () => {
       .delete('/auth/me/photo')
       .set({ Authorization: `Bearer ${owner.token}`, ...webWrite(owner.token) })
       .expect(204);
+  });
+
+  it('records only a hash and time when a photo is replaced, removed or withdrawn', async () => {
+    const prisma = t.app.get(PrismaService);
+    const owner = await signInConnected(t);
+    const Authorization = `Bearer ${owner.token}`;
+    const bytes = await image();
+    const hashOf = (id: string) => createHash('sha256').update(id, 'utf8').digest('hex');
+    const record = (id: string) =>
+      prisma.profilePhotoDeletion.findUnique({ where: { photoHash: hashOf(id) } });
+    const save = async (): Promise<string> =>
+      (await upload(owner.token, bytes).expect(200)).body.photoId;
+
+    const first = await save();
+    expect(await record(first)).toBeNull();
+    const second = await save();
+    expect(await record(first)).toEqual({ photoHash: hashOf(first), deletedAt: expect.any(Date) });
+    expect(await record(second)).toBeNull();
+
+    await http()
+      .delete('/auth/me/photo')
+      .set({ Authorization, ...webWrite(owner.token) })
+      .expect(204);
+    expect(await record(second)).toBeTruthy();
+
+    const third = await save();
+    await http().delete('/auth/me').set('Authorization', Authorization).expect(204);
+    expect(await record(third)).toBeTruthy();
   });
 });
