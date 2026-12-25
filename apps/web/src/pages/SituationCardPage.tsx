@@ -135,10 +135,7 @@ function SituationCardForm({
           <legend className={legendClass}>일정</legend>
           {availability.map(({ item: slot, id }, index) => (
             <div className="flex items-center justify-between gap-2" key={id}>
-              <span className="text-sm text-ink">
-                {new Date(slot.start).toLocaleString('ko-KR')} ~{' '}
-                {new Date(slot.end).toLocaleString('ko-KR')}
-              </span>
+              <span className="text-sm text-ink">{slotLabel(slot.start, slot.end)}</span>
               <button
                 className={buttonClass}
                 type="button"
@@ -228,6 +225,25 @@ function SituationCardForm({
       </div>
     </form>
   );
+}
+
+const slotDay = new Intl.DateTimeFormat('ko-KR', {
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+const slotClock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const sameDay = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'short' });
+
+/** `12월 26일 (토) 오후 2:00 ~ 오후 6:00`: day and minute like the vote card, no seconds (N4). */
+function slotLabel(startIso: string, endIso: string): string {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  const until =
+    sameDay.format(start) === sameDay.format(end) ? slotClock.format(end) : slotDay.format(end);
+  return `${slotDay.format(start)} ~ ${until}`;
 }
 
 export function SituationCardPage() {

@@ -15,6 +15,8 @@ import {
   ReplyProgress,
   type RequestView,
   type RoomDetail,
+  RoomMembersChanged,
+  RoomMembersChangedEvent,
   type RoomSummary as WireRoomSummary,
 } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
@@ -324,6 +326,16 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
       socket.on(OneTimeShareChangedEvent, receive);
       return () => {
         socket.off(OneTimeShareChangedEvent, receive);
+      };
+    },
+    subscribeRoomMembers(listener) {
+      const receive = (data: unknown) => {
+        const parsed = RoomMembersChanged.safeParse(data);
+        if (parsed.success) listener(parsed.data);
+      };
+      socket.on(RoomMembersChangedEvent, receive);
+      return () => {
+        socket.off(RoomMembersChangedEvent, receive);
       };
     },
     scope: ['chat', options.user.id, options.serial],

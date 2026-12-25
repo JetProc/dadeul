@@ -48,6 +48,10 @@ export interface RoomApi {
   subscribeOneTimeShares?: (
     listener: (p: import('@dadeul/room-protocol').OneTimeShareChanged) => void,
   ) => () => void;
+  /** Someone joined or left a room I am in; read its members again (N11). */
+  subscribeRoomMembers?: (
+    listener: (p: import('@dadeul/room-protocol').RoomMembersChanged) => void,
+  ) => () => void;
   /** Server-allowed @모두 handoffs for the current user, restored on load/reconnect. */
   listMentionAllHandoffs: (roomId: string) => Promise<{
     handoffs: { message_id: string; provider: string; expires_at?: string }[];

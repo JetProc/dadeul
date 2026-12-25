@@ -142,6 +142,22 @@ describe('AI records (spec 052 US3)', () => {
     expect(read).toHaveTextContent('지워진 메시지예요');
   });
 
+  it('tells each delete button apart by the record it deletes (N9)', async () => {
+    reviewServer({ audit: { r1: [auditOf(), auditOf({ id: 'e2', kind: 'vote' })] } });
+    renderAt(PATH);
+    const list = await rows();
+    expect(list).toHaveLength(2);
+    const descriptions = list.map((row) => {
+      const button = within(row).getByRole('button', { name: '지우기' });
+      const id = button.getAttribute('aria-describedby');
+      const target = id ? document.getElementById(id) : null;
+      expect(target && row.contains(target)).toBe(true);
+      expect(button).toHaveAccessibleDescription(/\S/);
+      return target?.textContent ?? '';
+    });
+    expect(new Set(descriptions).size).toBe(2);
+  });
+
   it('US3.3 deletes one entry after confirming, and nothing when cancelled', async () => {
     const { writes } = reviewServer(
       { audit: { r1: [auditOf(), auditOf({ id: 'e2', kind: 'vote' })] } },

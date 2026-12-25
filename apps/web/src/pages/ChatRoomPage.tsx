@@ -43,6 +43,7 @@ import {
   PersonMessageRow,
   SystemLine,
 } from '../components/MessageRow';
+import { MentionNamesProvider } from '../components/MessageText';
 import { DayDivider } from '../components/MessageTime';
 import { MetaList } from '../components/MetaList';
 import { Moin } from '../components/Moin';
@@ -981,7 +982,11 @@ function RoomView({
           aria-label="메시지"
           className="room-log flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-3"
         >
-          {log}
+          <MentionNamesProvider
+            names={members.flatMap((m) => (m.profile ? [m.name, m.profile.name] : [m.name]))}
+          >
+            {log}
+          </MentionNamesProvider>
         </div>
 
         {suggestion && !hasChips ? (
