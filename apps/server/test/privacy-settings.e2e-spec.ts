@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import request from 'supertest';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -11,6 +12,14 @@ import {
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
+
+/** What the server returns for an unchanged room, and what the web screen sends back for it. */
+const roundTrip = JSON.parse(
+  readFileSync(
+    new URL('../../../packages/room-protocol/fixtures/room-privacy.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 describe.skipIf(!hasDatabase)('room privacy', () => {
   let t: TestApp;
@@ -40,6 +49,27 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
     return { a, b, id, onlyA, api, A: api(a), B: api(b), db: t.app.get(PrismaService) };
   }
   const full = { scope: 'full_room', consent: true };
+  it.each([
+    ['a new room', undefined],
+    [
+      'a room saved before later levels existed',
+      { time: 'availability', location: 'station', budget: 'none', food: 'none' },
+    ],
+  ])('accepts what the web screen sends back for %s (FR-006)', async (_, levels) => {
+    const { A, a, id, db } = await setup();
+    if (levels)
+      await db.roomPrivacySetting.create({
+        data: { roomId: id, userId: a.userId, scope: 'schedule_signals', levels },
+      });
+    // A new level fails here first: add it to the fixture, then the web test shows what is sent.
+    expect((await A.get().expect(200)).body).toEqual(roundTrip.response);
+    expect((await A.post(roundTrip.save).expect(200)).body).toEqual(roundTrip.response);
+    const narrowed = { levels: { ...roundTrip.save.levels, time: 'none' } };
+    expect((await A.post(narrowed).expect(200)).body.levels).toEqual({
+      ...roundTrip.response.levels,
+      time: 'none',
+    });
+  });
   it('defaults, corrupt rows, isolation and both cascades', async () => {
     const { A, B, a, id, onlyA, db } = await setup();
     const levels = { time: 'availability', location: 'station', budget: 'none', food: 'none' };

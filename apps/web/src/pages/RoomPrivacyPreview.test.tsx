@@ -32,6 +32,17 @@ const privacy = {
   fullRoomForbidden: false,
 };
 
+function renderPage(client: QueryClient) {
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/rooms/r1/privacy']}>
+        <Routes>
+          <Route path="/rooms/:roomId/privacy" element={<RoomPrivacySettingsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
 function open(preview: () => { status: number; body?: unknown }) {
   const fetch = mockApi({
     'GET /rooms/r1/privacy': () => ({ status: 200, body: privacy }),
@@ -42,15 +53,7 @@ function open(preview: () => { status: number; body?: unknown }) {
     }),
   });
   const client = new QueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/rooms/r1/privacy']}>
-        <Routes>
-          <Route path="/rooms/:roomId/privacy" element={<RoomPrivacySettingsPage />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderPage(client);
   const calls = (method: string, path: string) =>
     fetch.mock.calls.filter(
       ([url, init]) => new URL(String(url)).pathname === path && (init?.method ?? 'GET') === method,
@@ -87,6 +90,28 @@ describe('disclosure preview (spec 051 US1)', () => {
     expect(screen.queryByText('저장 전')).toBeNull();
     expect(calls('POST', '/rooms/r1/privacy')).toBe(0);
     expect(calls('GET', '/rooms/r1/privacy/preview')).toBe(1);
+  });
+
+  it('saves only the levels it can change, not every level the server returned', async () => {
+    const sent: unknown[] = [];
+    const levels = { ...privacy.levels, tastes: 'none', routines: 'none', remember: 'none' };
+    const stored = { ...levels, favorites: 'none', dates: 'none', errands: 'none' };
+    mockApi({
+      'GET /rooms/r1/privacy': () => ({
+        status: 200,
+        body: { ...privacy, levels: { ...stored, contact: 'none', health: 'none' } },
+      }),
+      'POST /rooms/r1/privacy': (body) => {
+        sent.push(body);
+        return { status: 200, body: privacy };
+      },
+    });
+    renderPage(new QueryClient());
+    fireEvent.click(
+      within(await screen.findByRole('group', { name: '시간' })).getByLabelText('비공개'),
+    );
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() => expect(sent).toEqual([{ levels: { ...levels, time: 'none' } }]));
   });
 
   it('US1.4 and US1.5 mark examples and explain what a wider level waits for', async () => {
