@@ -34,6 +34,19 @@ export async function canViewMentionAllNow(
 }
 
 /**
+ * Progress for the sender of an @모두 question. Only whether any AI is still being asked: the exact
+ * number would let the sender work out a member's room permission (spec 046), most plainly in a
+ * room of two.
+ */
+export function senderProgress(
+  roomId: string,
+  messageId: string,
+  waiting: boolean,
+): MentionAllProgress {
+  return { room_id: roomId, message_id: messageId, pending: waiting ? 1 : 0, done: !waiting };
+}
+
+/**
  * Revoke any handed-off @모두 work that the owner's current scope no longer allows, and tell the
  * owner's live UI to remove it. Called when privacy scope changes (spec 036 FR-002).
  */
@@ -94,15 +107,13 @@ export async function revokeHiddenMentionAllHandoffs(
       where: { request: { messageId: request.messageId, roomId: request.roomId } },
       select: { canView: true, status: true },
     });
-    const pending = remaining.filter(
+    const waiting = remaining.some(
       (t) => t.canView && t.status !== 'answered' && t.status !== 'closed',
-    ).length;
-    const payload: MentionAllProgress = {
-      room_id: request.roomId,
-      message_id: request.messageId,
-      pending,
-      done: pending === 0,
-    };
-    realtime.emitToUser(request.requesterId, MentionAllProgressEvent, payload);
+    );
+    realtime.emitToUser(
+      request.requesterId,
+      MentionAllProgressEvent,
+      senderProgress(request.roomId, request.messageId, waiting),
+    );
   }
 }

@@ -108,30 +108,40 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     await http().delete(path).set('Authorization', `Bearer ${junho.token}`).expect(204);
     expect(await members()).not.toContainEqual(expect.objectContaining({ ai_profile: profile }));
   });
-  it('046 marks a member AI present only when connected and allowed in the room, profile or not', async () => {
+  it('046 hides room permission and connection state from other members, and shows the owner their own', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
-    const members = async () =>
-      (await as(minji.token).get(`/rooms/${room.id}`).expect(200)).body
-        .members as RoomDetail['members'];
-    const junhoRow = async () => (await members()).find((m) => m.user_id === junho.userId);
-    // Connected but not allowed in this room: no AI here.
-    expect(await junhoRow()).not.toHaveProperty('ai_profile');
-    // Allowed in this room without a customized profile: present, with a null profile.
+    const prisma = t.app.get(PrismaService);
+    const rowSeenBy = async (token: string) =>
+      ((await as(token).get(`/rooms/${room.id}`).expect(200)).body as RoomDetail).members.find(
+        (m) => m.user_id === junho.userId,
+      );
+    const where = { userId: junho.userId, roomId: room.id };
+    const setProfile = (profile: object) =>
+      prisma.agentGrant.update({ where: { userId: junho.userId }, data: { profile } });
+    const expire = () =>
+      prisma.oAuthToken.updateMany({
+        where: { grant: { userId: junho.userId } },
+        data: { expiresAt: new Date(0) },
+      });
+
+    // Without a saved profile, others see the same row whether or not the room is allowed.
+    const before = await rowSeenBy(minji.token);
+    expect(before).not.toHaveProperty('ai_profile');
+    expect(await rowSeenBy(junho.token)).not.toHaveProperty('ai_profile');
     await bindRoomsForUser(t, junho.userId, [room.id]);
-    expect(await junhoRow()).toMatchObject({ ai_profile: null });
-    // Individual AI targets accept that member, like @모두 already does (spec 032, 036).
-    const socket = await chat(minji.token);
-    const ack = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
-      room_id: room.id,
-      text: '질문',
-      ai_targets: [junho.userId],
-    });
-    expect(ack).toMatchObject({ ok: true });
-    // Allow removed: gone again.
-    await t.app
-      .get(PrismaService)
-      .agentRoomBinding.deleteMany({ where: { userId: junho.userId, roomId: room.id } });
-    expect(await junhoRow()).not.toHaveProperty('ai_profile');
+    expect(await rowSeenBy(minji.token)).toEqual(before);
+    // The owner sees that their own AI is in this room.
+    expect(await rowSeenBy(junho.token)).toMatchObject({ ai_profile: null });
+
+    // With a saved profile, neither removing the permission nor an expired connection shows.
+    const profile = { name: '보리', face: 1, color: 3 };
+    await setProfile(profile);
+    const allowed = await rowSeenBy(minji.token);
+    expect(allowed).toMatchObject({ ai_profile: profile });
+    await prisma.agentRoomBinding.deleteMany({ where });
+    expect(await rowSeenBy(minji.token)).toEqual(allowed);
+    await expire();
+    expect(await rowSeenBy(minji.token)).toEqual(allowed);
   });
   it('creates, joins, lists and describes rooms', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();

@@ -190,7 +190,10 @@ export const MentionAllNotice = z.object({
 export type MentionAllNotice = z.infer<typeof MentionAllNotice>;
 export const MentionAllNoticeEvent = 'mention.all.notice';
 
-/** Sender-only aggregate progress for an @모두 request (no per-owner state). */
+/**
+ * Sender-only progress for an @모두 request. `pending` is 1 while any AI is still being asked and 0
+ * otherwise, never the number of AIs: that would reveal a member's room permission (spec 046).
+ */
 export const MentionAllProgress = z.object({
   room_id: z.string().min(1),
   message_id: z.string().min(1),

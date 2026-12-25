@@ -1,6 +1,14 @@
 import { MESSAGE_MAX_LENGTH } from '@dadeul/room-protocol';
 import { AtSign } from 'lucide-react';
-import { type FormEvent, Fragment, useEffect, useId, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { Member } from '../api';
 import { Icon } from './Icon';
 import { MentionPicker, navigate, type Target } from './MentionPicker';
@@ -92,6 +100,7 @@ export function Composer({
   const [caret, setCaret] = useState(0);
   const [chips, setChips] = useState<(Target & { before: string; uid: number })[]>([]);
   const nextChipUid = useRef(0);
+  const nextCaret = useRef<number | null>(null);
   const [sheet, open] = useState(false),
     [dismissed, dismiss] = useState(false);
   const [cleared, setCleared] = useState(sentCount);
@@ -127,27 +136,31 @@ export function Composer({
     setCaret(0);
     open(false);
     dismiss(true);
-    requestAnimationFrame(() => placeCaret(rest, 0));
+    moveCaret(0);
   };
   /**
-   * Focus the field and put the caret at `at`, but only if nothing was typed since: a letter typed
-   * before this frame must not be followed by a jump back to `at`, or the next letters land in
-   * front of it and the message is saved out of order.
+   * Put the caret at `at` as soon as the new text is rendered. Waiting for the next frame would let
+   * a letter typed in between land in the wrong place and save the message out of order. The frame
+   * only returns focus, for when the closing sheet still held it.
    */
-  function placeCaret(expected: string, at: number) {
-    const field = input.current;
-    if (!field) return;
-    field.focus();
-    if (field.value === expected) field.setSelectionRange(at, at);
+  function moveCaret(at: number) {
+    nextCaret.current = at;
+    requestAnimationFrame(() => input.current?.focus());
   }
+  useLayoutEffect(() => {
+    const at = nextCaret.current;
+    if (at === null) return;
+    nextCaret.current = null;
+    input.current?.focus();
+    input.current?.setSelectionRange(at, at);
+  });
   function remove(index: number) {
     const chip = chips[index];
     if (!chip) return;
     if (index === chips.length - 1) {
-      const restored = chip.before + text;
-      setText(restored);
+      setText(chip.before + text);
       setCaret(chip.before.length);
-      requestAnimationFrame(() => placeCaret(restored, chip.before.length));
+      moveCaret(chip.before.length);
     }
     setChips(
       chips

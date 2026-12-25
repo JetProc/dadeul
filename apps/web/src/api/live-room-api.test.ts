@@ -47,7 +47,7 @@ describe('mapping server data (US1.3)', () => {
     expect(summary).not.toHaveProperty('agentCount');
   });
 
-  it('counts a member AI allowed in the room even without a customized profile (046)', () => {
+  it('counts my AI allowed in the room even without a customized profile (046)', () => {
     const server = FakeChatServer.withRooms();
     const room = server.detail('r_both');
     const [first, second] = room.members;

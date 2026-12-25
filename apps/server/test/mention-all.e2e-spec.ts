@@ -201,15 +201,16 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     expect(history.body.messages.find((m: ChatMessage) => m.id === answer?.id)).toMatchObject({
       bundle_id: original.id,
     });
-    // Sender gets aggregate count only; each owner gets only their own state.
+    // Sender learns only that AIs are being asked, not how many; each owner gets only their own state.
     expect(senderProgress).toEqual([]);
     await vi.waitFor(() =>
       expect(
         senderAggregate.some(
-          (p) => p.message_id === original.id && p.pending >= 3 && p.done === false,
+          (p) => p.message_id === original.id && p.pending === 1 && p.done === false,
         ),
       ).toBe(true),
     );
+    expect(senderAggregate.every((p) => p.pending <= 1)).toBe(true);
     for (const entry of ownerProgress)
       for (const event of entry.progress) expect(event.ownerId).toBe(entry.ownerId);
     await vi.waitFor(() => {

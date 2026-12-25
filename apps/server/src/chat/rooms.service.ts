@@ -97,27 +97,25 @@ export class RoomsService {
         },
       },
     });
-    // Spec 046 FR-011: a member's AI is in this room only with an active connection AND this
-    // room's binding. `ai_profile: null` means present without a customized look (spec 032).
-    const withAi = await this.gate.roomAiMemberIds(
-      this.prisma,
-      room.id,
-      room.members.map((m) => m.userId),
-      this.clock.now(),
-    );
+    // Spec 046 hides the connection state and the per-room permission from other members, so their
+    // rows carry only a saved profile (spec 033). Only the caller's own row may add `null`: their
+    // AI is connected and allowed here without a customized look.
+    const ownAiHere =
+      (await this.gate.activeGrantIdForRoom(this.prisma, userId, roomId, this.clock.now())) !==
+      null;
     return {
       id: room.id,
       name: room.name,
       invite_code: room.inviteCode,
       created_at: room.createdAt.toISOString(),
       members: room.members.map((m) => {
-        const grant = withAi.has(m.userId) ? m.user.agentGrants[0] : undefined;
+        const profile = AiProfile.nullable().parse(m.user.agentGrants[0]?.profile ?? null);
         return {
           user_id: m.userId,
           display_name: m.user.displayName,
           ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
           ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
-          ...(grant ? { ai_profile: AiProfile.nullable().parse(grant.profile) } : {}),
+          ...(profile || (m.userId === userId && ownAiHere) ? { ai_profile: profile } : {}),
         };
       }),
     };
