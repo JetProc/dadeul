@@ -1269,7 +1269,10 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Create the standing-rule approval and its fixed system notice inside one room-locked tx. */
+  /**
+   * Create the standing-rule approval and its fixed system notice, which names the owner, inside
+   * one room-locked tx.
+   */
   async askApprovalForAgentWithNotice(
     userId: string,
     input: ApprovalAskInput,
@@ -1297,7 +1300,10 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
       const approval = await this.askApprovalForAgentInTx(tx, userId, input, now);
       if (!approval) return { approval: null };
       if (!options.notice) return { approval };
-      const notice = await storeSystemNotice(tx, roomId, options.notice);
+      const notice = await storeSystemNotice(tx, roomId, options.notice, {
+        kind: 'system',
+        subjectUserId: userId,
+      });
       return { approval, notice };
     });
   }
