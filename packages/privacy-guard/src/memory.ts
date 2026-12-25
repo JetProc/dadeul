@@ -18,6 +18,24 @@ interface MemoryRoom {
   now: Date;
 }
 
+/** The public field and level a memory gets when its owner shares it (spec 040 FR-020). */
+const SHARE_TARGETS: Readonly<Record<string, { publicField: string; fieldLevel: string }>> = {
+  schedule: { publicField: 'time', fieldLevel: 'details' },
+  food: { publicField: 'food', fieldLevel: 'preferences' },
+  favorites: { publicField: 'favorites', fieldLevel: 'shared' },
+  dates: { publicField: 'dates', fieldLevel: 'shared' },
+  errands: { publicField: 'errands', fieldLevel: 'shared' },
+  contact: { publicField: 'contact', fieldLevel: 'shared' },
+};
+
+/** Categories a memory can be shared from. Not `places` (free text) nor `health`. */
+export const SHAREABLE_MEMORY_CATEGORIES: readonly string[] = Object.keys(SHARE_TARGETS);
+
+/** Null for a category that cannot be shared. */
+export function memoryShareTarget(category: string) {
+  return Object.hasOwn(SHARE_TARGETS, category) ? (SHARE_TARGETS[category] ?? null) : null;
+}
+
 export function memoryVisibility(
   value: string,
   roomId: string | null,
@@ -28,7 +46,10 @@ export function memoryVisibility(
   return 'owner_only';
 }
 
-function meetsRoomLevel(item: ConfirmedMemory, levels: DisclosureLevels): boolean {
+function meetsRoomLevel(
+  item: Pick<ConfirmedMemory, 'publicField' | 'fieldLevel'>,
+  levels: DisclosureLevels,
+): boolean {
   switch (item.publicField) {
     case 'time':
       return (
@@ -47,6 +68,12 @@ function meetsRoomLevel(item: ConfirmedMemory, levels: DisclosureLevels): boolea
         levels[item.publicField as MemorySharedField] === 'shared'
       );
   }
+}
+
+/** Whether a room's levels let memories of this category through (spec 040 US11.2). */
+export function memoryCategoryOpen(category: string, levels: DisclosureLevels): boolean {
+  const target = memoryShareTarget(category);
+  return target !== null && meetsRoomLevel(target, levels);
 }
 
 function canSee(item: ConfirmedMemory, room: MemoryRoom): boolean {
@@ -98,4 +125,29 @@ export function memoryOutputForbiddenValues(
       ),
     ),
   ];
+}
+
+/**
+ * Split one owner's memories into the ones their AI may read and say in this room and the ones it
+ * must not (spec 040 FR-020, FR-021). Only sharing to one named room exists so far. A row whose
+ * stored field, level or category does not match counts as owner only.
+ */
+export function splitMemoriesForRoom<T extends ConfirmedMemory & { category: string }>(
+  items: readonly T[],
+  room: MemoryRoom,
+): { shared: T[]; hidden: T[] } {
+  const matching = items.filter((item) => {
+    const target = memoryShareTarget(item.category);
+    return (
+      item.visibility === 'room' &&
+      target?.publicField === item.publicField &&
+      target.fieldLevel === item.fieldLevel
+    );
+  });
+  const shared = visibleMemoryForRoom(matching, room);
+  const open = new Set(shared);
+  return {
+    shared,
+    hidden: items.filter((item) => item.ownerId === room.ownerId && !open.has(item)),
+  };
 }

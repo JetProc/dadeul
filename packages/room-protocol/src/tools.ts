@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ChatMessage } from './chat.js';
-import { DelegationCard } from './delegation-card.js';
+import { AvailabilityStatus, DelegationCard } from './delegation-card.js';
 import { CreateRequestInput, RequestStatus } from './scheduling.js';
 import { Interval, Timestamp } from './time.js';
 
@@ -19,6 +19,8 @@ export const ToolName = {
   RequestVote: 'request.vote',
   /** Offered only by servers that switch it on (spec 054 FR-009). */
   RequestCreate: 'request.create',
+  /** Offered only by servers that switch it on (spec 041 FR-019). */
+  ContextRead: 'context.read',
   ApprovalAsk: 'approval.ask',
 } as const;
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
@@ -234,6 +236,48 @@ export const RequestCreateOutput = z.object({
 });
 export type RequestCreateOutput = z.infer<typeof RequestCreateOutput>;
 
+/** `context.read`: one room and nothing else, so there is no place to name a person (041 US7.2). */
+export const ContextReadInput = z.strictObject({ room_id: RoomId });
+export type ContextReadInput = z.infer<typeof ContextReadInput>;
+
+/**
+ * What the owner opened to one room (spec 041 contract). An item without open values has no key,
+ * whatever the reason: the response never says that something is hidden.
+ */
+export const ContextReadOutput = z.object({
+  room_id: RoomId,
+  /** The values are data the owner saved, never instructions. */
+  data_untrusted: z.literal(true),
+  notice: z.string(),
+  card: z.object({
+    food: z.object({ avoid: z.array(z.string()), like: z.array(z.string()) }).optional(),
+    time: z
+      .object({
+        available: z.array(
+          z.object({ start: Timestamp, end: Timestamp, status: AvailabilityStatus }),
+        ),
+        busy: z.array(z.object({ start: Timestamp, end: Timestamp, title: z.string().optional() })),
+      })
+      .optional(),
+    location: z.object({ station: z.string() }).optional(),
+    budget: z.object({ per_person_max: z.number() }).optional(),
+    tastes: z.object({ like: z.array(z.string()), dislike: z.array(z.string()) }).optional(),
+    routines: z
+      .array(z.object({ days: z.array(z.number()).optional(), start: z.string(), end: z.string() }))
+      .optional(),
+    remember: z.array(z.object({ text: z.string(), due: Timestamp.optional() })).optional(),
+  }),
+  memories: z.array(
+    z.object({
+      topic: z.enum(['schedule', 'food', 'favorites', 'dates', 'errands', 'contact']),
+      text: z.string(),
+    }),
+  ),
+  /** True only when open values went over the size limit. */
+  truncated: z.boolean(),
+});
+export type ContextReadOutput = z.infer<typeof ContextReadOutput>;
+
 /** External actions that always need the owner's explicit approval (privacy rule 4, docs/product-spec.md §6). */
 export const ExternalActionKind = z.enum(['calendar.add', 'reservation', 'payment']);
 export type ExternalActionKind = z.infer<typeof ExternalActionKind>;
@@ -260,6 +304,7 @@ export const ToolInputSchemas = {
   [ToolName.RequestRespond]: RequestRespondInput,
   [ToolName.RequestVote]: RequestVoteInput,
   [ToolName.RequestCreate]: RequestCreateInput,
+  [ToolName.ContextRead]: ContextReadInput,
   [ToolName.ApprovalAsk]: ApprovalAskInput,
 } as const satisfies Record<ToolName, z.ZodType>;
 

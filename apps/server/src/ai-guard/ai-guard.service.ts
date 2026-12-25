@@ -14,8 +14,9 @@ import {
 } from '@dadeul/privacy-guard';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { ownerContextEnabled } from '../common/owner-context-flag.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { memoryHiddenValues } from '../memory/hidden-memory-values.js';
+import { type MemoryValue, roomMemoryValues } from '../memory/hidden-memory-values.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   AI_GUARD_NOTICE,
@@ -45,6 +46,7 @@ const WINDOW_MS = 24 * 60 * 60 * 1000;
 const POLL_MS = 50;
 const TOOL_RESULT_PATHS: ReadonlySet<AiGuardPath> = new Set([
   'room_read',
+  'context_read',
   'rooms_list',
   'request_list',
   'whoami',
@@ -586,7 +588,7 @@ export class AiGuardService {
           manualPrivatePart: true,
         },
       }),
-      memoryHiddenValues(this.prisma, roomId, now),
+      roomMemoryValues(this.prisma, roomId, now),
     ]);
     const cards = rows.map((row): MemberHiddenValues => {
       const current = row.validUntil !== null && row.validUntil > now;
@@ -603,16 +605,56 @@ export class AiGuardService {
         memoryValues: [],
       };
     });
-    const owners = new Set([...cards, ...memories].map(({ ownerId }) => ownerId));
+    const owners = new Set(
+      [...cards, ...memories.hidden, ...memories.shared].map(({ ownerId }) => ownerId),
+    );
+    const valuesOf = (rows: readonly MemoryValue[], ownerId: string) =>
+      rows.filter((row) => row.ownerId === ownerId).map(({ value }) => value);
     return [...owners].map((ownerId) => {
       const own = cards.filter((card) => card.ownerId === ownerId);
       return {
         ownerId,
         cards: own.flatMap((card) => card.cards),
         publicCards: own.flatMap((card) => card.publicCards),
-        memoryValues: memories.filter((m) => m.ownerId === ownerId).map((m) => m.value),
+        memoryValues: valuesOf(memories.hidden, ownerId),
+        publicMemories: valuesOf(memories.shared, ownerId),
       };
     });
+  }
+
+  /**
+   * Card values the speaker's owner opened in other rooms only (spec 041 FR-020). Their AI can
+   * read them there, so here they count as the owner's hidden values. Values also open in this
+   * room stay known through `publicCards`.
+   */
+  private async withOtherRooms(
+    members: MemberHiddenValues[],
+    roomId: string,
+    ownerId: string,
+  ): Promise<MemberHiddenValues[]> {
+    const now = this.clock.now();
+    const rows = await this.prisma.delegationCard.findMany({
+      where: { userId: ownerId, roomId: { not: roomId } },
+      select: { publicPart: true, validUntil: true, manualPublicPart: true },
+    });
+    const cards = rows
+      .flatMap((row) => [
+        row.validUntil && row.validUntil > now ? row.publicPart : null,
+        row.manualPublicPart,
+      ])
+      .filter((part) => part !== null) as unknown as PrivateCard<string | null>[];
+    if (cards.length === 0) return members;
+    const own = members.find((member) => member.ownerId === ownerId);
+    return [
+      ...members.filter((member) => member !== own),
+      {
+        ownerId,
+        publicCards: own?.publicCards ?? [],
+        publicMemories: own?.publicMemories ?? [],
+        memoryValues: own?.memoryValues ?? [],
+        cards: [...(own?.cards ?? []), ...cards],
+      },
+    ];
   }
 
   /** Text every member of the room can already see. AI messages are not evidence. */
@@ -646,10 +688,15 @@ export class AiGuardService {
     request: Pick<GuardOutputRequest, 'path' | 'roomId' | 'ownerId'>,
   ): Promise<GuardVerdict | null> {
     if (!request.roomId) return null;
+    const combined = request.path === 'mention_all_combined';
+    const members = await this.roomHiddenValues(request.roomId);
     const options = {
-      members: await this.roomHiddenValues(request.roomId),
+      members:
+        ownerContextEnabled() && request.ownerId && !combined
+          ? await this.withOtherRooms(members, request.roomId, request.ownerId)
+          : members,
       speakerId: request.ownerId,
-      combined: request.path === 'mention_all_combined',
+      combined,
     };
     let hidden = checkHiddenOutput(text, options);
     if (hidden === 'other') {

@@ -36,6 +36,16 @@ export function levelRank(item: DisclosureItem, level: string | undefined): numb
   return Math.max(Object.keys(disclosureField(item).options).indexOf(level ?? 'none'), 0);
 }
 
+/**
+ * The levels this screen may save. The server also returns levels it does not accept back, such as
+ * `health`, and refuses the whole request when one of those is sent.
+ */
+export function editedLevels(levels: DisclosureLevels): DisclosureLevels {
+  return Object.fromEntries(
+    disclosureFields.flatMap(([item]) => (levels[item] ? [[item, levels[item]]] : [])),
+  );
+}
+
 const roomPath = (roomId: string) => `/rooms/${encodeURIComponent(roomId)}`;
 export const privacyPath = (roomId: string) => `${roomPath(roomId)}/privacy`;
 export const privacyKey = (roomId: string | undefined) => ['privacy', roomPath(roomId ?? '')];
