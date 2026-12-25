@@ -81,6 +81,8 @@ export interface OutgoingMessage {
   ownerConfirmed?: boolean;
   /** Source question/request id for one fixed guard notice per source (spec 039). */
   guardNoticeFor?: string;
+  /** Whom a server notice names. Required for account deletion to remove the name (#335). */
+  subjectUserId?: string;
   /** Review-session context for the human write gate (spec 046). */
   auth?: AuthUser;
   /** Explicit temporary read-only link approval for a 035 reply confirmation. */
@@ -872,6 +874,7 @@ export class MessagesService {
       mentionAll: outgoing.authorKind === 'human' ? (outgoing.mentionAll ?? false) : false,
       bundleId: outgoing.bundleId ?? null,
       guardNoticeFor: outgoing.guardNoticeFor ?? null,
+      subjectUserId: outgoing.subjectUserId ?? null,
       ownerConfirmed: outgoing.authorKind === 'proxy' && (outgoing.ownerConfirmed ?? false),
       agentProvider: outgoing.authorKind === 'agent' ? (outgoing.agentProvider ?? null) : null,
     };
@@ -984,12 +987,17 @@ export class MessagesService {
   }
 }
 
-/** Keep the notice atomic with consent. The caller broadcasts only after commit. */
+/**
+ * Keep the notice atomic with consent. The caller broadcasts only after commit. A text that names
+ * a person needs `subjectUserId`, so account deletion can remove the name (#335).
+ */
 export function storeSystemNotice(
   tx: Prisma.TransactionClient,
   roomId: string,
   text: string,
-  card: { kind: 'vote'; requestId: string } | { kind: 'system' } = { kind: 'system' },
+  card: { kind: 'vote'; requestId: string } | { kind: 'system'; subjectUserId?: string } = {
+    kind: 'system',
+  },
 ) {
   return tx.message.create({ data: { roomId, authorKind: 'system', text, ...card } });
 }

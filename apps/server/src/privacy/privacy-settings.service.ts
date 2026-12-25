@@ -209,6 +209,7 @@ export class PrivacySettingsService {
           tx,
           roomId,
           `${displayName ?? '구성원'} 님의 AI가 방 전체 대화를 읽도록 설정했어요.`,
+          { kind: 'system', subjectUserId: userId },
         );
         return { message, consentAt: data.fullRoomConsentAt };
       }
