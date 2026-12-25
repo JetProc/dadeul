@@ -117,7 +117,7 @@ describe('ChatRoomPage', () => {
 
     const mine = screen.getByRole('article', { name: '내 메시지' });
     expect(mine).toHaveClass('justify-end');
-    expect(within(mine).getByText('@다들').tagName).toBe('STRONG');
+    expect(within(mine).getByText('@모두').tagName).toBe('STRONG');
 
     const agent = screen.getByRole('article', { name: '준호의 AI의 메시지' });
     expect(agent).toHaveTextContent('준호의 AI');

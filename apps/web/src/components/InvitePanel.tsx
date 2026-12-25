@@ -65,7 +65,7 @@ export function InvitePanel({ roomId, onClose }: { roomId: string; onClose: () =
           {state.status === 'ready' ? (
             <>
               <p className="text-sm leading-relaxed break-keep text-sub">
-                코드를 받은 친구가 채팅 목록의 "코드로 참여"에 넣으면 이 방에 들어와요.
+                코드를 받은 친구가 채팅 목록의 "초대 코드로 참여"에 넣으면 이 방에 들어와요.
               </p>
               <div className="rounded-action border border-line bg-fill px-3.5 py-3">
                 <span className="mb-1 block text-sm font-medium text-sub-chip">초대 코드</span>

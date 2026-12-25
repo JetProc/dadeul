@@ -252,7 +252,13 @@ export function Composer({
                 if (sending || readOnly || e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  sendDraft();
+                  // While the list shows a match, Enter picks it rather than sending a half
+                  // typed name such as "@QA 다" as plain text (N2).
+                  const match = token
+                    ? e.currentTarget.form?.querySelector<HTMLButtonElement>('nav button:enabled')
+                    : null;
+                  if (match) match.click();
+                  else sendDraft();
                   return;
                 }
                 if (

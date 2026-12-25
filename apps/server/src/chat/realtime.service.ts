@@ -1,5 +1,5 @@
-import type { ChatMessage, RoomEvent } from '@dadeul/room-protocol';
-import { ChatEvent } from '@dadeul/room-protocol';
+import type { ChatMessage, RoomEvent, RoomMembersChanged } from '@dadeul/room-protocol';
+import { ChatEvent, RoomMembersChangedEvent } from '@dadeul/room-protocol';
 import { Injectable } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 import { userRoom } from '../auth/socket-auth.js';
@@ -51,6 +51,13 @@ export class RealtimeService {
   /** A room event with ids and status only (spec 017 FR-006). */
   emitEvent(roomId: string, event: RoomEvent): void {
     this.server?.to(chatRoom(roomId)).emit(event.type, event);
+  }
+
+  /** Ask people in the room to read its members again; the room id only (N11). */
+  membersChanged(roomId: string): void {
+    this.server
+      ?.to(chatRoom(roomId))
+      .emit(RoomMembersChangedEvent, { room_id: roomId } satisfies RoomMembersChanged);
   }
 
   /** A private event to every connected device of one person (spec 036 notices). */

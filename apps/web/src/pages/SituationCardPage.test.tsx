@@ -72,3 +72,16 @@ it('does not reuse the previous owner or room draft after switching contexts', a
   fireEvent.click(screen.getByRole('link', { name: '두 번째 방' }));
   await waitFor(() => expect(field()).toHaveValue('다른 방 카드'));
 });
+
+it('shows a saved time window by day and minute, without seconds (N4)', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce({
+    card: {
+      availability: [
+        { start: '2026-12-26T05:00:00.000Z', end: '2026-12-26T09:00:00.000Z', status: 'free' },
+      ],
+    },
+  });
+  setup();
+  expect(await screen.findByText('12월 26일 (토) 오후 2:00 ~ 오후 6:00')).toBeVisible();
+  expect(screen.queryByText(/:00:00/)).not.toBeInTheDocument();
+});

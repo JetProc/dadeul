@@ -30,7 +30,7 @@ it('routes an unconnected invite-code entry to /invite/:code without joining imm
   );
   expect(await screen.findByRole('link', { name: /대학 동기/ })).toBeInTheDocument();
   expect(await screen.findByText('AI 연결이 끊겨 지금은 읽기만 할 수 있어요.')).toBeVisible();
-  const joinButton = screen.getByRole('button', { name: '코드로 참여' });
+  const joinButton = screen.getByRole('button', { name: '초대 코드로 참여' });
   expect(joinButton).toBeEnabled();
   fireEvent.click(joinButton);
   fireEvent.change(screen.getByLabelText('초대 코드'), { target: { value: 'INVITE CODE/1' } });

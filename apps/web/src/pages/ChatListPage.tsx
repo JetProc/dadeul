@@ -184,7 +184,7 @@ export function ChatListPage() {
           </button>
           <button
             type="button"
-            aria-label="코드로 참여"
+            aria-label="초대 코드로 참여"
             aria-haspopup="dialog"
             onClick={() => setEntry('join')}
             className={iconButton}

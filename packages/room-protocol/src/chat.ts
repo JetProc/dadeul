@@ -216,6 +216,11 @@ export const OneTimeShareChanged = z.object({ room_id: z.string().min(1) });
 export type OneTimeShareChanged = z.infer<typeof OneTimeShareChanged>;
 export const OneTimeShareChangedEvent = 'one_time_share.changed';
 
+/** Someone joined or left: read the room again. Room id only, to the people in the room. */
+export const RoomMembersChanged = z.object({ room_id: z.string().min(1) });
+export type RoomMembersChanged = z.infer<typeof RoomMembersChanged>;
+export const RoomMembersChangedEvent = 'room.members.changed';
+
 export const ChatErrorCode = z.enum([
   'invalid_input',
   'forbidden',
