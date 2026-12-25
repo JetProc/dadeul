@@ -96,6 +96,35 @@ describe('AI records (spec 052 US3)', () => {
     expect(asked).toHaveTextContent('약속 투표를 만들어도 되는지 물어봤어요');
   });
 
+  it('041 US7.8 names what my AI read about me and how many memories, without values', async () => {
+    reviewServer({
+      audit: {
+        r1: [
+          auditOf({
+            own_context: [
+              { item: 'food', level: 'preferences' },
+              { item: 'time', level: 'availability' },
+              { item: 'future_item', level: 'secret_level' },
+            ],
+            memory_count: 2,
+          }),
+          auditOf({ id: 'e2', own_context: [], memory_count: 0 }),
+          auditOf({ id: 'e3' }),
+        ],
+      },
+    });
+    renderAt(PATH);
+    const [read, empty, room] = await rows();
+    expect(read).toHaveTextContent('AI가 이 방에 공개한 내 사정을 읽었어요');
+    expect(read).toHaveTextContent(
+      '음식 취향: 좋아하거나 피하는 음식, 시간: 가능 여부만, 공유한 기억 2개',
+    );
+    expect(document.body.textContent).not.toMatch(/future_item|secret_level|메시지 보기/);
+    expect(empty).toHaveTextContent('읽은 내용은 없어요');
+    // Reading the room itself keeps its own words.
+    expect(room).toHaveTextContent('방을 확인했어요. 본 대화는 없어요');
+  });
+
   it('US3.2 does not claim a deleted message for a refusal that may have no question', async () => {
     const gone = [{ id: 'x', deleted: true as const }];
     reviewServer({

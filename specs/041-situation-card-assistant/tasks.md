@@ -146,9 +146,9 @@
 
 ### PR 2 — 주인 화면
 
-- [ ] T067 [P] [US7] US7.12, US7.14 — `apps/server/test/owner-context.e2e-spec.ts`와 `apps/web/src/features/disclosure/OwnerContextPreview.test.tsx` — 화면과 도구의 값이 같은지, 다른 사람의 조회 거부, 빈 상태, 허용 안 함, 확인할 항목과 확인 뒤, 단계가 바뀐 경우, 읽기 전용, 뺀 값, 줄인 값, 조회 실패, 끈 서버에서 화면이 그대로인지 검사한다.
-- [ ] T068 [P] [US7] US7.8 — `apps/web/src/pages/ReviewHistory.test.tsx` — 활동 기록에 항목 이름과 단계, 기억 개수가 보이고 값이 없는지 검사한다.
-- [ ] T069 [US7] 공개 설정 화면과 활동 기록을 구현하고 390px과 1280px에서 합성 데이터로 확인한다. T067, T068 통과.
+- [x] T067 [P] [US7] US7.12, US7.14 — `apps/server/test/owner-context.e2e-spec.ts`와 `apps/web/src/features/disclosure/OwnerContextPreview.test.tsx` — 화면과 도구의 값이 같은지, 다른 사람의 조회 거부, 빈 상태, 허용 안 함, 확인할 항목과 확인 뒤, 단계가 바뀐 경우, 읽기 전용, 뺀 값, 줄인 값, 조회 실패, 끈 서버에서 화면이 그대로인지 검사한다.
+- [x] T068 [P] [US7] US7.8 — `apps/web/src/pages/ReviewHistory.test.tsx` — 활동 기록에 항목 이름과 단계, 기억 개수가 보이고 값이 없는지 검사한다.
+- [x] T069 [US7] 공개 설정 화면과 활동 기록을 구현하고 390px과 1280px에서 합성 데이터로 확인한다. T067, T068 통과.
 
 ### PR 4, 5 — 문구와 켜기
 

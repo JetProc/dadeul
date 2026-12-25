@@ -7,11 +7,17 @@ import { BackLink } from '../components/BackLink';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { MetaList } from '../components/MetaList';
 import { Notice } from '../components/Notice';
+import { useAiGate } from '../features/gate/context';
 import {
   type MemoryCategorySummary,
   MemoryHome,
   type MemoryHomeSummary,
 } from '../features/memory/MemoryHome';
+import {
+  MemorySharing,
+  type SharableMemory,
+  useMemorySharing,
+} from '../features/memory/MemorySharing';
 import { usePendingCount } from '../features/review/PendingSection';
 import { usePageTitle } from './RootLayout';
 
@@ -67,12 +73,9 @@ function MemoryStatus({ failed, retry }: { failed: boolean; retry: () => void })
   );
 }
 
-interface Item {
-  id: string;
-  content: string;
+interface Item extends SharableMemory {
   source_label: string;
   visibility_label: string;
-  version: number;
 }
 interface CategoryView {
   category: Pick<MemoryCategorySummary, 'name' | 'label'>;
@@ -100,6 +103,9 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
     queryFn: () => apiFetch<CategoryView>(`/memory/categories/${encodeURIComponent(category)}`),
     gcTime: 0,
   });
+  const gate = useAiGate();
+  const sharingQuery = useMemorySharing(owner);
+  const sharing = sharingQuery.data;
   const mutation = useMutation({
     mutationFn: (
       request:
@@ -160,6 +166,9 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
 
   // 040 FR-019: saved health memories can only be viewed and deleted.
   const readOnly = category === 'health';
+  // The server names a memory as shared only while sharing is switched on.
+  const roomsMissing =
+    !sharing && sharingQuery.isError && query.data.items.some((item) => item.visibility === 'room');
 
   return (
     <SubPage title={query.data.category.name}>
@@ -207,6 +216,14 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
           </div>
         </form>
       )}
+      {roomsMissing ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-brand-ink">
+          <span>공유한 방을 불러오지 못했어요.</span>
+          <button type="button" className={secondary} onClick={() => void sharingQuery.refetch()}>
+            다시 시도
+          </button>
+        </div>
+      ) : null}
       {query.data.items.length > 0 && (
         <ul aria-label="기억한 내용" className="flex flex-col gap-3">
           {query.data.items.map((item) => (
@@ -217,9 +234,30 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
               <div className="flex flex-col gap-1">
                 <p className="text-base break-words text-ink">{item.content}</p>
                 <p className="text-meta text-sub-chip">
-                  <MetaList items={[item.source_label, item.visibility_label]} />
+                  <MetaList
+                    items={[
+                      item.source_label,
+                      // A shared memory names its room in the chip below instead.
+                      (sharing || roomsMissing) && item.visibility === 'room'
+                        ? undefined
+                        : item.visibility_label,
+                    ]}
+                  />
                 </p>
               </div>
+              {sharing || (roomsMissing && item.visibility === 'room') ? (
+                <MemorySharing
+                  owner={owner}
+                  category={category}
+                  memory={item}
+                  sharing={sharing ?? undefined}
+                  readOnly={gate.readOnly}
+                  disabled={mutation.isPending}
+                  onChanged={({ id, version }) =>
+                    setEditing((open) => (open?.id === id ? { ...open, version } : open))
+                  }
+                />
+              ) : null}
               <div className="flex gap-2">
                 {!readOnly && (
                   <button

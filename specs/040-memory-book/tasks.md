@@ -130,10 +130,10 @@
 - [x] T080 [P] [US11] US11.4 — `apps/server/test/memory-sharing.e2e-spec.ts` — `context.read`에 허용된 기억의 분류와 내용만 있고 나만 기억, 후보, 다른 방, 다른 구성원의 감시 문자열이 0건인지 검사한다.
 - [x] T081 [P] [US11] US11.5 — `apps/server/test/memory-sharing.e2e-spec.ts` — 숨기기, 지우기, 단계 축소, 퇴장, 방 삭제, 재가입 뒤의 읽기를 검사한다.
 - [x] T082 [P] [US11] US11.7 — `apps/server/test/owner-context-off.e2e-spec.ts` — 끈 서버의 기억 API, 공개 설정 API의 응답과 거부가 041 T056의 스냅숏과 같은지 검사한다.
-- [ ] T083 [P] [US11] US11.1, US11.2, US11.3, US11.7, US11.8 — `apps/web/src/pages/MemoryBookPage.test.tsx`와 `apps/web/src/pages/RoomPrivacySettingsPage.test.tsx` — 방 고르기와 안내, 방 이름 칩, 막힌 이유와 설정 링크, 공유할 수 없는 분류, 새 단계 네 개, 끈 서버와 읽기 전용 화면을 검사한다.
+- [x] T083 [P] [US11] US11.1, US11.2, US11.3, US11.7, US11.8 — `apps/web/src/pages/MemoryBookPage.test.tsx`와 `apps/web/src/pages/RoomPrivacySettingsPage.test.tsx` — 방 고르기와 안내, 방 이름 칩, 막힌 이유와 설정 링크, 공유할 수 없는 분류, 새 단계 네 개, 끈 서버와 읽기 전용 화면을 검사한다.
 - [x] T084 [US11] `apps/server/prisma/schema.prisma`와 새 마이그레이션, `apps/server/src/memory/`, `apps/server/src/privacy/`, `packages/privacy-guard/src/hidden-output.ts`를 구현한다. T077–T082 통과.
-- [ ] T085 [US11] `apps/web/src/pages/MemoryBookPage.tsx`와 `apps/web/src/pages/RoomPrivacySettingsPage.tsx`를 구현한다. T083 통과.
-- [ ] T086 [US11] 390px과 1280px에서 합성 데이터로 공유, 막힘, 숨기기를 확인하고 구현 PR에 캡처한다.
+- [x] T085 [US11] `apps/web/src/pages/MemoryBookPage.tsx`와 `apps/web/src/pages/RoomPrivacySettingsPage.tsx`를 구현한다. T083 통과.
+- [x] T086 [US11] 390px과 1280px에서 합성 데이터로 공유, 막힘, 숨기기를 확인하고 구현 PR에 캡처한다.
 
 ## 의존성과 실행 순서
 

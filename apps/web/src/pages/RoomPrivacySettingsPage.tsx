@@ -23,7 +23,15 @@ import {
   levelRank,
   type Privacy,
   privacyKey,
+  sharedMemoryFields,
+  sharedMemoryOptions,
 } from '../features/disclosure/fields';
+import { OwnerContextPreview } from '../features/disclosure/OwnerContextPreview';
+import {
+  ownerContextKey,
+  useConfirmOwnerContext,
+  useOwnerContext,
+} from '../features/disclosure/use-owner-context';
 import { type AiGateState, useAiGate } from '../features/gate/context';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { usePageTitle } from './RootLayout';
@@ -53,6 +61,8 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
   const client = useQueryClient();
   const aiAccess = useRoomAiAccess(roomId);
   const setAiAccess = useSetRoomAiAccess(roomId ?? '');
+  const ownerContext = useOwnerContext(roomId);
+  const confirmOwnerContext = useConfirmOwnerContext(roomId ?? '');
   const queryKey = privacyKey(roomId);
   const query = useQuery({
     queryKey,
@@ -64,7 +74,10 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
       apiFetch<Privacy>(room + path, { method: 'POST', body }),
     onSuccess: (data) => {
       client.setQueryData(queryKey, data);
+      // What it said about the old levels may no longer be true.
+      confirmOwnerContext.reset();
       void client.invalidateQueries({ queryKey: [...queryKey, 'preview'] });
+      void client.invalidateQueries({ queryKey: ownerContextKey(roomId) });
     },
     onError: () => client.invalidateQueries({ queryKey }),
   });
@@ -114,7 +127,12 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
                     type="checkbox"
                     checked={aiAccess.data.allowed}
                     disabled={setAiAccess.isPending || (gate.readOnly && !aiAccess.data.allowed)}
-                    onChange={(event) => setAiAccess.mutate(event.target.checked)}
+                    onChange={(event) =>
+                      setAiAccess.mutate(event.target.checked, {
+                        onSuccess: () =>
+                          client.invalidateQueries({ queryKey: ownerContextKey(roomId) }),
+                      })
+                    }
                     className="size-5 accent-[var(--color-brand)]"
                   />
                   <span className="min-w-0 flex-1">이 방에서 내 AI 허용</span>
@@ -139,6 +157,13 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
             )}
           </section>
         ) : null}
+        {roomId ? (
+          <OwnerContextPreview
+            query={ownerContext}
+            confirm={confirmOwnerContext}
+            readOnly={gate.readOnly}
+          />
+        ) : null}
         {query.data ? (
           <PrivacyForm
             key={room + query.dataUpdatedAt}
@@ -149,6 +174,7 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
             saveFailed={save.isError}
             saved={save.isSuccess}
             readOnly={gate.readOnly}
+            sharedMemories={Boolean(ownerContext.data)}
           />
         ) : (
           <div className="flex-1 px-4 py-4">
@@ -177,6 +203,7 @@ function PrivacyForm({
   saveFailed,
   saved,
   readOnly,
+  sharedMemories,
 }: {
   roomId: string | undefined;
   data: Privacy;
@@ -185,6 +212,8 @@ function PrivacyForm({
   saveFailed: boolean;
   saved: boolean;
   readOnly: boolean;
+  /** True only when the server lets the owner's AI read shared memories (spec 040 US11). */
+  sharedMemories: boolean;
 }) {
   const [scope, setScope] = useState(data.scope);
   const [consent, setConsent] = useState(false);
@@ -195,7 +224,11 @@ function PrivacyForm({
     rank(SCOPE_ORDER, scope) > rank(SCOPE_ORDER, data.scope) ||
     disclosureFields.some(
       ([key]) => levelRank(key, levels[key]) > levelRank(key, data.levels[key]),
-    );
+    ) ||
+    (sharedMemories &&
+      sharedMemoryFields.some(
+        ([key]) => levels[key] === 'shared' && data.levels[key] !== 'shared',
+      ));
   const blocked = readOnly && widening;
   return (
     <div className="flex flex-1 flex-col gap-3 px-4 py-4">
@@ -223,7 +256,7 @@ function PrivacyForm({
           submit({
             path: '/privacy',
             body: {
-              levels: editedLevels(levels),
+              levels: editedLevels(levels, sharedMemories),
               ...(scope !== data.scope ? { scope, consent } : {}),
             },
           });
@@ -258,6 +291,39 @@ function PrivacyForm({
             ))}
           </div>
         </fieldset>
+
+        {sharedMemories ? (
+          <fieldset disabled={pending} className="flex min-w-0 flex-col gap-1 border-0 p-0">
+            <legend className="px-1 pb-1 text-headline leading-tight font-semibold text-ink">
+              내 AI가 읽을 공유한 기억
+            </legend>
+            <p className="px-1 pb-1 text-footnote break-keep text-sub-chip">
+              내가 이 방에 공유한 기억만 읽어요. 먹는 것과 시간은 위의 음식 취향과 시간 설정을
+              따라요.
+            </p>
+            <div className="felt-surface flex flex-col divide-y divide-line rounded-card border border-line">
+              {sharedMemoryFields.map(([key, label]) => (
+                <fieldset key={key} className="min-w-0 px-3 pt-3 pb-3">
+                  <legend className="float-left w-full px-1 pb-2 text-base font-semibold text-ink">
+                    {label}
+                  </legend>
+                  <div className="felt-segmented clear-both">
+                    {Object.entries(sharedMemoryOptions).map(([value, text]) => (
+                      <FeltSegment
+                        key={value}
+                        name={key}
+                        value={value}
+                        label={text}
+                        checked={(levels[key] ?? 'none') === value}
+                        onChange={() => setLevels((old) => ({ ...old, [key]: value }))}
+                      />
+                    ))}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
 
         <section aria-labelledby="scope-title" className="flex flex-col gap-2">
           <h2 id="scope-title" className="px-1 text-headline leading-tight font-semibold text-ink">

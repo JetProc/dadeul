@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { apiFetch } from '../api/http';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { ApiError, apiFetch } from '../api/http';
 import { applyAppStyles, removeAppStyles } from '../test/app-styles';
 import { RoomPrivacySettingsPage } from './RoomPrivacySettingsPage';
 
-vi.mock('../api/http', () => ({ apiFetch: vi.fn() }));
+vi.mock('../api/http', async (original) => ({
+  ...(await original<typeof import('../api/http')>()),
+  apiFetch: vi.fn(),
+}));
 function setup(banned = false) {
   vi.mocked(apiFetch)
     .mockReset()
@@ -82,5 +85,76 @@ describe('RoomPrivacySettingsPage Stitch design (spec 034 US5)', () => {
       const controls = within(fieldset).queryAllByRole('radio');
       for (const control of controls) expect(control.closest('label')).toHaveClass('min-w-0');
     }
+  });
+});
+
+describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
+  const levels = { time: 'availability', location: 'station', favorites: 'none', health: 'none' };
+  const context = { card: {}, memories: [], truncated: false };
+  const names = ['좋아하는 것', '챙길 날', '심부름과 집안일', '연락과 말투'];
+
+  function open({ on, connected = true }: { on: boolean; connected?: boolean }) {
+    const sent: unknown[] = [];
+    vi.mocked(apiFetch)
+      .mockReset()
+      .mockImplementation(async (path, init) => {
+        if (path === '/auth/me') return { id: 'a', aiGate: { connected } };
+        if (path === '/rooms/r1/privacy') {
+          if (init?.method === 'POST') sent.push(init.body);
+          return { scope: 'mentions', levels, canChangePolicy: false, fullRoomForbidden: false };
+        }
+        if (on && path === '/rooms/r1/privacy/ai-context')
+          return { allowed: true, context, excluded: [], unconfirmed: [] };
+        throw new ApiError(404, 'Not Found');
+      });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/rooms/r1/privacy']}>
+          <Routes>
+            <Route path="/rooms/:roomId/privacy" element={<RoomPrivacySettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return sent;
+  }
+
+  it('US11.2 offers four levels, private by default, and saves the chosen one', async () => {
+    const sent = open({ on: true });
+    for (const name of names)
+      expect(
+        within(await screen.findByRole('group', { name })).getByLabelText('비공개'),
+      ).toBeChecked();
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '좋아하는 것' })).getByLabelText('내 AI가 읽기'),
+    );
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { levels: { time: 'availability', location: 'station', favorites: 'shared' } },
+      ]),
+    );
+  });
+
+  it('US11.7 shows and sends none of them while the server has it switched off', async () => {
+    const sent = open({ on: false });
+    expect(await screen.findByRole('group', { name: '시간' })).toBeVisible();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/rooms/r1/privacy/ai-context'));
+    for (const name of names) expect(screen.queryByRole('group', { name })).toBeNull();
+    expect(screen.queryByText(/공유한 기억|내 AI가 이 방에서 읽는 내용/)).toBeNull();
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() =>
+      expect(sent).toEqual([{ levels: { time: 'availability', location: 'station' } }]),
+    );
+  });
+
+  it('US11.8 does not open a level while the AI is disconnected', async () => {
+    const sent = open({ on: true, connected: false });
+    fireEvent.click(
+      within(await screen.findByRole('group', { name: '챙길 날' })).getByLabelText('내 AI가 읽기'),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: '저장' })).toBeDisabled());
+    fireEvent.submit(screen.getByRole('form'));
+    expect(sent).toEqual([]);
   });
 });
