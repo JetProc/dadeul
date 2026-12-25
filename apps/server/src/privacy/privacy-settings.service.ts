@@ -1,5 +1,6 @@
 import {
   BudgetDisclosure,
+  CONFIRMABLE_ITEMS,
   changeScope,
   type DisclosureLevels,
   FoodDisclosure,
@@ -25,28 +26,45 @@ import { revokeHiddenMentionAllHandoffs } from '../chat/mention-all-scope.js';
 import { storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { ownerContextEnabled } from '../common/owner-context-flag.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-export const UpdatePrivacy = z
-  .strictObject({
-    levels: z
-      .strictObject({
-        time: z.enum(TimeDisclosure).optional(),
-        location: z.enum(LocationDisclosure).optional(),
-        budget: z.enum(BudgetDisclosure).optional(),
-        food: z.enum(FoodDisclosure).optional(),
-        tastes: z.enum(TastesDisclosure).optional(),
-        routines: z.enum(RoutinesDisclosure).optional(),
-        remember: z.enum(RememberDisclosure).optional(),
-      })
-      .refine((levels) => Object.keys(levels).length > 0)
-      .optional(),
-    scope: z.enum(VisibilityScope).optional(),
-    consent: z.boolean().optional(),
-  })
-  .refine((v) => v.levels || v.scope);
+const CARD_LEVELS = {
+  time: z.enum(TimeDisclosure).optional(),
+  location: z.enum(LocationDisclosure).optional(),
+  budget: z.enum(BudgetDisclosure).optional(),
+  food: z.enum(FoodDisclosure).optional(),
+  tastes: z.enum(TastesDisclosure).optional(),
+  routines: z.enum(RoutinesDisclosure).optional(),
+  remember: z.enum(RememberDisclosure).optional(),
+};
+const memoryLevel = z.enum(['none', 'shared']).optional();
+const updateWith = <L extends z.ZodRawShape>(levels: L) =>
+  z
+    .strictObject({
+      levels: z
+        .strictObject(levels)
+        .refine((values) => Object.keys(values).length > 0)
+        .optional(),
+      scope: z.enum(VisibilityScope).optional(),
+      consent: z.boolean().optional(),
+    })
+    .refine((v) => v.levels || v.scope);
+
+const UpdateCardPrivacy = updateWith(CARD_LEVELS);
+/** With the levels of memories shared to a room, accepted only while that is on (040 US11.2). */
+const UpdateAllPrivacy = updateWith({
+  ...CARD_LEVELS,
+  favorites: memoryLevel,
+  dates: memoryLevel,
+  errands: memoryLevel,
+  contact: memoryLevel,
+});
+export type UpdatePrivacy = z.infer<typeof UpdateAllPrivacy>;
+export const updatePrivacySchema = () =>
+  ownerContextEnabled() ? UpdateAllPrivacy : UpdateCardPrivacy;
 
 const LEVEL_ORDER: Record<keyof DisclosureLevels, readonly string[]> = {
   time: ['none', 'availability', 'details'],
@@ -119,6 +137,8 @@ export async function memberPrivacy(tx: Prisma.TransactionClient, roomId: string
     (!room.ownerId && (!room.fullRoomForbidden || room.forbiddenById === userId));
   return {
     settings,
+    /** Default-open items the owner chose or confirmed for their AI (spec 041 FR-022). */
+    confirmed: privacy?.aiConfirmedItems ?? [],
     displayName: member.user.displayName,
     policy: {
       isOwner: room.ownerId === userId,
@@ -141,15 +161,10 @@ export class PrivacySettingsService {
     const { settings, policy } = await memberPrivacy(this.db, roomId, userId);
     return { ...settings, ...policy };
   }
-  async change(
-    userId: string,
-    roomId: string,
-    input: z.infer<typeof UpdatePrivacy>,
-    auth?: AuthUser,
-  ) {
+  async change(userId: string, roomId: string, input: UpdatePrivacy, auth?: AuthUser) {
     const notice = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
-      const { settings, policy, displayName } = await memberPrivacy(tx, roomId, userId);
+      const { settings, confirmed, policy, displayName } = await memberPrivacy(tx, roomId, userId);
       if (!isNarrowingOnly(settings, input)) {
         await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
           ...(auth ? { auth } : {}),
@@ -166,7 +181,19 @@ export class PrivacySettingsService {
         : { ok: true as const, settings, notifyMembers: false };
       if (!result.ok) throw new BadRequestException(result.reason);
       const levels = { ...settings.levels, ...input.levels };
-      const data = { ...result.settings, levels: { ...levels } };
+      // Only a level that differs from the stored one is a choice: the screen saves all of them
+      // together. Kept while the feature is off too, so a choice made earlier still counts.
+      const chosen = new Set(confirmed);
+      for (const item of CONFIRMABLE_ITEMS) {
+        if (levels[item] === settings.levels[item]) continue;
+        if (levels[item] === 'none') chosen.delete(item);
+        else chosen.add(item);
+      }
+      const data = {
+        ...result.settings,
+        levels: { ...levels },
+        aiConfirmedItems: [...chosen],
+      };
       await tx.roomPrivacySetting.upsert({
         where: { roomId_userId: { roomId, userId } },
         create: { roomId, userId, ...data },

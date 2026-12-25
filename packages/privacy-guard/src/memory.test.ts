@@ -5,7 +5,9 @@ import {
   filterMemoryForAi,
   hiddenMemoryCount,
   memoryOutputForbiddenValues,
+  memoryShareTarget,
   memoryVisibility,
+  splitMemoriesForRoom,
   visibleMemoryForRoom,
 } from './memory.js';
 import { parseRoomPrivacySettings } from './scope.js';
@@ -78,5 +80,68 @@ describe('memory room projection', () => {
     expect(containsHiddenValue('정상 방', ['☕'])).toBe(false);
     expect(containsHiddenValue('정상 방', ['   '])).toBe(false);
     expect(containsHiddenValue('안녕하세요', forbidden)).toBe(false);
+  });
+});
+
+describe('memories shared to one room (spec 040 US11)', () => {
+  const open = parseRoomPrivacySettings({
+    levels: {
+      time: 'details',
+      food: 'preferences',
+      favorites: 'shared',
+      dates: 'shared',
+      errands: 'shared',
+      contact: 'shared',
+      health: 'shared',
+    },
+  }).levels;
+  const CATEGORIES = ['schedule', 'food', 'favorites', 'dates', 'errands', 'contact'];
+  const shared = (category: string, overrides: Partial<ConfirmedMemory> = {}) => ({
+    ...item({
+      content: `${category} 기억`,
+      visibility: 'room',
+      visibilityRoomId: 'A',
+      ...(memoryShareTarget(category) ?? { publicField: 'favorites', fieldLevel: 'shared' }),
+      ...overrides,
+    }),
+    category,
+  });
+  const split = (items: ReturnType<typeof shared>[], levels = open) =>
+    splitMemoriesForRoom(items, { ...room, levels });
+
+  it('US11.2 opens a memory only while the room level of its category allows it', () => {
+    const items = CATEGORIES.map((category) => shared(category));
+    expect(split(items)).toEqual({ shared: items, hidden: [] });
+    expect(split(items, room.levels)).toEqual({ shared: [], hidden: items });
+    expect(split(items, { ...open, time: 'availability' }).hidden).toEqual([items[0]]);
+  });
+
+  it('US11.3 never opens places or health, whatever is stored', () => {
+    expect(memoryShareTarget('places')).toBeNull();
+    expect(memoryShareTarget('health')).toBeNull();
+    expect(memoryShareTarget('constructor')).toBeNull();
+    const items = [
+      shared('places'),
+      shared('places', { publicField: 'location', fieldLevel: 'station' }),
+      shared('health', { publicField: 'health', fieldLevel: 'shared' }),
+      shared('food', { publicField: 'favorites', fieldLevel: 'shared' }),
+      shared('favorites', { visibility: 'all_rooms', visibilityRoomId: null }),
+      shared('favorites', { visibilityRoomId: null }),
+      shared('unknown'),
+    ];
+    expect(split(items)).toEqual({ shared: [], hidden: items });
+  });
+
+  it('US11.4 keeps other rooms out and ignores other owners', () => {
+    const elsewhere = shared('food', { visibilityRoomId: 'B' });
+    const priv = shared('food', { visibility: 'owner_only', visibilityRoomId: null });
+    const other = shared('food', { ownerId: 'other' });
+    expect(split([elsewhere, priv, other])).toEqual({ shared: [], hidden: [elsewhere, priv] });
+    const left = splitMemoriesForRoom([shared('food')], {
+      ...room,
+      levels: open,
+      ownerIsMember: false,
+    });
+    expect(left.shared).toEqual([]);
   });
 });

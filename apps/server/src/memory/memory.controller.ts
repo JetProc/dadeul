@@ -15,6 +15,7 @@ import {
 import { z } from 'zod';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { ownerContextEnabled } from '../common/owner-context-flag.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { MemoryService } from './memory.service.js';
 
@@ -41,6 +42,21 @@ const editItem = z.strictObject({
   content: z.string().trim().min(1).max(200),
   version: z.number().int().positive(),
 });
+/** With sharing to one room, accepted only while that is on (040 FR-020). */
+const editOrShareItem = z
+  .strictObject({
+    content: editItem.shape.content.optional(),
+    version: editItem.shape.version,
+    visibility: z
+      .discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('room'), room_id: z.string().min(1).max(64) }),
+        z.strictObject({ kind: z.literal('owner_only') }),
+      ])
+      .optional(),
+  })
+  .refine((input) => input.content !== undefined || input.visibility !== undefined);
+export type MemoryEdit = z.infer<typeof editOrShareItem>;
+const editSchema = () => (ownerContextEnabled() ? editOrShareItem : editItem);
 const candidateDecision = z.strictObject({ decision: z.enum(['remember', 'just_once', 'wrong']) });
 const noStore = () => Header('Cache-Control', 'no-store');
 
@@ -52,6 +68,13 @@ export class MemoryController {
   @noStore()
   home(@CurrentUser() auth: AuthUser) {
     return this.memory.home(auth.userId);
+  }
+
+  /** Rooms a memory can be shared to. `ownerContextPaths` hides it while sharing is off. */
+  @Get('sharing')
+  @noStore()
+  sharing(@CurrentUser() auth: AuthUser) {
+    return this.memory.sharing(auth.userId);
   }
 
   @Get('categories/:category')
@@ -75,9 +98,9 @@ export class MemoryController {
   edit(
     @CurrentUser() auth: AuthUser,
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(editItem)) input: z.infer<typeof editItem>,
+    @Body(new ZodValidationPipe(editSchema)) input: MemoryEdit,
   ) {
-    return this.memory.edit(auth.userId, id, input.version, input.content, auth);
+    return this.memory.edit(auth.userId, id, input, auth);
   }
 
   @Delete('items/:id')

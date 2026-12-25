@@ -130,19 +130,19 @@
 
 ### PR 1 — 도구와 카드 값(기본 끔)
 
-- [ ] T056 [US7] US7.9 — `apps/server/test/owner-context-off.e2e-spec.ts` — 제품 코드를 바꾸기 전에 #312(054)가 든 `main`에서 `AI_REQUEST_CREATE_ENABLED`가 켜진 경우와 꺼진 경우를 각각 서버 정보, 도구 목록 전체, 연결 안내, 동의 문구, 공개 설정과 기억 API의 응답, 없는 도구와 없는 REST 경로의 응답을 스냅숏으로 남긴다. 구현 뒤에도 스냅숏을 고치지 않고 통과해야 한다.
-- [ ] T057 [P] [US7] US7.3, US7.5, US7.6, US7.7 — `packages/privacy-guard/src/owner-context.test.ts` — 비공개, 미작성, 카드 없음의 결과가 같은지, 직접 적은 항목 우선과 만료 카드 제외, 로컬 검사로 뺀 값, 크기와 순서의 경계, 비공개 값의 양이 결과에 영향이 없는지 검사한다.
-- [ ] T058 [P] [US7] US7.1, US7.5 — `apps/server/test/owner-context.e2e-spec.ts` — 공개 값 전달과 그 값을 담은 게시 성공, MCP와 REST의 같은 결과, 두 카드가 있을 때의 선택을 검사한다.
-- [ ] T059 [P] [US7] US7.2, US7.3 — `apps/server/test/owner-context.e2e-spec.ts` — 다른 구성원의 AI, 허용하지 않은 방, 끊긴 연결, 임시 읽기 링크, 나간 방과 없는 방의 거부와 내 사정 0건, 비공개 값과 다른 구성원의 값에 심은 감시 문자열이 응답, 오류, 외부 검사 요청, 감사 기록, 로그에 0건인지 검사한다.
-- [ ] T060 [P] [US7] US7.4, US7.8 — `apps/server/test/owner-context.e2e-spec.ts` — 외부 검사 중 단계 축소, 카드 교체, 퇴장, 허용 해제 때 이전 값 0건, 읽은 항목 이름과 단계의 기록, 감사 저장 실패 때 전달 0건, 다른 구성원의 조회 거부를 검사한다.
-- [ ] T061 [P] [US7] US7.6 — `apps/server/test/owner-context.e2e-spec.ts` — 지시문과 링크가 든 값만 빠지고 응답이 데이터 표시를 갖는지, 외부 검사의 차단과 장애 때 값과 방 안내가 0건인지 검사한다.
-- [ ] T062 [P] [US7] US7.10 — `apps/server/test/owner-context.e2e-spec.ts` — 켠 서버에서 도구 하나만 늘고 기존 도구의 설명과 형식이 T056의 스냅숏과 `AI_REQUEST_CREATE_ENABLED`가 켜진 경우와 꺼진 경우 모두 같은지, 연결 안내와 동의 문구가 바뀌는지 검사한다.
-- [ ] T063 [P] [US7] US7.11 — `packages/privacy-guard/src/hidden-output.test.ts`와 `apps/server/test/owner-context.e2e-spec.ts` — 방 A에만 공개한 카드 값을 방 B에서 `room.post`로 게시하거나 `request.create`의 제목에 넣을 때의 차단, 방 B 사람들이 이미 한 말이거나 방 B에 비공개로 적은 값이어도 차단, 방 B에도 공개한 값과 방 A에서의 통과, 끈 서버의 기존 판정 유지를 검사한다.
-- [ ] T072 [P] [US7] US7.13, US7.14, US7.15 — `packages/privacy-guard/src/owner-context.test.ts`와 `apps/server/test/owner-context.e2e-spec.ts` — 기록 없는 기존 행과 설정 행이 없는 방, 위임 카드 값에서 시간과 출발지가 미작성과 바이트까지 같은지, 외부 검사와 감사에 0건인지, 직접 고른 항목은 오는지, 확인 뒤 그 방의 그 항목만 오는지, 409와 다른 사람, AI 연결, 읽기 전용 거부, 단계 변경과 비공개 전환과 재공개, 다른 항목이나 열람 범위만 바꾼 저장, 퇴장 뒤 재가입, 끈 동안의 기록과 기존 공개 설정 응답이 그대로인지 검사한다.
-- [ ] T064 [US7] `packages/privacy-guard/src/owner-context.ts`와 `packages/room-protocol/src/tools.ts`를 구현한다. T057 통과.
-- [ ] T065 [US7] `apps/server/src/mcp/`, `apps/server/src/audit/`, `apps/server/src/ai-guard/`, `apps/server/src/common/owner-context-flag.ts`를 구현한다. T056, T058–T063 통과.
-- [ ] T074 [US7] `apps/server/prisma/schema.prisma`와 새 마이그레이션, `apps/server/src/privacy/`에 확인 기록과 확인 API를 구현한다. T072 통과.
-- [ ] T066 [US7] `apps/server/.env.example`, `deploy/compose.yaml`, `deploy/README.md`, `docs/product-spec.md`, `docs/directory/README.md`에 설정과 켜는 순서를 적는다.
+- [x] T056 [US7] US7.9 — `apps/server/test/owner-context-off.e2e-spec.ts` — 제품 코드를 바꾸기 전에 #312(054)가 든 `main`에서 `AI_REQUEST_CREATE_ENABLED`가 켜진 경우와 꺼진 경우를 각각 서버 정보, 도구 목록 전체, 연결 안내, 동의 문구, 공개 설정과 기억 API의 응답, 없는 도구와 없는 REST 경로의 응답을 스냅숏으로 남긴다. 구현 뒤에도 스냅숏을 고치지 않고 통과해야 한다.
+- [x] T057 [P] [US7] US7.3, US7.5, US7.6, US7.7 — `packages/privacy-guard/src/owner-context.test.ts` — 비공개, 미작성, 카드 없음의 결과가 같은지, 직접 적은 항목 우선과 만료 카드 제외, 로컬 검사로 뺀 값, 크기와 순서의 경계, 비공개 값의 양이 결과에 영향이 없는지 검사한다.
+- [x] T058 [P] [US7] US7.1, US7.5 — `apps/server/test/owner-context.e2e-spec.ts` — 공개 값 전달과 그 값을 담은 게시 성공, MCP와 REST의 같은 결과, 두 카드가 있을 때의 선택을 검사한다.
+- [x] T059 [P] [US7] US7.2, US7.3 — `apps/server/test/owner-context.e2e-spec.ts` — 다른 구성원의 AI, 허용하지 않은 방, 끊긴 연결, 임시 읽기 링크, 나간 방과 없는 방의 거부와 내 사정 0건, 비공개 값과 다른 구성원의 값에 심은 감시 문자열이 응답, 오류, 외부 검사 요청, 감사 기록, 로그에 0건인지 검사한다.
+- [x] T060 [P] [US7] US7.4, US7.8 — `apps/server/test/owner-context.e2e-spec.ts` — 외부 검사 중 단계 축소, 카드 교체, 퇴장, 허용 해제 때 이전 값 0건, 읽은 항목 이름과 단계의 기록, 감사 저장 실패 때 전달 0건, 다른 구성원의 조회 거부를 검사한다.
+- [x] T061 [P] [US7] US7.6 — `apps/server/test/owner-context.e2e-spec.ts` — 지시문과 링크가 든 값만 빠지고 응답이 데이터 표시를 갖는지, 외부 검사의 차단과 장애 때 값과 방 안내가 0건인지 검사한다.
+- [x] T062 [P] [US7] US7.10 — `apps/server/test/owner-context.e2e-spec.ts` — 켠 서버에서 도구 하나만 늘고 기존 도구의 설명과 형식이 T056의 스냅숏과 `AI_REQUEST_CREATE_ENABLED`가 켜진 경우와 꺼진 경우 모두 같은지, 연결 안내와 동의 문구가 바뀌는지 검사한다.
+- [x] T063 [P] [US7] US7.11 — `packages/privacy-guard/src/hidden-output.test.ts`와 `apps/server/test/owner-context.e2e-spec.ts` — 방 A에만 공개한 카드 값을 방 B에서 `room.post`로 게시하거나 `request.create`의 제목에 넣을 때의 차단, 방 B 사람들이 이미 한 말이거나 방 B에 비공개로 적은 값이어도 차단, 방 B에도 공개한 값과 방 A에서의 통과, 끈 서버의 기존 판정 유지를 검사한다.
+- [x] T072 [P] [US7] US7.13, US7.14, US7.15 — `packages/privacy-guard/src/owner-context.test.ts`와 `apps/server/test/owner-context.e2e-spec.ts` — 기록 없는 기존 행과 설정 행이 없는 방, 위임 카드 값에서 시간과 출발지가 미작성과 바이트까지 같은지, 외부 검사와 감사에 0건인지, 직접 고른 항목은 오는지, 확인 뒤 그 방의 그 항목만 오는지, 409와 다른 사람, AI 연결, 읽기 전용 거부, 단계 변경과 비공개 전환과 재공개, 다른 항목이나 열람 범위만 바꾼 저장, 퇴장 뒤 재가입, 끈 동안의 기록과 기존 공개 설정 응답이 그대로인지 검사한다.
+- [x] T064 [US7] `packages/privacy-guard/src/owner-context.ts`와 `packages/room-protocol/src/tools.ts`를 구현한다. T057 통과.
+- [x] T065 [US7] `apps/server/src/mcp/`, `apps/server/src/audit/`, `apps/server/src/ai-guard/`, `apps/server/src/common/owner-context-flag.ts`를 구현한다. T056, T058–T063 통과.
+- [x] T074 [US7] `apps/server/prisma/schema.prisma`와 새 마이그레이션, `apps/server/src/privacy/`에 확인 기록과 확인 API를 구현한다. T072 통과.
+- [x] T066 [US7] `apps/server/.env.example`, `deploy/compose.yaml`, `deploy/README.md`, `docs/product-spec.md`, `docs/directory/README.md`에 설정과 켜는 순서를 적는다.
 
 ### PR 2 — 주인 화면
 

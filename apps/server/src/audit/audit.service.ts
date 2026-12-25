@@ -1,4 +1,9 @@
-import { type AnswerBasis, type OutputFinding, parseAnswerBasis } from '@dadeul/privacy-guard';
+import {
+  type AnswerBasis,
+  type OutputFinding,
+  type OwnerContext,
+  parseAnswerBasis,
+} from '@dadeul/privacy-guard';
 import {
   ForbiddenException,
   Inject,
@@ -31,8 +36,9 @@ interface Base {
  * filter findings, never message text, and findings are reduced to kind and label before storage.
  */
 export type AuditRecord = Base &
+  /** `ownContext` when the agent read its owner's open items (spec 041 FR-018). */
   (
-    | { kind: 'read'; messageIds: readonly string[] }
+    | { kind: 'read'; messageIds: readonly string[]; ownContext?: OwnerContext['used'] }
     | { kind: 'proxy_input'; messageIds: readonly string[]; cardVersion: string }
     /** `basis` only for an answer the server made itself (spec 051): names and levels, no values. */
     | { kind: 'post'; messageId: string; basis?: AnswerBasis }
@@ -89,6 +95,7 @@ export interface AuditRefs {
   delegationId?: string;
   membershipVersion?: number;
   messageIds?: string[];
+  memoryIds?: string[];
   cardVersion?: string;
   holdId?: string;
   requestId?: string;
@@ -108,6 +115,8 @@ export interface AuditSnapshot {
   origin?: string;
   policy_version?: string;
   basis?: AnswerBasis;
+  /** Names and levels of the open card items an agent read. No values. */
+  own_context?: OwnerContext['used']['items'];
 }
 
 /**
@@ -280,6 +289,7 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
           : {}),
         ...(refs.requestIds ? { request_ids: refs.requestIds } : {}),
         ...(refs.approvalId ? { approval_id: refs.approvalId } : {}),
+        ...(refs.memoryIds ? { memory_count: refs.memoryIds.length } : {}),
         ...((r.snapshot as AuditSnapshot | null) ?? {}),
       };
     });
@@ -407,7 +417,10 @@ export class AuditService implements OnModuleInit, OnModuleDestroy {
 function refsOf(entry: AuditRecord): AuditRefs {
   switch (entry.kind) {
     case 'read':
-      return { messageIds: [...entry.messageIds] };
+      return {
+        messageIds: [...entry.messageIds],
+        ...(entry.ownContext ? { memoryIds: [...entry.ownContext.memoryIds] } : {}),
+      };
     case 'proxy_input':
       return { messageIds: [...entry.messageIds], cardVersion: entry.cardVersion };
     case 'post':
@@ -448,6 +461,8 @@ function refsOf(entry: AuditRecord): AuditRefs {
 
 function snapshotOf(entry: AuditRecord): AuditSnapshot | undefined {
   switch (entry.kind) {
+    case 'read':
+      return entry.ownContext ? { own_context: entry.ownContext.items } : undefined;
     case 'post':
       return entry.basis ? { basis: entry.basis } : undefined;
     case 'redacted':

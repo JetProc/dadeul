@@ -1,4 +1,5 @@
 import { ToolName } from '@dadeul/room-protocol';
+import { ownerContextEnabled } from '../common/owner-context-flag.js';
 import { requestCreateEnabled } from '../common/request-create-flag.js';
 
 /** Smallest permission per tool group (spec 013 D5). */
@@ -19,6 +20,7 @@ export const TOOL_SCOPES: Record<ToolName, Scope | null> = {
   [ToolName.RoomsList]: Scope.RoomsRead,
   [ToolName.RoomRead]: Scope.RoomsRead,
   [ToolName.RequestList]: Scope.RoomsRead,
+  [ToolName.ContextRead]: Scope.RoomsRead,
   [ToolName.RoomPost]: Scope.RoomsWrite,
   [ToolName.CardUpdate]: Scope.CardsWrite,
   [ToolName.RequestRespond]: Scope.RequestsWrite,
@@ -38,9 +40,15 @@ const SCOPE_LABELS: Record<Scope, string> = {
 
 /** Korean description of each scope for the consent screen. */
 export function scopeLabels(): Record<Scope, string> {
-  return requestCreateEnabled()
-    ? { ...SCOPE_LABELS, [Scope.RequestsWrite]: '약속과 투표를 만들고, 답하고, 대신 투표하기' }
-    : SCOPE_LABELS;
+  return {
+    ...SCOPE_LABELS,
+    ...(ownerContextEnabled()
+      ? { [Scope.RoomsRead]: '내가 속한 방 목록과 방 내용, 그 방에 공개한 내 사정 읽기' }
+      : {}),
+    ...(requestCreateEnabled()
+      ? { [Scope.RequestsWrite]: '약속과 투표를 만들고, 답하고, 대신 투표하기' }
+      : {}),
+  };
 }
 
 /**

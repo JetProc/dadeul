@@ -215,6 +215,11 @@ export class RoomsService {
           },
         });
       }
+      // Memories shared here become owner only and stay so after joining again (spec 040 US11.5).
+      await tx.memoryItem.updateMany({
+        where: { ownerId: userId, visibilityRoomId: roomId },
+        data: { visibility: 'owner_only', visibilityRoomId: null, version: { increment: 1 } },
+      });
       await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
       await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
     });

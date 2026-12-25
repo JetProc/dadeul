@@ -19,6 +19,7 @@ import { PairingModule } from '../pairing/pairing.module.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
+import { OwnerContextService } from '../privacy/owner-context.service.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AgentRestController } from './agent-rest.controller.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
@@ -46,6 +47,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         SchedulingService,
         AiGuardService,
         PersonalAiGateService,
+        OwnerContextService,
         CLOCK,
       ],
       useFactory: (
@@ -57,6 +59,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
         scheduling: SchedulingService,
         guard: AiGuardService,
         gate: PersonalAiGateService,
+        ownContext: OwnerContextService,
         clock: Clock,
       ): RoomAccess => {
         const names = async (userId: string, roomId: string) => {
@@ -401,6 +404,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                   await refuseTool(userId, roomId, verdict, input.source_message_id);
               },
             });
+          },
+          readContext(userId, roomId, grantId) {
+            return ownContext.readForAgent(userId, roomId, grantId);
           },
           async readRoom(userId, roomId, cursor) {
             if (!(await hasAccess(userId, roomId))) return null;

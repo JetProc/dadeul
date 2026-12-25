@@ -240,6 +240,18 @@ EC2 인스턴스 종료 → EBS 볼륨 삭제 확인 → Elastic IP 해제 → �
 
 되돌릴 때는 값을 `0`으로 바꾸고 서버를 다시 시작한다. 이미 만든 투표는 남고, 대기 중이던 승인은 허용해도 만들어지지 않는다.
 
+## AI가 내 사정을 읽는 기능 켜기 (041, 040)
+
+`AI_OWNER_CONTEXT_ENABLED`는 기본값이 `0`이고 정확히 `1`일 때만 켜진다. 켜면 도구 `context.read`와 기억 공유가 생기고 연결 안내, 동의 문구, 공개 설정 화면, AI 출력 검사가 바뀐다. 다음 순서로 켠다.
+
+1. ChatGPT와 Claude 디렉터리 심사가 끝났는지 확인한다. 심사 중에는 켜지 않는다.
+2. 공개 설정 화면의 "내 AI가 이 방에서 읽는 내용"과 기억 공유 화면이 든 웹이 배포됐는지 확인한다.
+3. [바꿀 문장](../specs/041-situation-card-assistant/contracts/privacy-notice.md)대로 고친 처리방침이 시행 중인지 확인한다. 시행일 전에는 켜지 않는다.
+4. `deploy/.env`에 `AI_OWNER_CONTEXT_ENABLED=1`을 넣고 서버를 다시 시작한다.
+5. 시험 계정으로 도구 목록에 `context.read`가 하나 늘었는지, 공개 설정 화면에 보이는 내용과 도구가 준 내용이 같은지 확인한다.
+
+되돌릴 때는 값을 `0`으로 바꾸고 서버를 다시 시작한다. 공유한 기억은 나만 보는 기억으로 다루고 AI가 말하지 못하게 막는다. 이미 AI에 준 내용은 되돌릴 수 없다.
+
 ## 디렉터리 심사
 
 기존 `REVIEW_USER_ID`, `REVIEW_ROOM_ID`, `REVIEW_PASSWORD_HASH`는 Claude에 사용한다. ChatGPT는 각각 `CHATGPT_REVIEW_USER_ID`, `CHATGPT_REVIEW_ROOM_ID`, `CHATGPT_REVIEW_PASSWORD_HASH`로 다른 합성 계정과 방을 지정한다. 계정마다 전용 방 한 곳만 가입하고 서로 다른 비밀번호와 소금을 사용한다. 인증 서버에는 해시만 전달한다.

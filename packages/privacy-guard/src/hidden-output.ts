@@ -8,6 +8,8 @@ export interface MemberHiddenValues {
   cards: readonly PrivateCard<string | null>[];
   publicCards: readonly PublicCard<string | null>[];
   memoryValues: readonly string[];
+  /** Memories their owner shared to this room: open there, like a public card value. */
+  publicMemories?: readonly string[];
 }
 
 export interface HiddenOutputOptions {
@@ -30,19 +32,23 @@ export type HiddenOutputVerdict = 'clear' | 'own' | 'other';
  * the room that someone hides it. A word nobody has used yet stays blocked.
  */
 export function checkHiddenOutput(text: string, options: HiddenOutputOptions): HiddenOutputVerdict {
-  const shown = options.members.flatMap(({ publicCards }) => publicCardTexts(publicCards));
+  const shown = options.members.flatMap(publicTexts);
   const visible = [...(options.visibleTexts ?? []), ...shown];
   let verdict: HiddenOutputVerdict = 'clear';
   for (const member of options.members) {
     const own =
       !options.combined &&
       (options.speakerId === undefined || options.speakerId === member.ownerId);
-    const known = own ? publicCardTexts(member.publicCards) : visible;
+    const known = own ? publicTexts(member) : visible;
     if (!revealsUnseen(text, member, known)) continue;
     if (own) return 'own';
     verdict = 'other';
   }
   return verdict;
+}
+
+function publicTexts({ publicCards, publicMemories }: MemberHiddenValues): string[] {
+  return [...publicCardTexts(publicCards), ...(publicMemories ?? [])];
 }
 
 function publicCardTexts(cards: readonly PublicCard<string | null>[]): string[] {

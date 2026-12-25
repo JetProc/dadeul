@@ -97,6 +97,7 @@ describe('MCP tools', () => {
     expect(Object.values(ToolName).sort()).toEqual([
       'approval.ask',
       'card.update',
+      'context.read',
       'request.create',
       'request.list',
       'request.respond',
@@ -109,6 +110,13 @@ describe('MCP tools', () => {
     for (const name of Object.values(ToolName)) {
       expect(ToolInputSchemas[name]).toBeDefined();
     }
+  });
+
+  it('context.read takes one room and has no place for another person (spec 041 US7.2)', () => {
+    const schema = ToolInputSchemas['context.read'];
+    expect(schema.safeParse({ room_id: 'r' }).success).toBe(true);
+    expect(schema.safeParse({}).success).toBe(false);
+    expect(schema.safeParse({ room_id: 'r', user_id: 'u' }).success).toBe(false);
   });
 
   it('request.vote takes only a request and a candidate, no reasons (spec 024 US2.5)', () => {

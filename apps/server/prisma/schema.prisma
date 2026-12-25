@@ -171,6 +171,7 @@ model Room {
   mentionAllRequests MentionAllRequest[]
   connectionLinks  ConnectionLink[]
   agentRoomBindings AgentRoomBinding[]
+  sharedMemories MemoryItem[]
   delegationMembershipVersion Int @default(0) @map("delegation_membership_version")
 
   memoryCandidates MemoryCandidate[]
@@ -184,6 +185,8 @@ model RoomPrivacySetting {
   levels            Json
   scope             String     @default("schedule_signals")
   fullRoomConsentAt DateTime?  @map("full_room_consent_at")
+  /// Names of default-open items the owner chose or confirmed for their own AI (spec 041 FR-022).
+  aiConfirmedItems  String[]   @default([]) @map("ai_confirmed_items")
   member            RoomMember @relation(fields: [roomId, userId], references: [roomId, userId], onDelete: Cascade)
 
   @@id([roomId, userId])
@@ -959,13 +962,17 @@ model MemoryItem {
   source String
   sourceRef Json? @map("source_ref")
   visibility String @default("owner_only")
+  /// The one room this memory is shared to, only with `visibility = room` (spec 040 FR-020).
+  visibilityRoomId String? @map("visibility_room_id")
   ownerEdited Boolean @default(false) @map("owner_edited")
   version Int @default(1)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  visibilityRoom Room? @relation(fields: [visibilityRoomId], references: [id], onDelete: SetNull)
 
   @@index([ownerId, category, updatedAt])
+  @@index([visibilityRoomId])
   @@map("memory_items")
 }
 

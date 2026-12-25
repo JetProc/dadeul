@@ -74,6 +74,7 @@
 | card.update(room_id, card)                             | 위임 카드 갱신                                                                                                      |
 | request.list / request.respond(id, answer)             | 약속 요청 확인과 응답 (가능 시간, 장소 의견)                                                                        |
 | request.create(room_id, 양식, asked_by_user)           | 약속과 투표 만들기. 주인이 시킨 것이 아니면 확인을 받는다. 기본 꺼짐([054](../specs/054-ai-request-create/spec.md)) |
+| context.read(room_id)                                  | 주인이 그 방에 공개한 사정과 기억 읽기. 기본 꺼짐([041](../specs/041-situation-card-assistant/spec.md))             |
 | approval.ask(action)                                   | 외부 행동(캘린더 등록, 예약) 전 주인 승인 요청                                                                      |
 | 이벤트: room.mention, request.created, request.updated | Dots 깨우기용 (MCP Events)                                                                                          |
 
