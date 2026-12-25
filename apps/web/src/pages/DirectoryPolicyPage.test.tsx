@@ -118,6 +118,21 @@ it('discloses what the memory book keeps and how long, with seven categories', (
   );
 });
 
+it('discloses sentences waiting for the owner and what stays after sending (spec 055)', () => {
+  render(<PrivacyPage />);
+  const stored = screen.getByText(/전하지 않는 항목의 이름을 저장합니다/);
+  for (const fact of [
+    '본인만 볼 수 있고',
+    '확인하기 전에는 방이나 외부 AI 서비스에 보내지 않습니다',
+    '본인이 확인했다는 표시를 방 메시지로 저장',
+    '보낸 문장도 비서나 외부 AI 서비스에 전달하지 않습니다',
+  ])
+    expect(stored).toHaveTextContent(fact);
+  const kept = screen.getByText(/본인의 확인을 기다리는 문장/);
+  for (const fact of ['늦어도 1시간 뒤에 삭제', '백업에는 최대 7일', '문장 없이 최대 30일 보관'])
+    expect(kept).toHaveTextContent(fact);
+});
+
 it.each([PrivacyPage, TermsPage, SupportPage])(
   'keeps the subpage title beside the back link on %s',
   (Page) => {
@@ -137,7 +152,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '3f78c9277f50227090d33bdec06ea5b779595494c3af7a0e0dc9ee41e3baea8d'],
+  ['privacy', PrivacyPage, 'b4d9a0b8b26a5b61d40d32fcd77ac624ecc9b35a158d16388bc6d1f9ed7aa028'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);
