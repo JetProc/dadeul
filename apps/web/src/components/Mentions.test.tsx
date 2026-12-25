@@ -322,3 +322,17 @@ it('keeps letters typed right after picking a mention in order (P2)', () => {
   expect(send.mock.calls[0]?.[0]).toBe('@윤서 (괄호) 보냄');
   raf.mockRestore();
 });
+
+it('puts the caret before the rest of the text as soon as a mid-sentence mention is picked (P2)', () => {
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  render(<Composer members={members} onSend={vi.fn()} />);
+  const box = screen.getByRole('textbox', { name: '메시지 입력' }) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: '@윤 내일 봐' } });
+  box.setSelectionRange(2, 2);
+  fireEvent.select(box);
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: '윤서' }));
+  // No frame has run yet, so the next letter must already go in front of " 내일 봐".
+  expect(box).toHaveValue(' 내일 봐');
+  expect(box.selectionStart).toBe(0);
+  raf.mockRestore();
+});
