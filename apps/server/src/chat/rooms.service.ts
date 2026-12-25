@@ -89,10 +89,7 @@ export class RoomsService {
                 displayName: true,
                 avatarColor: true,
                 photo: { select: { id: true } },
-                agentGrants: {
-                  where: { tokens: { some: { revokedAt: null, expiresAt: { gt: new Date() } } } },
-                  select: { profile: true },
-                },
+                agentGrants: { select: { profile: true } },
               },
             },
           },
@@ -100,21 +97,25 @@ export class RoomsService {
         },
       },
     });
+    // Spec 046 hides the connection state and the per-room permission from other members, so their
+    // rows carry only a saved profile (spec 033). Only the caller's own row may add `null`: their
+    // AI is connected and allowed here without a customized look.
+    const ownAiHere =
+      (await this.gate.activeGrantIdForRoom(this.prisma, userId, roomId, this.clock.now())) !==
+      null;
     return {
       id: room.id,
       name: room.name,
       invite_code: room.inviteCode,
       created_at: room.createdAt.toISOString(),
       members: room.members.map((m) => {
-        const profile = m.user.agentGrants[0]
-          ? AiProfile.nullable().parse(m.user.agentGrants[0].profile)
-          : null;
+        const profile = AiProfile.nullable().parse(m.user.agentGrants[0]?.profile ?? null);
         return {
           user_id: m.userId,
           display_name: m.user.displayName,
           ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
           ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
-          ...(profile ? { ai_profile: profile } : {}),
+          ...(profile || (m.userId === userId && ownAiHere) ? { ai_profile: profile } : {}),
         };
       }),
     };

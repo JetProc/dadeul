@@ -99,8 +99,10 @@ export class ProxyRuntime {
   ) {}
 
   /**
-   * Pick one proxy representative (012 D-29 a): mentioned members whose card is valid first,
-   * deterministic owner id tie-break. Falls back to a mentioned member so the existing
+   * Pick one proxy representative (012 D-29 a) among mentioned members whose AI is connected and
+   * allowed in this room (046 FR-011): valid cards first, deterministic owner id tie-break. When
+   * nobody's AI is available it still names one member, whose answer then fails like any other
+   * failure, so the asker cannot tell why. Falls back to a mentioned member so the existing
    * "not confirmed yet" notice is posted once when nobody has a card.
    */
   async chooseRepresentative(
@@ -110,14 +112,19 @@ export class ProxyRuntime {
   ): Promise<string | null> {
     const mentioned = [...new Set(targets)].filter((id) => id !== askerId).sort();
     if (mentioned.length === 0) return null;
+    const now = this.clock.now();
+    const available: string[] = [];
+    for (const id of mentioned)
+      if (await this.gate.canAccessAgentRoom(this.prisma, id, roomId, now)) available.push(id);
+    const from = available.length > 0 ? available : mentioned;
     const cards = await this.prisma.delegationCard.findMany({
-      where: { roomId, userId: { in: mentioned }, validUntil: { gt: this.clock.now() } },
+      where: { roomId, userId: { in: from }, validUntil: { gt: now } },
       select: { userId: true },
     });
     const eligible = new Set(cards.map((card) => card.userId));
-    const pool = mentioned.filter((id) => eligible.has(id));
+    const pool = from.filter((id) => eligible.has(id));
     return pickRepresentative(
-      (pool.length > 0 ? pool : mentioned).map((ownerId) => ({ ownerId })),
+      (pool.length > 0 ? pool : from).map((ownerId) => ({ ownerId })),
       { mentions: mentioned },
     );
   }

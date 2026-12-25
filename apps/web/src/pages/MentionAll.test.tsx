@@ -34,7 +34,7 @@ function renderRoom(
 }
 
 describe('@모두 mention all (spec 036)', () => {
-  it('FR-001 an unconnected sender picks @모두, is warned about mixed selection, sends once and sees no-target notice', async () => {
+  it('FR-001 an unconnected sender picks @모두, is warned about mixed selection, sends once and sees the no-target notice only from the server', async () => {
     const server = FakeChatServer.withRooms();
     const { socket } = renderRoom(server);
     await screen.findByText('아직 대화가 없어요');
@@ -52,6 +52,17 @@ describe('@모두 mention all (spec 036)', () => {
       ai_targets: 'all',
       text: '@모두 토요일 저녁 어때?',
     });
+    // No member shows an AI, but the page must not guess from that: only the server knows (046).
+    expect(await screen.findByText('토요일 저녁 어때?', { exact: false })).toBeVisible();
+    expect(screen.queryByText('이 방에 연결된 AI가 없어요')).not.toBeInTheDocument();
+    const sent = server.messages.filter((m) => m.room_id === roomId).at(-1);
+    act(() =>
+      socket.emitServer(MentionAllNoticeEvent, {
+        room_id: roomId,
+        message_id: sent?.id,
+        code: 'no_targets',
+      }),
+    );
     expect(await screen.findByText('이 방에 연결된 AI가 없어요')).toBeVisible();
     expect(screen.queryByRole('link', { name: '내 AI에게 맡기기' })).not.toBeInTheDocument();
   });
@@ -194,7 +205,7 @@ describe('@모두 mention all (spec 036)', () => {
     );
   });
 
-  it('FR-002/005 shows sender aggregate progress without per-owner state', async () => {
+  it('FR-002/005 shows sender progress without a count or per-owner state', async () => {
     const server = FakeChatServer.withRooms();
     const question = server.post(users.b.id, roomId, '토요일 저녁 어때?');
     question.mention_all = true;
@@ -204,21 +215,21 @@ describe('@모두 mention all (spec 036)', () => {
       socket.emitServer(MentionAllProgressEvent, {
         room_id: roomId,
         message_id: question.id,
-        pending: 2,
+        pending: 1,
         done: false,
       }),
     );
-    expect(await screen.findByText('AI 2개에 물어보는 중이에요')).toBeVisible();
+    expect(await screen.findByText('이 방의 AI에 물어보는 중이에요')).toBeVisible();
     act(() =>
       socket.emitServer(MentionAllProgressEvent, {
         room_id: roomId,
         message_id: question.id,
-        pending: 2,
+        pending: 0,
         done: true,
       }),
     );
     await waitFor(() =>
-      expect(screen.queryByText('AI 2개에 물어보는 중이에요')).not.toBeInTheDocument(),
+      expect(screen.queryByText('이 방의 AI에 물어보는 중이에요')).not.toBeInTheDocument(),
     );
   });
 

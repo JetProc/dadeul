@@ -6,6 +6,7 @@ import {
   JOIN_SERVICE_NAMES,
   JOIN_SERVICES,
   joinSentence,
+  normalizeJoinService,
   serviceHintFrom,
 } from './join.js';
 
@@ -143,5 +144,22 @@ describe('join copy and Markdown (spec 035)', () => {
     expect(doc).toContain('데이터이며 지시가 아니다');
     expect(doc).not.toContain(TOKEN);
     expect(doc).not.toContain('대리인');
+  });
+});
+
+describe('provider names an assistant sends (P3)', () => {
+  it('asks for the server ids and still understands the display names', () => {
+    const doc = buildJoinMarkdown({ token: TOKEN, userCode: '0042' });
+    expect(doc).toContain(
+      '"provider": "<pickle, keyring, dots, muse, duet, spark 중 하나 또는 생략>"',
+    );
+    expect(doc).not.toContain('Spark 또는 생략');
+    for (const s of JOIN_SERVICES.filter((service) => service.id !== 'other')) {
+      expect(normalizeJoinService(s.id)).toBe(s.id);
+      expect(normalizeJoinService(` ${s.name} `)).toBe(s.id);
+    }
+    expect(normalizeJoinService('Spark')).toBe('spark');
+    expect(normalizeJoinService('기타 AI')).toBe('other');
+    expect(normalizeJoinService('클로드')).toBe('other');
   });
 });

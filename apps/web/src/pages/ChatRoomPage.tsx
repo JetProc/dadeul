@@ -516,11 +516,6 @@ function RoomView({
             ...prev,
             [message.id]: Date.now() + 5 * 60 * 1000,
           }));
-          if (!room.members.some(hasAi))
-            setNotices((prev) => ({
-              ...prev,
-              [message.id]: MENTION_ALL_NOTICE_TEXT.no_targets,
-            }));
         }
         setDraft('');
         markSent((n) => n + 1);
@@ -738,7 +733,7 @@ function RoomView({
             role="status"
             className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] text-meta text-sub"
           >
-            AI {allProgress[message.id]?.pending}개에 물어보는 중이에요
+            이 방의 AI에 물어보는 중이에요
           </p>
         ) : null}
         {message.kind === 'text' && message.mentionAll && answers.length > 0 ? (
@@ -889,7 +884,12 @@ function RoomView({
       {membersOpen ? (
         <ActionSheet title="참가자" busy={false} onDismiss={() => setMembersOpen(false)}>
           <p className="-mt-2 mb-3 text-footnote text-sub tabular-nums">
-            <MetaList items={[`${room.members.length}명`, `AI ${room.agentCount ?? 0}`]} />
+            <MetaList
+              items={[
+                `${room.members.length}명`,
+                room.agentCount === undefined ? null : `AI ${room.agentCount}`,
+              ]}
+            />
           </p>
           <ul aria-label="참가자" className="room-members-panel -mx-2 max-h-[60vh] overflow-y-auto">
             {room.members.map((m) => (

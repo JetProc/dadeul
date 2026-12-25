@@ -52,7 +52,7 @@ describe('spec 035 user copy dictionary', () => {
       '이 링크를 가진 사람은 5분 동안 선택한 내용을 볼 수 있어요.',
     );
     expect(JOIN_MESSAGES.link_fallback).toBe(
-      '링크를 열 수 없는 비서라면 링크를 열 수 있는 다른 AI에 붙여 넣거나, 비서 없이 대화에 참여해도 돼요.',
+      '링크를 열 수 없는 비서라면 링크를 열 수 있는 다른 AI에 붙여 넣어 주세요.',
     );
     expect(JOIN_MESSAGES.approval_pending).toBe(
       '아직 승인되지 않았어요. 두 숫자가 같을 때만 다들에서 ‘내 AI 맞아요’를 눌러 주세요.',

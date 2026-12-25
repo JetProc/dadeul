@@ -91,8 +91,7 @@ export const JOIN_MESSAGES = {
   /** Said by the assistant itself (join Markdown, path C). */
   link_cannot_open:
     '이 비서는 링크를 열 수 없어요. 링크를 열 수 있는 다른 AI 대화에 붙여 넣거나, 다들에서 직접 이야기해 주세요.',
-  link_fallback:
-    '링크를 열 수 없는 비서라면 링크를 열 수 있는 다른 AI에 붙여 넣거나, 비서 없이 대화에 참여해도 돼요.',
+  link_fallback: '링크를 열 수 없는 비서라면 링크를 열 수 있는 다른 AI에 붙여 넣어 주세요.',
   link_not_open: '비서에 직접 연결 기능이 있다면 다들 주소를 복사해 비서 설정에 붙여 넣으세요.',
   advanced_title: '고급 연결',
   advanced_hint: '링크가 열리지 않을 때',
@@ -136,10 +135,16 @@ export function joinConfirmationB(providerName: string): string {
   return `${providerName} 읽기 요청이에요. 비서 종류는 직접 확인해 주세요.`;
 }
 
+/**
+ * The service an assistant named, by id (`duet`) or by the display name the guide and screen use
+ * (`듀엣`). Only labels the connection; it never grants or widens permissions.
+ */
 export function normalizeJoinService(raw: unknown): JoinServiceId {
   if (typeof raw !== 'string') return 'other';
-  const id = raw.trim().toLowerCase();
-  return JOIN_SERVICES.some((s) => s.id === id) ? (id as JoinServiceId) : 'other';
+  const value = raw.trim();
+  const id = value.toLowerCase();
+  const match = JOIN_SERVICES.find((s) => s.id !== 'other' && (s.id === id || s.name === value));
+  return match ? match.id : 'other';
 }
 
 /** Best-effort self-reported service hint from an explicit `as` value or User-Agent. */
@@ -200,7 +205,7 @@ ${OFFICIAL_SENTENCE}
 POST ${base}/join/exchange
 Content-Type: application/json
 
-{ "token": "${input.token}", "provider": "<피클, 키링, 닷츠, 뮤즈, 듀엣, Spark 또는 생략>" }
+{ "token": "${input.token}", "provider": "<pickle, keyring, dots, muse, duet, spark 중 하나 또는 생략>" }
 \`\`\`
 
 3. 성공하면 \`request_id\`, 4자리 \`user_code\`, \`claim_key\`, \`expires_at\`, \`confirmation\`, \`capabilities\`가 한 번 돌아온다. 사용자에게 4자리 숫자를 그대로 말하고, 다들 앱에 같은 숫자가 보일 때만 사용자가 “내 AI 맞아요”를 누르게 하라. \`claim_key\`는 비밀 값이며 사용자에게 보여 주거나 대화·기억·파일에 적지 마라.

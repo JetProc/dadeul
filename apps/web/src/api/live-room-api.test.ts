@@ -1,5 +1,6 @@
 import type { RoomSummary } from '@dadeul/room-protocol';
 import { waitFor } from '@testing-library/react';
+import { hasAi } from '../components/AiAvatar';
 import { FakeChatServer, users } from '../test/chat-socket';
 import { ApiError } from './http';
 import { createLiveRoomApi, toMessage, toRoom, toRoomSummary } from './live-room-api';
@@ -44,6 +45,16 @@ describe('mapping server data (US1.3)', () => {
     const summary = toRoomSummary(server.listRooms(users.a.id)[0] as RoomSummary);
     expect(summary).toEqual({ id: 'r_a', name: '가온 혼자', memberCount: 1 });
     expect(summary).not.toHaveProperty('agentCount');
+  });
+
+  it('counts my AI allowed in the room even without a customized profile (046)', () => {
+    const server = FakeChatServer.withRooms();
+    const room = server.detail('r_both');
+    const [first, second] = room.members;
+    if (!first || !second) throw new Error('Expected two members');
+    const mapped = toRoom({ ...room, members: [first, { ...second, ai_profile: null }] });
+    expect(mapped.agentCount).toBe(1);
+    expect(mapped.members.map(hasAi)).toEqual([false, true]);
   });
 
   it('keeps the photo version in room list previews and member details', () => {

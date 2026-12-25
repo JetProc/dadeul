@@ -10,7 +10,6 @@ import {
   MentionAllHandoffEvent,
   type MentionAllNotice,
   MentionAllNoticeEvent,
-  type MentionAllProgress,
   MentionAllProgressEvent,
   type ReplyProgress,
 } from '@dadeul/room-protocol';
@@ -23,7 +22,7 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
-import { canViewMentionAllNow } from './mention-all-scope.js';
+import { canViewMentionAllNow, senderProgress } from './mention-all-scope.js';
 import { createHumanMessageRow } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
 
@@ -531,7 +530,7 @@ export class MentionAllService implements OnModuleDestroy {
     this.realtime.emitToUser(ownerId, MentionAllHandoffEvent, payload);
   }
 
-  /** Sender-only aggregate progress (count only, no per-owner state). */
+  /** Sender-only progress: whether any AI is still being asked, never how many or whose. */
   async refreshProgress(messageId: string): Promise<void> {
     try {
       const request = await this.prisma.mentionAllRequest.findUnique({
@@ -539,17 +538,14 @@ export class MentionAllService implements OnModuleDestroy {
         include: { targets: { select: { canView: true, status: true } } },
       });
       if (!request) return;
-      const visible = request.targets.filter((t) => t.canView);
-      const pending = visible.filter(
-        (t) => t.status !== 'answered' && t.status !== 'closed',
-      ).length;
-      const payload: MentionAllProgress = {
-        room_id: request.roomId,
-        message_id: messageId,
-        pending,
-        done: pending === 0,
-      };
-      this.realtime.emitToUser(request.requesterId, MentionAllProgressEvent, payload);
+      const waiting = request.targets.some(
+        (t) => t.canView && t.status !== 'answered' && t.status !== 'closed',
+      );
+      this.realtime.emitToUser(
+        request.requesterId,
+        MentionAllProgressEvent,
+        senderProgress(request.roomId, messageId, waiting),
+      );
     } catch (error) {
       this.logger.warn(`progress failed: ${(error as Error).name}`);
     }
@@ -599,12 +595,11 @@ export class MentionAllService implements OnModuleDestroy {
           await this.sendOwnerProgress(request.roomId, request.messageId, target.ownerId, 'done');
           await this.sendHandoff(request.roomId, request.messageId, target.ownerId, false);
         }
-        this.realtime.emitToUser(request.requesterId, MentionAllProgressEvent, {
-          room_id: request.roomId,
-          message_id: request.messageId,
-          pending: 0,
-          done: true,
-        } satisfies MentionAllProgress);
+        this.realtime.emitToUser(
+          request.requesterId,
+          MentionAllProgressEvent,
+          senderProgress(request.roomId, request.messageId, false),
+        );
         if (answers === 0 && request.targets.length > 0)
           await this.notify(request.requesterId, request.roomId, request.messageId, 'no_answers');
       }
@@ -749,12 +744,11 @@ export class MentionAllService implements OnModuleDestroy {
           request.expiresAt,
         );
     }
-    this.realtime.emitToUser(request.requesterId, MentionAllProgressEvent, {
-      room_id: request.roomId,
-      message_id: request.messageId,
-      pending: visible.length,
-      done: visible.length === 0,
-    } satisfies MentionAllProgress);
+    this.realtime.emitToUser(
+      request.requesterId,
+      MentionAllProgressEvent,
+      senderProgress(request.roomId, request.messageId, visible.length > 0),
+    );
   }
 
   private startTimer(): void {

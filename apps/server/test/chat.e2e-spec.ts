@@ -5,7 +5,9 @@ import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  bindRoomsForUser,
   collect,
   connectAgent,
   connectAgentWithAccess,
@@ -105,6 +107,41 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     ).toHaveLength(1);
     await http().delete(path).set('Authorization', `Bearer ${junho.token}`).expect(204);
     expect(await members()).not.toContainEqual(expect.objectContaining({ ai_profile: profile }));
+  });
+  it('046 hides room permission and connection state from other members, and shows the owner their own', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const prisma = t.app.get(PrismaService);
+    const rowSeenBy = async (token: string) =>
+      ((await as(token).get(`/rooms/${room.id}`).expect(200)).body as RoomDetail).members.find(
+        (m) => m.user_id === junho.userId,
+      );
+    const where = { userId: junho.userId, roomId: room.id };
+    const setProfile = (profile: object) =>
+      prisma.agentGrant.update({ where: { userId: junho.userId }, data: { profile } });
+    const expire = () =>
+      prisma.oAuthToken.updateMany({
+        where: { grant: { userId: junho.userId } },
+        data: { expiresAt: new Date(0) },
+      });
+
+    // Without a saved profile, others see the same row whether or not the room is allowed.
+    const before = await rowSeenBy(minji.token);
+    expect(before).not.toHaveProperty('ai_profile');
+    expect(await rowSeenBy(junho.token)).not.toHaveProperty('ai_profile');
+    await bindRoomsForUser(t, junho.userId, [room.id]);
+    expect(await rowSeenBy(minji.token)).toEqual(before);
+    // The owner sees that their own AI is in this room.
+    expect(await rowSeenBy(junho.token)).toMatchObject({ ai_profile: null });
+
+    // With a saved profile, neither removing the permission nor an expired connection shows.
+    const profile = { name: '보리', face: 1, color: 3 };
+    await setProfile(profile);
+    const allowed = await rowSeenBy(minji.token);
+    expect(allowed).toMatchObject({ ai_profile: profile });
+    await prisma.agentRoomBinding.deleteMany({ where });
+    expect(await rowSeenBy(minji.token)).toEqual(allowed);
+    await expire();
+    expect(await rowSeenBy(minji.token)).toEqual(allowed);
   });
   it('creates, joins, lists and describes rooms', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
