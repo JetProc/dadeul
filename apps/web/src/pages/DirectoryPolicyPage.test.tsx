@@ -85,6 +85,15 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   );
 });
 
+it('discloses the 8-day record that keeps deleted photos from returning', () => {
+  render(<PrivacyPage />);
+  const record = screen.getByText(/탈퇴로 삭제한 사진이/);
+  expect(record).toHaveTextContent('지우거나 바꾼 프로필 사진');
+  expect(record).toHaveTextContent(
+    '사진 식별자를 일방향으로 변환한 값과 삭제 시각을 삭제일부터 8일간 보관한 뒤 파기합니다',
+  );
+});
+
 it('discloses what the memory book keeps and how long, with seven categories', () => {
   render(<PrivacyPage />);
   const memory = screen.getByText(/기억장\(모인이 아는 나\)/);
@@ -143,7 +152,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '31d08454c6c36aab99cc70fc566d6d503ae66b5c205f90e7998eb4eb48204032'],
+  ['privacy', PrivacyPage, 'b4d9a0b8b26a5b61d40d32fcd77ac624ecc9b35a158d16388bc6d1f9ed7aa028'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);
