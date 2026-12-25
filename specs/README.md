@@ -23,7 +23,7 @@
 | [028-assistant-mention-handoff](028-assistant-mention-handoff/spec.md) | 기록 없음  |
 | [030-directory-review](030-directory-review/spec.md)                   | #136       |
 | [031-moin-raspberry](031-moin-raspberry/spec.md)                       | #137, #136 |
-| [account-deletion-recovery](account-deletion-recovery/spec.md)         | #136       |
+| [account-deletion-recovery](account-deletion-recovery/spec.md)         | #136, #335 |
 | [directory-public-policy](directory-public-policy/spec.md)             | #136       |
 | [directory-review-login](directory-review-login/spec.md)               | 기록 없음  |
 | [directory-review-metadata](directory-review-metadata/spec.md)         | 기록 없음  |
