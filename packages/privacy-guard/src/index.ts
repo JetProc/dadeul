@@ -14,6 +14,7 @@ export * from './hidden-output.js';
 export * from './memory.js';
 export * from './one-time-share.js';
 export * from './output-filter.js';
+export * from './owner-context.js';
 export * from './policy.js';
 export * from './proxy-vote.js';
 export * from './reproject.js';

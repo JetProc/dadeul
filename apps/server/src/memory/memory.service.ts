@@ -1,4 +1,11 @@
 import {
+  memoryCategoryOpen,
+  memoryShareTarget,
+  memoryVisibility,
+  parseRoomPrivacySettings,
+  SHAREABLE_MEMORY_CATEGORIES,
+} from '@dadeul/privacy-guard';
+import {
   BadRequestException,
   ConflictException,
   Inject,
@@ -10,12 +17,14 @@ import {
 } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { ownerContextEnabled } from '../common/owner-context-flag.js';
 import type { MemoryItem, Prisma } from '../generated/prisma/client.js';
 import { providerDisplayName } from '../oauth/providers.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { knowledgeLevel } from './knowledge-level.js';
+import type { MemoryEdit } from './memory.controller.js';
 import { mayReadFoodUtterance } from './utterance-candidate.js';
 
 const categoryNames = {
@@ -31,6 +40,11 @@ const categoryNames = {
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
 function itemView(item: MemoryItem) {
+  // While sharing is off, a memory shared earlier is owner only again (040 US11.7).
+  const shared =
+    ownerContextEnabled() &&
+    memoryShareTarget(item.category) !== null &&
+    memoryVisibility(item.visibility, item.visibilityRoomId, () => true) === 'room';
   return {
     id: item.id,
     content: item.content,
@@ -39,9 +53,9 @@ function itemView(item: MemoryItem) {
     public_field: item.publicField,
     field_level: item.fieldLevel,
     source_label: item.source === 'conversation' ? '대화에서 알게 됨, 확인함' : '내가 적음',
-    visibility: 'owner_only',
-    visibility_label: '나만',
-    visibility_room_id: null,
+    visibility: shared ? 'room' : 'owner_only',
+    visibility_label: shared ? '이 방 사람들' : '나만',
+    visibility_room_id: shared ? item.visibilityRoomId : null,
     owner_edited: item.ownerEdited,
   };
 }
@@ -158,26 +172,84 @@ export class MemoryService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  edit(ownerId: string, id: string, version: number, content: string, auth?: AuthUser) {
+  /**
+   * Rewrite a memory, share it to one room or hide it again. Hiding only narrows, so it works
+   * without a personal AI connection; the rest does not (spec 046).
+   */
+  edit(ownerId: string, id: string, input: MemoryEdit, auth?: AuthUser) {
+    const { content, version, visibility } = input;
+    const roomId = visibility?.kind === 'room' ? visibility.room_id : null;
     return this.db.$transaction(async (tx) => {
-      await this.gate.assertAccountGate(tx, ownerId, this.clock.now(), {
-        ...(auth ? { auth } : {}),
-      });
+      // Leaving takes the same lock, so a memory is never shared to a room its owner just left.
+      if (roomId) await lockRoom(tx, roomId);
+      if (content !== undefined || roomId)
+        await this.gate.assertAccountGate(tx, ownerId, this.clock.now(), {
+          ...(auth ? { auth } : {}),
+        });
       const row = await tx.memoryItem.findFirst({
         where: { id, ownerId },
         select: { category: true },
       });
       if (!row) throw new NotFoundException();
-      if (row.category === 'health') throw new BadRequestException('category_unavailable');
+      const target = memoryShareTarget(row.category);
+      if (row.category === 'health' || (roomId && !target))
+        throw new BadRequestException('category_unavailable');
+      if (
+        roomId &&
+        !(await tx.roomMember.findUnique({
+          where: { roomId_userId: { roomId, userId: ownerId } },
+          select: { roomId: true },
+        }))
+      )
+        throw new NotFoundException();
       const changed = await tx.memoryItem.updateMany({
         where: { id, ownerId, version },
-        data: { content, source: 'manual', ownerEdited: true, version: { increment: 1 } },
+        data: {
+          ...(content !== undefined ? { content, source: 'manual', ownerEdited: true } : {}),
+          ...(visibility ? { visibility: visibility.kind, visibilityRoomId: roomId } : {}),
+          // The server decides which room level covers the memory, not the caller (FR-020).
+          ...(roomId ? target : {}),
+          version: { increment: 1 },
+        },
       });
       if (!changed.count) throw new ConflictException('stale');
       const item = await tx.memoryItem.findUniqueOrThrow({ where: { id } });
-      await this.audit(tx, ownerId, 'memory_item', id, 'update');
+      if (content !== undefined) await this.audit(tx, ownerId, 'memory_item', id, 'update');
+      if (visibility)
+        await this.audit(
+          tx,
+          ownerId,
+          'memory_item',
+          id,
+          roomId ? 'share' : 'hide',
+          roomId ?? undefined,
+        );
       return { item: itemView(item) };
     });
+  }
+
+  /** The owner's rooms, with the categories each room's levels let through now (040 US11.2). */
+  async sharing(ownerId: string) {
+    const memberships = await this.db.roomMember.findMany({
+      where: { userId: ownerId },
+      orderBy: [{ joinedAt: 'asc' }, { roomId: 'asc' }],
+      select: { room: { select: { id: true, name: true } }, privacy: { select: { levels: true } } },
+    });
+    return {
+      rooms: memberships.map(({ room, privacy }) => {
+        const { levels } = parseRoomPrivacySettings({ levels: privacy?.levels });
+        return {
+          room_id: room.id,
+          name: room.name,
+          allowed: Object.fromEntries(
+            SHAREABLE_MEMORY_CATEGORIES.map((category) => [
+              category,
+              memoryCategoryOpen(category, levels),
+            ]),
+          ),
+        };
+      }),
+    };
   }
 
   remove(ownerId: string, id: string) {

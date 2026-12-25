@@ -9,10 +9,13 @@ import type { z } from 'zod';
  *   @Post() create(@Body(new ZodValidationPipe(RoomPostInput)) body: RoomPostInput) {}
  */
 export class ZodValidationPipe<S extends z.ZodType> implements PipeTransform<unknown, z.infer<S>> {
-  constructor(private readonly schema: S) {}
+  /** Pass a function when a server switch decides the schema for each request. */
+  constructor(private readonly schema: S | (() => S)) {}
 
   transform(value: unknown): z.infer<S> {
-    const result = this.schema.safeParse(value);
+    const result = (typeof this.schema === 'function' ? this.schema() : this.schema).safeParse(
+      value,
+    );
     if (!result.success) {
       throw new BadRequestException({
         message: 'Validation failed',

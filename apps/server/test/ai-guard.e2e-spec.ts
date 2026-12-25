@@ -366,6 +366,17 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     expect(whoamiTrace.outcome.ok).toBe(true);
     expect(whoamiTrace.calls.map((c) => c.call)).toEqual(['output:whoami']);
 
+    // 9. context.read checks what the owner opened before their own AI gets it (spec 041).
+    const { id: grantId } = await prisma().agentGrant.findUniqueOrThrow({
+      where: { userId: world.a.userId },
+      select: { id: true },
+    });
+    const contextTrace = await runTrace(async () => ({
+      ok: (await rooms.readContext(world.a.userId, readRoomId, grantId)) !== null,
+    }));
+    expect(contextTrace.outcome.ok).toBe(true);
+    expect(contextTrace.calls.map((c) => c.call)).toEqual(['output:context_read']);
+
     expect(AI_GUARD_PATHS).toEqual([
       'proxy',
       'mcp_room_post',
@@ -377,6 +388,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       'card_update',
       'approval_ask',
       'room_read',
+      'context_read',
       'rooms_list',
       'request_list',
       'whoami',
@@ -392,6 +404,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       card_update: ['input'],
       approval_ask: ['input'],
       room_read: ['input', 'output'],
+      context_read: ['output'],
       rooms_list: ['output'],
       request_list: ['output'],
       whoami: ['output'],

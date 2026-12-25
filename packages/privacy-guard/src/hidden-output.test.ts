@@ -88,4 +88,26 @@ describe('hidden values in AI output (spec 039 FR-012)', () => {
     expect(checkHiddenOutput(text, { ...options, visibleTexts: ['치킨 어때?'] })).toBe('clear');
     expect(checkHiddenOutput(text, options)).toBe('other');
   });
+
+  it('blocks the owner’s value from another room even when this room said it (041 US7.11)', () => {
+    // The server passes public parts of other rooms as hidden cards of the speaker's owner.
+    const elsewhere = { ...base, food: { avoid: ['치킨'], like: [] } };
+    const visibleTexts = ['오늘 치킨 어때?'];
+    const check = (c: MemberHiddenValues) =>
+      checkHiddenOutput('치킨은 못 먹어요', { members: [c], speakerId: 'c', visibleTexts });
+    expect(check({ ...member('c'), cards: [elsewhere] })).toBe('own');
+    expect(check({ ...member('c', hides), cards: [{ ...base, ...hides }, elsewhere] })).toBe('own');
+    expect(check({ ...member('c', {}, [], hides), cards: [elsewhere] })).toBe('clear');
+  });
+
+  it('lets an AI say a memory shared to this room, like a public card value (040 US11.6)', () => {
+    const text = '조용한 카페가 좋아요';
+    const shared = { ...member('c'), publicMemories: ['조용한 카페'] };
+    const other = member('d', {}, ['조용한 카페']);
+    expect(checkHiddenOutput(text, { members: [shared], speakerId: 'c' })).toBe('clear');
+    expect(checkHiddenOutput(text, { members: [shared, other], speakerId: 'c' })).toBe('clear');
+    expect(checkHiddenOutput(text, { members: [shared, other], speakerId: 'd' })).toBe('own');
+    const hidden = member('c', {}, ['조용한 카페']);
+    expect(checkHiddenOutput(text, { members: [hidden], speakerId: 'c' })).toBe('own');
+  });
 });
