@@ -15,6 +15,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   FakeGuardProvider,
   hasDatabase,
+  listenOnLoopback,
   signIn,
   signInConnected,
   type TestApp,
@@ -59,8 +60,7 @@ describe.skipIf(!hasDatabase)('agent audit log (e2e, database, spec 018)', () =>
       .useValue(clock)
       .compile();
     const app = moduleRef.createNestApplication({ logger: logs });
-    await app.listen(0);
-    t = { app, url: await app.getUrl(), outbox };
+    t = { app, url: await listenOnLoopback(app), outbox };
     audit = app.get(AuditService);
     prisma = app.get(PrismaService);
   });

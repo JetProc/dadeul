@@ -41,6 +41,7 @@ MCP 도구 `request.create`, REST `POST /agent/rooms/{room_id}/requests`(본문�
 | `consecutive_bot`                 | 대기 유지 | AI끼리 대화가 길어져 지금은 올릴 수 없어요. 누군가 말한 뒤 다시 허용해 주세요.   |
 | `rate_limit`                      | 대기 유지 | 짧은 시간에 많이 올려 지금은 만들 수 없어요. 잠시 후 다시 허용해 주세요.         |
 | `private_info`                    | 대기 유지 | 제목에 보호할 정보가 있어 올릴 수 없어요. 거절하고 제목을 바꿔 다시 시켜 주세요. |
+| `ai_access_off`                   | 대기 유지 | 이 방에서 내 AI 허용이 꺼져 있어요. 방 설정에서 켠 뒤 다시 허용해 주세요.        |
 | `blocked`, `limit`, `unavailable` | 대기 유지 | 052의 일반 실패 안내                                                             |
 | 없음(`not_pending`)               | 이미 끝남 | 052의 만료, 처리됨, 내용 변경 안내                                               |
 
@@ -48,4 +49,4 @@ MCP 도구 `request.create`, REST `POST /agent/rooms/{room_id}/requests`(본문�
 
 ## 감사 기록
 
-`kind: "request_create"`, `stage`는 `created` 또는 `asked`, `basis`는 `room_mention`, `agent_claim`, `owner_confirmed`이다. 거부는 기존 `denied`를 쓴다.
+`kind: "request_create"`, `stage`는 `created` 또는 `asked`, `origin`은 `room_mention`, `agent_claim`, `owner_confirmed`이다. 거부는 기존 `denied`를 쓴다.

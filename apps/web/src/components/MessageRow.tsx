@@ -57,6 +57,12 @@ export function MyMessageRow({ message }: { message: TextMessage }) {
 }
 
 function Evidence({ owner, message }: { owner: Member; message: TextMessage | AgentMessage }) {
+  if (message.kind === 'text' && message.ownerConfirmed)
+    return (
+      <p className="mt-1 text-meta text-sub-chip [overflow-wrap:anywhere]">
+        {withKoreanParticle(owner.name, '이/가')} 확인하고 보냈어요
+      </p>
+    );
   if (message.answeredBy === 'proxy')
     return (
       <details className="mt-1 text-meta text-sub-chip">
@@ -126,11 +132,15 @@ export function AgentMessageRow({ message, owner }: { message: AgentMessage; own
  */
 export function aiSourceLabel(
   owner: Member,
-  message: { answeredBy: 'proxy' | 'agent'; providerName?: string; replyTo?: string },
+  message: Pick<TextMessage, 'providerName' | 'replyTo' | 'ownerConfirmed'> & {
+    answeredBy: 'proxy' | 'agent';
+  },
 ): string {
   const custom = owner.profile?.name;
   if (message.answeredBy === 'proxy')
-    return `${withKoreanParticle(custom ?? `${owner.name}의 AI`, '이/가')} 바로 답변`;
+    return `${withKoreanParticle(custom ?? `${owner.name}의 AI`, '이/가')} ${
+      message.ownerConfirmed ? '대신 전함' : '바로 답변'
+    }`;
   const speaker = custom ?? `${owner.name}의 ${message.providerName ?? 'AI'}`;
   return message.replyTo ? `${withKoreanParticle(speaker, '이/가')} 대신 전함` : speaker;
 }

@@ -282,11 +282,13 @@ describe.skipIf(!hasDatabase)('Poppy 1.0 Company', () => {
     const valid = assertion();
     const exchange = { ...form, resource: MCP };
     await token(exchange).expect(400, { error: 'invalid_client' });
+    // iat is pinned with exp: a second passing in between would make the lifetime a valid 300s.
+    const issuedAt = seconds();
     for (const override of [
       { aud: `${ISSUER}/oauth/token` },
       { aud: [ISSUER] },
       { iat: undefined },
-      { exp: seconds() + 301 },
+      { iat: issuedAt, exp: issuedAt + 301 },
       { exp: seconds() - 1 },
       { sub: otherId },
     ]) {

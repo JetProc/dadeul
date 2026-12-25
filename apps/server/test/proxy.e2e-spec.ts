@@ -102,6 +102,15 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     await t.app.get(ProxyRuntime).onHumanMessage(result.message as ChatMessage);
     return result.message;
   }
+  /** A manual card whose food the room may hear, so rule R2 answers at once (spec 041 US2.2). */
+  async function saveSharedFood(roomId: string) {
+    await t.app.get(PrivacySettingsService).change(world.b.userId, roomId, {
+      levels: { time: 'availability', location: 'station', budget: 'none', food: 'preferences' },
+    });
+    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
+      food: { avoid: ['매운 음식'], like: [] },
+    });
+  }
   const after = (roomId: string, id: string) =>
     db().message.findMany({ where: { roomId, NOT: { id } }, orderBy: { createdAt: 'asc' } });
 
@@ -191,10 +200,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
 
   it('041 US2.2 answers a direct food question once without invoking a provider or charging quota', async () => {
     const roomId = await freshRoom();
-    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
-      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
-      food: { avoid: ['매운 음식'], like: [] },
-    });
+    await saveSharedFood(roomId);
     const messages = t.app.get(MessagesService);
     const source = await messages.post({
       roomId,
@@ -237,10 +243,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
 
   it('041 drops a result when the saved manual version changes before delivery', async () => {
     const roomId = await freshRoom();
-    await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
-      availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
-      food: { avoid: ['매운 음식'], like: [] },
-    });
+    await saveSharedFood(roomId);
     const messages = t.app.get(MessagesService);
     const persist = messages.persistChecked.bind(messages);
     const spy = vi
@@ -276,10 +279,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     async (event) => {
       const roomId = await freshRoom();
       const messages = t.app.get(MessagesService);
-      await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
-        availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
-        food: { avoid: ['매운 음식'], like: [] },
-      });
+      await saveSharedFood(roomId);
       const source = await messages.post({
         roomId,
         userId: world.a.userId,
@@ -357,10 +357,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     async (event) => {
       const roomId = await freshRoom();
       const cards = t.app.get(CardsService);
-      await cards.saveManual(world.b.userId, roomId, {
-        availability: [{ start: '2026-12-26T09:00Z', end: '2026-12-26T11:00Z', status: 'free' }],
-        food: { avoid: ['매운 음식'], like: [] },
-      });
+      await saveSharedFood(roomId);
       const messages = t.app.get(MessagesService);
       const source = await messages.post({
         roomId,
@@ -427,7 +424,10 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
       food: { avoid: ['매운 음식'], like: [] },
     });
-    await ask(roomId, '매운 거 먹을 수 있어?');
+    const hidden = await ask(roomId, '매운 거 먹을 수 있어?');
+    expect((await after(roomId, hidden.id)).map((row) => [row.authorKind, row.text])).toEqual([
+      ['system', PROXY_NOTICE.cannotAnswer],
+    ]);
     const food = { avoid: ['매운 음식'], like: [] };
     await t.app.get(PrivacySettingsService).change(world.b.userId, roomId, {
       levels: { time: 'none', location: 'station', budget: 'none', food: 'preferences' },
@@ -435,7 +435,7 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     await t.app.get(CardsService).saveManual(world.b.userId, roomId, { food });
     await ask(roomId, '매운 음식 주문해 줘');
     await ask(roomId, '매운 음식 먹을 수 있어?', []);
-    expect(await db().message.count({ where: { roomId, authorKind: { not: 'human' } } })).toBe(0);
+    expect(await db().message.count({ where: { roomId, authorKind: { not: 'human' } } })).toBe(1);
     expect(model.inputs).toHaveLength(0);
   });
 

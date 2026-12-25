@@ -11,6 +11,7 @@ import { VoteDelegationModule } from '../src/delegation/vote-delegation.module.j
 import { AgentRestController } from '../src/mcp/agent-rest.controller.js';
 import { MCP_RATE_LIMITER } from '../src/mcp/mcp.controller.js';
 import type { RateLimiter } from '../src/mcp/rate-limiter.js';
+import { AnomalyService } from '../src/pairing/anomaly.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   createTestApp,
@@ -320,6 +321,34 @@ describe.skipIf(!hasDatabase)(
       expect(JSON.stringify(res.body)).not.toContain('events":[');
     });
 
+    it('US6.3 returns 403 when anomaly enforcement disconnects before the wait has started', async () => {
+      const { world, issued, agentGet } = await connectLink();
+      const controller = t.app.get(AgentRestController) as unknown as {
+        allowedEventRooms: (principal: unknown) => Promise<string[]>;
+      };
+      const allowedEventRooms = controller.allowedEventRooms.bind(controller);
+      const enforceFirst = vi
+        .spyOn(controller, 'allowedEventRooms')
+        .mockImplementationOnce(async (principal) => {
+          await t.app.get(AnomalyService).enforce({
+            linkId: issued.body.request_id,
+            ownerId: world.a.userId,
+            reason: 'anomaly',
+          });
+          return allowedEventRooms(principal);
+        });
+      try {
+        const res = await agentGet('/agent/events?wait=0');
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({
+          error: 'connection_revoked',
+          message: JOIN_MESSAGES.anomaly,
+        });
+      } finally {
+        enforceFirst.mockRestore();
+      }
+    });
+
     it('US6.3 returns 401/403 with zero events when anomaly enforcement disconnects during a wait', async () => {
       const previousHops = process.env.TRUST_PROXY_HOPS;
       process.env.TRUST_PROXY_HOPS = '1';
@@ -385,7 +414,7 @@ describe.skipIf(!hasDatabase)(
       }
     });
 
-    it('US6.3 filters out private memory when a private memory is registered while audit.record is paused', async () => {
+    it('US6.3 still delivers a message when the same words become a private memory while audit.record is paused', async () => {
       const { world, roomId, agentGet } = await connectLink();
       const initial = await agentGet('/agent/events?wait=0').expect(200);
       const text = '경합 중 비공개 기억으로 등록된 대화';
@@ -418,13 +447,11 @@ describe.skipIf(!hasDatabase)(
         paused.release();
         const res = await pending;
         expect(res.status).toBe(200);
-        expect(res.body.events).toEqual([]);
-        expect(res.body.idle).toBe(true);
-        expect(JSON.stringify(res.body)).not.toContain(text);
+        expect(JSON.stringify(res.body.events)).toContain(text);
         const reads = await prisma().agentAuditEntry.findMany({
           where: { ownerId: world.a.userId, roomId, kind: 'read' },
         });
-        expect(JSON.stringify(reads)).not.toContain(message.id);
+        expect(JSON.stringify(reads)).toContain(message.id);
       } finally {
         paused.restore();
       }
@@ -471,7 +498,7 @@ describe.skipIf(!hasDatabase)(
       const { world, s, roomId, agentGet } = await connectLink();
       const initial = await agentGet('/agent/events?wait=0').expect(200);
       const firstText = '두 건 중 남는 공개 대화';
-      const secondText = '두 건 중 비공개로 바뀌는 대화';
+      const secondText = '두 건 중 지워지는 대화';
       const firstMessage = await prisma().message.create({
         data: {
           roomId,
@@ -501,17 +528,7 @@ describe.skipIf(!hasDatabase)(
           `/agent/events?wait=25&cursor=${encodeURIComponent(initial.body.cursor)}`,
         ).then((res) => res);
         await firstAudit.entered;
-        await http()
-          .post('/memory/items')
-          .set('Authorization', `Bearer ${world.b.token}`)
-          .send({
-            category: 'food',
-            content: secondText,
-            public_field: 'none',
-            field_level: 'none',
-            source: 'manual',
-          })
-          .expect(201);
+        await prisma().message.delete({ where: { id: secondMessage.id } });
         firstAudit.release();
         await secondAudit.entered;
         await s.delete(`/agent-connections/${grant.id}`).expect(204);
@@ -665,15 +682,15 @@ describe.skipIf(!hasDatabase)(
         `/agent/events?wait=0&cursor=${encodeURIComponent(initial.body.cursor)}`,
       ).expect(200);
       const eventsText = JSON.stringify(next.body.events);
-      expect(eventsText).not.toContain(candidateText);
-      expect(eventsText).not.toContain(privateText);
+      expect(eventsText).toContain(candidateText);
+      expect(eventsText).toContain(privateText);
       expect(eventsText).not.toContain(cardSecret);
       expect(eventsText).toContain('공개 대화 확인');
 
       const read = await agentGet(`/agent/rooms/${roomId}/messages`).expect(200);
       expect(read.body.data_untrusted).toBe(true);
-      expect(JSON.stringify(read.body)).not.toContain(candidateText);
-      expect(JSON.stringify(read.body)).not.toContain(privateText);
+      expect(JSON.stringify(read.body)).toContain(candidateText);
+      expect(JSON.stringify(read.body)).toContain(privateText);
       expect(JSON.stringify(read.body)).not.toContain(cardSecret);
       expect(JSON.stringify(read.body)).toContain('공개 대화 확인');
 

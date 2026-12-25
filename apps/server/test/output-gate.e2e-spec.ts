@@ -27,6 +27,7 @@ import {
   connectChat,
   FakeGuardProvider,
   hasDatabase,
+  listenOnLoopback,
   signIn,
   signInConnected,
   type TestApp,
@@ -74,8 +75,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       .useValue(new FakeGuardProvider())
       .compile();
     const app = moduleRef.createNestApplication({ logger: logs });
-    await app.listen(0);
-    t = { app, url: await app.getUrl(), outbox };
+    t = { app, url: await listenOnLoopback(app), outbox };
     prisma = app.get(PrismaService);
     messages = app.get(MessagesService);
     held = app.get(HeldMessagesService);
@@ -264,10 +264,12 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       await settle();
       const rows = await roomRows(roomId);
       expect(rows.map((r) => [r.authorKind, r.text])).toEqual([
-        ['system', '이번 요청에는 AI가 답변할 수 없어요.'],
+        ['system', '지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.'],
       ]);
       expect(JSON.stringify(rows)).not.toContain('4만');
-      expect(eventsB.map((m) => m.text)).toEqual(['이번 요청에는 AI가 답변할 수 없어요.']);
+      expect(eventsB.map((m) => m.text)).toEqual([
+        '지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
+      ]);
       for (const user of [a, b]) {
         const heldRows = await http()
           .get(`/rooms/${roomId}/held`)
@@ -517,7 +519,10 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       expect(await prisma.heldMessage.count({ where: { roomId } })).toBe(0);
       expect(await roomRows(roomId)).toHaveLength(1);
       expect(await roomRows(roomId)).toMatchObject([
-        { authorKind: 'system', text: '이번 요청에는 AI가 답변할 수 없어요.' },
+        {
+          authorKind: 'system',
+          text: '지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
+        },
       ]);
       await settle();
       expect(eventsB).toHaveLength(1);
@@ -537,7 +542,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
         'pending',
       );
       expect((await roomRows(roomId)).map((row) => row.text)).toEqual([
-        '이번 요청에는 AI가 답변할 수 없어요.',
+        '지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
       ]);
 
       const ok = await http()
@@ -552,7 +557,7 @@ describe.skipIf(!hasDatabase)('output gate (e2e, database, spec 011)', () => {
       });
       await settle();
       expect(eventsB.map((m) => m.text)).toEqual([
-        '이번 요청에는 AI가 답변할 수 없어요.',
+        '지금은 답변을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
         `적당한 가격이면 좋아요, 연락은 ${REDACTION_PLACEHOLDER.phone}`,
       ]);
       const row = await prisma.heldMessage.findUniqueOrThrow({ where: { id } });

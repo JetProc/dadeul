@@ -20,6 +20,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import { OneTimeShareService } from '../one-time-share/one-time-share.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
@@ -50,6 +51,8 @@ export const PROXY_NOTICE = {
   noModel: AI_GUARD_NOTICE.unavailable,
   later: '잠시 후 다시 확인할게요',
   checking: (name: string) => `${name}의 AI가 확인 중이에요`,
+  /** One text for every question the server cannot answer publicly, whatever the reason (055). */
+  cannotAnswer: '지금은 바로 답할 수 없어요.',
   askOwner: (name: string) => `${name}에게 직접 확인이 필요해요`,
 } as const;
 
@@ -61,6 +64,14 @@ function approvalKindFor(text: string): 'calendar.add' | 'reservation' | 'paymen
   if (/결제|payment/i.test(text)) return 'payment';
   if (/예약|book/i.test(text)) return 'reservation';
   return 'calendar.add';
+}
+
+/** Prisma's fixed error code, or the error's class name. Never its message, which can hold user text. */
+function errorKind(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && /^P\d{4}$/.test(code)) return code;
+  return error.constructor.name;
 }
 
 /**
@@ -81,6 +92,7 @@ export class ProxyRuntime {
     @Inject(AiGuardService) private readonly guard: AiGuardService,
     @Inject(MentionAllService) private readonly mentionAll: MentionAllService,
     @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
+    @Inject(OneTimeShareService) private readonly oneTimeShares: OneTimeShareService,
     @Optional()
     @Inject(PROXY_MODEL)
     private readonly model: ProxyModel | null = null,
@@ -298,12 +310,13 @@ export class ProxyRuntime {
     };
     try {
       await this.answerMentionAll(trigger, ownerId, progress, finish);
-    } catch {
+    } catch (error) {
       this.logger.error(
         JSON.stringify({
           event: 'proxy.mention_all_failed',
           room_id: trigger.room_id,
           message_id: trigger.id,
+          error: errorKind(error),
         }),
       );
       await this.mentionAll.markHandoff(trigger.id, ownerId);
@@ -517,23 +530,37 @@ export class ProxyRuntime {
     if (await this.messages.refuseByOrder({ ...bot })) return;
 
     progress(ownerId, 'reading');
+    // Fixed-form questions come first: nothing below may reach a model or an external check
+    // with one that needs private information (spec 055 FR-002, FR-003).
+    const direct = {
+      roomId,
+      ownerId,
+      sourceId: trigger.id,
+      ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
+      ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
+    };
+    const route = await this.messages.routeFixedQuestion(direct);
+    if (route === 'silent') return;
+    if (route === 'answer') {
+      if (await this.messages.postDirectSituationReply(direct)) progress(ownerId, 'done');
+      return;
+    }
+    if (route === 'ask_owner') {
+      const posted = await this.messages.noticeOnce(roomId, trigger.id, PROXY_NOTICE.cannotAnswer);
+      progress(ownerId, 'done');
+      // The room is finished here. Only now is the private part read, and only its owner hears
+      // of it, so neither timing nor content tells the room whether there was anything to ask.
+      if (posted) await this.oneTimeShares.offer(direct);
+      return;
+    }
     const { room, ownerName, authorName, card, publicCard, basis } = await this.targetContext(
       trigger,
       ownerId,
     );
     if (!room) return;
     const now = this.clock.now();
-    if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) {
-      const reply = await this.messages.postDirectSituationReply({
-        roomId,
-        ownerId,
-        sourceId: trigger.id,
-        ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
-        ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
-      });
-      if (reply) progress(ownerId, 'done');
-      return;
-    }
+    // A card the owner typed never reaches a model.
+    if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) return;
     if (card && !card.validUntil) return;
     if (!card?.validUntil || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));

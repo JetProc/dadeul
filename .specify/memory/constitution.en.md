@@ -1,18 +1,17 @@
 <!--
 Sync Impact Report
 ==================
-- Version change: 3.0.0 → 4.0.0 (MAJOR)
-- Approval: project owner decision on 2026-12-18 (spec 038, Clarifications 16, removal of the handwriting font)
-- Reason: the Gaegu heading font required by Principle XIV contradicted the owner decision, spec 038 FR-004 and the implementation
+- Version change: 4.0.0 → 5.0.0 (MAJOR)
+- Approval: project owner decision on 2026-12-24 (allow sending private information "just this once")
+- Reason: Principles II, IV and XV never let a hidden value reach a room, so even one sentence the owner personally confirmed could not be sent
 - Modified principles:
-  - XIV. Accessible, consistent UI
-    → title unchanged; "Gaegu headings and Noto Sans KR body text" becomes "only Noto Sans KR and system fonts"
-- Replaced clauses: the Gaegu heading font requirement
-- Principles preserved: all of I–XIII and XV, and the non-font accessibility and felt-design rules in XIV
-- Template and CONTRIBUTING check: reviewed `.specify/templates/*` (including `overrides/`) and `CONTRIBUTING.md`.
-  Nothing requires Gaegu, and the "system fonts" wording in CONTRIBUTING and the PR template does not conflict with this amendment.
-- Follow-up work: CONTRIBUTING still points to `docs/ui/flow-v4.html` as the approved mockup, which predates the 038 felt system;
-  handle it in a separate documentation PR (not part of this amendment PR).
+  - II. Disclosure defaults, hidden values and expiry → title unchanged; adds the exception for one owner-confirmed sentence and its conditions
+  - IV. Agents speak within the delegation card; the proxy answers instantly and is labeled → title unchanged; refers to the same exception
+  - XV. A personal-AI-gated everyday messenger with a situation card and memory book → title unchanged; refers to the same exception
+- Replaced clauses: none (an exception is added)
+- Principles preserved: all of I, III and V–XIV, and in II the disclosure defaults, expiry, and never sending hidden values to an AI or external check
+- Template and CONTRIBUTING check: reviewed `.specify/templates/*` (including `overrides/`) and `CONTRIBUTING.md`. Nothing conflicts with this amendment.
+- Follow-up spec: `specs/055-one-time-share` (not part of this amendment PR)
 -->
 
 # dadeul Constitution
@@ -60,12 +59,19 @@ Disclosure is set per field and per room. Until the owner changes it, the defaul
 - Hidden values may feed server-side computation (for example "within budget: yes/no") but are
   never output to a room, an agent, a model prompt or a client other than the owner's own
   (NON-NEGOTIABLE).
+- The only exception to that ban is one sentence the owner personally confirmed. The server builds the
+  sentence from rules and templates and shows it to the owner alone; only the exact sentence the owner
+  confirmed is posted, once, to the room where the question was asked. A sentence the owner edits must
+  be confirmed again. Disclosure levels do not change and one confirmation never covers a later answer.
+  Before confirmation the value goes to no AI and no external check, and the room is never shown that a
+  confirmation is pending or was not given (NON-NEGOTIABLE).
 - A delegation card past its `valid_until` is never answered from; the server discards it
   (NON-NEGOTIABLE).
 - Any new disclosure field defaults to `none` (not shared) (NON-NEGOTIABLE).
 
 **Check**: Does the change keep these defaults for new rooms, members and fields? Can any hidden
-value or expired card reach an output?
+value or expired card reach an output? Can any sentence other than the confirmed one go out, or one
+confirmation be used again?
 
 ### III. External actions need the owner's explicit approval (NON-NEGOTIABLE)
 
@@ -82,7 +88,9 @@ Inside a room, a member's proxy answers using only the room-public part of that 
 card (the member's situation card) and memory book. A linked real agent works in the background.
 Situation cards and the memory book are kept only as context stores that help the connected
 personal AI, and no automatic proxy answer from a situation card is performed while there is no
-personal AI connection. Neither proxies nor linked agents state facts outside the disclosed scope.
+personal AI connection. Neither proxies nor linked agents state facts outside the disclosed scope. The
+only exception is one sentence the owner confirmed under Principle II, and the UI shows that the owner
+confirmed it.
 Every agent or proxy message records who answered (proxy, the member's agent, the member, or the
 server) and the UI shows it visibly on the message.
 
@@ -241,7 +249,7 @@ household chores, never as a tool for scheduling appointments.
   server enforces this itself.
 - New situation card fields are private by default under Principle II and the owner turns each
   field on. Only the public part goes to an LLM or another member's AI; the hidden part is used
-  only for deterministic server rules.
+  only for deterministic server rules and for the owner-confirmed sentence of Principle II.
 
 **Check** — Can a room be created or joined, or writes performed, without a personal AI
 connection? Can a situation card alone pass the unconnected onboarding gate, or does an automatic
@@ -292,4 +300,4 @@ CONTRIBUTING.md still match it. Versioning follows semantic versioning: MAJOR wh
 removed or its meaning changes, MINOR when a principle or section is added, PATCH for wording that
 keeps meaning. Reviewers check compliance on every spec and implementation pull request.
 
-**Version**: 4.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-24
+**Version**: 5.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-24

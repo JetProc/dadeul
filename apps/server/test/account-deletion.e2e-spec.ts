@@ -7,7 +7,13 @@ import { DevOutboxMailer, MAILER } from '../src/auth/mailer.js';
 import { AccountDeletionPurge } from '../src/chat/account-deletion-purge.js';
 import { CLOCK, type Clock } from '../src/common/clock.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { FakeGuardProvider, hasDatabase, signIn, type TestApp } from './helpers.js';
+import {
+  FakeGuardProvider,
+  hasDatabase,
+  listenOnLoopback,
+  signIn,
+  type TestApp,
+} from './helpers.js';
 
 class CaptureLogger implements LoggerService {
   lines: string[] = [];
@@ -47,8 +53,7 @@ describe.skipIf(!hasDatabase)('account deletion ledger purge (e2e, database)', (
       .useValue(clock)
       .compile();
     const app = moduleRef.createNestApplication({ logger: logs });
-    await app.listen(0);
-    t = { app, url: await app.getUrl(), outbox };
+    t = { app, url: await listenOnLoopback(app), outbox };
     prisma = app.get(PrismaService);
     purge = app.get(AccountDeletionPurge);
   });
@@ -152,12 +157,13 @@ describe.skipIf(!hasDatabase)('account deletion ledger purge (e2e, database)', (
       expect(
         await prisma.accountDeletion.findUnique({ where: { accountHash: expired } }),
       ).toBeNull();
+      // Logged only after the delete returns, which can be later than the row disappearing.
+      expect(logs.lines.join('\n')).toContain('account_deletion.purged');
     });
     expect(await prisma.accountDeletion.findUnique({ where: { accountHash: fresh } })).toBeTruthy();
     purge.onModuleDestroy();
 
     const line = logs.lines.join('\n');
-    expect(line).toContain('account_deletion.purged');
     expect(line).not.toContain(expired);
     expect(line).not.toContain(fresh);
   });

@@ -478,7 +478,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     await t.app.get(ProxyRuntime).onHumanMessage(q as ChatMessage);
     const rows = await after(roomId, q.id);
     expect(JSON.stringify(rows)).not.toContain('비밀-야근');
-    expect(rows.map((r) => r.text)).toEqual([AI_GUARD_NOTICE.blocked]);
+    expect(rows.map((r) => r.text)).toEqual([AI_GUARD_NOTICE.unavailable]);
     expect(await prisma().heldMessage.count({ where: { roomId } })).toBe(0);
   });
 
@@ -878,7 +878,11 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
         },
       ],
     });
-    await expect(rooms.listRequests(world.a.userId, {})).rejects.toMatchObject({ code: 'blocked' });
+    // A title people wrote passes even when it repeats a hidden rule (spec 039 FR-011).
+    const listed = await rooms.listRequests(world.a.userId, { room_id: roomId });
+    expect(listed.map((r: { title: string }) => r.title)).toEqual([
+      'SECRET-LIST-RULE-4411 포함 제목',
+    ]);
 
     // Full read output is checked as JSON; a phone number is redacted only server-side.
     const readRoomId = await freshRoom('읽기 방');

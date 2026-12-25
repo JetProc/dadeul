@@ -4,6 +4,7 @@ import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   purgeSituationCardAttempts,
@@ -17,6 +18,7 @@ import {
   signInConnected,
   type TestApp,
   twoUsersThreeRooms,
+  uniqueEmail,
 } from './helpers.js';
 
 describe.skipIf(!hasDatabase)('situation card free attempts', () => {
@@ -202,10 +204,11 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     await t.app.get(CardsService).saveManual(b.userId, rooms.shared, {
       remember: [{ text: sentinel }],
     });
-    const guard = await t.app.get(AiGuardService).checkInput({
+    const guard = await t.app.get(AiGuardService).checkOutput({
       path: 'proxy',
       roomId: rooms.shared,
-      fields: [{ source: 'message', text: sentinel }],
+      ownerId: b.userId,
+      text: sentinel,
     });
     expect(guard).toMatchObject({ verdict: 'block', stage: 'rules' });
     const posted = await t.app.get(MessagesService).post({
@@ -256,6 +259,20 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     expect(await ask('한국 시간 2026-12-26 20:00부터 21:00까지 돼?')).toEqual({
       text: '확인이 필요해요.',
     });
+    // Private routines never answer in the room (spec 055); public ones do.
+    expect(await ask('토요일 00:00부터 00:30까지 생활 리듬 괜찮아?')).toBeNull();
+    await t.app.get(PrivacySettingsService).change(b.userId, roomId, {
+      levels: {
+        time: 'availability',
+        location: 'station',
+        budget: 'none',
+        food: 'none',
+        routines: 'summary',
+      },
+    });
+    await t.app.get(CardsService).saveManual(b.userId, roomId, {
+      routines: [{ days: [5], start: '23:00', end: '01:00', label: '합성 리듬 이름' }],
+    });
     expect(await ask('토요일 00:00부터 00:30까지 생활 리듬 괜찮아?')).toEqual({
       text: '어려워요.',
     });
@@ -267,6 +284,65 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     expect(await ask('토요일 저녁 돼?')).toBeNull();
     expect(await ask('한국 시간 2026-12-26 18:00부터 19:00까지 예약해 줘')).toBeNull();
     expect(await db.situationCardAttempt.count({ where: { userId: b.userId } })).toBe(0);
+  });
+
+  it('T055 answers alike whether or not another member keeps the asked word private', async () => {
+    const word = '합성마라';
+    const seen = async (hide: (userId: string, roomId: string) => Promise<unknown>) => {
+      const { a, b, rooms } = await twoUsersThreeRooms(t);
+      const roomId = rooms.shared;
+      const levels = { time: 'none', location: 'none', budget: 'none', food: 'none' } as const;
+      const owner = { ...levels, food: 'preferences' } as const;
+      await t.app.get(PrivacySettingsService).change(b.userId, roomId, { levels: owner });
+      await t.app
+        .get(CardsService)
+        .saveManual(b.userId, roomId, { food: { avoid: [word], like: ['합성두부'] } });
+      const c = await signInConnected(t, uniqueEmail('hider'), '마바');
+      await db.roomMember.create({ data: { roomId, userId: c.userId } });
+      await t.app.get(PrivacySettingsService).change(c.userId, roomId, { levels });
+      await hide(c.userId, roomId);
+      const ask = async (text: string) => {
+        const question = await t.app.get(MessagesService).post({
+          roomId,
+          userId: a.userId,
+          text,
+          mentions: [b.userId],
+          authorKind: 'human',
+        });
+        if (question.status !== 'posted') throw new Error('Expected a posted question');
+        await t.app.get(ProxyRuntime).onHumanMessage(question.message);
+      };
+      await ask(`${word} 먹을 수 있어?`);
+      await ask('못 먹는 거 있어?');
+      return (await db.message.findMany({ where: { roomId }, orderBy: { createdAt: 'asc' } })).map(
+        ({ authorKind, kind, text }) => [authorKind, kind, text],
+      );
+    };
+    const plain = await seen(async () => undefined);
+    expect(plain.filter(([author]) => author !== 'human')).toEqual([
+      ['proxy', 'chat', '어려워요.'],
+      ['proxy', 'chat', `${word}는 못 먹어요.`],
+    ]);
+    // The word sits in another member's private card, then in their private memory.
+    expect(
+      await seen((userId, roomId) =>
+        t.app.get(CardsService).saveManual(userId, roomId, { food: { avoid: [], like: [word] } }),
+      ),
+    ).toEqual(plain);
+    expect(
+      await seen((ownerId) =>
+        db.memoryItem.create({
+          data: {
+            ownerId,
+            category: 'food',
+            publicField: 'none',
+            fieldLevel: 'none',
+            content: word,
+            source: 'manual',
+          },
+        }),
+      ),
+    ).toEqual(plain);
   });
 
   it('clears only delegated values on expiry and removes manual values on account deletion', async () => {

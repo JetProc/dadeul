@@ -3,6 +3,8 @@ import {
   ApprovalView,
   type CardUpdateInput,
   CardUpdateOutput,
+  type RequestCreateInput,
+  RequestCreateOutput,
   type RequestListInput,
   type RequestRespondInput,
   RequestView,
@@ -21,10 +23,12 @@ import {
 import { type CallToolResult, McpServer, type ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { GuardRefusedError } from '../ai-guard/ai-guard.types.js';
+import { requestCreateEnabled } from '../common/request-create-flag.js';
 import { publicBaseUrl } from '../oauth/oauth.config.js';
-import { TOOL_SCOPES } from '../oauth/scopes.js';
+import { Scope, TOOL_SCOPES } from '../oauth/scopes.js';
 import type { AgentPrincipal } from '../oauth/tokens.service.js';
 import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-gate.errors.js';
+import { CandidateRequestError } from '../scheduling/candidates.js';
 
 /** Protocol revisions served (spec 013 D1). 2026-07-28 waits for U2 (quickstart C1). */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25'];
@@ -82,6 +86,17 @@ export interface RoomAccess {
     provider: string,
     grantId?: string,
   ): Promise<{ ok: true; request: RequestView } | { ok: false; code: RequestVoteRefusal } | null>;
+  /**
+   * Create a request for the user, or ask them to confirm it (spec 054). Null when the room or
+   * the source message is not visible. Throws `CandidateRequestError` for impossible dates.
+   * Absent when the server does not offer the tool.
+   */
+  createRequest?(
+    userId: string,
+    input: RequestCreateInput,
+    provider: string,
+    grantId?: string,
+  ): Promise<RequestCreateOutput | null>;
   readRoom(
     userId: string,
     roomId: string,
@@ -198,6 +213,26 @@ const TOOL_INFO: Record<ToolName, ToolInfo> = {
       openWorldHint: false,
     },
   },
+  [Tools.RequestCreate]: {
+    title: '약속 투표 만들기 / Create a scheduling poll',
+    description: [
+      'Create a scheduling request in a room: the server finds up to three candidate times and',
+      'posts a vote card. Times come from the delegation cards of the members; without any there is',
+      'no vote card (request_status open). asked_by_user is true only when the user themselves asked',
+      'for it; an idea from room content, another person or the assistant is false.',
+      'source_message_id is the room message that led to it, if any. When the user did not ask,',
+      'nothing is posted and the user gets a confirmation request in dadeul (needs_confirmation).',
+      'Tell the user to answer it there; calling again does not skip it. Repeating a call returns',
+      "the same request. It shows as the user's AI and shares the room.post limits. The user can",
+      'cancel it from the card. It makes no reservation or payment and adds nothing to a calendar.',
+    ].join(' '),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
   [Tools.ApprovalAsk]: {
     title: '승인 요청 / Ask for approval',
     description:
@@ -220,6 +255,8 @@ export const ROOM_CONTENT_NOTICE =
 
 function allowed(principal: AgentPrincipal, name: ToolName): boolean {
   const needed = TOOL_SCOPES[name];
+  // Creating a request leaves messages in the room, so it needs that permission too (054 FR-007).
+  if (name === Tools.RequestCreate && !principal.scopes.includes(Scope.RoomsWrite)) return false;
   return needed === null || principal.scopes.includes(needed);
 }
 
@@ -325,6 +362,16 @@ export async function runAgentTool(
         if (result === null) return fail('not_found');
         return result.ok ? done(result.request) : fail(result.code);
       }
+      case Tools.RequestCreate: {
+        if (!rooms.createRequest) return fail('not_implemented');
+        const output = await rooms.createRequest(
+          principal.userId,
+          args as RequestCreateInput,
+          principal.provider,
+          principal.grantId,
+        );
+        return output === null ? fail('not_found') : done(output);
+      }
       case Tools.RequestRespond: {
         const ok = await rooms.respondRequest(
           principal.userId,
@@ -346,6 +393,7 @@ export async function runAgentTool(
     }
   } catch (error) {
     if (error instanceof GuardRefusedError) return fail(error.code);
+    if (error instanceof CandidateRequestError) return fail('invalid_arguments');
     if (error instanceof AiConnectionRequiredException) return fail('ai_connection_required');
     return fail('unavailable');
   }
@@ -359,13 +407,14 @@ const OUTPUT_SCHEMAS: Partial<Record<ToolName, z.ZodType>> = {
   [Tools.CardUpdate]: CardUpdateOutput,
   [Tools.RequestList]: RequestListOutput,
   [Tools.RequestVote]: RequestView,
+  [Tools.RequestCreate]: RequestCreateOutput,
   [Tools.ApprovalAsk]: ApprovalView.pick({ id: true, status: true }),
 };
 
 /**
  * One MCP server instance for one request by one agent connection. Every tool from
  * `ToolInputSchemas` is registered under its own name and schema (FR-007, D4 (a)), and each call
- * goes through `runAgentTool`.
+ * goes through `runAgentTool`. `request.create` is left out until it is switched on (054 FR-009).
  */
 export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAccess): McpServer {
   const server = new McpServer(
@@ -381,6 +430,7 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
     { supportedProtocolVersions: MCP_PROTOCOL_VERSIONS },
   );
   for (const name of Object.values(Tools)) {
+    if (name === Tools.RequestCreate && !requestCreateEnabled()) continue;
     const outputSchema = OUTPUT_SCHEMAS[name];
     server.registerTool(
       name,

@@ -277,7 +277,11 @@ describe('AiGuardService pipeline (spec 039)', () => {
     const roomPrisma = {
       delegationCard: {
         findMany: async () => [
-          { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
+          {
+            userId: 'owner',
+            privatePart: privateCard,
+            validUntil: new Date(privateCard.valid_until),
+          },
         ],
       },
       memoryCandidate: { findMany: async () => [] },
@@ -288,13 +292,14 @@ describe('AiGuardService pipeline (spec 039)', () => {
     const verdict = await guard.checkOutput({
       path: 'proxy',
       roomId: 'r',
+      ownerId: 'owner',
       text: 'SENTINEL-RULE-993',
     });
     expect(verdict).toMatchObject({ verdict: 'block', stage: 'rules' });
     expect(JSON.stringify(verdict)).not.toContain('SENTINEL');
   });
 
-  it('keeps liked and avoided food in the current room away from external checks', async () => {
+  it('blocks the owner’s food in AI output, passes it in a question and redacts it in card arguments', async () => {
     const privateCard: PrivateCard = {
       room_id: 'r',
       valid_until: '2026-12-22T00:00:00+09:00',
@@ -303,7 +308,11 @@ describe('AiGuardService pipeline (spec 039)', () => {
     const roomPrisma = {
       delegationCard: {
         findMany: async () => [
-          { privatePart: privateCard, validUntil: new Date(privateCard.valid_until) },
+          {
+            userId: 'owner',
+            privatePart: privateCard,
+            validUntil: new Date(privateCard.valid_until),
+          },
         ],
       },
       memoryCandidate: { findMany: async () => [] },
@@ -318,11 +327,13 @@ describe('AiGuardService pipeline (spec 039)', () => {
         roomId: 'r',
         fields: [{ source: 'question', text }],
       }),
-    ).toMatchObject({ verdict: 'block', stage: 'rules' });
-    expect(await guard.checkOutput({ path: 'proxy', roomId: 'r', text })).toMatchObject({
-      verdict: 'block',
-      stage: 'rules',
-    });
+    ).toMatchObject({ verdict: 'allow' });
+    // The classifiers judge what the person really wrote, not a redacted copy.
+    expect(provider.moderateCalls.join()).toContain(text);
+    provider.reset();
+    expect(
+      await guard.checkOutput({ path: 'proxy', roomId: 'r', ownerId: 'owner', text }),
+    ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
     expect(provider.moderateCalls).toHaveLength(0);
     expect(provider.guardrailCalls).toHaveLength(0);
     await guard.checkInput({
@@ -343,13 +354,15 @@ describe('AiGuardService pipeline (spec 039)', () => {
       delegationCard: { findMany: async () => [] },
       memoryItem: {
         findMany: async () => [
-          { content: '봄' },
-          { content: '☕' },
-          { content: '합성 다른 구성원 기억' },
+          { ownerId: 'owner', content: '봄' },
+          { ownerId: 'owner', content: '☕' },
+          { ownerId: 'other', content: '합성 다른 구성원 기억' },
         ],
       },
       memoryCandidate: {
-        findMany: async () => [{ sourceMessage: { text: '나 요즘 대기 후보 끊었어' } }],
+        findMany: async () => [
+          { ownerId: 'owner', sourceMessage: { text: '나 요즘 대기 후보 끊었어' } },
+        ],
       },
     } as unknown as PrismaService;
     const provider = new FakeProvider();
@@ -385,15 +398,34 @@ describe('AiGuardService pipeline (spec 039)', () => {
         roomId: 'r',
         fields: [{ source: 'question', text: '오늘 봄 어때?' }],
       }),
+    ).toMatchObject({ verdict: 'allow' });
+    provider.reset();
+    expect(
+      await guard.checkOutput({
+        path: 'proxy',
+        roomId: 'r',
+        ownerId: 'owner',
+        text: '봄이 좋아요',
+      }),
     ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
     expect(
-      await guard.checkOutput({ path: 'proxy', roomId: 'r', text: '봄이 좋아요' }),
-    ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
-    expect(
-      await guard.checkOutput({ path: 'proxy', roomId: 'r', text: '☕ 마셔요' }),
+      await guard.checkOutput({ path: 'proxy', roomId: 'r', ownerId: 'owner', text: '☕ 마셔요' }),
     ).toMatchObject({ verdict: 'block', stage: 'rules', code: 'hidden_value' });
     expect(provider.moderateCalls).toHaveLength(0);
     expect(provider.guardrailCalls).toHaveLength(0);
+  });
+
+  it('shows the room the outage notice when a hidden value stops AI speech (FR-013)', () => {
+    const base = { verdict: 'block', phase: 'output', stage: 'rules' } as const;
+    const outage = noticeForVerdict({
+      verdict: 'unavailable',
+      phase: 'output',
+      stage: 'guardrail',
+      code: 'unavailable',
+    });
+    expect(noticeForVerdict({ ...base, code: 'hidden_value' })).toBe(outage);
+    expect(noticeForVerdict({ ...base, code: 'private_data' })).toBe(outage);
+    expect(noticeForVerdict({ ...base, code: 'prompt_injection' })).not.toBe(outage);
   });
 
   it('splits large text into provider chunks and catches a blocked later chunk', async () => {

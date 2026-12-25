@@ -38,7 +38,7 @@ import {
   webBaseUrl,
 } from './oauth.config.js';
 import { detectProvider, providerDisplayName } from './providers.js';
-import { SCOPE_LABELS, SUPPORTED_SCOPES } from './scopes.js';
+import { SUPPORTED_SCOPES, scopeLabels } from './scopes.js';
 import { SIGNING_ALGORITHMS } from './signed-jwt.js';
 import {
   ConnectionConflict,
@@ -188,7 +188,7 @@ export class OAuthController {
     return {
       protocol_version: '1.0',
       organization: { name: '다들', domain: url.host },
-      auth: { issuer: url.origin, scopes: SCOPE_LABELS },
+      auth: { issuer: url.origin, scopes: scopeLabels() },
       apis: [
         {
           type: 'mcp',
@@ -289,7 +289,7 @@ export class OAuthController {
             : null,
       ...(current && current.provider !== provider ? { replace_id: current.id } : {}),
       blocked: null,
-      scopes: scopes.map((scope) => ({ scope, label: SCOPE_LABELS[scope] })),
+      scopes: scopes.map((scope) => ({ scope, label: scopeLabels()[scope] })),
     };
   }
 

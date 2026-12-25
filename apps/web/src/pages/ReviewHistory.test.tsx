@@ -44,6 +44,11 @@ describe('AI records (spec 052 US3)', () => {
     expect(within(read as HTMLElement).getByText('준비물 뭐였지?')).not.toBeVisible();
     fireEvent.click(within(read as HTMLElement).getByText('메시지 보기'));
     expect(within(read as HTMLElement).getByText('지워진 메시지예요')).toBeInTheDocument();
+    // An open list says how to close it, and messages wrap between words, not inside one.
+    expect(await within(read as HTMLElement).findByText('메시지 접기')).toBeInTheDocument();
+    expect(within(read as HTMLElement).getByText('준비물 뭐였지?')).toHaveClass('break-keep');
+    fireEvent.click(within(read as HTMLElement).getByText('메시지 접기'));
+    expect(await within(read as HTMLElement).findByText('메시지 보기')).toBeInTheDocument();
     expect(post).toHaveTextContent('바로 답변');
     pickSource('room:r2');
     expect(await screen.findByText('나 대신 투표했어요')).toBeVisible();
@@ -74,6 +79,21 @@ describe('AI records (spec 052 US3)', () => {
     expect(document.body.textContent).not.toMatch(
       /rate_limit|new_action|constructor|future_kind|secret_stage|native code/,
     );
+  });
+
+  it('054 FR-011 says when the AI made or proposed a scheduling request', async () => {
+    reviewServer({
+      audit: {
+        r1: [
+          auditOf({ kind: 'request_create', stage: 'created' }),
+          auditOf({ id: 'e2', kind: 'request_create', stage: 'asked' }),
+        ],
+      },
+    });
+    renderAt(PATH);
+    const [created, asked] = await rows();
+    expect(created).toHaveTextContent('방에 약속 요청을 만들었어요');
+    expect(asked).toHaveTextContent('약속 투표를 만들어도 되는지 물어봤어요');
   });
 
   it('US3.2 does not claim a deleted message for a refusal that may have no question', async () => {
