@@ -85,6 +85,13 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   );
 });
 
+it('tells what a backup restore deletes again and what may return', () => {
+  render(<PrivacyPage />);
+  expect(screen.getByText(/백업을 복구하면/).textContent).toBe(
+    '운영 로그는 30일, 백업은 7일 보관합니다. 백업을 복구하면 탈퇴한 계정과 지우거나 바꾼 프로필 사진은 다시 삭제합니다. 그 밖에 백업 이후에 지운 내용은 되돌아올 수 있으며, 다시 지울 수 있습니다.',
+  );
+});
+
 it('discloses the 8-day record that keeps deleted photos from returning', () => {
   render(<PrivacyPage />);
   const record = screen.getByText(/탈퇴로 삭제한 사진이/);
@@ -152,7 +159,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, 'b4d9a0b8b26a5b61d40d32fcd77ac624ecc9b35a158d16388bc6d1f9ed7aa028'],
+  ['privacy', PrivacyPage, 'e06664ada587523c60f7b93b4a82484bf0aeb6efe214e0926c28d155e024ebbf'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);
