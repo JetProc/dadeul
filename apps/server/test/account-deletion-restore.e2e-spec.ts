@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -74,10 +75,17 @@ class RestoreFixture {
         TMPDIR: this.work,
         TEST_PRIMARY_DB: this.primary,
         FAKE_DOCKER_LOG: this.dockerLog,
-        TEST_PHOTO_LEDGER_MIGRATION: PHOTO_LEDGER_MIGRATION,
+        TEST_PENDING_MIGRATIONS: FROM_PHOTO_LEDGER,
         ...extraEnv,
       },
     });
+  }
+
+  writeBackup(body: string, ageMs = DAY_MS): string {
+    const iso = `${new Date(Date.now() - ageMs).toISOString().slice(0, 19)}Z`;
+    const path = join(this.work, `dadeul-${iso.replace(/[-:]/g, '')}.sql.gz`);
+    writeFileSync(path, gzipSync(Buffer.from(`-- dadeul-backup-created-at: ${iso}\n${body}`)));
+    return path;
   }
 
   drop(): void {
@@ -98,30 +106,18 @@ class RestoreFixture {
   }
 }
 
-const SCHEMA = `
-CREATE TABLE users (id TEXT PRIMARY KEY);
-CREATE TABLE account_deletions (
-  account_hash TEXT PRIMARY KEY,
-  deleted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE FUNCTION record_account_deletion() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  INSERT INTO account_deletions(account_hash)
-    VALUES (encode(sha256(convert_to(OLD.id, 'UTF8')), 'hex'))
-    ON CONFLICT DO NOTHING;
-  RETURN OLD;
-END;
-$$;
-CREATE TRIGGER account_deletion BEFORE DELETE ON users
-  FOR EACH ROW EXECUTE FUNCTION record_account_deletion();
-`;
+const MIGRATIONS = join(ROOT, 'apps/server/prisma/migrations');
+const migrations = readdirSync(MIGRATIONS, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort();
+const migrationSql = (names: string[]) =>
+  names.map((name) => readFileSync(join(MIGRATIONS, name, 'migration.sql'), 'utf8')).join('\n');
+const ledgerAt = migrations.indexOf('20261229000000_profile_photo_deletions');
+const BEFORE_PHOTO_LEDGER = migrationSql(migrations.slice(0, ledgerAt));
+const FROM_PHOTO_LEDGER = migrationSql(migrations.slice(ledgerAt));
 
-const migration = (name: string) =>
-  readFileSync(join(ROOT, 'apps/server/prisma/migrations', name, 'migration.sql'), 'utf8');
-const PHOTO_SCHEMA = migration('20261227000000_profile_photos');
-const PHOTO_LEDGER_MIGRATION = migration('20261229000000_profile_photo_deletions');
-
-const FULL_SCHEMA = `${SCHEMA}${PHOTO_SCHEMA}${PHOTO_LEDGER_MIGRATION}`;
+const FULL_SCHEMA = `${BEFORE_PHOTO_LEDGER}\n${FROM_PHOTO_LEDGER}\n`;
 
 const FAKE_DOCKER = String.raw`
 const { appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } = require('node:fs');
@@ -163,7 +159,7 @@ if (command === 'run') {
   if (ledger.stdout.trim()) process.exit(0);
   const migrated = spawnSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', candidate], {
     env: process.env,
-    input: process.env.TEST_PHOTO_LEDGER_MIGRATION,
+    input: process.env.TEST_PENDING_MIGRATIONS,
   });
   process.exit(migrated.status ?? 1);
 }
@@ -180,6 +176,11 @@ if (command === 'up') {
   const photos = psqlQuery(primary, 'SELECT id FROM profile_photos ORDER BY id');
   if (photos.status !== 0) process.exit(photos.status ?? 1);
   record('up-photos ' + photos.stdout.trim().replace(/\n/g, ','));
+  if (process.env.TEST_UP_SQL) {
+    const checked = psqlQuery(primary, process.env.TEST_UP_SQL);
+    if (checked.status !== 0) process.exit(checked.status ?? 1);
+    record('up-check ' + checked.stdout.trim().replace(/\n/g, ','));
+  }
   process.exit(0);
 }
 if (command === 'exec') {
@@ -248,13 +249,6 @@ INSERT INTO profile_photos (user_id, id, image, thumbnail)
     const ledgerSql = 'SELECT photo_hash FROM profile_photo_deletions ORDER BY photo_hash';
     const rows = (sql: string) => fixture.query(fixture.primary, sql).split('\n').filter(Boolean);
 
-    function writeBackup(body: string, ageMs = DAY_MS): string {
-      const iso = `${new Date(Date.now() - ageMs).toISOString().slice(0, 19)}Z`;
-      const path = join(work, `dadeul-${iso.replace(/[-:]/g, '')}.sql.gz`);
-      writeFileSync(path, gzipSync(Buffer.from(`-- dadeul-backup-created-at: ${iso}\n${body}`)));
-      return path;
-    }
-
     beforeEach(() => {
       mkdirSync(BACKUPS, { recursive: true });
       work = mkdtempSync(join(BACKUPS, '.restore-photo-e2e-'));
@@ -286,8 +280,8 @@ DELETE FROM users WHERE id = 'user-withdrawn';`,
     }
 
     it('keeps removed, replaced and withdrawn photos deleted, also when restoring again', () => {
-      const backup = writeBackup(`${FULL_SCHEMA}${DATA}`);
-      const beforeLedger = writeBackup(`${SCHEMA}${PHOTO_SCHEMA}${DATA}`, 2 * DAY_MS);
+      const backup = fixture.writeBackup(`${FULL_SCHEMA}${DATA}`);
+      const beforeLedger = fixture.writeBackup(`${BEFORE_PHOTO_LEDGER}\n${DATA}`, 2 * DAY_MS);
       changePhotosAfterBackup();
       const gone = ['photo-removed', 'photo-replaced', 'photo-withdrawn'].map(hashOf).sort();
       const timesSql = `SELECT photo_hash || deleted_at::text FROM profile_photo_deletions
@@ -318,7 +312,7 @@ DELETE FROM users WHERE id = 'user-withdrawn';`,
     it('merges both ledgers and drops entries 8 days old before opening', () => {
       const entry = (id: string, age: string) =>
         `INSERT INTO profile_photo_deletions VALUES ('${hashOf(id)}', now() - interval '${age}');\n`;
-      const backup = writeBackup(
+      const backup = fixture.writeBackup(
         `${FULL_SCHEMA}${DATA}${entry('dump-valid', '6 days')}${entry('dump-expired', '8 days')}`,
       );
       fixture.psql(
@@ -332,7 +326,7 @@ DELETE FROM users WHERE id = 'user-withdrawn';`,
     });
 
     it('stops before creating or swapping databases when the photo ledger is missing', () => {
-      const backup = writeBackup(`${FULL_SCHEMA}${DATA}`);
+      const backup = fixture.writeBackup(`${FULL_SCHEMA}${DATA}`);
       fixture.psql(fixture.primary, 'DROP TABLE profile_photo_deletions');
       const result = fixture.restore(backup);
       expect(result.status).toBe(1);
@@ -341,6 +335,173 @@ DELETE FROM users WHERE id = 'user-withdrawn';`,
       expect(lines).toContain('stop');
       expect(lines.some((line) => /^(sql-create|sql-rename|sql-drop|up-)/.test(line))).toBe(false);
       expect(rows(photosSql)).toHaveLength(4);
+    });
+  },
+);
+
+/** Spec 057: what must be empty when the service opens, with the tables a grant cascades to. */
+const ACCESS_TABLES = [
+  'sessions',
+  'agent_grants',
+  'oauth_tokens',
+  'oauth_codes',
+  'agent_room_bindings',
+  'pairing_codes',
+  'connection_links',
+  'reply_prepares',
+  'pending_oauth_codes',
+  'social_auth_flows',
+  'email_challenges',
+  'account_migration_proofs',
+  'native_handoffs',
+];
+const KEPT_TABLES = [
+  'users',
+  'auth_identities',
+  'rooms',
+  'room_members',
+  'messages',
+  'delegation_cards',
+  'memory_items',
+  'oauth_clients',
+];
+const SECRET = 'synthetic-secret';
+const LATER = "now() + interval '30 days'";
+const ACCESS = `
+INSERT INTO sessions (id, user_id, token_hash, expires_at)
+  VALUES ('s-1', 'user-a', '${SECRET}-session', ${LATER});
+INSERT INTO agent_grants (id, user_id, client_id, provider, transport, scopes)
+  VALUES ('grant-a', 'user-a', 'client-1', 'claude', 'mcp_oauth', '{}'),
+    ('grant-b', 'user-b', NULL, 'chatgpt', 'pairing_code', '{}'),
+    ('grant-c', 'user-c', NULL, 'claude', 'connection_link', '{}');
+INSERT INTO oauth_tokens (id, token_hash, grant_id, kind, family_id, resource, expires_at)
+  SELECT 't-' || id, '${SECRET}-' || id, id, 'refresh', 'family', 'mcp', ${LATER} FROM agent_grants;
+INSERT INTO oauth_codes
+  (id, code_hash, grant_id, code_challenge, redirect_uri, resource, expires_at)
+  VALUES ('c-1', '${SECRET}-code', 'grant-a', 'x', 'x', 'mcp', ${LATER});
+INSERT INTO agent_room_bindings (id, grant_id, user_id, room_id)
+  VALUES ('b-1', 'grant-a', 'user-a', 'room-1');
+INSERT INTO pairing_codes (id, user_id, provider, code_hash, expires_at)
+  VALUES ('p-1', 'user-a', 'claude', '${SECRET}-pairing', ${LATER});
+INSERT INTO connection_links (id, user_id, room_id, secret_hash, expires_at, status)
+  VALUES ('l-1', 'user-a', 'room-1', '${SECRET}-link', ${LATER}, 'issued'),
+    ('l-2', 'user-b', 'room-1', '${SECRET}-read', ${LATER}, 'read_only_approved');
+INSERT INTO reply_prepares (id, link_id, reply_ref_hash, session_id, owner_id, room_id,
+  approval_version, display_hash, nonce_hash, expires_at)
+  VALUES ('r-1', 'l-2', 'x', 's-1', 'user-b', 'room-1', 1, 'x', '${SECRET}-nonce', ${LATER});
+INSERT INTO pending_oauth_codes (code_hash, user_id, client_id, provider, scopes, strict_scope,
+  poppy_required, resources, code_challenge, redirect_uri, expires_at)
+  VALUES ('${SECRET}-pending', 'user-a', 'client-1', 'poppy', '{}', true, true, '{}', 'x', 'x',
+    ${LATER});
+INSERT INTO social_auth_flows
+  (state_hash, browser_hash, provider, purpose, origin, next_path, expires_at)
+  VALUES ('${SECRET}-state', 'x', 'google', 'login', 'x', '/', ${LATER});
+INSERT INTO email_challenges (id, email, code_hash, expires_at)
+  VALUES ('e-1', 'synthetic@example.test', '${SECRET}-email', ${LATER});
+INSERT INTO account_migration_proofs (proof_hash, user_id, expires_at)
+  VALUES ('${SECRET}-proof', 'user-a', ${LATER});
+INSERT INTO native_handoffs (id, user_id, code_hash, code_challenge, expires_at)
+  VALUES ('n-1', 'user-a', '${SECRET}-handoff', 'x', ${LATER});
+`;
+const CONTENT = `
+INSERT INTO users (id) VALUES ('user-a'), ('user-b'), ('user-c');
+INSERT INTO auth_identities (id, user_id, provider, subject)
+  VALUES ('i-1', 'user-a', 'google', 'synthetic-subject');
+INSERT INTO rooms (id, name, invite_code) VALUES ('room-1', 'room', 'synthetic-invite');
+INSERT INTO room_members (room_id, user_id) VALUES ('room-1', 'user-a'), ('room-1', 'user-b');
+INSERT INTO messages (id, room_id, user_id, author_kind, text)
+  VALUES ('m-1', 'room-1', 'user-a', 'human', 'hello');
+INSERT INTO delegation_cards (room_id, user_id, public_part, private_part, updated_at)
+  VALUES ('room-1', 'user-a', '{}', '{}', now());
+INSERT INTO memory_items
+  (id, owner_id, category, public_field, field_level, content, source, updated_at)
+  VALUES ('memory-1', 'user-a', 'food', 'food', 'none', 'noodles', 'owner', now());
+INSERT INTO oauth_clients (id, kind, client_id, name, redirect_uris)
+  VALUES ('client-1', 'dcr', 'synthetic-client', 'app', '{}');
+INSERT INTO approvals (id, owner_id, room_id, kind, summary, status, expires_at)
+  SELECT status, 'user-a', 'room-1', 'payment', status, status::"ApprovalStatus", ${LATER}
+  FROM unnest(ARRAY['pending', 'approved', 'rejected', 'consumed', 'expired']) AS status;
+`;
+const countSql = (tables: string[]) =>
+  tables.map((table) => `SELECT '${table}=' || count(*) FROM ${table}`).join(' UNION ALL ');
+
+describe.skipIf(!hasDatabase || !psqlAvailable)(
+  'restore signs everyone out (spec 057, e2e, database, fake docker)',
+  () => {
+    let fixture: RestoreFixture;
+    let work: string;
+    const rows = (sql: string) => fixture.query(fixture.primary, sql).split('\n').filter(Boolean);
+    const none = ACCESS_TABLES.map((table) => `${table}=0`);
+
+    beforeEach(() => {
+      mkdirSync(BACKUPS, { recursive: true });
+      work = mkdtempSync(join(BACKUPS, '.restore-access-e2e-'));
+      fixture = new RestoreFixture(work);
+      fixture.psql('postgres', `CREATE DATABASE ${fixture.primary}`);
+      fixture.psql(fixture.primary, FULL_SCHEMA + CONTENT);
+    });
+
+    afterEach(() => {
+      fixture?.drop();
+      if (work) rmSync(work, { recursive: true, force: true });
+    });
+
+    it('US1.1-US1.4, US1.6, US1.8: drops all access before opening, keeps the rest, and repeats safely', () => {
+      const backup = fixture.writeBackup(FULL_SCHEMA + CONTENT + ACCESS);
+      const kept = rows(countSql(KEPT_TABLES));
+      expect(kept.filter((row) => row.endsWith('=0'))).toEqual([]);
+
+      for (let run = 0; run < 2; run += 1) {
+        // The second run starts from people who signed in and connected again after the first.
+        fixture.psql(fixture.primary, ACCESS);
+        expect(rows(countSql(ACCESS_TABLES)).filter((row) => row.endsWith('=0'))).toEqual([]);
+
+        const result = fixture.restore(backup, { TEST_UP_SQL: countSql(ACCESS_TABLES) });
+        expect(result.status, result.stderr).toBe(0);
+        expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+        expect(rows(countSql(ACCESS_TABLES))).toEqual(none);
+        expect(rows(countSql(KEPT_TABLES))).toEqual(kept);
+        expect(rows("SELECT id || '=' || status FROM approvals ORDER BY id")).toEqual([
+          'approved=expired',
+          'consumed=consumed',
+          'expired=expired',
+          'pending=expired',
+          'rejected=rejected',
+        ]);
+      }
+      const opened = readFileSync(fixture.dockerLog, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('up-check '));
+      expect(opened).toEqual(Array(2).fill(`up-check ${none.join(',')}`));
+    });
+
+    it('US1.5: keeps the current database and stays closed when dropping access fails', () => {
+      const backup = fixture.writeBackup(
+        `${FULL_SCHEMA}${CONTENT}${ACCESS}
+CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '%', OLD.code_hash;
+END;
+$$;
+CREATE TRIGGER refuse BEFORE DELETE ON native_handoffs FOR EACH ROW EXECUTE FUNCTION refuse();`,
+      );
+      fixture.psql(fixture.primary, `${ACCESS}INSERT INTO users (id) VALUES ('user-current');`);
+      const result = fixture.restore(backup);
+      // The script names its database after its process id and leaves it behind on failure.
+      const candidate = `dadeul_restore_${result.pid}`;
+      try {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('could not reconcile the deletion ledger');
+        expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+        expect(rows("SELECT id FROM users WHERE id = 'user-current'")).toEqual(['user-current']);
+        expect(rows('SELECT id FROM sessions')).toEqual(['s-1']);
+        expect(fixture.query(candidate, 'SELECT id FROM sessions')).toBe('s-1');
+        const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
+        expect(lines).toContain('stop');
+        expect(lines.some((line) => /^(sql-rename|sql-drop|up-)/.test(line))).toBe(false);
+      } finally {
+        fixture.psql('postgres', `DROP DATABASE IF EXISTS ${candidate} WITH (FORCE)`);
+      }
     });
   },
 );
