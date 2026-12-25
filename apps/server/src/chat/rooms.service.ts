@@ -8,6 +8,7 @@ import { InviteIntentService, InviteIntentUnavailable } from '../invite/invite-i
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import { cancelUnconfirmableRequests, deliverCancelledRequests } from './cancelled-requests.js';
 import { toChatMessage } from './chat-room.js';
 import { RealtimeService } from './realtime.service.js';
 
@@ -159,7 +160,7 @@ export class RoomsService {
     if (isReviewer(userId)) throw new ForbiddenException();
     await this.assertMember(userId, roomId);
     const now = this.clock.now();
-    await this.prisma.$transaction(async (tx) => {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const room = await tx.room.findUniqueOrThrow({ where: { id: roomId } });
       if (
@@ -220,9 +221,12 @@ export class RoomsService {
       }
       await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
       await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
+      // Without an owner, nobody may confirm the polls of someone who withdrew (#335).
+      return room.ownerId === userId && !successorId ? cancelUnconfirmableRequests(tx) : [];
     });
     this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
+    deliverCancelledRequests(this.realtime, cancelled, now);
   }
 
   /** A room member's own room-scoped AI permission (spec 046 FR-012). */

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Restore a trusted staging backup while preserving withdrawals and photo deletions made after it.
+# Every sign-in and AI connection in the backup is dropped, so access ended since cannot return.
 set -euo pipefail
 cd "$(dirname "$0")"
 backup=${1:?usage: restore.sh backups/dadeul-TIMESTAMP.sql.gz}
@@ -136,6 +137,19 @@ INSERT INTO profile_photo_deletions (photo_hash, deleted_at)
  ON CONFLICT (photo_hash) DO UPDATE SET deleted_at = EXCLUDED.deleted_at;
 DELETE FROM profile_photos p USING profile_photo_deletions d
  WHERE encode(sha256(convert_to(p.id, 'UTF8')), 'hex') = d.photo_hash;
+-- Spec 057: grants cascade to their tokens, authorization codes and room permissions.
+DELETE FROM sessions;
+DELETE FROM agent_grants;
+DELETE FROM pairing_codes;
+DELETE FROM connection_links;
+DELETE FROM reply_prepares;
+DELETE FROM pending_oauth_codes;
+DELETE FROM social_auth_flows;
+DELETE FROM email_challenges;
+DELETE FROM account_migration_proofs;
+DELETE FROM native_handoffs;
+-- An approved row would answer a reconnected AI without asking the owner again.
+UPDATE approvals SET status = 'expired' WHERE status IN ('pending', 'approved');
 COMMIT;
 SQL
 then
