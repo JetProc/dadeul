@@ -147,6 +147,14 @@
 - `visibility.kind`는 `owner_only` `room` `all_rooms`. `version`이 다르면 409 `stale`.
 - 주인이 고치면 `source = manual`, `owner_edited = true`. 카드 투영 항목이면 `card_field_override`가 `replaced`로 바뀌고 원본 카드 필드는 원래 방에서 숨는다. 응답 200: 갱신 항목·카테고리 칸·개수.
 
+2026-12-25 개정(FR-020), `AI_OWNER_CONTEXT_ENABLED=1`일 때만 적용한다.
+
+- 이번 구현은 `visibility`에 `{ "kind": "room", "room_id": "r_1" }`과 `{ "kind": "owner_only" }`만 받는다. `all_rooms`는 400이다. `content`와 `visibility` 가운데 하나만 보내도 된다.
+- `places`와 `health` 기억을 공유하려 하면 400 `category_unavailable`, 구성원이 아닌 방과 없는 방은 같은 404다.
+- 끈 서버에서는 `visibility`가 든 요청을 지금처럼 알 수 없는 필드로 400 거부한다. 기억 응답의 형식도 그대로다.
+
+`GET /memory/sharing`은 주인이 공유할 수 있는 방의 `room_id`, 이름과 분류별로 지금 단계가 허용하는지를 준다. 끈 서버에서는 없는 경로와 같은 404이고, 웹은 이때 공유 동작을 그리지 않는다.
+
 ### `DELETE /memory/items/:id`
 
 - 요청 본문 없음, 성공 204. 저장 행을 즉시 삭제하고 파생 확인 카드를 무효화한다. 응답·감사에 내용을 넣지 않는다.

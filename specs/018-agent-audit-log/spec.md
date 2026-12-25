@@ -68,7 +68,7 @@
 ### 기능 요구사항
 
 - **FR-001**: 에이전트·대리인에게 방 데이터를 전달하는 모든 서버 경로와 봇 게시 경로는 같은 서비스로 감사 항목을 남긴다(US1, US2).
-- **FR-002**: 감사 항목은 주인, 방, 종류(read·proxy_input·post·redacted·held·denied·card_update·owner_rejected), 답변자, 시각, 내용 참조(메시지 ID, 카드 버전)를 가진다. 원문 사본은 남기지 않는다(A-01). `card_update`는 에이전트가 [014](../014-delegation-card-ingest/spec.md)의 `card.update`로 카드를 저장한 사실이며 참조는 카드 버전만 남기고 카드 원문과 항목 값은 남기지 않는다. 거부된 `card.update`는 `denied`(action `card_update`, rule은 오류 코드)로 내용 없이 기록해 메시지 게시 거부(action `post`)와 구분한다. 서버가 만든 답의 `post`·`redacted` 항목에는 [051](../051-share-preview-basis/spec.md)의 답한 근거(항목 이름과 공개 단계)를 덧붙이며 값은 남기지 않는다.
+- **FR-002**: 감사 항목은 주인, 방, 종류(read·proxy_input·post·redacted·held·denied·card_update·owner_rejected), 답변자, 시각, 내용 참조(메시지 ID, 카드 버전)를 가진다. 원문 사본은 남기지 않는다(A-01). `card_update`는 에이전트가 [014](../014-delegation-card-ingest/spec.md)의 `card.update`로 카드를 저장한 사실이며 참조는 카드 버전만 남기고 카드 원문과 항목 값은 남기지 않는다. 거부된 `card.update`는 `denied`(action `card_update`, rule은 오류 코드)로 내용 없이 기록해 메시지 게시 거부(action `post`)와 구분한다. 서버가 만든 답의 `post`·`redacted` 항목에는 [051](../051-share-preview-basis/spec.md)의 답한 근거(항목 이름과 공개 단계)를 덧붙이며 값은 남기지 않는다. 연결한 AI가 [041](../041-situation-card-assistant/spec.md) US7의 `context.read`로 주인의 사정을 읽으면 `read`로 기록하고 준 카드 항목의 이름과 공개 단계, 준 기억의 ID만 남긴다.
 - **FR-002a**: 011 US2.4에서 주인이 직접 거절한 경우와 [055](../055-one-time-share/spec.md) US3.1에서 주인이 확인 카드를 안 보낸 경우에만 `owner_rejected`로 기록한다. 거절 항목에는 기본 감사 정보와 필요한 참조 외에 발언 원문이나 탐지 결과를 저장하지 않는다. 보류 원문과 탐지 결과는 거절·만료 즉시 삭제한다. 시스템 만료(D-14), 대리인 답의 자동 폐기(015 P-06), 서버의 규칙 위반 거부(`denied`)는 주인 거절로 기록하지 않는다.
 - **FR-003**: 열람·삭제는 주인 본인의 인증된 사람 세션만 할 수 있다(US3, US4).
 - **FR-004**: 다른 방 원문과 카드 비공개 부분 중 주인 외 사람의 값은 감사 항목에 저장하지 않는다(005, 헌법 II).
