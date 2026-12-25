@@ -6,11 +6,17 @@ import { apiFetch } from '../api/http';
 import { BackLink } from '../components/BackLink';
 import { MetaList } from '../components/MetaList';
 import { Notice } from '../components/Notice';
+import { useAiGate } from '../features/gate/context';
 import {
   type MemoryCategorySummary,
   MemoryHome,
   type MemoryHomeSummary,
 } from '../features/memory/MemoryHome';
+import {
+  MemorySharing,
+  type SharableMemory,
+  useMemorySharing,
+} from '../features/memory/MemorySharing';
 import { usePendingCount } from '../features/review/PendingSection';
 import { usePageTitle } from './RootLayout';
 
@@ -66,12 +72,9 @@ function MemoryStatus({ failed, retry }: { failed: boolean; retry: () => void })
   );
 }
 
-interface Item {
-  id: string;
-  content: string;
+interface Item extends SharableMemory {
   source_label: string;
   visibility_label: string;
-  version: number;
 }
 interface CategoryView {
   category: Pick<MemoryCategorySummary, 'name' | 'label'>;
@@ -96,6 +99,8 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
     queryFn: () => apiFetch<CategoryView>(`/memory/categories/${encodeURIComponent(category)}`),
     gcTime: 0,
   });
+  const gate = useAiGate();
+  const sharing = useMemorySharing(owner).data;
   const mutation = useMutation({
     mutationFn: (
       request:
@@ -213,9 +218,28 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
               <div className="flex flex-col gap-1">
                 <p className="text-base break-words text-ink">{item.content}</p>
                 <p className="text-meta text-sub-chip">
-                  <MetaList items={[item.source_label, item.visibility_label]} />
+                  <MetaList
+                    items={[
+                      item.source_label,
+                      // A shared memory names its room in the chip below instead.
+                      sharing && item.visibility === 'room' ? undefined : item.visibility_label,
+                    ]}
+                  />
                 </p>
               </div>
+              {sharing ? (
+                <MemorySharing
+                  owner={owner}
+                  category={category}
+                  memory={item}
+                  sharing={sharing}
+                  readOnly={gate.readOnly}
+                  disabled={mutation.isPending}
+                  onChanged={({ id, version }) =>
+                    setEditing((open) => (open?.id === id ? { ...open, version } : open))
+                  }
+                />
+              ) : null}
               <div className="flex gap-2">
                 {!readOnly && (
                   <button

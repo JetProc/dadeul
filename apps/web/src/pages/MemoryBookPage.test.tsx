@@ -1,28 +1,36 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch } from '../api/http';
+import { ApiError, apiFetch } from '../api/http';
+import { AiGateContext, writableAiGate } from '../features/gate/context';
 import { MemoryCategoryPage } from './MemoryBookPage';
 
 vi.mock('../api/auth', () => ({ useMe: () => ({ data: { id: 'owner' } }) }));
-vi.mock('../api/http', () => ({ apiFetch: vi.fn() }));
+vi.mock('../api/http', async (original) => ({
+  ...(await original<typeof import('../api/http')>()),
+  apiFetch: vi.fn(),
+}));
 
 afterEach(() => vi.mocked(apiFetch).mockReset());
 
 function open(category: string) {
-  vi.mocked(apiFetch).mockImplementation(async () => ({
-    category: { name: '합성 분류', label: '조금 알아요' },
-    items: [
-      {
-        id: 'memory-1',
-        content: '합성 기억',
-        source_label: '내가 적음',
-        visibility_label: '나만',
-        version: 1,
-      },
-    ],
-  }));
+  vi.mocked(apiFetch).mockImplementation(async (path) => {
+    // As a server with sharing switched off answers (040 US11.7).
+    if (path === '/memory/sharing') throw new ApiError(404, 'Not Found');
+    return {
+      category: { name: '합성 분류', label: '조금 알아요' },
+      items: [
+        {
+          id: 'memory-1',
+          content: '합성 기억',
+          source_label: '내가 적음',
+          visibility_label: '나만',
+          version: 1,
+        },
+      ],
+    };
+  });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[`/settings/agents/memory/${category}`]}>
@@ -50,5 +58,161 @@ describe('memory category page', () => {
     open('food');
     expect(await screen.findByRole('textbox', { name: '기억해 둘 내용' })).toBeVisible();
     expect(screen.getByRole('button', { name: '수정' })).toBeVisible();
+  });
+});
+
+describe('sharing a memory to one room (040 US11)', () => {
+  const allowed = {
+    schedule: false,
+    food: true,
+    favorites: true,
+    dates: false,
+    errands: false,
+    contact: false,
+  };
+  const rooms = [
+    { room_id: 'r1', name: '가족 모임', allowed },
+    { room_id: 'r2', name: '산책 모임', allowed: { ...allowed, favorites: false } },
+  ];
+
+  function setup({
+    category = 'favorites',
+    on = true,
+    readOnly = false,
+    room = null as string | null,
+    refuse = undefined as number | undefined,
+  } = {}) {
+    const patches: unknown[] = [];
+    let item = {
+      id: 'm1',
+      content: '합성 기억',
+      source_label: '내가 적음',
+      visibility: room ? 'room' : 'owner_only',
+      visibility_label: room ? '이 방 사람들' : '나만',
+      visibility_room_id: room,
+      version: 3,
+    };
+    vi.mocked(apiFetch).mockImplementation(async (path, init) => {
+      if (path === '/memory/sharing') {
+        if (on) return { rooms };
+        throw new ApiError(404, 'Not Found');
+      }
+      if (init?.method === 'PATCH') {
+        patches.push(init.body);
+        if (refuse) throw new ApiError(refuse, 'refused');
+        const { visibility } = init.body as { visibility?: { kind: string; room_id?: string } };
+        item = { ...item, version: item.version + 1 };
+        if (visibility)
+          item = {
+            ...item,
+            visibility: visibility.kind,
+            visibility_label: visibility.room_id ? '이 방 사람들' : '나만',
+            visibility_room_id: visibility.room_id ?? null,
+          };
+        return { item };
+      }
+      return { category: { name: '합성 분류', label: '조금 알아요' }, items: [item] };
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AiGateContext.Provider value={{ ...writableAiGate, readOnly }}>
+          <MemoryRouter initialEntries={[`/settings/agents/memory/${category}`]}>
+            <Routes>
+              <Route path="/settings/agents/memory/:category" element={<MemoryCategoryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AiGateContext.Provider>
+      </QueryClientProvider>,
+    );
+    return patches;
+  }
+  const share = () => screen.findByRole('button', { name: '방에 공유' });
+  async function pickRoom(name: string) {
+    fireEvent.click(await share());
+    const sheet = await screen.findByRole('dialog', { name: '어느 방에 공유할까요?' });
+    expect(within(sheet).getByText('내 AI가 이 방에서 읽고 말할 수 있어요.')).toBeVisible();
+    expect(within(sheet).getByRole('button', { name: '이 방에 공유' })).toBeDisabled();
+    fireEvent.click(within(sheet).getByRole('radio', { name }));
+    return sheet;
+  }
+
+  it('US11.1 shares to the chosen room, names it, and hides it again', async () => {
+    const patches = setup();
+    const sheet = await pickRoom('가족 모임');
+    fireEvent.click(within(sheet).getByRole('button', { name: '이 방에 공유' }));
+    expect(await screen.findByText('이 방 사람들: 가족 모임')).toBeVisible();
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('내가 적음, ');
+    expect(screen.queryByRole('link', { name: '이 방의 공개 설정 열기' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '나만 보기로 바꾸기' }));
+    expect(await share()).toBeVisible();
+    expect(patches).toEqual([
+      { version: 3, visibility: { kind: 'room', room_id: 'r1' } },
+      { version: 4, visibility: { kind: 'owner_only' } },
+    ]);
+  });
+
+  it('US11.1 can still save an open edit after sharing', async () => {
+    const patches = setup();
+    fireEvent.click(await screen.findByRole('button', { name: '수정' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '고친 기억' } });
+    const sheet = await pickRoom('가족 모임');
+    fireEvent.click(within(sheet).getByRole('button', { name: '이 방에 공유' }));
+    await screen.findByText('이 방 사람들: 가족 모임');
+    fireEvent.click(screen.getByRole('button', { name: '수정 저장' }));
+    await waitFor(() => expect(patches[1]).toEqual({ content: '고친 기억', version: 4 }));
+  });
+
+  it('US11.2 says why the AI cannot read it yet, before and after sharing', async () => {
+    setup();
+    const reason =
+      '아직 내 AI가 읽지 못해요. 이 방의 공개 설정 ‘좋아하는 것’에서 ‘내 AI가 읽기’를 골라 주세요.';
+    const sheet = await pickRoom('산책 모임');
+    expect(within(sheet).getByText(reason)).toBeVisible();
+    fireEvent.click(within(sheet).getByRole('button', { name: '이 방에 공유' }));
+    expect(await screen.findByText('이 방 사람들: 산책 모임')).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole('link', { name: '이 방의 공개 설정 열기' })).toHaveAttribute(
+      'href',
+      '/rooms/r2/privacy',
+    );
+  });
+
+  it.each(['places', 'health'])('US11.3 has no share action for %s', async (category) => {
+    setup({ category });
+    expect(await screen.findByText('합성 기억')).toBeVisible();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/memory/sharing'));
+    expect(screen.queryByRole('button', { name: '방에 공유' })).toBeNull();
+  });
+
+  it('US11.7 stays as it was while the server has sharing switched off', async () => {
+    setup({ on: false });
+    expect(await screen.findByText('합성 기억')).toBeVisible();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/memory/sharing'));
+    expect(screen.getByRole('listitem')).toHaveTextContent('내가 적음, 나만');
+    expect(screen.queryByText(/공유/)).toBeNull();
+  });
+
+  it('US11.8 blocks sharing with a reason while read-only', async () => {
+    setup({ readOnly: true });
+    expect(await share()).toBeDisabled();
+    expect(screen.getByText(/AI 연결이 끊겨 지금은 공유할 수 없어요/)).toBeVisible();
+  });
+
+  it('US11.8 still lets the owner hide a memory while read-only', async () => {
+    const patches = setup({ readOnly: true, room: 'r1' });
+    fireEvent.click(await screen.findByRole('button', { name: '나만 보기로 바꾸기' }));
+    expect(await share()).toBeDisabled();
+    expect(patches).toEqual([{ version: 3, visibility: { kind: 'owner_only' } }]);
+  });
+
+  it.each([
+    [409, '그사이 기억이 바뀌었어요. 다시 확인해 주세요.'],
+    [500, '공유하지 못했어요. 다시 시도해 주세요.'],
+  ])('reports a refused share (%i) and keeps the memory private', async (refuse, text) => {
+    setup({ refuse });
+    const sheet = await pickRoom('가족 모임');
+    fireEvent.click(within(sheet).getByRole('button', { name: '이 방에 공유' }));
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByText(/이 방 사람들/)).toBeNull();
   });
 });

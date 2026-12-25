@@ -30,6 +30,9 @@ export interface AuditEntry {
   action?: string;
   rule?: string;
   stage?: string;
+  /** Names and levels of the owner's own items a `context.read` gave (spec 041 US7.8). */
+  own_context?: { item: string; level: string }[];
+  memory_count?: number;
 }
 
 /** One entry of the owner's AI connection record (spec 023 FR-018). */
