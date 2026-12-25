@@ -345,10 +345,12 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
 
     const DATA = `
 INSERT INTO users (id, display_name) VALUES ('one', '하나'), ('two', '두리'),
-  ('twin-a', '쌍둥이'), ('twin-b', '쌍둥이'), ('left', '나간이'), ('far', '먼이');
+  ('twin-a', '쌍둥이'), ('twin-b', '쌍둥이'), ('left', '나간이'), ('far', '먼이'),
+  ('renamed', '새별');
 INSERT INTO rooms (id, name, invite_code, owner_id) VALUES ('r', '시험 방', 'code-r', 'one');
 INSERT INTO room_members (room_id, user_id) VALUES
-  ('r', 'one'), ('r', 'two'), ('r', 'twin-a'), ('r', 'twin-b');
+  ('r', 'one'), ('r', 'two'), ('r', 'twin-a'), ('r', 'twin-b'),
+  ('r', 'renamed');
 INSERT INTO messages (id, room_id, user_id, author_kind, kind, text) VALUES
   ('left-human', 'r', 'left', 'human', 'chat', '두리의 AI가 확인 중이에요'),
   ('two-request', 'r', 'two', 'agent', 'request', '두리의 AI가 대신 약속 요청: 두리 생일'),
@@ -360,6 +362,17 @@ INSERT INTO messages (id, room_id, user_id, author_kind, kind, text) VALUES
   ('twin-notice', 'r', NULL, 'system', 'system', '쌍둥이의 AI가 아직 확인하지 않았어요'),
   ('far-notice', 'r', NULL, 'system', 'system', '먼이의 AI가 확인 중이에요'),
   ('plain-notice', 'r', NULL, 'system', 'system', '지금은 바로 답할 수 없어요.');
+-- Withdrawal took the account out of the mentions; a new name or leaving did not.
+INSERT INTO messages (id, room_id, user_id, author_kind, kind, text, mentions) VALUES
+  ('ask-gone', 'r', 'one', 'human', 'chat', '@떠난이 돼?', '{}'),
+  ('ask-gone-too', 'r', 'two', 'human', 'chat', '@사라짐 @하나 돼?', '{one}'),
+  ('ask-renamed', 'r', 'one', 'human', 'chat', '@옛별 돼?', '{renamed}'),
+  ('ask-far', 'r', 'one', 'human', 'chat', '@먼이 돼?', '{far}');
+INSERT INTO messages (id, room_id, author_kind, kind, text) VALUES
+  ('gone-notice', 'r', 'system', 'system', '떠난이의 AI가 확인 중이에요'),
+  ('gone-too-notice', 'r', 'system', 'system', '사라짐에게 직접 확인이 필요해요'),
+  ('renamed-notice', 'r', 'system', 'system', '옛별의 AI가 아직 확인하지 않았어요'),
+  ('unsure-notice', 'r', 'system', 'system', '모를이 님의 AI가 방 전체 대화를 읽도록 설정했어요.');
 INSERT INTO scheduling_requests
   (id, room_id, requester_id, title, date_from, date_to, duration_minutes, time_zone, status)
 VALUES
@@ -374,8 +387,16 @@ VALUES
       'one-notice': '하나에게 직접 확인이 필요해요',
       'two-notice': '두리 님의 AI가 방 전체 대화를 읽도록 설정했어요.',
       'left-notice': '나간이의 AI가 확인 중이에요',
-      'twin-notice': `${UNKNOWN}의 AI가 아직 확인하지 않았어요`,
-      'far-notice': `${UNKNOWN}의 AI가 확인 중이에요`,
+      'twin-notice': '쌍둥이의 AI가 아직 확인하지 않았어요',
+      'far-notice': '먼이의 AI가 확인 중이에요',
+      'ask-gone': '@떠난이 돼?',
+      'ask-gone-too': '@사라짐 @하나 돼?',
+      'ask-renamed': '@옛별 돼?',
+      'ask-far': '@먼이 돼?',
+      'gone-notice': `${UNKNOWN}의 AI가 확인 중이에요`,
+      'gone-too-notice': `${UNKNOWN}에게 직접 확인이 필요해요`,
+      'renamed-notice': '옛별의 AI가 아직 확인하지 않았어요',
+      'unsure-notice': '모를이 님의 AI가 방 전체 대화를 읽도록 설정했어요.',
       'plain-notice': '지금은 바로 답할 수 없어요.',
       'request-cancelled-gone-poll': cancelledNotice('등산'),
     };
@@ -386,7 +407,7 @@ VALUES
       'request-cancelled-two-poll': cancelledNotice('두리 생일'),
     };
 
-    it('links stored notices to one person or removes the name, then follows withdrawal', () => {
+    it('removes stored names only of people who withdrew, then follows later withdrawals', () => {
       psql(`${oldSchema}${DATA}`);
       psql(newMigrations);
       expect(texts()).toEqual(MIGRATED);
@@ -394,7 +415,13 @@ VALUES
         psql(
           "SELECT id || '=' || subject_user_id FROM messages WHERE subject_user_id IS NOT NULL ORDER BY id",
         ).split('\n'),
-      ).toEqual(['left-notice=left', 'one-notice=one', 'two-notice=two']);
+      ).toEqual([
+        'far-notice=far',
+        'left-notice=left',
+        'one-notice=one',
+        'renamed-notice=renamed',
+        'two-notice=two',
+      ]);
       psql("DELETE FROM users WHERE id = 'two'");
       expect(texts()).toEqual(TWO_WITHDRAWN);
       expect(
@@ -403,6 +430,11 @@ VALUES
              AND abs(extract(epoch FROM created_at - (now() AT TIME ZONE 'UTC'))) < 60`,
         ),
       ).toBe('2');
+      psql("DELETE FROM users WHERE id = 'renamed'");
+      expect(texts()).toEqual({
+        ...TWO_WITHDRAWN,
+        'renamed-notice': `${UNKNOWN}의 AI가 아직 확인하지 않았어요`,
+      });
     });
 
     it('applies the same rules when a backup from before the withdrawal is restored', () => {

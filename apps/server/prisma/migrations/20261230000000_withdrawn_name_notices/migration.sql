@@ -61,23 +61,43 @@ BEGIN
 END;
 $$;
 
--- Notices stored before this migration: link each to the one account of the room (a member, or
--- someone who wrote there) whose current name it shows.
-UPDATE messages m SET subject_user_id = named.user_id
-  FROM (
-    SELECT n.id, min(u.id) AS user_id
-      FROM messages n JOIN users u ON u.display_name = server_notice_name(n.text)
-      WHERE n.author_kind = 'system' AND n.kind = 'system'
-        AND (EXISTS (SELECT 1 FROM room_members r WHERE r.room_id = n.room_id AND r.user_id = u.id)
-          OR EXISTS (SELECT 1 FROM messages w WHERE w.room_id = n.room_id AND w.user_id = u.id))
-      GROUP BY n.id HAVING count(*) = 1
-  ) named
-  WHERE m.id = named.id;
+-- Notices stored before this migration. Removing a name cannot be undone, so it needs evidence
+-- that the person withdrew: withdrawal takes only that account out of `mentions`, while someone
+-- who renamed themselves or left the room stays in them.
+CREATE TEMP TABLE stored_notices AS
+  SELECT id, room_id, server_notice_name(text) AS name FROM messages
+    WHERE author_kind = 'system' AND kind = 'system' AND server_notice_name(text) IS NOT NULL;
 
--- Any other name may belong to someone who already withdrew.
-UPDATE messages SET text = without_notice_name(text, server_notice_name(text))
-  WHERE author_kind = 'system' AND kind = 'system' AND subject_user_id IS NULL
-    AND server_notice_name(text) IS NOT NULL;
+-- Accounts of the room that use the name now.
+CREATE TEMP TABLE notice_namesakes AS
+  SELECT n.id, min(u.id) AS user_id, count(*) AS people
+    FROM stored_notices n JOIN users u ON u.display_name = n.name
+    WHERE EXISTS (SELECT 1 FROM room_members r WHERE r.room_id = n.room_id AND r.user_id = u.id)
+      OR EXISTS (SELECT 1 FROM messages w
+        WHERE w.room_id = n.room_id AND (w.user_id = u.id OR u.id = ANY(w.mentions)))
+    GROUP BY n.id;
+
+-- People's messages that call "@name", with the mentioned accounts the text does not show under
+-- their current name: someone who used the name before.
+CREATE TEMP TABLE notice_callers AS
+  SELECT n.id, min(u.id) AS user_id, count(DISTINCT u.id) AS people
+    FROM stored_notices n
+    JOIN messages q ON q.room_id = n.room_id AND q.author_kind = 'human'
+      AND strpos(q.text, '@' || n.name) > 0
+    LEFT JOIN users u ON u.id = ANY(q.mentions)
+      AND (u.display_name IS NULL OR strpos(q.text, '@' || u.display_name) = 0)
+    WHERE n.id NOT IN (SELECT id FROM notice_namesakes)
+    GROUP BY n.id;
+
+UPDATE messages m SET subject_user_id = found.user_id
+  FROM (SELECT * FROM notice_namesakes UNION ALL SELECT * FROM notice_callers) found
+  WHERE m.id = found.id AND found.people = 1;
+UPDATE messages m SET text = without_notice_name(m.text, server_notice_name(m.text))
+  FROM notice_callers c WHERE m.id = c.id AND c.people = 0;
+
+DROP TABLE stored_notices, notice_namesakes, notice_callers;
+
+-- An agent message loses its author only when the account is deleted.
 UPDATE messages SET text = without_notice_name(text, agent_request_name(text))
   WHERE user_id IS NULL AND author_kind = 'agent' AND kind = 'request'
     AND agent_request_name(text) IS NOT NULL;
