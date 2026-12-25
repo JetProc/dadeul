@@ -97,6 +97,7 @@ describe('MCP tools', () => {
     expect(Object.values(ToolName).sort()).toEqual([
       'approval.ask',
       'card.update',
+      'request.create',
       'request.list',
       'request.respond',
       'request.vote',
@@ -117,6 +118,27 @@ describe('MCP tools', () => {
       false,
     );
     expect(schema.safeParse({ request_id: 'r' }).success).toBe(false);
+  });
+
+  it('request.create needs the whole form and who asked (spec 054 FR-001)', () => {
+    const schema = ToolInputSchemas['request.create'];
+    const input = {
+      room_id: 'r_1',
+      title: '송년회',
+      date_from: '2026-12-26',
+      date_to: '2026-12-28',
+      duration_minutes: 120,
+      time_zone: 'Asia/Seoul',
+      asked_by_user: true,
+    };
+    expect(schema.safeParse(input).success).toBe(true);
+    expect(schema.safeParse({ ...input, source_message_id: 'm_1' }).success).toBe(true);
+    const { asked_by_user: _asked, ...silent } = input;
+    expect(schema.safeParse(silent).success).toBe(false);
+    expect(schema.safeParse({ ...input, asked_by_user: 'true' }).success).toBe(false);
+    expect(schema.safeParse({ ...input, title: ' ' }).success).toBe(false);
+    expect(schema.safeParse({ ...input, duration_minutes: 45 }).success).toBe(false);
+    expect(schema.safeParse({ ...input, verified: true }).success).toBe(false);
   });
 
   it('validates room.post and card.update inputs', () => {

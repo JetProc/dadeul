@@ -29,6 +29,10 @@ Claude에는 위 공개 URL을 유지하고 ChatGPT 다음 버전에는 [1024px 
 curl -fsSL https://dadeul.app/moin-1024.png | cmp - docs/directory/icon.png
 ```
 
+## 심사 중에는 켜지 않는 도구
+
+`request.create`([054](../../specs/054-ai-request-create/spec.md))는 두 디렉터리 심사가 모두 끝나기 전에는 켜지 않는다. 꺼져 있으면 도구 목록과 응답이 제출한 내용과 같다. 켜는 순서는 [배포 안내](../../deploy/README.md)를 따른다.
+
 ## 합성 계정으로 심사 흐름 확인
 
 [심사 명세 030](../../specs/030-directory-review/spec.md)에 따라 Claude와 ChatGPT에 각각 다른 합성 계정, 전용 방, 독립적인 비밀번호 해시를 사용한다. 두 포털의 로그인 정보는 각자의 심사 입력란에서만 관리한다. 시연에서는 로그인 후 화면부터 보여 준다.

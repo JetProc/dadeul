@@ -46,5 +46,6 @@ export function toChatMessage(
     ...(message.authorKind === 'agent' && message.agentProvider
       ? { provider_name: providerDisplayName(message.agentProvider) }
       : {}),
+    ...(message.ownerConfirmed ? { owner_confirmed: true as const } : {}),
   };
 }

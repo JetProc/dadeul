@@ -7,6 +7,8 @@ import { CardsController, DisclosurePreviewController } from '../cards/cards.con
 import { CardsService } from '../cards/cards.service.js';
 import { CLOCK, systemClock } from '../common/clock.js';
 import { InviteModule } from '../invite/invite.module.js';
+import { OneTimeShareController } from '../one-time-share/one-time-share.controller.js';
+import { OneTimeShareService } from '../one-time-share/one-time-share.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { HeldMessagesController } from '../privacy/held-messages.controller.js';
 import { HeldMessagesService } from '../privacy/held-messages.service.js';
@@ -36,6 +38,7 @@ import { RoomsService } from './rooms.service.js';
     AccountDeletionController,
     RoomsController,
     HeldMessagesController,
+    OneTimeShareController,
     PrivacySettingsController,
     RoomPolicyController,
     CardsController,
@@ -54,6 +57,7 @@ import { RoomsService } from './rooms.service.js';
     OutputGate,
     HeldMessagesService,
     HoldExpiry,
+    OneTimeShareService,
     CardsService,
     ProxyRuntime,
     AiGuardService,

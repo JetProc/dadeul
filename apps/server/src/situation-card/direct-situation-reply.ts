@@ -1,11 +1,14 @@
 import {
   type AnswerBasis,
-  coarsenCard,
+  type CoarsenedCard,
+  type DisclosureLevels,
+  type FixedQuestion,
   filterForScope,
-  type PrivateCard,
+  hasPublicItem,
   type PublicCard,
+  publicFixedCard,
+  publicSituationAnswer,
   resolveScope,
-  restoreCard,
   ruleAnswerBasis,
 } from '@dadeul/privacy-guard';
 import { Interval } from '@dadeul/room-protocol';
@@ -15,13 +18,11 @@ import {
   userHasHumanRoomAccess,
 } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { memberPrivacy } from '../privacy/privacy-settings.service.js';
-import { localSituationRuleAnswer } from './rule-answer.js';
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 
-function classifyFixedQuestion(
-  text: string,
-): Parameters<typeof localSituationRuleAnswer>[1] | null {
+function classifyFixedQuestion(text: string): FixedQuestion | null {
+  if (/^못 먹는 (?:거|음식) 있어\?$/u.test(text)) return { kind: 'food_list' };
   const food = /^([가-힣a-zA-Z0-9]+(?: [가-힣a-zA-Z0-9]+){0,4}) 먹을 수 있어\?$/u.exec(text)?.[1];
   if (food) return { kind: 'food', name: food === '매운 거' ? '매운 음식' : food };
 
@@ -54,18 +55,34 @@ export interface DirectSituationReplyInput {
   callerUserId?: string;
 }
 
-export async function directSituationReplyContext(
+export interface FixedQuestionContext {
+  question: FixedQuestion;
+  levels: DisclosureLevels;
+  /**
+   * `delegated` while the owner's AI card is valid, otherwise `manual`. `answers` holds only the
+   * fields the room may hear. Null when there is no card. Whether a private part has anything in
+   * it is not known here on purpose (spec 055 FR-002).
+   */
+  card: {
+    kind: 'delegated' | 'manual';
+    answers: PublicCard<string | null>;
+    validUntil: Date | null;
+  } | null;
+  /** Changes with the card or the owner's settings, so a waiting sentence can be dropped. */
+  cardVersion: string;
+  snapshot: string;
+}
+
+/**
+ * Read one fixed-form question to exactly one person (spec 041 R1–R3, 055). `other` means the
+ * question is not one of them; `silent` means it is, but nothing may be said about it now.
+ */
+export async function fixedQuestionContext(
   tx: Prisma.TransactionClient,
   input: DirectSituationReplyInput,
   now: Date,
-) {
+): Promise<FixedQuestionContext | 'other' | 'silent'> {
   const { roomId, ownerId, sourceId } = input;
-  if (
-    input.callerUserId !== undefined &&
-    !(await userHasHumanRoomAccess(tx, input.callerUserId, roomId, now))
-  )
-    return null;
-  if (!(await userHasAgentRoomAccess(tx, ownerId, roomId, now, input.grantId))) return null;
   const source = await tx.message.findFirst({
     where: {
       id: sourceId,
@@ -78,7 +95,23 @@ export async function directSituationReplyContext(
     },
     select: { text: true, userId: true, kind: true, mentions: true },
   });
-  if (!source?.userId) return null;
+  if (!source?.userId) return 'other';
+  const owner = await tx.user.findUnique({
+    where: { id: ownerId },
+    select: { displayName: true },
+  });
+  const mention = owner?.displayName ? `@${owner.displayName} ` : '';
+  const text =
+    mention && source.text.startsWith(mention) ? source.text.slice(mention.length) : source.text;
+  const question = classifyFixedQuestion(text.trim());
+  if (!question) return 'other';
+
+  if (
+    input.callerUserId !== undefined &&
+    !(await userHasHumanRoomAccess(tx, input.callerUserId, roomId, now))
+  )
+    return 'silent';
+  if (!(await userHasAgentRoomAccess(tx, ownerId, roomId, now, input.grantId))) return 'silent';
   // The room lock serializes normal membership edits. These locks also cover cascading
   // account deletion, which can remove a membership without acquiring the room lock.
   const members = await tx.$queryRaw<{ user_id: string; joined_at: Date }[]>`
@@ -88,54 +121,25 @@ export async function directSituationReplyContext(
     ORDER BY user_id
     FOR KEY SHARE
   `;
-  if (members.length !== 2) return null;
+  if (members.length !== 2) return 'silent';
   const room = await tx.room.findUnique({
     where: { id: roomId },
     select: { ownerId: true, delegationMembershipVersion: true },
   });
-  if (!room) return null;
+  if (!room) return 'silent';
   const { settings, policy, displayName } = await memberPrivacy(tx, roomId, ownerId);
   if (
     !filterForScope([source], resolveScope(settings, policy), { userId: ownerId, agentId: ownerId })
       .length
   ) {
-    return null;
+    return 'silent';
   }
   const grant = await tx.agentGrant.findUnique({
     where: { userId: ownerId },
     select: { id: true, version: true },
   });
-  if (!grant) return null;
-  const stored = await tx.delegationCard.findUnique({
-    where: { roomId_userId: { roomId, userId: ownerId } },
-  });
-  if (
-    !stored?.manualVersion ||
-    !stored.manualPublicPart ||
-    !stored.manualPrivatePart ||
-    (stored.validUntil && stored.validUntil > now)
-  )
-    return null;
-  const publicPart = stored.manualPublicPart as unknown as PublicCard<null>;
-  // No raw 041 values can be shared here before the 040 visibility intersection is available.
-  // The existing 010 levels for legacy fields still determine if there is a room-visible basis.
-  const levels = settings.levels;
-  if (
-    !(
-      (levels.time !== 'none' &&
-        (publicPart.availability?.length ||
-          publicPart.busy?.length ||
-          publicPart.busy_reasons?.length)) ||
-      (levels.food === 'preferences' &&
-        (publicPart.food?.avoid.length || publicPart.food?.like.length))
-    )
-  )
-    return null;
-  const mention = displayName ? `@${displayName} ` : '';
-  const text =
-    mention && source.text.startsWith(mention) ? source.text.slice(mention.length) : source.text;
-  const question = classifyFixedQuestion(text.trim());
-  if (!question) return null;
+  if (!grant) return 'silent';
+  const { card, cardVersion } = await publicCardState(tx, roomId, ownerId, now);
   const snapshot = JSON.stringify({
     source,
     members,
@@ -146,57 +150,106 @@ export async function directSituationReplyContext(
     grant,
     callerUserId: input.callerUserId ?? null,
     targetGrantId: input.grantId ?? null,
-    cardVersion: stored.manualVersion,
+    cardVersion,
   });
-  return { source, question, stored, publicPart, levels, snapshot };
+  return { question, levels: settings.levels, card, cardVersion, snapshot };
 }
 
-export async function checkDirectSituationReply(
+/** The owner's card without its private columns, and a version that covers the settings too. */
+export async function publicCardState(
+  tx: Prisma.TransactionClient,
+  roomId: string,
+  ownerId: string,
+  now: Date,
+): Promise<Pick<FixedQuestionContext, 'card' | 'cardVersion'>> {
+  const { settings } = await memberPrivacy(tx, roomId, ownerId);
+  const stored = await tx.delegationCard.findUnique({
+    where: { roomId_userId: { roomId, userId: ownerId } },
+    select: {
+      publicPart: true,
+      validUntil: true,
+      updatedAt: true,
+      manualPublicPart: true,
+      manualVersion: true,
+    },
+  });
+  const state = (
+    kind: 'delegated' | 'manual' | null,
+    part: unknown,
+    version: string | null,
+    validUntil: Date | null = null,
+  ) => ({
+    card: kind && {
+      kind,
+      answers: publicFixedCard(part as PublicCard<string | null>, settings.levels),
+      validUntil,
+    },
+    cardVersion: JSON.stringify([kind, version, settings.levels, settings.scope]),
+  });
+  if (stored?.validUntil && stored.validUntil > now)
+    return state('delegated', stored.publicPart, stored.updatedAt.toISOString(), stored.validUntil);
+  if (stored?.manualVersion && stored.manualPublicPart)
+    return state('manual', stored.manualPublicPart, stored.manualVersion);
+  return state(null, null, null);
+}
+
+/**
+ * What happens to a question in the room, decided from the public part alone:
+ * `answer` the server answers now, `model` the public item exists and the model answers as
+ * before, `ask_owner` only the fixed notice goes out, whether or not anything private exists.
+ */
+export function fixedQuestionRoute(
+  context: FixedQuestionContext,
+): 'answer' | 'model' | 'ask_owner' {
+  const { card, question } = context;
+  if (!card) return 'ask_owner';
+  if (card.kind === 'delegated')
+    return hasPublicItem(card.answers, question) ? 'model' : 'ask_owner';
+  return publicSituationAnswer(card.answers, question) ? 'answer' : 'ask_owner';
+}
+
+/** The context of a question the server can answer from the public part, otherwise null. */
+export async function directSituationReplyContext(
+  tx: Prisma.TransactionClient,
+  input: DirectSituationReplyInput,
+  now: Date,
+) {
+  const context = await fixedQuestionContext(tx, input, now);
+  if (typeof context === 'string' || !context.card || fixedQuestionRoute(context) !== 'answer')
+    return null;
+  const answer = publicSituationAnswer(context.card.answers, context.question);
+  return answer && { ...context, answer };
+}
+
+/** The owner's record of a public answer (spec 051). Read after the answer is decided. */
+export async function directSituationReplyBasis(
   tx: Prisma.TransactionClient,
   input: DirectSituationReplyInput,
   context: NonNullable<Awaited<ReturnType<typeof directSituationReplyContext>>>,
-  now: Date,
-): Promise<{ text: string; basis: AnswerBasis | null } | null> {
-  const rows = await tx.delegationCard.findMany({
-    where: {
-      roomId: input.roomId,
-      OR: [{ validUntil: { gt: now } }, { manualOwnerId: { not: null } }],
-    },
+): Promise<AnswerBasis | null> {
+  const card = await wholeCard(tx, input.roomId, input.ownerId, 'manual');
+  return card && ruleAnswerBasis(context.answer.rule, card, context.levels);
+}
+
+/** Both parts of the stored card. Never call this before the room has its answer or notice. */
+export async function wholeCard(
+  tx: Prisma.TransactionClient,
+  roomId: string,
+  ownerId: string,
+  kind: 'delegated' | 'manual',
+): Promise<CoarsenedCard<string | null> | null> {
+  const stored = await tx.delegationCard.findUnique({
+    where: { roomId_userId: { roomId, userId: ownerId } },
     select: {
-      userId: true,
-      validUntil: true,
+      publicPart: true,
       privatePart: true,
       manualPublicPart: true,
       manualPrivatePart: true,
     },
   });
-  const roomPrivateCards: PrivateCard<string | null>[] = [];
-  for (const row of rows) {
-    if (row.validUntil && row.validUntil > now)
-      roomPrivateCards.push(row.privatePart as unknown as PrivateCard);
-    if (row.userId !== input.ownerId && row.manualPublicPart && row.manualPrivatePart) {
-      roomPrivateCards.push(
-        restoreCard(
-          row.manualPublicPart as unknown as PublicCard<null>,
-          row.manualPrivatePart as unknown as PrivateCard<null>,
-        ),
-      );
-    }
-  }
-  const card = coarsenCard(
-    restoreCard(
-      context.publicPart,
-      context.stored.manualPrivatePart as unknown as PrivateCard<null>,
-    ),
-    { time: 'none', location: 'none', budget: 'none', food: 'none' },
-  );
-  const result = localSituationRuleAnswer(
-    card,
-    context.question,
-    context.source.text,
-    roomPrivateCards,
-  );
-  return result.status === 'checked' && ['R1', 'R2', 'R3'].includes(result.rule)
-    ? { text: result.text, basis: ruleAnswerBasis(result.rule, card, context.levels) }
-    : null;
+  const parts =
+    kind === 'delegated'
+      ? { public: stored?.publicPart, private: stored?.privatePart }
+      : { public: stored?.manualPublicPart, private: stored?.manualPrivatePart };
+  return parts.public && parts.private ? (parts as unknown as CoarsenedCard<string | null>) : null;
 }
