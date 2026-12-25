@@ -9,7 +9,20 @@ export const disclosureFields = [
   ['remember', '기억해 둘 일', { none: '비공개', shared: '이 방 사람들' }],
 ] as const;
 export type DisclosureItem = (typeof disclosureFields)[number][0];
-export type DisclosureLevels = Partial<Record<DisclosureItem, string>>;
+
+/**
+ * Levels that only cover memories shared to the room (spec 040 US11). Kept apart from the items
+ * above: they exist on screen only while the owner's AI may read shared memories.
+ */
+export const sharedMemoryFields = [
+  ['favorites', '좋아하는 것'],
+  ['dates', '챙길 날'],
+  ['errands', '심부름과 집안일'],
+  ['contact', '연락과 말투'],
+] as const;
+export const sharedMemoryOptions = { none: '비공개', shared: '내 AI가 읽기' } as const;
+export type SharedMemoryField = (typeof sharedMemoryFields)[number][0];
+export type DisclosureLevels = Partial<Record<DisclosureItem | SharedMemoryField, string>>;
 
 /** `GET` and `POST /rooms/:roomId/privacy`. */
 export interface Privacy {
@@ -18,6 +31,9 @@ export interface Privacy {
   fullRoomForbidden: boolean;
   canChangePolicy: boolean;
 }
+
+export const isDisclosureItem = (item: string): item is DisclosureItem =>
+  disclosureFields.some(([key]) => key === item);
 
 export function disclosureField(item: DisclosureItem): {
   label: string;
@@ -40,9 +56,10 @@ export function levelRank(item: DisclosureItem, level: string | undefined): numb
  * The levels this screen may save. The server also returns levels it does not accept back, such as
  * `health`, and refuses the whole request when one of those is sent.
  */
-export function editedLevels(levels: DisclosureLevels): DisclosureLevels {
+export function editedLevels(levels: DisclosureLevels, sharedMemories = false): DisclosureLevels {
+  const fields = [...disclosureFields, ...(sharedMemories ? sharedMemoryFields : [])];
   return Object.fromEntries(
-    disclosureFields.flatMap(([item]) => (levels[item] ? [[item, levels[item]]] : [])),
+    fields.flatMap(([item]) => (levels[item] ? [[item, levels[item]]] : [])),
   );
 }
 

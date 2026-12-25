@@ -70,6 +70,18 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
       time: 'none',
     });
   });
+  it('accepts what the web screen sends only while the owner context is on (040 US11.2)', async () => {
+    const { A } = await setup();
+    await A.post(roundTrip.saveWithSharedMemories).expect(400);
+    process.env.AI_OWNER_CONTEXT_ENABLED = '1';
+    try {
+      expect((await A.get().expect(200)).body).toEqual(roundTrip.response);
+      for (const save of [roundTrip.save, roundTrip.saveWithSharedMemories])
+        expect((await A.post(save).expect(200)).body).toEqual(roundTrip.response);
+    } finally {
+      delete process.env.AI_OWNER_CONTEXT_ENABLED;
+    }
+  });
   it('defaults, corrupt rows, isolation and both cascades', async () => {
     const { A, B, a, id, onlyA, db } = await setup();
     const levels = { time: 'availability', location: 'station', budget: 'none', food: 'none' };

@@ -1,5 +1,6 @@
 import type { ApprovalView } from '@dadeul/room-protocol';
 import type { AuditEntry, ConnectionEntry, HeldDecision } from '../../api/review';
+import { disclosureField, isDisclosureItem, levelLabel } from '../disclosure/fields';
 
 export const REVIEW_PATH = '/settings/agents/review';
 
@@ -160,11 +161,26 @@ const DELEGATION: Record<string, string> = {
   invalidated: '맡긴 투표를 쓸 수 없게 됐어요',
 };
 
+/** The owner's own items their AI read: names, levels and a count, never values (041 US7.8). */
+function describeOwnContext(items: NonNullable<AuditEntry['own_context']>, memories: number) {
+  const read = [
+    ...items.flatMap(({ item, level }) =>
+      isDisclosureItem(item) ? [`${disclosureField(item).label}: ${levelLabel(item, level)}`] : [],
+    ),
+    ...(memories > 0 ? [`공유한 기억 ${memories}개`] : []),
+  ];
+  return {
+    title: 'AI가 이 방에 공개한 내 사정을 읽었어요',
+    reason: read.length > 0 ? read.join(', ') : '읽은 내용은 없어요',
+  };
+}
+
 /** One audit entry in plain words. Unknown kinds and rules never show their raw code. */
 export function describeAudit(entry: AuditEntry): { title: string; reason?: string } {
   const count = entry.messages.length;
   switch (entry.kind) {
     case 'read':
+      if (entry.own_context) return describeOwnContext(entry.own_context, entry.memory_count ?? 0);
       return {
         title: count > 0 ? `대화 ${count}개를 봤어요` : '방을 확인했어요. 본 대화는 없어요',
       };

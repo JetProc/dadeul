@@ -6,10 +6,22 @@ import roundTrip from '../../../../packages/room-protocol/fixtures/room-privacy.
 import { mockApi } from '../test/fetch-mock';
 import { RoomPrivacySettingsPage } from './RoomPrivacySettingsPage';
 
-it('saves what the server returned as a request the server accepts (spec 010 FR-006)', async () => {
+// What a server with the owner context switched on answers (spec 041 US7).
+const ownerContext = {
+  allowed: true,
+  context: { card: {}, memories: [], truncated: false },
+  excluded: [],
+  unconfirmed: [],
+};
+
+it.each([
+  ['off', 404, {}, roundTrip.save],
+  ['on', 200, ownerContext, roundTrip.saveWithSharedMemories],
+])('saves what a server accepts, owner context %s (010 FR-006)', async (_, status, body, save) => {
   const sent: unknown[] = [];
   mockApi({
     'GET /rooms/r1/privacy': () => ({ status: 200, body: roundTrip.response }),
+    'GET /rooms/r1/privacy/ai-context': () => ({ status, body }),
     'POST /rooms/r1/privacy': (body) => {
       sent.push(body);
       return { status: 200, body: roundTrip.response };
@@ -24,6 +36,7 @@ it('saves what the server returned as a request the server accepts (spec 010 FR-
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  if (status === 200) await screen.findByText('내 AI가 읽을 공유한 기억');
   fireEvent.submit(await screen.findByRole('form'));
-  await waitFor(() => expect(sent).toEqual([roundTrip.save]));
+  await waitFor(() => expect(sent).toEqual([save]));
 });
