@@ -36,6 +36,7 @@ describe('proxy.mention_all_failed log (spec 036)', () => {
       unused,
       { markHandoff } as never,
       { canAccessAgentRoom: () => Promise.reject(thrown) } as never,
+      unused,
     );
     const trigger = {
       id: 'message-1',
