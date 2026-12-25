@@ -1122,8 +1122,8 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
       ).toBe(1); // only the card_update entry from setup
     }
 
-    // mention.retry requires the target owner's live connection AND explicit binding before
-    // any proxy/model execution; no binding means no proxy call and no post.
+    // mention.retry of a request that never failed here is refused before any proxy/model
+    // execution, in the same words whatever the target owner's connection or binding is.
     const caller = await signInConnected(t, uniqueEmail('retry-caller'), '질문자');
     const target = await signInConnected(t, uniqueEmail('retry-target'), '대상');
     const retryRoom = await makeRoom(caller.userId, '재시도 방', [caller.userId, target.userId]);
@@ -1136,14 +1136,7 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
         requestId: 'missing',
         ownerId: target.userId,
       });
-      expect(ack).toEqual({
-        ok: false,
-        error: {
-          code: 'ai_connection_required',
-          message: AI_CONNECTION_REQUIRED_MESSAGE,
-          reconnect_url: '/settings/agents/connect',
-        },
-      });
+      expect(ack).toMatchObject({ ok: false, error: { code: 'forbidden' } });
       expect(proxySpy).not.toHaveBeenCalled();
       expect(await prisma.message.count({ where: { roomId: retryRoom.id } })).toBe(0);
     } finally {
