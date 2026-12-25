@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   type AuditEntry,
   type ConnectionEntry,
@@ -186,6 +186,8 @@ function HistoryList({
   const client = useQueryClient();
   const query = useHistoryEntries(owner, source);
   const [limit, setLimit] = useState(PAGE);
+  // N9: each "지우기" is described by its own record, so screen readers can tell them apart.
+  const rowId = useId();
   const [deleting, setDeleting] = useState<Deleting | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -267,7 +269,7 @@ function HistoryList({
           >
             {entries.slice(0, limit).map((entry) => (
               <li key={entry.id} className="flex items-start gap-2 py-3">
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div id={`${rowId}-${entry.id}`} className="flex min-w-0 flex-1 flex-col gap-1">
                   {isAudit(entry) ? (
                     <AuditText entry={entry} />
                   ) : (
@@ -277,6 +279,7 @@ function HistoryList({
                 <button
                   type="button"
                   className={`${textAction} shrink-0`}
+                  aria-describedby={`${rowId}-${entry.id}`}
                   onClick={(event) => ask({ entry }, event.currentTarget)}
                 >
                   지우기
