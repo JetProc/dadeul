@@ -188,6 +188,8 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
 
 삭제 대장(`account_deletions`) 항목은 `deleted_at` 기준 30일이 지나면 서버가 기동 시 1회 및 주기적으로 자동 파기한다. 파기와 복구 기록에는 계정 해시나 개인정보를 남기지 않는다.
 
+사진 삭제 기록(`profile_photo_deletions`)도 복구할 때 같은 방식으로 확보하고 다시 적용한다. 지우거나 바꾸거나 탈퇴로 삭제된 사진 ID의 해시와 시각만 있으며, `deleted_at` 기준 8일(백업 7일에 하루를 더한 기간)이 지나면 자동 파기한다. 현 DB에 이 테이블이 없거나 읽을 수 없으면 복구를 멈춘다. 백업 뒤에 바꾼 사진은 이전 사진과 새 사진이 모두 없는 상태가 되므로 이용자가 다시 올려야 한다.
+
 인스턴스 자체가 사라지는 경우를 대비해 가끔 백업 파일을 로컬로 받아 둔다:
 `scp -i dadeul.pem 'ubuntu@<IP>:dadeul/deploy/backups/*.sql.gz' .`
 (EBS 스냅샷은 크레딧을 쓰므로 필요할 때만.)

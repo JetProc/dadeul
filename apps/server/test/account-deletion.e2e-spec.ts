@@ -120,6 +120,32 @@ describe.skipIf(!hasDatabase)('account deletion ledger purge (e2e, database)', (
     ).toBeTruthy();
   });
 
+  it('purges photo deletions at exactly 8 days and logs only a count', async () => {
+    now = new Date();
+    const entry = async (ageMs: number): Promise<string> => {
+      const photoHash = hash();
+      const deletedAt = new Date(now.getTime() - ageMs);
+      await prisma.profilePhotoDeletion.create({ data: { photoHash, deletedAt } });
+      return photoHash;
+    };
+    const exact = await entry(8 * DAY_MS);
+    const inside = await entry(8 * DAY_MS - 60_000);
+    logs.lines = [];
+
+    await purge.purgeExpiredPhotos();
+    await purge.purgeExpiredPhotos();
+    const left = await prisma.profilePhotoDeletion.findMany({
+      where: { photoHash: { in: [exact, inside] } },
+    });
+    expect(left).toEqual([
+      { photoHash: inside, deletedAt: new Date(now.getTime() - 8 * DAY_MS + 60_000) },
+    ]);
+    const line = logs.lines.join('\n');
+    expect(line).toContain('photo_deletion.purged');
+    expect(line).not.toContain(exact);
+    await prisma.profilePhotoDeletion.delete({ where: { photoHash: inside } });
+  });
+
   it('purges at start-up and only logs a count, never the account hash', async () => {
     now = new Date();
     const expired = await ledgerEntry(new Date(now.getTime() - 30 * DAY_MS));

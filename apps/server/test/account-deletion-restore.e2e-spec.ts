@@ -74,6 +74,7 @@ class RestoreFixture {
         TMPDIR: this.work,
         TEST_PRIMARY_DB: this.primary,
         FAKE_DOCKER_LOG: this.dockerLog,
+        TEST_PHOTO_LEDGER_MIGRATION: PHOTO_LEDGER_MIGRATION,
         ...extraEnv,
       },
     });
@@ -115,6 +116,13 @@ CREATE TRIGGER account_deletion BEFORE DELETE ON users
   FOR EACH ROW EXECUTE FUNCTION record_account_deletion();
 `;
 
+const migration = (name: string) =>
+  readFileSync(join(ROOT, 'apps/server/prisma/migrations', name, 'migration.sql'), 'utf8');
+const PHOTO_SCHEMA = migration('20261227000000_profile_photos');
+const PHOTO_LEDGER_MIGRATION = migration('20261229000000_profile_photo_deletions');
+
+const FULL_SCHEMA = `${SCHEMA}${PHOTO_SCHEMA}${PHOTO_LEDGER_MIGRATION}`;
+
 const FAKE_DOCKER = String.raw`
 const { appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } = require('node:fs');
 const { join } = require('node:path');
@@ -148,7 +156,16 @@ if (command === 'stop') {
 }
 if (command === 'run') {
   record('migrate');
-  process.exit(0);
+  const setting = args.find((arg) => arg.startsWith('RESTORE_DB='));
+  const candidate = setting.slice('RESTORE_DB='.length);
+  const ledger = psqlQuery(candidate, "SELECT to_regclass('profile_photo_deletions')");
+  if (ledger.status !== 0) process.exit(ledger.status ?? 1);
+  if (ledger.stdout.trim()) process.exit(0);
+  const migrated = spawnSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', candidate], {
+    env: process.env,
+    input: process.env.TEST_PHOTO_LEDGER_MIGRATION,
+  });
+  process.exit(migrated.status ?? 1);
 }
 if (command === 'up') {
   const ledger = psqlQuery(
@@ -160,6 +177,9 @@ if (command === 'up') {
   const users = psqlQuery(primary, 'SELECT id FROM users ORDER BY id');
   if (users.status !== 0) process.exit(users.status ?? 1);
   record('up-users ' + users.stdout.trim().replace(/\n/g, ','));
+  const photos = psqlQuery(primary, 'SELECT id FROM profile_photos ORDER BY id');
+  if (photos.status !== 0) process.exit(photos.status ?? 1);
+  record('up-photos ' + photos.stdout.trim().replace(/\n/g, ','));
   process.exit(0);
 }
 if (command === 'exec') {
@@ -210,6 +230,121 @@ if (command === 'exec') {
 process.exit(2);
 `;
 
+const hashOf = (id: string) => createHash('sha256').update(id, 'utf8').digest('hex');
+
+describe.skipIf(!hasDatabase || !psqlAvailable)(
+  'profile photo deletion restore (e2e, database, fake docker)',
+  () => {
+    let fixture: RestoreFixture;
+    let work: string;
+
+    const PEOPLE = ['keep', 'removed', 'replaced', 'withdrawn'];
+    const DATA = PEOPLE.map(
+      (name) => `INSERT INTO users (id) VALUES ('user-${name}');
+INSERT INTO profile_photos (user_id, id, image, thumbnail)
+  VALUES ('user-${name}', 'photo-${name}', 'image-${name}', 'thumb-${name}');`,
+    ).join('\n');
+    const photosSql = 'SELECT id FROM profile_photos ORDER BY id';
+    const ledgerSql = 'SELECT photo_hash FROM profile_photo_deletions ORDER BY photo_hash';
+    const rows = (sql: string) => fixture.query(fixture.primary, sql).split('\n').filter(Boolean);
+
+    function writeBackup(body: string, ageMs = DAY_MS): string {
+      const iso = `${new Date(Date.now() - ageMs).toISOString().slice(0, 19)}Z`;
+      const path = join(work, `dadeul-${iso.replace(/[-:]/g, '')}.sql.gz`);
+      writeFileSync(path, gzipSync(Buffer.from(`-- dadeul-backup-created-at: ${iso}\n${body}`)));
+      return path;
+    }
+
+    beforeEach(() => {
+      mkdirSync(BACKUPS, { recursive: true });
+      work = mkdtempSync(join(BACKUPS, '.restore-photo-e2e-'));
+      fixture = new RestoreFixture(work);
+      execFileSync(
+        'psql',
+        ['-X', '-q', '-d', 'postgres', '-c', `CREATE DATABASE ${fixture.primary}`],
+        {
+          env: fixture.pgEnv,
+          stdio: 'pipe',
+        },
+      );
+      fixture.psql(fixture.primary, `${FULL_SCHEMA}${DATA}`);
+    });
+
+    afterEach(() => {
+      fixture?.drop();
+      if (work) rmSync(work, { recursive: true, force: true });
+    });
+
+    function changePhotosAfterBackup(): void {
+      fixture.psql(
+        fixture.primary,
+        `DELETE FROM profile_photos WHERE id = 'photo-removed';
+UPDATE profile_photos SET id = 'photo-new', image = 'image-new', thumbnail = 'thumb-new'
+  WHERE id = 'photo-replaced';
+DELETE FROM users WHERE id = 'user-withdrawn';`,
+      );
+    }
+
+    it('keeps removed, replaced and withdrawn photos deleted, also when restoring again', () => {
+      const backup = writeBackup(`${FULL_SCHEMA}${DATA}`);
+      const beforeLedger = writeBackup(`${SCHEMA}${PHOTO_SCHEMA}${DATA}`, 2 * DAY_MS);
+      changePhotosAfterBackup();
+      const gone = ['photo-removed', 'photo-replaced', 'photo-withdrawn'].map(hashOf).sort();
+      const timesSql = `SELECT photo_hash || deleted_at::text FROM profile_photo_deletions
+        ORDER BY photo_hash`;
+      const recorded = rows(timesSql);
+
+      // The same backup twice, then one taken before the ledger table existed.
+      for (const path of [backup, backup, beforeLedger]) {
+        const result = fixture.restore(path);
+        expect(result.status, result.stderr).toBe(0);
+        expect(rows(photosSql)).toEqual(['photo-keep']);
+        expect(rows('SELECT id FROM users ORDER BY id')).toEqual([
+          'user-keep',
+          'user-removed',
+          'user-replaced',
+        ]);
+        expect(rows(ledgerSql)).toEqual(gone);
+        expect(rows(timesSql)).toEqual(recorded);
+        for (const secret of [...gone, 'photo-', 'user-'])
+          expect(`${result.stdout}${result.stderr}`).not.toContain(secret);
+      }
+      const opened = readFileSync(fixture.dockerLog, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('up-photos '));
+      expect(opened).toEqual(Array(3).fill('up-photos photo-keep'));
+    });
+
+    it('merges both ledgers and drops entries 8 days old before opening', () => {
+      const entry = (id: string, age: string) =>
+        `INSERT INTO profile_photo_deletions VALUES ('${hashOf(id)}', now() - interval '${age}');\n`;
+      const backup = writeBackup(
+        `${FULL_SCHEMA}${DATA}${entry('dump-valid', '6 days')}${entry('dump-expired', '8 days')}`,
+      );
+      fixture.psql(
+        fixture.primary,
+        entry('photo-removed', '7 days 23 hours') + entry('photo-keep', '8 days'),
+      );
+      const result = fixture.restore(backup);
+      expect(result.status, result.stderr).toBe(0);
+      expect(rows(ledgerSql)).toEqual(['photo-removed', 'dump-valid'].map(hashOf).sort());
+      expect(rows(photosSql)).toEqual(['photo-keep', 'photo-replaced', 'photo-withdrawn']);
+    });
+
+    it('stops before creating or swapping databases when the photo ledger is missing', () => {
+      const backup = writeBackup(`${FULL_SCHEMA}${DATA}`);
+      fixture.psql(fixture.primary, 'DROP TABLE profile_photo_deletions');
+      const result = fixture.restore(backup);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('could not preserve the photo deletion ledger');
+      const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
+      expect(lines).toContain('stop');
+      expect(lines.some((line) => /^(sql-create|sql-rename|sql-drop|up-)/.test(line))).toBe(false);
+      expect(rows(photosSql)).toHaveLength(4);
+    });
+  },
+);
+
 describe.skipIf(!hasDatabase || !psqlAvailable)(
   'account deletion ledger restore (e2e, database, fake docker)',
   () => {
@@ -234,7 +369,7 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
         ],
         { env: fixture.pgEnv, stdio: 'pipe' },
       );
-      fixture.psql(fixture.primary, SCHEMA);
+      fixture.psql(fixture.primary, FULL_SCHEMA);
     });
 
     afterAll(() => {
@@ -244,7 +379,6 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
 
     it('reconciles both ledgers, preserves valid timestamps, removes expired rows before opening, and is idempotent', () => {
       const base = Date.now();
-      const hashOf = (id: string) => createHash('sha256').update(id, 'utf8').digest('hex');
       const stamp = (ms: number) =>
         new Date(ms)
           .toISOString()
@@ -276,7 +410,7 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
       );
 
       const dumpSql = `-- dadeul-backup-created-at: ${createdAt(backupStamp)}
-${SCHEMA}
+${FULL_SCHEMA}
 INSERT INTO users (id) VALUES
   ('dump-active-user'),
   ('dump-valid-user'),
