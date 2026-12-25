@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
 import { AI_GUARD_PROVIDER } from '../ai-guard/ai-guard.types.js';
 import { guardProviderFromEnv } from '../ai-guard/ai-guard-provider.js';
@@ -6,6 +6,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { CardsController, DisclosurePreviewController } from '../cards/cards.controller.js';
 import { CardsService } from '../cards/cards.service.js';
 import { CLOCK, systemClock } from '../common/clock.js';
+import { ownerContextPaths } from '../common/owner-context-flag.js';
 import { InviteModule } from '../invite/invite.module.js';
 import { OneTimeShareController } from '../one-time-share/one-time-share.controller.js';
 import { OneTimeShareService } from '../one-time-share/one-time-share.service.js';
@@ -15,6 +16,8 @@ import { HeldMessagesService } from '../privacy/held-messages.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputContextBuilder } from '../privacy/output-context.js';
 import { OutputGate } from '../privacy/output-gate.js';
+import { OwnerContextController } from '../privacy/owner-context.controller.js';
+import { OwnerContextService } from '../privacy/owner-context.service.js';
 import { PrivacySettingsController } from '../privacy/privacy-settings.controller.js';
 import { CardLevelsChanged, PrivacySettingsService } from '../privacy/privacy-settings.service.js';
 import { RoomPolicyController } from '../privacy/room-policy.controller.js';
@@ -40,6 +43,7 @@ import { RoomsService } from './rooms.service.js';
     HeldMessagesController,
     OneTimeShareController,
     PrivacySettingsController,
+    OwnerContextController,
     RoomPolicyController,
     CardsController,
     DisclosurePreviewController,
@@ -49,6 +53,7 @@ import { RoomsService } from './rooms.service.js';
     AccountDeletionPurge,
     PrivacySettingsService,
     AgentRoomReader,
+    OwnerContextService,
     ChatGateway,
     RoomsService,
     MessagesService,
@@ -69,6 +74,7 @@ import { RoomsService } from './rooms.service.js';
   ],
   exports: [
     AgentRoomReader,
+    OwnerContextService,
     MessagesService,
     RoomsService,
     CardsService,
@@ -76,4 +82,8 @@ import { RoomsService } from './rooms.service.js';
     AiGuardService,
   ],
 })
-export class ChatModule {}
+export class ChatModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(ownerContextPaths).forRoutes(OwnerContextController);
+  }
+}

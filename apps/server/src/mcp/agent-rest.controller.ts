@@ -17,7 +17,6 @@ import { AuditService } from '../audit/audit.service.js';
 import { Public } from '../auth/auth.decorators.js';
 import { sha256 } from '../auth/crypto.js';
 import { toChatMessage } from '../chat/chat-room.js';
-import { requestCreateEnabled } from '../common/request-create-flag.js';
 import { mcpResource } from '../oauth/oauth.config.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
@@ -26,7 +25,7 @@ import { PairingService } from '../pairing/pairing.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MCP_RATE_LIMITER, ROOM_ACCESS } from './mcp.controller.js';
-import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool } from './mcp-tools.js';
+import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool, toolOffered } from './mcp-tools.js';
 import type { RateLimiter } from './rate-limiter.js';
 
 const STATUS: Record<string, number> = {
@@ -84,6 +83,12 @@ export class AgentRestController {
     });
   }
 
+  @Get('rooms/:roomId/context')
+  context(@Req() req: Request, @Res() res: Response) {
+    this.assertOffered(req, Tools.ContextRead);
+    return this.call(req, res, Tools.ContextRead, { ...req.query, room_id: req.params.roomId });
+  }
+
   @Post('rooms/:roomId/messages')
   post(@Req() req: Request, @Res() res: Response) {
     return this.call(req, res, Tools.RoomPost, { ...body(req), room_id: req.params.roomId });
@@ -103,11 +108,9 @@ export class AgentRestController {
     });
   }
 
-  /** Spec 054. Switched off, it answers exactly like a path that does not exist. */
   @Post('rooms/:roomId/requests')
   createRequest(@Req() req: Request, @Res() res: Response) {
-    if (!requestCreateEnabled())
-      throw new NotFoundException(`Cannot ${req.method} ${req.originalUrl}`);
+    this.assertOffered(req, Tools.RequestCreate);
     return this.call(req, res, Tools.RequestCreate, { ...body(req), room_id: req.params.roomId });
   }
 
@@ -517,6 +520,11 @@ export class AgentRestController {
       ),
       messageIds: messageIds.filter((id) => visibleIds.has(id)),
     };
+  }
+
+  /** A switched-off tool answers exactly like a path that does not exist (specs 054, 041). */
+  private assertOffered(req: Request, name: ToolName): void {
+    if (!toolOffered(name)) throw new NotFoundException(`Cannot ${req.method} ${req.originalUrl}`);
   }
 
   private async call(

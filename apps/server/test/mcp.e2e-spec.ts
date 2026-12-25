@@ -113,8 +113,9 @@ describe.skipIf(!hasDatabase)('MCP tools (e2e, database)', () => {
       { src: `${t.url}/moin-1024.png`, mimeType: 'image/png', sizes: ['1024x1024'] },
     ]);
     const { tools } = await client.listTools();
-    // `request.create` is defined but not offered until it is switched on (spec 054 FR-009).
-    const offered = Object.values(ToolName).filter((name) => name !== ToolName.RequestCreate);
+    // Two tools are defined but not offered until switched on (specs 054 FR-009, 041 FR-019).
+    const switchedOff: ToolName[] = [ToolName.RequestCreate, ToolName.ContextRead];
+    const offered = Object.values(ToolName).filter((name) => !switchedOff.includes(name));
     expect(tools.map((tool) => tool.name).sort()).toEqual(offered.sort());
     for (const tool of tools) {
       const expected = z.toJSONSchema(ToolInputSchemas[tool.name as ToolName], { io: 'input' });
