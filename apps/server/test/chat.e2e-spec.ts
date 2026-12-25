@@ -261,6 +261,12 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     await vi.waitFor(() => expect(changes).toHaveLength(1));
     await as(junho.token).post(`/rooms/${room.id}/leave`).expect(204);
     await vi.waitFor(() => expect(changes).toHaveLength(2));
+    // Deleting an account leaves every room too.
+    const seoyeon = await signInConnected(t, undefined, '서연');
+    await as(seoyeon.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    await vi.waitFor(() => expect(changes).toHaveLength(3));
+    await http().delete('/auth/me').set('Authorization', `Bearer ${seoyeon.token}`).expect(204);
+    await vi.waitFor(() => expect(changes).toHaveLength(4));
     for (const change of changes) expect(change).toEqual({ room_id: room.id });
   });
   it('stops delivery and posting after leaving', async () => {
