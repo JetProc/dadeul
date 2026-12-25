@@ -85,6 +85,22 @@ it('limits withdrawal records for recovery and disputes to 30 days', () => {
   );
 });
 
+it('tells what a backup restore deletes again and what may return', () => {
+  render(<PrivacyPage />);
+  expect(screen.getByText(/백업을 복구하면/).textContent).toBe(
+    '운영 로그는 30일, 백업은 7일 보관합니다. 백업을 복구하면 탈퇴한 계정과 지우거나 바꾼 프로필 사진은 다시 삭제합니다. 그 밖에 백업 이후에 지운 내용은 되돌아올 수 있으며, 다시 지울 수 있습니다.',
+  );
+});
+
+it('discloses the 8-day record that keeps deleted photos from returning', () => {
+  render(<PrivacyPage />);
+  const record = screen.getByText(/탈퇴로 삭제한 사진이/);
+  expect(record).toHaveTextContent('지우거나 바꾼 프로필 사진');
+  expect(record).toHaveTextContent(
+    '사진 식별자를 일방향으로 변환한 값과 삭제 시각을 삭제일부터 8일간 보관한 뒤 파기합니다',
+  );
+});
+
 it('discloses what the memory book keeps and how long, with seven categories', () => {
   render(<PrivacyPage />);
   const memory = screen.getByText(/기억장\(모인이 아는 나\)/);
@@ -143,7 +159,7 @@ it('offers a back button and names the browser tab after the policy', () => {
 });
 
 it.each([
-  ['privacy', PrivacyPage, '31d08454c6c36aab99cc70fc566d6d503ae66b5c205f90e7998eb4eb48204032'],
+  ['privacy', PrivacyPage, 'e06664ada587523c60f7b93b4a82484bf0aeb6efe214e0926c28d155e024ebbf'],
   ['terms', TermsPage, '4145bca20a5b9470cbee970ee953ed305a23f20f4bcb7b4df5ced9b813de6a81'],
 ] as const)('preserves the published %s text and effective date', (page, Page, digest) => {
   const { container } = render(<Page />);

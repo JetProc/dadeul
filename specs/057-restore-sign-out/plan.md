@@ -6,11 +6,11 @@
 
 ## 요약
 
-`deploy/restore.sh`가 탈퇴와 사진을 다시 적용하는 기존 트랜잭션의 끝에 삭제문을 더한다. 새 테이블, 마이그레이션, API, 화면은 없다.
+`deploy/restore.sh`가 탈퇴와 사진을 다시 적용하는 기존 트랜잭션의 끝에 삭제문과 승인 만료를 더한다. 새 테이블, 마이그레이션, API, 화면은 없다.
 
 ## 기술 환경 (Technical Context)
 
-**Language/Version**: Bash, PostgreSQL 16 SQL
+**Language/Version**: Bash, PostgreSQL 17 SQL(`deploy/compose.yaml`)
 **Primary Dependencies**: 새 의존성 없음
 **Storage**: 기존 테이블에서 삭제만 한다
 **Testing**: Vitest e2e. 실제 `restore.sh`와 실제 PostgreSQL을 쓰고 docker 명령만 가짜로 둔다
@@ -33,13 +33,17 @@
 - `oauth_clients`: 앱의 공개 등록 정보다. 연결과 토큰이 없으면 접근할 수 없고, 남아 있어야 같은 앱이 다시 연결하기 쉽다.
 - `oauth_assertions`, `reply_consumptions`: 이미 쓴 값의 재사용을 막는 기록이다. 지우면 보호가 약해진다.
 - `invite_intents`: 로그인이나 AI 연결이 아니다. 방에 들어가려면 로그인, AI 연결, 참여 확인이 다시 필요하다.
-- `vote_delegations`, `approvals`: 주인이 로그인한 상태에서 직접 눌러야 실행된다.
+- `vote_delegations`: 주인이 로그인한 상태에서 직접 눌러야 실행된다.
+- `one_time_shares`: 주인이 "이번만 보내기"를 눌러야 나간다. 만든 뒤 최대 1시간이면 만료된다.
+- `held_messages`: 주인이 승인해야 나간다. 원래 만료 시각을 따른다.
+
+승인(FR-008): `approvals`에서 `pending`과 `approved`를 `expired`로 바꾼다. 서버가 기한이 지난 승인에 쓰는 상태와 같아 이력이 남고 일정 승인은 다시 요청할 수 있다. `approved`가 남으면 `askApprovalForAgent`가 같은 내용에 그 승인을 다시 쓴다.
 
 ## 구현 방식
 
 - `restore.sh`가 만드는 `reconcile.sql`에서 사진 재적용 뒤, `COMMIT` 앞에 위 삭제문을 둔다. 지금도 이 파일이 실패하면 데이터베이스를 교체하지 않고 멈추므로 FR-004의 실패 순서를 그대로 따른다.
 - 마이그레이션이 먼저 끝나므로 이전 버전의 백업에도 모든 테이블이 있다.
-- 조건 없는 삭제라 다시 실행해도 결과가 같다(FR-005).
+- 조건 없는 삭제와 만료라 다시 실행해도 결과가 같다(FR-005).
 - 서버 프로세스의 메모리에 있던 실시간 접속은 서비스를 멈출 때 끊긴다.
 - `deploy/README.md` 6절에 "복구 뒤 이용자에게 알릴 것"을 더한다(FR-006).
 
@@ -64,7 +68,7 @@
 | IX. 제3자 텔레메트리 금지         | Pass | 새 통신 없음                                                                                |
 | X. 로그                           | Pass | 정해진 문구만 출력한다(FR-007)                                                              |
 | XI. 보안 기준                     | Pass | 인증 정보를 삭제만 한다. 구현 PR에 보안 검토 절을 넣는다                                    |
-| XII. 개인정보 규칙 테스트         | Pass | 없어지는 것과 남는 것을 모두 시험한다(T001, T002)                                           |
+| XII. 개인정보 규칙 테스트         | Pass | 없어지는 것과 남는 것을 모두 시험한다(T001, T002, T008)                                     |
 | XIII. 오픈 소스와 에이전트 독립성 | Pass | 연결 방식과 공급자를 가리지 않는다. 새 의존성 없음                                          |
 | XIV. UI                           | N/A  | 화면 변경 없음                                                                              |
 | XV. 개인 AI 연결 전용             | Pass | 연결이 끊기면 기존 읽기 전용 상태(046)가 적용된다                                           |
