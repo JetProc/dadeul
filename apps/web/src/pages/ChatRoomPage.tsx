@@ -52,10 +52,13 @@ import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
 import { RequestCard } from '../components/RequestCard';
 import { RoomHeader } from '../components/RoomHeader';
 import { SuggestionBar } from '../components/SuggestionBar';
+import { Toast } from '../components/Toast';
 import { WatchBar } from '../components/WatchBar';
 import { AnswerBasisLine } from '../features/disclosure/AnswerBasisLine';
 import { useAnswerBasis } from '../features/disclosure/answer-basis';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
+import { OneTimeShareCard } from '../features/one-time-share/OneTimeShareCard';
+import { useOneTimeShares } from '../features/one-time-share/use-one-time-shares';
 import { AskedMeLink, RoomReviewBar, useRoomReview } from '../features/review/RoomReview';
 import { type FromState, fromState, popOverlay } from '../lib/navigation';
 import { usePageTitle } from './RootLayout';
@@ -260,9 +263,13 @@ function RoomView({
     roomId,
     memberId,
     timeline.messages.flatMap((m) =>
-      m.kind === 'text' && m.answeredBy === 'proxy' && m.senderId === memberId ? [m.id] : [],
+      m.kind === 'text' && m.answeredBy === 'proxy' && !m.ownerConfirmed && m.senderId === memberId
+        ? [m.id]
+        : [],
     ),
   );
+  const oneTimeShares = useOneTimeShares(roomId, handoffEnabled ? memberId : undefined);
+  const [shareResult, setShareResult] = useState<string | null>(null);
   const mentionAllCount = timeline.messages.filter(
     (m) => m.kind === 'text' && m.mentionAll === true,
   ).length;
@@ -753,6 +760,18 @@ function RoomView({
             retry={replies.retry}
           />
         )}
+        {oneTimeShares
+          .filter((share) => memberId !== undefined && share.source_message_id === message.id)
+          .map((share) => (
+            <OneTimeShareCard
+              key={share.id}
+              roomId={roomId}
+              ownerId={memberId ?? ''}
+              share={share}
+              readOnly={readOnly}
+              onDone={setShareResult}
+            />
+          ))}
         {handoffFor(message)}
       </div>
     ));
@@ -988,6 +1007,14 @@ function RoomView({
           error={sendErrors[send] ?? null}
           onSend={onSend}
         />
+        {shareResult ? (
+          <Toast
+            key={shareResult}
+            message={shareResult}
+            tone="neutral"
+            onClose={() => setShareResult(null)}
+          />
+        ) : null}
       </main>
     </div>
   );

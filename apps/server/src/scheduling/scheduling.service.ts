@@ -257,7 +257,8 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
     let fromOther = false;
     if (sourceId !== undefined) {
       const source = await tx.message.findFirst({
-        where: { id: sourceId, roomId },
+        // An AI cannot read confirmed sentences, so it cannot act on one (spec 055 FR-012).
+        where: { id: sourceId, roomId, ownerConfirmed: false },
         select: {
           authorKind: true,
           userId: true,

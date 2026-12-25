@@ -44,6 +44,10 @@ export interface RoomApi {
   subscribeMentionAllHandoff?: (
     listener: (p: import('@dadeul/room-protocol').MentionAllHandoff) => void,
   ) => () => void;
+  /** My waiting one-time sentences changed; read them again (spec 055). */
+  subscribeOneTimeShares?: (
+    listener: (p: import('@dadeul/room-protocol').OneTimeShareChanged) => void,
+  ) => () => void;
   /** Server-allowed @모두 handoffs for the current user, restored on load/reconnect. */
   listMentionAllHandoffs: (roomId: string) => Promise<{
     handoffs: { message_id: string; provider: string; expires_at?: string }[];

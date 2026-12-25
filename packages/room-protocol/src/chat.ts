@@ -83,6 +83,8 @@ export const ChatMessage = z.object({
    * the speaker reads "<owner>의 AI(Claude)" (spec 022 US4.5). Never a client or product name.
    */
   provider_name: z.string().min(1).optional(),
+  /** The owner confirmed this exact sentence before the server sent it (spec 055). */
+  owner_confirmed: z.literal(true).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -208,6 +210,11 @@ export const MentionAllHandoff = z.object({
 });
 export type MentionAllHandoff = z.infer<typeof MentionAllHandoff>;
 export const MentionAllHandoffEvent = 'mention.all.handoff';
+
+/** Owner-only signal to read the pending confirmations again. No content (spec 055 FR-004). */
+export const OneTimeShareChanged = z.object({ room_id: z.string().min(1) });
+export type OneTimeShareChanged = z.infer<typeof OneTimeShareChanged>;
+export const OneTimeShareChangedEvent = 'one_time_share.changed';
 
 export const ChatErrorCode = z.enum([
   'invalid_input',

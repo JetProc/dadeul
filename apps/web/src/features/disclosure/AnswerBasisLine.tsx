@@ -98,7 +98,10 @@ function AnswerBasisSheet({
   const blocked =
     readOnly &&
     changes.some((item) => levelRank(item, levelOf(item)) > levelRank(item, saved?.[item]));
-  const withheld = withheldText(basis);
+  const withheld = withheldText(basis.withheld);
+  // Only the list question names food; the yes-or-no rule always leaves the list out.
+  const listed =
+    basis.used.some(({ item }) => item === 'food') && !basis.withheld.includes('food_list');
   const waiting = basis.used.some(
     ({ item }) => preview.data?.items[item]?.[levelOf(item)]?.pending,
   );
@@ -138,9 +141,11 @@ function AnswerBasisSheet({
               ))}
             </ul>
             <p className="mt-1 text-footnote text-sub-chip">
-              {basis.made_by === 'rule'
-                ? '되는지 안 되는지만 계산해서 전했어요.'
-                : '이 중 어떤 정보가 문장에 쓰였는지는 알 수 없어요.'}
+              {basis.made_by === 'model'
+                ? '이 중 어떤 정보가 문장에 쓰였는지는 알 수 없어요.'
+                : listed
+                  ? '공개한 못 먹는 음식을 전했어요.'
+                  : '되는지 안 되는지만 계산해서 전했어요.'}
             </p>
           </dd>
         </div>
