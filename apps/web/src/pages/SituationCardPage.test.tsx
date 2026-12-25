@@ -77,7 +77,12 @@ it('shows a saved time window by day and minute, without seconds (N4)', async ()
   vi.mocked(apiFetch).mockResolvedValueOnce({
     card: {
       availability: [
-        { start: '2026-12-26T05:00:00.000Z', end: '2026-12-26T09:00:00.000Z', status: 'free' },
+        {
+          // Local 14:00–18:00, so the label is the same in every test time zone.
+          start: new Date(2026, 11, 26, 14).toISOString(),
+          end: new Date(2026, 11, 26, 18).toISOString(),
+          status: 'free',
+        },
       ],
     },
   });
