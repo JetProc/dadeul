@@ -563,7 +563,7 @@ export class ProxyRuntime {
     if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) return;
     if (card && !card.validUntil) return;
     if (!card?.validUntil || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
-      return this.notice(roomId, PROXY_NOTICE.noCard(ownerName));
+      return this.notice(roomId, PROXY_NOTICE.noCard(ownerName), ownerId);
     }
     // Standing rules are never read by the model; with any rule, confirmation talk becomes an
     // owner-only pending approval request (spec 015 US3.1, P-01 a, spec 012 FR-001).
@@ -690,7 +690,8 @@ export class ProxyRuntime {
         result.reason === 'guard_limit')
     )
       return;
-    if (result.status === 'discarded') return this.notice(roomId, PROXY_NOTICE.checking(ownerName));
+    if (result.status === 'discarded')
+      return this.notice(roomId, PROXY_NOTICE.checking(ownerName), ownerId);
   }
 
   private async callsToday(roomId: string, now: Date): Promise<number> {
@@ -703,13 +704,14 @@ export class ProxyRuntime {
     });
   }
 
-  private async notice(roomId: string, text: string): Promise<void> {
+  private async notice(roomId: string, text: string, subjectUserId?: string): Promise<void> {
     await this.messages.post({
       roomId,
       userId: null,
       authorKind: 'system',
       kind: 'system',
       text,
+      ...(subjectUserId ? { subjectUserId } : {}),
     });
   }
 }
