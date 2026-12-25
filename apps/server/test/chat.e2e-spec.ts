@@ -5,7 +5,9 @@ import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
+  bindRoomsForUser,
   collect,
   connectAgent,
   connectAgentWithAccess,
@@ -105,6 +107,31 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     ).toHaveLength(1);
     await http().delete(path).set('Authorization', `Bearer ${junho.token}`).expect(204);
     expect(await members()).not.toContainEqual(expect.objectContaining({ ai_profile: profile }));
+  });
+  it('046 marks a member AI present only when connected and allowed in the room, profile or not', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const members = async () =>
+      (await as(minji.token).get(`/rooms/${room.id}`).expect(200)).body
+        .members as RoomDetail['members'];
+    const junhoRow = async () => (await members()).find((m) => m.user_id === junho.userId);
+    // Connected but not allowed in this room: no AI here.
+    expect(await junhoRow()).not.toHaveProperty('ai_profile');
+    // Allowed in this room without a customized profile: present, with a null profile.
+    await bindRoomsForUser(t, junho.userId, [room.id]);
+    expect(await junhoRow()).toMatchObject({ ai_profile: null });
+    // Individual AI targets accept that member, like @모두 already does (spec 032, 036).
+    const socket = await chat(minji.token);
+    const ack = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+      room_id: room.id,
+      text: '질문',
+      ai_targets: [junho.userId],
+    });
+    expect(ack).toMatchObject({ ok: true });
+    // Allow removed: gone again.
+    await t.app
+      .get(PrismaService)
+      .agentRoomBinding.deleteMany({ where: { userId: junho.userId, roomId: room.id } });
+    expect(await junhoRow()).not.toHaveProperty('ai_profile');
   });
   it('creates, joins, lists and describes rooms', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();

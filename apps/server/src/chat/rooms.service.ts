@@ -88,10 +88,7 @@ export class RoomsService {
                 displayName: true,
                 avatarColor: true,
                 photo: { select: { id: true } },
-                agentGrants: {
-                  where: { tokens: { some: { revokedAt: null, expiresAt: { gt: new Date() } } } },
-                  select: { profile: true },
-                },
+                agentGrants: { select: { profile: true } },
               },
             },
           },
@@ -99,21 +96,27 @@ export class RoomsService {
         },
       },
     });
+    // Spec 046 FR-011: a member's AI is in this room only with an active connection AND this
+    // room's binding. `ai_profile: null` means present without a customized look (spec 032).
+    const withAi = await this.gate.roomAiMemberIds(
+      this.prisma,
+      room.id,
+      room.members.map((m) => m.userId),
+      this.clock.now(),
+    );
     return {
       id: room.id,
       name: room.name,
       invite_code: room.inviteCode,
       created_at: room.createdAt.toISOString(),
       members: room.members.map((m) => {
-        const profile = m.user.agentGrants[0]
-          ? AiProfile.nullable().parse(m.user.agentGrants[0].profile)
-          : null;
+        const grant = withAi.has(m.userId) ? m.user.agentGrants[0] : undefined;
         return {
           user_id: m.userId,
           display_name: m.user.displayName,
           ...(m.user.photo ? { photo_id: m.user.photo.id } : {}),
           ...(m.user.avatarColor ? { avatar_color: m.user.avatarColor } : {}),
-          ...(profile ? { ai_profile: profile } : {}),
+          ...(grant ? { ai_profile: AiProfile.nullable().parse(grant.profile) } : {}),
         };
       }),
     };

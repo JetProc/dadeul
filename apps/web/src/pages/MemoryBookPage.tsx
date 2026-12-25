@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
 import { BackLink } from '../components/BackLink';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { MetaList } from '../components/MetaList';
 import { Notice } from '../components/Notice';
 import {
@@ -90,6 +91,9 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
   const client = useQueryClient();
   const [content, setContent] = useState('');
   const [editing, setEditing] = useState<Item | null>(null);
+  // 040 US2.3: a memory is deleted only after the owner confirms it.
+  const [deleting, setDeleting] = useState<Item | null>(null);
+  const deleteOpener = useRef<HTMLButtonElement | null>(null);
   const queryKey = ['memory-book', owner, 'category', category];
   const query = useQuery({
     queryKey,
@@ -235,7 +239,10 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
                   className={`${secondary} felt-compact flex-1 text-sm text-brand-ink`}
                   type="button"
                   disabled={mutation.isPending}
-                  onClick={() => mutation.mutate({ id: item.id })}
+                  onClick={(event) => {
+                    deleteOpener.current = event.currentTarget;
+                    setDeleting(item);
+                  }}
                 >
                   지우기
                 </button>
@@ -249,6 +256,24 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
           기억을 변경하지 못했어요.
         </p>
       )}
+      {deleting ? (
+        <ConfirmDialog
+          title="이 기억을 지울까요?"
+          description="지운 기억은 되돌릴 수 없어요."
+          action={mutation.isPending ? '지우는 중' : '지우기'}
+          busy={mutation.isPending}
+          destructive
+          onCancel={() => setDeleting(null)}
+          onConfirm={() =>
+            mutation.mutate({ id: deleting.id }, { onSettled: () => setDeleting(null) })
+          }
+          returnFocus={() => deleteOpener.current?.focus()}
+        >
+          <p className="felt-surface rounded-card border border-line px-4 py-3 text-sm break-words text-ink">
+            {deleting.content}
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </SubPage>
   );
 }

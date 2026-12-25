@@ -5,6 +5,7 @@ import {
   joinConfirmationA,
   joinConfirmationB,
   joinSentence,
+  normalizeJoinService,
 } from '@dadeul/room-protocol';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConnectionEventsService } from '../audit/connection-events.service.js';
@@ -51,6 +52,9 @@ export class LinkNotFound extends Error {
 /** Known provider ids: configured providers plus the named launch services. */
 export function normalizeProvider(raw: unknown): string {
   if (typeof raw !== 'string') return 'other';
+  // The guide's display names (`듀엣`) name the same provider as their ids (P3). Label only.
+  const named = normalizeJoinService(raw);
+  if (named !== 'other') return named;
   const id = raw.trim().toLowerCase();
   if (!/^[a-z][a-z0-9_-]{0,31}$/.test(id) || id === 'other') return 'other';
   const known = new Set([

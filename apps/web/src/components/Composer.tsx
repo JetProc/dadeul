@@ -122,25 +122,32 @@ export function Composer({
       ...prev,
       { ...target, before: text.slice(0, pos), uid: ++nextChipUid.current },
     ]);
-    setText(text.slice(caret));
+    const rest = text.slice(caret);
+    setText(rest);
     setCaret(0);
     open(false);
     dismiss(true);
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(0, 0);
-    });
+    requestAnimationFrame(() => placeCaret(rest, 0));
   };
+  /**
+   * Focus the field and put the caret at `at`, but only if nothing was typed since: a letter typed
+   * before this frame must not be followed by a jump back to `at`, or the next letters land in
+   * front of it and the message is saved out of order.
+   */
+  function placeCaret(expected: string, at: number) {
+    const field = input.current;
+    if (!field) return;
+    field.focus();
+    if (field.value === expected) field.setSelectionRange(at, at);
+  }
   function remove(index: number) {
     const chip = chips[index];
     if (!chip) return;
     if (index === chips.length - 1) {
-      setText(chip.before + text);
+      const restored = chip.before + text;
+      setText(restored);
       setCaret(chip.before.length);
-      requestAnimationFrame(() => {
-        input.current?.focus();
-        input.current?.setSelectionRange(chip.before.length, chip.before.length);
-      });
+      requestAnimationFrame(() => placeCaret(restored, chip.before.length));
     }
     setChips(
       chips

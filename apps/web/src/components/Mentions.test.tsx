@@ -298,3 +298,27 @@ it('sends with Enter but preserves Shift+Enter and Korean composition', () => {
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(send).toHaveBeenCalledWith('토요일에\n만나요');
 });
+
+it('keeps letters typed right after picking a mention in order (P2)', () => {
+  const frames: FrameRequestCallback[] = [];
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+  const send = vi.fn();
+  render(<Composer members={members} onSend={send} />);
+  const box = screen.getByRole('textbox', { name: '메시지 입력' }) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: '@윤' } });
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: '윤서' }));
+  // The person types before the next frame: the draft is "(괄" with the caret after it.
+  fireEvent.change(box, { target: { value: '(괄' } });
+  box.setSelectionRange(2, 2);
+  act(() => {
+    for (const frame of frames.splice(0)) frame(0);
+  });
+  expect(box.selectionStart).toBe(2);
+  const at = box.selectionStart ?? 0;
+  fireEvent.change(box, {
+    target: { value: `${box.value.slice(0, at)}호) 보냄${box.value.slice(at)}` },
+  });
+  fireEvent.submit(box);
+  expect(send.mock.calls[0]?.[0]).toBe('@윤서 (괄호) 보냄');
+  raf.mockRestore();
+});

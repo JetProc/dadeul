@@ -185,6 +185,57 @@ export class PersonalAiGateService {
       .map((grant) => grant.id);
   }
 
+  /**
+   * Members whose personal AI is in the room for display: an active connection AND an explicit
+   * binding to this room (FR-011), the same pair `canAccessAgentRoom` checks. Read-only, no locks;
+   * write paths keep using the locked checks.
+   */
+  async roomAiMemberIds(
+    db: Db,
+    roomId: string,
+    userIds: readonly string[],
+    now: Date = this.clock.now(),
+  ): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const bound = await db.agentRoomBinding.findMany({
+      where: { roomId, userId: { in: [...userIds] }, revokedAt: null },
+      select: {
+        userId: true,
+        grant: {
+          select: {
+            id: true,
+            userId: true,
+            transport: true,
+            pairingRefreshExpiresAt: true,
+            tokens: {
+              select: { kind: true, revokedAt: true, expiresAt: true, pairingState: true },
+            },
+          },
+        },
+      },
+    });
+    const grantIds = bound.map((b) => b.grant.id);
+    const links: LinkRow[] =
+      grantIds.length === 0
+        ? []
+        : await db.connectionLink.findMany({
+            where: { grantId: { in: grantIds } },
+            select: { grantId: true, status: true, revokedAt: true },
+          });
+    return new Set(
+      bound
+        .filter((b) =>
+          isActivePersonalAiConnection(
+            b.grant,
+            b.grant.tokens,
+            links.filter((link) => link.grantId === b.grant.id),
+            now,
+          ),
+        )
+        .map((b) => b.userId),
+    );
+  }
+
   private async lockConnectionRows(db: Db, userId: string): Promise<void> {
     // Serialize write guards with grant/token/link revocations in the same transaction.
     await db.$queryRaw`SELECT id FROM agent_grants WHERE user_id = ${userId} FOR SHARE`;
