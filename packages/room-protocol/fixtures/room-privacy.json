@@ -1,0 +1,49 @@
+{
+  "response": {
+    "levels": {
+      "time": "availability",
+      "location": "station",
+      "budget": "none",
+      "food": "none",
+      "tastes": "none",
+      "routines": "none",
+      "remember": "none",
+      "favorites": "none",
+      "dates": "none",
+      "errands": "none",
+      "contact": "none",
+      "health": "none"
+    },
+    "scope": "schedule_signals",
+    "fullRoomConsentAt": null,
+    "isOwner": true,
+    "fullRoomForbidden": false,
+    "canChangePolicy": true
+  },
+  "save": {
+    "levels": {
+      "time": "availability",
+      "location": "station",
+      "budget": "none",
+      "food": "none",
+      "tastes": "none",
+      "routines": "none",
+      "remember": "none"
+    }
+  },
+  "saveWithSharedMemories": {
+    "levels": {
+      "time": "availability",
+      "location": "station",
+      "budget": "none",
+      "food": "none",
+      "tastes": "none",
+      "routines": "none",
+      "remember": "none",
+      "favorites": "none",
+      "dates": "none",
+      "errands": "none",
+      "contact": "none"
+    }
+  }
+}
