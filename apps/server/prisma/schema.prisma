@@ -22,6 +22,7 @@ model User {
   photo            ProfilePhoto?
   memberships      RoomMember[]
   messages         Message[]
+  namedInMessages  Message[]               @relation("MessageSubject")
   sessions         Session[]
   identities       AuthIdentity[]
   migrationProofs  AccountMigrationProof[]
@@ -226,6 +227,9 @@ model Message {
   roomId           String            @map("room_id")
   /// The human owner the message is attributed to. Null for system messages.
   userId           String?           @map("user_id")
+  /// Whom a server notice names (#335). Never sent to anyone; account deletion removes the name
+  /// from the text and empties this.
+  subjectUserId    String?           @map("subject_user_id")
   /// Who actually spoke: the person, their proxy, their real agent, or the server.
   authorKind       MessageAuthorKind @map("author_kind")
   kind             MessageKind       @default(chat)
@@ -258,6 +262,7 @@ model Message {
   createdAt        DateTime          @default(now()) @map("created_at")
   room             Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subject          User?             @relation("MessageSubject", fields: [subjectUserId], references: [id], onDelete: SetNull)
   mentionAllRequest MentionAllRequest?
   oneTimeShare     OneTimeShare?
 

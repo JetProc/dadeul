@@ -34,13 +34,15 @@ import {
 } from './helpers.js';
 
 const UNKNOWN = '알 수 없음';
+/** A proxy answer copied from another room is dropped, which posts the "checking" notice. */
+const OTHER_ROOM_TEXT = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
 const cancelledNotice = (title: string) => `확정할 사람이 없어 약속 투표를 취소했어요: ${title}`;
 
 /** Spec account-deletion-recovery, #335. All names and values are fictional. */
 describe.skipIf(!hasDatabase)('withdrawn names in server notices (e2e, database)', () => {
   let t: TestApp;
   type U = Awaited<ReturnType<typeof signInConnected>>;
-  const model: ProxyModel = { reply: async () => '예산은 44110원이에요' };
+  const model: ProxyModel = { reply: async () => OTHER_ROOM_TEXT };
   const http = () => request(t.app.getHttpServer());
   const db = () => t.app.get(PrismaService);
   const auth = (u: U) => ({ Authorization: `Bearer ${u.token}` });
@@ -138,8 +140,12 @@ describe.skipIf(!hasDatabase)('withdrawn names in server notices (e2e, database)
     for (const u of [stays, leaves]) await bindRoomsForUser(t, u.userId, [roomId]);
 
     await say(stays, roomId, '토요일 돼?', leaves);
-    await card(leaves, roomId, { budget: { per_person_max: 44110 } });
-    await say(stays, roomId, '예산 알려 줄래?', leaves);
+    const otherRoom = await room(leaves);
+    await db().message.create({
+      data: { roomId: otherRoom, authorKind: 'system', kind: 'system', text: OTHER_ROOM_TEXT },
+    });
+    await card(leaves, roomId);
+    await say(stays, roomId, '저녁에 뭐 하고 싶어?', leaves);
     await card(leaves, roomId, { standing_rules: ['확정 전에 물어볼 것'] });
     await say(stays, roomId, '토요일로 확정할까?', leaves);
     await t.app
