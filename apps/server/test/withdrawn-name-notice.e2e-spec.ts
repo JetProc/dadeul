@@ -15,6 +15,7 @@ import type { ChatMessage } from '@dadeul/room-protocol';
 import request from 'supertest';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel } from '../src/proxy/proxy-model.js';
@@ -107,6 +108,23 @@ describe.skipIf(!hasDatabase)('withdrawn names in server notices (e2e, database)
         durationMinutes: 60,
         timeZone: 'Asia/Seoul',
         status,
+      },
+    });
+    return id;
+  }
+  async function delegate(u: U, roomId: string, requestId: string) {
+    const now = new Date();
+    const { id } = await db().voteDelegation.create({
+      data: {
+        roomId,
+        ownerId: u.userId,
+        requestId,
+        sessionId: 'synthetic',
+        candidateId: 'synthetic',
+        membershipVersion: 0,
+        cardVersion: now,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
       },
     });
     return id;
@@ -211,7 +229,7 @@ describe.skipIf(!hasDatabase)('withdrawn names in server notices (e2e, database)
     expect(await texts(stays, roomId)).toEqual(['돼?', `${UNKNOWN}의 AI가 아직 확인하지 않았어요`]);
   });
 
-  it('cancels open polls of the withdrawn person and tells the room once', async () => {
+  it('cancels the open polls of a withdrawn owner and tells the room once', async () => {
     const stays = await person('시험가');
     const leaves = await person('시험마');
     const roomId = await room(leaves, stays);
@@ -219,6 +237,7 @@ describe.skipIf(!hasDatabase)('withdrawn names in server notices (e2e, database)
     const open = await poll(leaves, roomId, '등산', 'open');
     const confirmed = await poll(leaves, roomId, '영화', 'confirmed');
     const other = await poll(stays, roomId, '산책', 'voting');
+    const delegation = await delegate(stays, roomId, voting);
     const socket = await connectChat(t.url, stays.token);
     try {
       const [message, event] = await Promise.all([
@@ -249,6 +268,75 @@ describe.skipIf(!hasDatabase)('withdrawn names in server notices (e2e, database)
       expect(Math.abs(Date.now() - Date.parse(m.created_at))).toBeLessThan(60_000);
     const view = await http().get(`/requests/${voting}`).set(auth(stays)).expect(200);
     expect(view.body).toMatchObject({ status: 'cancelled', can_confirm: false, can_cancel: false });
+    // As with a manual cancel, a vote delegation ends and its owner can see that.
+    expect(await db().voteDelegation.count({ where: { requestId: voting } })).toBe(0);
+    const audit = await http().get(`/audit/rooms/${roomId}/entries`).set(auth(stays)).expect(200);
+    expect(audit.body).toMatchObject([{ kind: 'delegation_vote', delegation_id: delegation }]);
+  });
+
+  it('keeps a poll the room owner can still confirm', async () => {
+    const owner = await person('시험가');
+    const leaves = await person('시험바');
+    const roomId = await room(owner, leaves);
+    const id = await poll(leaves, roomId, '송년회', 'voting');
+    const { id: candidate } = await db().requestCandidate.create({
+      data: {
+        requestId: id,
+        rank: 0,
+        start: '2027-01-04T10:00+09:00',
+        end: '2027-01-04T11:00+09:00',
+      },
+    });
+    await withdraw(leaves);
+    expect(await texts(owner, roomId)).toEqual([]);
+    const view = await http().get(`/requests/${id}`).set(auth(owner)).expect(200);
+    expect(view.body).toMatchObject({ status: 'voting', can_confirm: true, can_cancel: true });
+    await http()
+      .post(`/requests/${id}/confirm`)
+      .set(auth(owner))
+      .send({ candidate_id: candidate })
+      .expect(200);
+  });
+
+  it('cancels it once the owner leaves without a successor or withdraws', async () => {
+    const [stays, leaves, next] = [
+      await person('시험가'),
+      await person('시험사'),
+      await person('시험아'),
+    ];
+    for (const how of ['leave', 'withdraw'] as const) {
+      const owner = await person('시험자');
+      const requester = how === 'leave' ? leaves : next;
+      const roomId = await room(owner, stays, requester);
+      const id = await poll(requester, roomId, '송년회', 'voting');
+      await withdraw(requester);
+      expect(await texts(stays, roomId)).toEqual([]);
+      const socket = await connectChat(t.url, stays.token);
+      try {
+        const [event] = await Promise.all([
+          nextEvent(socket, 'request.updated', 8000),
+          how === 'leave' ? t.app.get(RoomsService).leave(owner.userId, roomId) : withdraw(owner),
+        ]);
+        expect(event).toMatchObject({ request_id: id, status: 'cancelled' });
+      } finally {
+        socket.close();
+      }
+      expect(await texts(stays, roomId)).toEqual([cancelledNotice('송년회')]);
+    }
+  });
+
+  it('keeps it when the leaving owner names a successor', async () => {
+    const [owner, stays, leaves] = [
+      await person('시험가'),
+      await person('시험차'),
+      await person('시험카'),
+    ];
+    const roomId = await room(owner, stays, leaves);
+    const id = await poll(leaves, roomId, '송년회', 'voting');
+    await withdraw(leaves);
+    await t.app.get(RoomsService).leave(owner.userId, roomId, stays.userId);
+    const view = await http().get(`/requests/${id}`).set(auth(stays)).expect(200);
+    expect(view.body).toMatchObject({ status: 'voting', can_confirm: true });
   });
 });
 
@@ -313,6 +401,9 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
           .map((line) => line.split('|') as [string, string]),
       );
 
+    const statuses = () =>
+      psql("SELECT id || '=' || status FROM scheduling_requests ORDER BY id").split('\n');
+
     beforeEach(() => {
       mkdirSync(BACKUPS, { recursive: true });
       work = mkdtempSync(join(BACKUPS, '.withdrawn-name-e2e-'));
@@ -347,10 +438,11 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
 INSERT INTO users (id, display_name) VALUES ('one', '하나'), ('two', '두리'),
   ('twin-a', '쌍둥이'), ('twin-b', '쌍둥이'), ('left', '나간이'), ('far', '먼이'),
   ('renamed', '새별');
-INSERT INTO rooms (id, name, invite_code, owner_id) VALUES ('r', '시험 방', 'code-r', 'one');
+INSERT INTO rooms (id, name, invite_code, owner_id) VALUES
+  ('r', '시험 방', 'code-r', 'one'), ('q', '방장 없는 방', 'code-q', NULL);
 INSERT INTO room_members (room_id, user_id) VALUES
   ('r', 'one'), ('r', 'two'), ('r', 'twin-a'), ('r', 'twin-b'),
-  ('r', 'renamed');
+  ('r', 'renamed'), ('q', 'one'), ('q', 'two');
 INSERT INTO messages (id, room_id, user_id, author_kind, kind, text) VALUES
   ('left-human', 'r', 'left', 'human', 'chat', '두리의 AI가 확인 중이에요'),
   ('two-request', 'r', 'two', 'agent', 'request', '두리의 AI가 대신 약속 요청: 두리 생일'),
@@ -362,22 +454,18 @@ INSERT INTO messages (id, room_id, user_id, author_kind, kind, text) VALUES
   ('twin-notice', 'r', NULL, 'system', 'system', '쌍둥이의 AI가 아직 확인하지 않았어요'),
   ('far-notice', 'r', NULL, 'system', 'system', '먼이의 AI가 확인 중이에요'),
   ('plain-notice', 'r', NULL, 'system', 'system', '지금은 바로 답할 수 없어요.');
--- Withdrawal took the account out of the mentions; a new name or leaving did not.
-INSERT INTO messages (id, room_id, user_id, author_kind, kind, text, mentions) VALUES
-  ('ask-gone', 'r', 'one', 'human', 'chat', '@떠난이 돼?', '{}'),
-  ('ask-gone-too', 'r', 'two', 'human', 'chat', '@사라짐 @하나 돼?', '{one}'),
-  ('ask-renamed', 'r', 'one', 'human', 'chat', '@옛별 돼?', '{renamed}'),
-  ('ask-far', 'r', 'one', 'human', 'chat', '@먼이 돼?', '{far}');
+-- Withdrawn, renamed, or renamed long ago: the stored text alone cannot tell.
 INSERT INTO messages (id, room_id, author_kind, kind, text) VALUES
   ('gone-notice', 'r', 'system', 'system', '떠난이의 AI가 확인 중이에요'),
-  ('gone-too-notice', 'r', 'system', 'system', '사라짐에게 직접 확인이 필요해요'),
   ('renamed-notice', 'r', 'system', 'system', '옛별의 AI가 아직 확인하지 않았어요'),
   ('unsure-notice', 'r', 'system', 'system', '모를이 님의 AI가 방 전체 대화를 읽도록 설정했어요.');
 INSERT INTO scheduling_requests
   (id, room_id, requester_id, title, date_from, date_to, duration_minutes, time_zone, status)
 VALUES
-  ('gone-poll', 'r', 'deleted', '등산', '2027-01-04', '2027-01-05', 60, 'Asia/Seoul', 'voting'),
-  ('two-poll', 'r', 'two', '두리 생일', '2027-01-04', '2027-01-05', 60, 'Asia/Seoul', 'open');
+  ('gone-poll', 'q', 'deleted', '등산', '2027-01-04', '2027-01-05', 60, 'Asia/Seoul', 'voting'),
+  ('two-poll', 'q', 'two', '두리 생일', '2027-01-04', '2027-01-05', 60, 'Asia/Seoul', 'open'),
+  ('owned-gone', 'r', 'deleted', '산책', '2027-01-04', '2027-01-05', 60, 'Asia/Seoul', 'voting'),
+  ('owned-two', 'r', 'two', '영화', '2027-01-04', '2027-01-05', 60, 'Asia/Seoul', 'voting');
 `;
     const MIGRATED = {
       'left-human': '두리의 AI가 확인 중이에요',
@@ -389,12 +477,7 @@ VALUES
       'left-notice': '나간이의 AI가 확인 중이에요',
       'twin-notice': '쌍둥이의 AI가 아직 확인하지 않았어요',
       'far-notice': '먼이의 AI가 확인 중이에요',
-      'ask-gone': '@떠난이 돼?',
-      'ask-gone-too': '@사라짐 @하나 돼?',
-      'ask-renamed': '@옛별 돼?',
-      'ask-far': '@먼이 돼?',
-      'gone-notice': `${UNKNOWN}의 AI가 확인 중이에요`,
-      'gone-too-notice': `${UNKNOWN}에게 직접 확인이 필요해요`,
+      'gone-notice': '떠난이의 AI가 확인 중이에요',
       'renamed-notice': '옛별의 AI가 아직 확인하지 않았어요',
       'unsure-notice': '모를이 님의 AI가 방 전체 대화를 읽도록 설정했어요.',
       'plain-notice': '지금은 바로 답할 수 없어요.',
@@ -407,7 +490,7 @@ VALUES
       'request-cancelled-two-poll': cancelledNotice('두리 생일'),
     };
 
-    it('removes stored names only of people who withdrew, then follows later withdrawals', () => {
+    it('changes stored notices only for a certain withdrawal, then follows later withdrawals', () => {
       psql(`${oldSchema}${DATA}`);
       psql(newMigrations);
       expect(texts()).toEqual(MIGRATED);
@@ -415,13 +498,7 @@ VALUES
         psql(
           "SELECT id || '=' || subject_user_id FROM messages WHERE subject_user_id IS NOT NULL ORDER BY id",
         ).split('\n'),
-      ).toEqual([
-        'far-notice=far',
-        'left-notice=left',
-        'one-notice=one',
-        'renamed-notice=renamed',
-        'two-notice=two',
-      ]);
+      ).toEqual(['left-notice=left', 'one-notice=one', 'two-notice=two']);
       psql("DELETE FROM users WHERE id = 'two'");
       expect(texts()).toEqual(TWO_WITHDRAWN);
       expect(
@@ -430,11 +507,6 @@ VALUES
              AND abs(extract(epoch FROM created_at - (now() AT TIME ZONE 'UTC'))) < 60`,
         ),
       ).toBe('2');
-      psql("DELETE FROM users WHERE id = 'renamed'");
-      expect(texts()).toEqual({
-        ...TWO_WITHDRAWN,
-        'renamed-notice': `${UNKNOWN}의 AI가 아직 확인하지 않았어요`,
-      });
     });
 
     it('applies the same rules when a backup from before the withdrawal is restored', () => {
@@ -454,7 +526,12 @@ VALUES
         expect(result.status, result.stderr).toBe(0);
         expect(psql("SELECT count(*) FROM users WHERE id = 'two'")).toBe('0');
         expect(texts()).toEqual(TWO_WITHDRAWN);
-        expect(psql('SELECT DISTINCT status FROM scheduling_requests')).toBe('cancelled');
+        expect(statuses()).toEqual([
+          'gone-poll=cancelled',
+          'owned-gone=voting',
+          'owned-two=voting',
+          'two-poll=cancelled',
+        ]);
       }
     });
   },

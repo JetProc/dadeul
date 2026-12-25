@@ -1,5 +1,5 @@
 -- Spec account-deletion-recovery (#335): server notices stop naming a withdrawn person, and the
--- polls they left open are cancelled.
+-- polls they left open are cancelled when nobody is left to confirm them.
 
 -- Whom a server notice names. Server-internal; emptied when that account is deleted.
 ALTER TABLE "messages" ADD COLUMN "subject_user_id" TEXT;
@@ -20,17 +20,32 @@ CREATE FUNCTION without_notice_name(body TEXT, name TEXT) RETURNS TEXT LANGUAGE 
   SELECT '알 수 없음' || substr(body, char_length(name) + 1)
 $$;
 
--- The message id is derived from the request, so the server can find and deliver the notice.
-CREATE FUNCTION cancel_open_requests(requester TEXT) RETURNS void LANGUAGE sql AS $$
+-- Cancels open polls whose requester withdrew ('deleted') in rooms without an owner: nobody may
+-- confirm or cancel them (017 S-01). Like a manual cancel, it also ends vote delegations and
+-- records that for their owners. Returns the notice ids, 'request-cancelled-' and the request id.
+CREATE FUNCTION cancel_unconfirmable_requests() RETURNS SETOF TEXT LANGUAGE sql AS $$
   WITH cancelled AS (
-    UPDATE scheduling_requests SET status = 'cancelled', closed_at = now() AT TIME ZONE 'UTC'
-      WHERE requester_id = requester AND status IN ('open', 'voting')
-      RETURNING id, room_id, title
+    UPDATE scheduling_requests s SET status = 'cancelled', closed_at = now() AT TIME ZONE 'UTC'
+      FROM rooms r
+      WHERE r.id = s.room_id AND r.owner_id IS NULL
+        AND s.requester_id = 'deleted' AND s.status IN ('open', 'voting')
+      RETURNING s.id, s.room_id, s.title
+  ), ended AS (
+    DELETE FROM vote_delegations d USING cancelled c WHERE d.request_id = c.id RETURNING d.*
+  ), audited AS (
+    INSERT INTO agent_audit_entries (id, room_id, owner_id, kind, answerer, refs, snapshot, created_at)
+      SELECT gen_random_uuid()::text, room_id, owner_id, 'delegation_vote', 'proxy',
+        jsonb_build_object('delegationId', id, 'requestId', request_id,
+          'cardVersion', to_char(card_version, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'membershipVersion', membership_version),
+        '{"stage": "invalidated"}', now() AT TIME ZONE 'UTC'
+      FROM ended
   )
   INSERT INTO messages (id, room_id, author_kind, kind, text, created_at)
     SELECT 'request-cancelled-' || id, room_id, 'system', 'system',
       '확정할 사람이 없어 약속 투표를 취소했어요: ' || title, now() AT TIME ZONE 'UTC'
     FROM cancelled
+    RETURNING id
 $$;
 
 CREATE OR REPLACE FUNCTION record_account_deletion() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -51,8 +66,8 @@ BEGIN
   UPDATE messages SET text = without_notice_name(text, agent_request_name(text))
     WHERE user_id = OLD.id AND author_kind = 'agent' AND kind = 'request'
       AND agent_request_name(text) IS NOT NULL;
-  PERFORM cancel_open_requests(OLD.id);
   UPDATE scheduling_requests SET requester_id = 'deleted' WHERE requester_id = OLD.id;
+  PERFORM cancel_unconfirmable_requests();
   UPDATE request_candidates SET free = array_remove(free, OLD.id),
     tentative = array_remove(tentative, OLD.id), unavailable = array_remove(unavailable, OLD.id),
     unknown = array_remove(unknown, OLD.id)
@@ -61,45 +76,23 @@ BEGIN
 END;
 $$;
 
--- Notices stored before this migration. Removing a name cannot be undone, so it needs evidence
--- that the person withdrew: withdrawal takes only that account out of `mentions`, while someone
--- who renamed themselves or left the room stays in them.
-CREATE TEMP TABLE stored_notices AS
-  SELECT id, room_id, server_notice_name(text) AS name FROM messages
-    WHERE author_kind = 'system' AND kind = 'system' AND server_notice_name(text) IS NOT NULL;
+-- Notices stored before this migration. If exactly one account of the room (a member, or someone
+-- who wrote there) uses the name now, the notice is linked to it. Every other text stays as it
+-- is: it may name someone who is still here under another name.
+UPDATE messages m SET subject_user_id = named.user_id
+  FROM (
+    SELECT n.id, min(u.id) AS user_id
+      FROM messages n JOIN users u ON u.display_name = server_notice_name(n.text)
+      WHERE n.author_kind = 'system' AND n.kind = 'system'
+        AND (EXISTS (SELECT 1 FROM room_members r WHERE r.room_id = n.room_id AND r.user_id = u.id)
+          OR EXISTS (SELECT 1 FROM messages w WHERE w.room_id = n.room_id AND w.user_id = u.id))
+      GROUP BY n.id HAVING count(*) = 1
+  ) named
+  WHERE m.id = named.id;
 
--- Accounts of the room that use the name now.
-CREATE TEMP TABLE notice_namesakes AS
-  SELECT n.id, min(u.id) AS user_id, count(*) AS people
-    FROM stored_notices n JOIN users u ON u.display_name = n.name
-    WHERE EXISTS (SELECT 1 FROM room_members r WHERE r.room_id = n.room_id AND r.user_id = u.id)
-      OR EXISTS (SELECT 1 FROM messages w
-        WHERE w.room_id = n.room_id AND (w.user_id = u.id OR u.id = ANY(w.mentions)))
-    GROUP BY n.id;
-
--- People's messages that call "@name", with the mentioned accounts the text does not show under
--- their current name: someone who used the name before.
-CREATE TEMP TABLE notice_callers AS
-  SELECT n.id, min(u.id) AS user_id, count(DISTINCT u.id) AS people
-    FROM stored_notices n
-    JOIN messages q ON q.room_id = n.room_id AND q.author_kind = 'human'
-      AND strpos(q.text, '@' || n.name) > 0
-    LEFT JOIN users u ON u.id = ANY(q.mentions)
-      AND (u.display_name IS NULL OR strpos(q.text, '@' || u.display_name) = 0)
-    WHERE n.id NOT IN (SELECT id FROM notice_namesakes)
-    GROUP BY n.id;
-
-UPDATE messages m SET subject_user_id = found.user_id
-  FROM (SELECT * FROM notice_namesakes UNION ALL SELECT * FROM notice_callers) found
-  WHERE m.id = found.id AND found.people = 1;
-UPDATE messages m SET text = without_notice_name(m.text, server_notice_name(m.text))
-  FROM notice_callers c WHERE m.id = c.id AND c.people = 0;
-
-DROP TABLE stored_notices, notice_namesakes, notice_callers;
-
--- An agent message loses its author only when the account is deleted.
+-- An agent message loses its author only when the account is deleted, so this name is certain.
 UPDATE messages SET text = without_notice_name(text, agent_request_name(text))
   WHERE user_id IS NULL AND author_kind = 'agent' AND kind = 'request'
     AND agent_request_name(text) IS NOT NULL;
 
-SELECT cancel_open_requests('deleted');
+SELECT cancel_unconfirmable_requests();
