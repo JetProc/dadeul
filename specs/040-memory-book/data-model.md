@@ -38,6 +38,7 @@
 
 - 확인 상태는 별도로 두지 않는다. `memory_item`은 확인된 사실만 담고 대화 후보는 `memory_candidate`, 카드 충돌 후보는 `memory_card_candidate`에 둔다.
 - 공개 의도는 `visibility` enum(`owner_only` 기본, `room`, `all_rooms`)과 `visibility_room_id`(nullable, FK `Room.id` onDelete SetNull)로 명시 저장한다. 제약: `owner_only`·`all_rooms`는 `visibility_room_id = null`, `room`은 반드시 값이 있고 구성원인 방이어야 한다. 손상 값·방 누락·비구성원 방은 `owner_only`로 닫는다.
+- 2026-12-25 확인: 지금 테이블에는 `visibility_room_id`가 없다. FR-020 구현의 마이그레이션에서 더하고, 기존 행은 모두 `owner_only`이므로 값은 비워 둔다. 공유할 때 `public_field`와 `field_level`을 FR-020의 표대로 서버가 정한다.
 - `room`은 지정한 한 방에만 적용한다. 주인이 방을 나가거나 방이 삭제되면 서버 트랜잭션에서 그 항목들을 `owner_only`로 바꾸고 `visibility_room_id`를 비운다. 재가입해도 자동 복원하지 않는다.
 - `all_rooms`는 저장 당시 방 목록을 복사하지 않고 매 읽기 현재 구성원 자격으로 판정한다. 방이 없으면 가시 방 0개(나만)다. 공개 의도는 037 자동 권한과 무관하며 새 방·새 구성원에게 실행 동의를 승계하지 않는다.
 - 위임 카드 투영 항목을 주인이 고치면 `owner_edited = true`, `source = manual`인 행을 저장하거나 갱신하고 `card_field_override`를 `replaced`로 둔다. 숨기거나 지우면 원본 내용 없이 각각 `hidden`/`deleted` 표시만 남긴다. 주인이 만든 항목을 지우면 행을 즉시 삭제한다.

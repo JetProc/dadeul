@@ -27,10 +27,10 @@
 
 T016의 해결 방법이다. 모두 구현하고 확인하면 T016도 체크한다.
 
-- [ ] T023 `apps/server/prisma`에 `profile_photo_deletions`와 삭제, 교체 트리거 마이그레이션을 더하고, 삭제, 교체, 탈퇴마다 해시와 시각만 남는지 `apps/server/test/profile-photo.e2e-spec.ts`로 확인한다(FR-010)
-- [ ] T024 `deploy/restore.sh`가 사진 기록을 확보하고 다시 적용한다. 실제 스크립트로 US5.1~US5.6을 `apps/server/test/account-deletion-restore.e2e-spec.ts`에서 확인한다(FR-011, FR-012, FR-013)
-- [ ] T025 8일이 지난 기록의 자동 정리와 경계, 로그를 `apps/server/test/account-deletion.e2e-spec.ts`와 `apps/server/src/chat/account-deletion-purge.spec.ts`로 확인한다(US5.7, FR-012, FR-013)
-- [ ] T026 `deploy/README.md`의 복구 안내에 사진 삭제 기록을 적는다
+- [x] T023 `apps/server/prisma`에 `profile_photo_deletions`와 삭제, 교체 트리거 마이그레이션을 더하고, 삭제, 교체, 탈퇴마다 해시와 시각만 남는지 `apps/server/test/profile-photo.e2e-spec.ts`로 확인한다(FR-010)
+- [x] T024 `deploy/restore.sh`가 사진 기록을 확보하고 다시 적용한다. 실제 스크립트로 US5.1~US5.6을 `apps/server/test/account-deletion-restore.e2e-spec.ts`에서 확인한다(FR-011, FR-012, FR-013)
+- [x] T025 8일이 지난 기록의 자동 정리와 경계, 로그를 `apps/server/test/account-deletion.e2e-spec.ts`와 `apps/server/src/chat/account-deletion-purge.spec.ts`로 확인한다(US5.7, FR-012, FR-013)
+- [x] T026 `deploy/README.md`의 복구 안내에 사진 삭제 기록을 적는다
 - [ ] T027 공개 개인정보 처리방침에 사진 삭제 기록의 항목과 보관 기간을 적을지, 문구를 어떻게 할지 정한다(주인 결정)
 
 ## 남은 일
@@ -38,7 +38,7 @@ T016의 해결 방법이다. 모두 구현하고 확인하면 T016도 체크한�
 해결 방법은 여기서 정하지 않는다. 동작을 바꾸면 이 명세를 함께 고친다.
 
 - [x] T015 사진 업로드와 삭제에 035 FR-017의 세션 변경 보호를 적용하고 거부와 허용을 시험한다(US1.7, FR-008) — `apps/server/test/profile-photo.e2e-spec.ts`, 웹이 토큰을 보내는지는 `apps/web/src/components/ProfilePhotoEditor.test.tsx`
-- [ ] T016 `deploy/restore.sh`는 탈퇴만 다시 적용한다. 백업 뒤에 지우거나 바꾼 사진이 복원으로 되살아나는 문제를 정한다
+- [x] T016 백업 뒤에 지우거나 바꾼 사진이 복원으로 되살아나는 문제를 정한다. T023~T026으로 해결했다
 - [x] T017 업로드 횟수를 한 사람당 1분에 10번으로 제한한다(US1.8, FR-009) — `apps/server/test/profile-photo.e2e-spec.ts`
 - [ ] T018 부적절한 사진이나 남의 얼굴 사진을 신고하고 내리는 방법을 정한다(현재 없음, 주인 결정)
 - [ ] T019 고른 아바타 색을 기본 색으로 되돌리는 방법이 필요한지 정한다
