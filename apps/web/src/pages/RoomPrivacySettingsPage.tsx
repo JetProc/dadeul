@@ -19,6 +19,7 @@ import { DisclosurePreview } from '../features/disclosure/DisclosurePreview';
 import {
   type DisclosureItem,
   disclosureFields,
+  editedLevels,
   levelRank,
   type Privacy,
   privacyKey,
@@ -221,7 +222,10 @@ function PrivacyForm({
           if (pending || (activating && !consent) || blocked) return;
           submit({
             path: '/privacy',
-            body: { levels, ...(scope !== data.scope ? { scope, consent } : {}) },
+            body: {
+              levels: editedLevels(levels),
+              ...(scope !== data.scope ? { scope, consent } : {}),
+            },
           });
         }}
       >
