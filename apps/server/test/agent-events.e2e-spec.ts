@@ -11,6 +11,7 @@ import { VoteDelegationModule } from '../src/delegation/vote-delegation.module.j
 import { AgentRestController } from '../src/mcp/agent-rest.controller.js';
 import { MCP_RATE_LIMITER } from '../src/mcp/mcp.controller.js';
 import type { RateLimiter } from '../src/mcp/rate-limiter.js';
+import { AnomalyService } from '../src/pairing/anomaly.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   createTestApp,
@@ -318,6 +319,34 @@ describe.skipIf(!hasDatabase)(
       expect([401, 403]).toContain(res.status);
       expect(res.body.events).toBeUndefined();
       expect(JSON.stringify(res.body)).not.toContain('events":[');
+    });
+
+    it('US6.3 returns 403 when anomaly enforcement disconnects before the wait has started', async () => {
+      const { world, issued, agentGet } = await connectLink();
+      const controller = t.app.get(AgentRestController) as unknown as {
+        allowedEventRooms: (principal: unknown) => Promise<string[]>;
+      };
+      const allowedEventRooms = controller.allowedEventRooms.bind(controller);
+      const enforceFirst = vi
+        .spyOn(controller, 'allowedEventRooms')
+        .mockImplementationOnce(async (principal) => {
+          await t.app.get(AnomalyService).enforce({
+            linkId: issued.body.request_id,
+            ownerId: world.a.userId,
+            reason: 'anomaly',
+          });
+          return allowedEventRooms(principal);
+        });
+      try {
+        const res = await agentGet('/agent/events?wait=0');
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({
+          error: 'connection_revoked',
+          message: JOIN_MESSAGES.anomaly,
+        });
+      } finally {
+        enforceFirst.mockRestore();
+      }
     });
 
     it('US6.3 returns 401/403 with zero events when anomaly enforcement disconnects during a wait', async () => {

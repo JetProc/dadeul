@@ -10,6 +10,8 @@ import {
   MentionAllNoticeEvent,
   MentionAllProgress,
   MentionAllProgressEvent,
+  OneTimeShareChanged,
+  OneTimeShareChangedEvent,
   ReplyProgress,
   type RequestView,
   type RoomDetail,
@@ -128,6 +130,9 @@ export function toMessage(message: ChatMessage): Message {
     ...(message.bundle_id ? { bundleId: message.bundle_id } : {}),
     ...(message.author_kind === 'agent' && message.provider_name
       ? { providerName: message.provider_name }
+      : {}),
+    ...(message.author_kind === 'proxy' && message.owner_confirmed
+      ? { ownerConfirmed: true as const }
       : {}),
   };
 }
@@ -309,6 +314,16 @@ export function createLiveRoomApi(options: LiveRoomApiOptions): LiveRoomApi {
       socket.on(MentionAllHandoffEvent, receive);
       return () => {
         socket.off(MentionAllHandoffEvent, receive);
+      };
+    },
+    subscribeOneTimeShares(listener) {
+      const receive = (data: unknown) => {
+        const parsed = OneTimeShareChanged.safeParse(data);
+        if (parsed.success) listener(parsed.data);
+      };
+      socket.on(OneTimeShareChangedEvent, receive);
+      return () => {
+        socket.off(OneTimeShareChangedEvent, receive);
       };
     },
     scope: ['chat', options.user.id, options.serial],

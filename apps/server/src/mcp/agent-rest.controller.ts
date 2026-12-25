@@ -135,6 +135,11 @@ export class AgentRestController {
     }
     const principal = await this.principalOf(req, res);
     if (!principal) return;
+    const token = bearerToken(req);
+    if (!token) {
+      this.denyRevoked(res);
+      return;
+    }
     const allowedRooms = await this.allowedEventRooms(principal);
     const requestedRoom =
       typeof req.query.room_id === 'string' && req.query.room_id !== ''
@@ -144,6 +149,12 @@ export class AgentRestController {
       allowedRooms.length === 0 ||
       (requestedRoom !== undefined && !allowedRooms.includes(requestedRoom))
     ) {
+      // Access revoked since principalOf also empties the room list; report that as 401/403.
+      const state = await this.eventAccessState(token, principal);
+      if (state !== 'active') {
+        this.denyEventAccess(res, state);
+        return;
+      }
       res.status(404).json({ error: 'not_found' });
       return;
     }
@@ -154,11 +165,6 @@ export class AgentRestController {
         : allowedRooms[0]);
     if (!eventRoomId) {
       res.status(404).json({ error: 'not_found' });
-      return;
-    }
-    const token = bearerToken(req);
-    if (!token) {
-      this.denyRevoked(res);
       return;
     }
     const rawWait = req.query.wait;
@@ -445,6 +451,8 @@ export class AgentRestController {
     const rows = await this.prisma.message.findMany({
       where: {
         roomId,
+        // Confirmed sentences are for the people in the room, not for an AI (spec 055 FR-012).
+        ownerConfirmed: false,
         ...(cursor.id
           ? {
               OR: [
@@ -494,7 +502,7 @@ export class AgentRestController {
     messageIds: string[],
   ): Promise<{ events: Record<string, unknown>[]; messageIds: string[] }> {
     const rows = await this.prisma.message.findMany({
-      where: { roomId, id: { in: messageIds } },
+      where: { roomId, id: { in: messageIds }, ownerConfirmed: false },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const filtered = filterForScope(

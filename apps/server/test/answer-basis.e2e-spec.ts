@@ -107,14 +107,16 @@ describe.skipIf(!hasDatabase)('answer basis (spec 051 US2, US3, e2e, database)',
 
   it('US2.1 records the item each rule used, its level then, and names of what was left out', async () => {
     const w = await world();
+    await w.privacy({ food: 'preferences', routines: 'summary' }).expect(200);
     await w.manual();
     const time = await w.ask(BUSY);
     const food = await w.ask('합성 음식 먹을 수 있어?');
+    const list = await w.ask('못 먹는 거 있어?');
     const routine = await w.ask('토요일 19:00부터 19:30까지 생활 리듬 괜찮아?');
     expect(time).toMatchObject({ authorKind: 'proxy', text: '어려워요.' });
-    const res = await w.basis(w.b.token, [time.id, food.id, routine.id]).expect(200);
+    const res = await w.basis(w.b.token, [time.id, food.id, list.id, routine.id]).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.body.entries).toHaveLength(3);
+    expect(res.body.entries).toHaveLength(4);
     expect(res.body.entries).toEqual(
       expect.arrayContaining([
         {
@@ -126,13 +128,19 @@ describe.skipIf(!hasDatabase)('answer basis (spec 051 US2, US3, e2e, database)',
         {
           message_id: food.id,
           made_by: 'rule',
-          used: [{ item: 'food', level: 'none' }],
+          used: [{ item: 'food', level: 'preferences' }],
           withheld: ['food_list'],
+        },
+        {
+          message_id: list.id,
+          made_by: 'rule',
+          used: [{ item: 'food', level: 'preferences' }],
+          withheld: [],
         },
         {
           message_id: routine.id,
           made_by: 'rule',
-          used: [{ item: 'routines', level: 'none' }],
+          used: [{ item: 'routines', level: 'summary' }],
           withheld: ['routine_labels', 'routine_times'],
         },
       ]),
@@ -277,6 +285,50 @@ describe.skipIf(!hasDatabase)('answer basis (spec 051 US2, US3, e2e, database)',
     }
   });
 
+  it('US2.4, US2.5 keeps a rule answer’s basis and hidden values from sockets, others and logs', async () => {
+    const w = await world();
+    await w.manual();
+    const logs = (['log', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(Logger.prototype, level),
+    );
+    const sockets = await Promise.all([w.a, w.b].map(({ token }) => connectChat(t.url, token)));
+    const events: unknown[] = [];
+    for (const socket of sockets) socket.onAny((...args) => events.push(args));
+    try {
+      const answer = await w.ask(BUSY);
+      await expect
+        .poll(() => events.filter((event) => JSON.stringify(event).includes(answer.id)).length)
+        .toBe(2);
+      const auth = { type: 'bearer' } as const;
+      const seen = [
+        (await w.basis(w.a.token, [answer.id]).expect(200)).body,
+        (await w.http.get(`/rooms/${w.roomId}/messages`).auth(w.a.token, auth).expect(200)).body,
+        (await w.http.get(`/rooms/${w.roomId}/messages`).auth(w.b.token, auth).expect(200)).body,
+        (await w.http.get(`/audit/rooms/${w.roomId}/entries`).auth(w.a.token, auth).expect(200))
+          .body,
+      ];
+      expect(seen[0]).toEqual({ entries: [] });
+      expect((await w.basis(w.b.token, [answer.id]).expect(200)).body.entries).toHaveLength(1);
+      const shared = JSON.stringify([seen, events, logs.map((spy) => spy.mock.calls)]);
+      for (const word of [SECRET, 'made_by', 'withheld', 'busy_titles', 'exact_times', 'basis'])
+        expect(shared).not.toContain(word);
+    } finally {
+      for (const socket of sockets) socket.close();
+      for (const spy of logs) spy.mockRestore();
+    }
+  });
+
+  it('US2.6 deletes the basis with the owner’s account and keeps the answer', async () => {
+    const w = await world();
+    await w.manual();
+    const answer = await w.ask(BUSY);
+    expect(await db.agentAuditEntry.count({ where: { ownerId: w.b.userId } })).toBeGreaterThan(0);
+    await w.http.delete('/auth/me').auth(w.b.token, { type: 'bearer' }).expect(204);
+    expect(await db.agentAuditEntry.count({ where: { ownerId: w.b.userId } })).toBe(0);
+    expect((await w.basis(w.a.token, [answer.id]).expect(200)).body).toEqual({ entries: [] });
+    expect(await db.message.count({ where: { id: answer.id } })).toBe(1);
+  });
+
   it('US2.4 refuses outsiders, signed-out requests and bad ids', async () => {
     const w = await world();
     await w.manual();
@@ -302,7 +354,7 @@ describe.skipIf(!hasDatabase)('answer basis (spec 051 US2, US3, e2e, database)',
     const w = await world();
     await w.manual();
     const first = await w.ask(BUSY);
-    const second = await w.ask('합성 음식 먹을 수 있어?');
+    const second = await w.ask('한국 시간 2026-12-26 19:30부터 20:00까지 돼?');
     const ids = async () =>
       (await w.basis(w.b.token, [first.id, second.id]).expect(200)).body.entries.map(
         (entry: { message_id: string }) => entry.message_id,
