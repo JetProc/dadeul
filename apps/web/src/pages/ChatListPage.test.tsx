@@ -31,7 +31,7 @@ describe('ChatListPage', () => {
     expect(screen.getByRole('button', { name: '모인 톡 건드리기' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '채팅' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '방 만들기' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '코드로 참여' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '초대 코드로 참여' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '로그아웃' })).not.toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /대학 동기/ })).toBeInTheDocument();
     expect(screen.queryByText(/안읽음/)).not.toBeInTheDocument();
@@ -113,7 +113,7 @@ describe('ChatListPage Stitch design (spec 034 US2)', () => {
     const heading = screen.getByRole('heading', { name: '채팅' });
     expect(heading).toHaveClass('font-title', 'text-title');
     expect(screen.getByRole('button', { name: '방 만들기' })).toHaveClass('size-12');
-    expect(screen.getByRole('button', { name: '코드로 참여' })).toHaveClass('size-12');
+    expect(screen.getByRole('button', { name: '초대 코드로 참여' })).toHaveClass('size-12');
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/검색/)).not.toBeInTheDocument();
     const link = await screen.findByRole('link', { name: /대학 동기/ });

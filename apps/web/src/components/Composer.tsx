@@ -11,7 +11,7 @@ import {
 } from 'react';
 import type { Member } from '../api';
 import { Icon } from './Icon';
-import { MentionPicker, navigate, type Target } from './MentionPicker';
+import { MentionPicker, mentionOnEnter, navigate, type Target } from './MentionPicker';
 
 export interface ComposerProps {
   /** Called with the trimmed text, 1 to 2,000 characters. The parent clears the field once stored. */
@@ -103,6 +103,7 @@ export function Composer({
   const nextCaret = useRef<number | null>(null);
   const [sheet, open] = useState(false),
     [dismissed, dismiss] = useState(false);
+  const [unclear, setUnclear] = useState(false);
   const [cleared, setCleared] = useState(sentCount);
   if (cleared !== sentCount) {
     setCleared(sentCount);
@@ -126,6 +127,7 @@ export function Composer({
     else if (restoreTrigger) requestAnimationFrame(() => trigger.current?.focus());
   };
   const choose = (target: Target) => {
+    setUnclear(false);
     const pos = token && !sheet ? caret - query.length - 1 : caret;
     setChips((prev) => [
       ...prev,
@@ -220,6 +222,7 @@ export function Composer({
           selected={chips}
           choose={choose}
           close={close}
+          unclear={!sheet && unclear}
         />
       )}
       <div className="flex min-w-0 flex-col gap-1">
@@ -272,7 +275,14 @@ export function Composer({
                 if (sending || readOnly || e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  sendDraft();
+                  // A held Enter must not pick a mention and then send the message.
+                  if (e.repeat) return;
+                  // While the list shows a match, Enter picks it rather than sending a half
+                  // typed name such as "@QA 다" as plain text (N2).
+                  const match = token ? mentionOnEnter(members, chips, query) : null;
+                  if (match === 'unclear') setUnclear(true);
+                  else if (match) choose(match);
+                  else sendDraft();
                   return;
                 }
                 if (
@@ -302,6 +312,7 @@ export function Composer({
               onChange={(e) => {
                 if (readOnly) return;
                 dismiss(false);
+                setUnclear(false);
                 setCaret(e.target.selectionStart ?? 0);
                 setText(e.target.value);
                 if (lengthError && e.target.value.trim().length <= MESSAGE_MAX_LENGTH) {

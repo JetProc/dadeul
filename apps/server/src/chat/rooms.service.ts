@@ -151,6 +151,7 @@ export class RoomsService {
       if (intent === 'consume') await this.invites.consumeForJoin(tx, token, userId, inviteCode);
     });
     this.realtime.addMember(userId, room.id);
+    this.realtime.membersChanged(room.id);
     return this.detail(userId, room.id);
   }
 
@@ -230,6 +231,7 @@ export class RoomsService {
     this.audit.logRoomDeleted(userId, roomId);
     this.realtime.removeMember(userId, roomId);
     deliverCancelledRequests(this.realtime, cancelled, now);
+    this.realtime.membersChanged(roomId);
   }
 
   /** A room member's own room-scoped AI permission (spec 046 FR-012). */

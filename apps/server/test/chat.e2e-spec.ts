@@ -287,6 +287,25 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     expect(inbox).toEqual([]);
   });
 
+  it('tells members already in the room when someone joins or leaves, with ids only (N11)', async () => {
+    const minji = await signInConnected(t, undefined, '민지');
+    const created = await as(minji.token).post('/rooms', { name: '인원 시험' }).expect(201);
+    const room: RoomDetail = created.body;
+    const socket = await chat(minji.token);
+    const changes = collect<Record<string, unknown>>(socket, 'room.members.changed');
+    const junho = await signInConnected(t, undefined, '준호');
+    await as(junho.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    await vi.waitFor(() => expect(changes).toHaveLength(1));
+    await as(junho.token).post(`/rooms/${room.id}/leave`).expect(204);
+    await vi.waitFor(() => expect(changes).toHaveLength(2));
+    // Deleting an account leaves every room too.
+    const seoyeon = await signInConnected(t, undefined, '서연');
+    await as(seoyeon.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    await vi.waitFor(() => expect(changes).toHaveLength(3));
+    await http().delete('/auth/me').set('Authorization', `Bearer ${seoyeon.token}`).expect(204);
+    await vi.waitFor(() => expect(changes).toHaveLength(4));
+    for (const change of changes) expect(change).toEqual({ room_id: room.id });
+  });
   it('stops delivery and posting after leaving', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
     const [a, b] = await Promise.all([chat(minji.token), chat(junho.token)]);

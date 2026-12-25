@@ -77,10 +77,25 @@ export const REQUEST_CREATE_APPROVAL = 'request.create';
 
 /** Everything the approval would create, so approving never covers unseen details (045). */
 export function createApprovalSummary(form: CreateRequestInput, fromOther = false): string {
+  const days =
+    form.date_from === form.date_to
+      ? summaryDate(form.date_from)
+      : `${summaryDate(form.date_from)}~${summaryDate(form.date_to)}`;
   const window = form.window ? `, ${form.window.start}~${form.window.end}` : '';
+  const zone = form.time_zone === 'Asia/Seoul' ? '한국 시간' : `시간대 ${form.time_zone}`;
   // Says only that it came from someone else: no name, no text (US2.6).
   const origin = fromOther ? '\n다른 구성원의 메시지를 보고 AI가 제안했어요.' : '';
-  return `약속 투표 만들기: ${form.title} (${form.date_from}~${form.date_to}${window}, ${form.duration_minutes}분, ${form.time_zone})${origin}`;
+  return `약속 투표 만들기: ${form.title} (${days}${window}, ${form.duration_minutes}분, ${zone})${origin}`;
+}
+
+const SUMMARY_WEEKDAYS = '일월화수목금토';
+
+/** `2026-12-26` as `12월 26일 (토)`, read as a calendar date (no time zone shift). */
+function summaryDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  if (!year || !month || !day) return date;
+  const weekday = SUMMARY_WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `${month}월 ${day}일 (${weekday})`;
 }
 
 /** An older mention no longer speaks for the owner (US2.5). */

@@ -6,6 +6,52 @@ import { AiAvatar, aiName, hasAi } from './AiAvatar';
 import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 export type Target = { kind: 'person' | 'ai' | 'all'; id: string; label: string };
+const ALL: Target = { kind: 'all', id: 'all', label: '모두' };
+const aiNames = (m: Member) => (hasAi(m) ? [aiName(m), `${m.name}의 AI`] : []);
+const termOf = (query: string) => query.trim().toLowerCase();
+const showsAll = (term: string) =>
+  !term || '@모두 이 방의 ai에게 묻기'.includes(term) || '모두'.includes(term);
+
+/**
+ * What Enter means for a typed name. A name typed in full wins over names that merely contain it,
+ * and a person's name and an AI's name are told apart. When several targets still fit, or the one
+ * that fits cannot be chosen any more, it is `unclear`: the user picks, nothing is sent.
+ */
+export function mentionOnEnter(
+  members: Member[],
+  selected: Target[],
+  query: string,
+): Target | 'unclear' | null {
+  const term = termOf(query);
+  const named: { target: Target; names: string[] }[] = members
+    .flatMap((m) => [
+      { target: { kind: 'person' as const, id: m.id, label: m.name }, names: [m.name] },
+      ...(hasAi(m)
+        ? [{ target: { kind: 'ai' as const, id: m.id, label: aiName(m) }, names: aiNames(m) }]
+        : []),
+    ])
+    .map(({ target, names }) => ({ target, names: names.map((n) => n.toLowerCase()) }));
+  const exact = named.filter(({ names }) => names.includes(term)).map((n) => n.target);
+  if (term === '모두') exact.push(ALL);
+  const partial = named
+    .filter(({ names }) => names.some((n) => n.includes(term)))
+    .map((n) => n.target);
+  if (showsAll(term)) partial.push(ALL);
+  const fits = exact.length ? exact : partial;
+  const [only] = fits;
+  if (!only) return null;
+  if (!term || fits.length > 1 || !canChoose(only, selected)) return 'unclear';
+  return only;
+}
+
+const aiUsed = (selected: Target[]) =>
+  selected.reduce((n, t) => n + (t.kind === 'all' ? MAX_AI_MENTIONS : t.kind === 'ai' ? 1 : 0), 0);
+function canChoose(target: Target, selected: Target[]): boolean {
+  if (target.kind === 'all') return aiUsed(selected) === 0;
+  if (selected.some((t) => t.kind === target.kind && t.id === target.id)) return false;
+  return target.kind === 'person' || aiUsed(selected) < MAX_AI_MENTIONS;
+}
+
 export function navigate(event: KeyboardEvent, root: HTMLElement | null) {
   if (!root) return;
   const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('nav button:enabled'));
@@ -39,16 +85,20 @@ export function MentionPicker({
   choose,
   close,
   query,
+  unclear = false,
 }: {
   members: Member[];
   selected: Target[];
   choose: (t: Target) => void;
   close: () => void;
   query: string | null;
+  /** Enter was pressed but the typed name does not settle on one target. */
+  unclear?: boolean;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const [full, expand] = useState(false),
-    [search, setSearch] = useState('');
+    [search, setSearch] = useState(''),
+    [searchUnclear, setSearchUnclear] = useState(false);
   const drag = useRef<{ id: number; y: number; top: number; limit: number } | null>(null);
   function settle(next: boolean, motion = true) {
     const node = dialog.current;
@@ -69,18 +119,11 @@ export function MentionPicker({
       });
   }
   const sheet = query === null;
-  const term = (query ?? search).trim().toLowerCase();
+  const term = termOf(query ?? search);
   const sorted = members
-    .filter((m) =>
-      [m.name, ...(hasAi(m) ? [aiName(m), `${m.name}의 AI`] : [])].some((v) =>
-        v.toLowerCase().includes(term),
-      ),
-    )
+    .filter((m) => [m.name, ...aiNames(m)].some((v) => v.toLowerCase().includes(term)))
     .sort((a, b) => Number(hasAi(b)) - Number(hasAi(a)));
-  const used = selected.reduce(
-    (n, t) => n + (t.kind === 'all' ? MAX_AI_MENTIONS : t.kind === 'ai' ? 1 : 0),
-    0,
-  );
+  const used = aiUsed(selected);
   const has = (kind: Target['kind'], id: string) =>
     selected.some((t) => t.kind === kind && t.id === id);
   const base =
@@ -90,6 +133,11 @@ export function MentionPicker({
       {used >= MAX_AI_MENTIONS && (
         <p role="status" className="mb-2 text-meta text-sub-chip">
           AI는 최대 {MAX_AI_MENTIONS}개까지 선택할 수 있어요.
+        </p>
+      )}
+      {(unclear || searchUnclear) && (
+        <p role="status" className="mb-2 text-meta text-sub-chip">
+          목록에서 부를 대상을 골라 주세요.
         </p>
       )}
       <nav
@@ -102,12 +150,12 @@ export function MentionPicker({
         aria-label="멘션 후보"
         className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain pb-1"
       >
-        {(!term || '@모두 이 방의 ai에게 묻기'.includes(term) || '모두'.includes(term)) && (
+        {showsAll(term) && (
           <button
             type="button"
             className={`${base} felt-control felt-card felt-ai felt-press w-full rounded-card border-ai-line bg-ai-surface font-semibold text-brand-ink`}
             disabled={used > 0}
-            onClick={() => choose({ kind: 'all', id: 'all', label: '모두' })}
+            onClick={() => choose(ALL)}
           >
             <AiAvatar size={28} />
             <span className="flex min-w-0 items-baseline gap-2">
@@ -183,10 +231,14 @@ export function MentionPicker({
           }}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             navigate(e, e.currentTarget);
             if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
               e.preventDefault();
-              e.currentTarget.querySelector<HTMLButtonElement>('nav button:enabled')?.click();
+              if (e.repeat) return;
+              const match = mentionOnEnter(members, selected, search);
+              if (match === 'unclear') setSearchUnclear(true);
+              else if (match) choose(match);
             }
           }}
           className="mention-sheet felt-sheet fixed inset-x-0 top-auto bottom-0 z-[51] mx-auto mb-0 flex w-full max-w-[640px] flex-col rounded-t-sheet border-t border-line px-4 pt-0 pb-[max(env(safe-area-inset-bottom),16px)] text-ink outline-none"
@@ -260,7 +312,10 @@ export function MentionPicker({
               aria-label="사람 또는 AI 이름 검색"
               placeholder="이름 또는 AI 검색"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSearchUnclear(false);
+              }}
             />
           </label>
           {list}

@@ -23,7 +23,7 @@ export class AccountDeletionController {
     if (isReviewer(auth.userId)) throw new ForbiddenException();
     // The account_deletion trigger removes the name from server notices, cancels polls
     // nobody may confirm any more and stores a notice for each (#335). A restored backup runs the same trigger.
-    const notices = await this.prisma.$transaction(async (tx) => {
+    const { notices, roomIds } = await this.prisma.$transaction(async (tx) => {
       // Rooms first, as every other writer does. Leaving a room and the notices both lock it.
       await tx.$queryRaw`
         SELECT id FROM rooms
@@ -41,12 +41,18 @@ export class AccountDeletionController {
         },
         select: { id: true },
       });
+      const memberships = await tx.roomMember.findMany({
+        where: { userId: auth.userId },
+        select: { roomId: true },
+      });
       await tx.user.deleteMany({ where: { id: auth.userId } });
-      return tx.message.findMany({
+      const notices = await tx.message.findMany({
         where: { id: { in: polls.map((poll) => cancelledNoticeId(poll.id)) } },
       });
+      return { notices, roomIds: memberships.map((m) => m.roomId) };
     });
     this.realtime.disconnectUser(auth.userId);
+    for (const roomId of roomIds) this.realtime.membersChanged(roomId);
     deliverCancelledRequests(this.realtime, notices, this.clock.now());
     response.setHeader('Set-Cookie', sessionCookie('', 0));
   }

@@ -7,7 +7,7 @@ import { renderAt } from '../test/render-chat';
 describe('room create and join (spec 020)', () => {
   it.each([
     ['방 만들기', '채팅방 만들기', '방 이름', '만들기'],
-    ['코드로 참여', '채팅방 참여하기', '초대 코드', '참여하기'],
+    ['초대 코드로 참여', '채팅방 참여하기', '초대 코드', '참여하기'],
   ])('opens %s in a dismissible dialog', async (trigger, title, label, submit) => {
     renderAt('/');
     fireEvent.click(await screen.findByRole('button', { name: trigger }));
@@ -71,6 +71,12 @@ describe('room create and join (spec 020)', () => {
     });
     fireEvent.click(await screen.findByRole('menuitem', { name: '초대하기' }));
     expect(await screen.findByText('code-r_classmates')).toBeInTheDocument();
+    // N3: the copy names the button the friend actually sees.
+    expect(
+      screen.getByText(
+        '코드를 받은 친구가 채팅 목록의 "초대 코드로 참여"에 넣으면 이 방에 들어와요.',
+      ),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '초대 코드 복사' }));
     expect(writeText).toHaveBeenCalledWith('code-r_classmates');
     expect(await screen.findByText('초대 코드를 복사했어요.')).toBeInTheDocument();
@@ -83,7 +89,7 @@ describe('room create and join (spec 020)', () => {
   it('US3.1 joins with a code and opens the room; joining again is the same room', async () => {
     const api = createMockRoomApi();
     const { router } = renderAt('/', api);
-    fireEvent.click(await screen.findByRole('button', { name: '코드로 참여' }));
+    fireEvent.click(await screen.findByRole('button', { name: '초대 코드로 참여' }));
     fireEvent.change(screen.getByLabelText('초대 코드'), { target: { value: MOCK_JOINABLE_CODE } });
     fireEvent.click(screen.getByRole('button', { name: '참여하기' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/rooms/r_friends'));
@@ -93,7 +99,7 @@ describe('room create and join (spec 020)', () => {
 
   it('US3.2 says an unknown code was not found without repeating it', async () => {
     const { router } = renderAt('/');
-    fireEvent.click(await screen.findByRole('button', { name: '코드로 참여' }));
+    fireEvent.click(await screen.findByRole('button', { name: '초대 코드로 참여' }));
     fireEvent.change(screen.getByLabelText('초대 코드'), { target: { value: 'NOPE-123' } });
     fireEvent.click(screen.getByRole('button', { name: '참여하기' }));
     const alert = await screen.findByRole('alert');

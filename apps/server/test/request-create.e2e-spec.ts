@@ -349,8 +349,9 @@ describe.skipIf(!hasDatabase)('request.create (spec 054, e2e, database)', () => 
       const mine = await http().get('/approvals').set(auth(a)).expect(200);
       const own = mine.body.find((x: { room_id: string }) => x.room_id === roomId);
       expect(own).toMatchObject({ kind: 'request.create', status: 'pending' });
-      expect(own.summary).toBe(
-        `약속 투표 만들기: 송년회 (${day(3)}~${day(5)}, 18:00~23:00, 120분, Asia/Seoul)`,
+      // N5: dates and time zone in words, not internal formats.
+      expect(own.summary).toMatch(
+        /^약속 투표 만들기: 송년회 \(\d{1,2}월 \d{1,2}일 \([일월화수목금토]\)~\d{1,2}월 \d{1,2}일 \([일월화수목금토]\), 18:00~23:00, 120분, 한국 시간\)$/,
       );
       expect(own.payload).toBeUndefined();
       const theirs = await http().get('/approvals').set(auth(b)).expect(200);

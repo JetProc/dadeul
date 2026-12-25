@@ -76,6 +76,11 @@ export function useLiveRoomList(): void {
       void queryClient.invalidateQueries({ queryKey: queryKeys.rooms(api.scope) });
     let readyCount = api.connection.getState().readyCount;
     const offMessages = api.subscribeToAll(refresh);
+    // N11: a join or leave changes the open room's member count and the list's previews.
+    const offMembers = api.subscribeRoomMembers?.(({ room_id }) => {
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.room(api.scope, room_id) });
+    });
     const offConnection = api.connection.subscribe((state) => {
       if (state.readyCount !== readyCount) {
         readyCount = state.readyCount;
@@ -84,6 +89,7 @@ export function useLiveRoomList(): void {
     });
     return () => {
       offMessages();
+      offMembers?.();
       offConnection();
     };
   }, [api, queryClient]);

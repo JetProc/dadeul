@@ -59,7 +59,7 @@ export function createMockMessages(): Record<string, Message[]> {
         kind: 'text',
         id: 'm5',
         senderId: 'u_minji',
-        text: '@다들 다음 주 저녁 2시간 가능한 때 찾아 줘',
+        text: '@모두 다음 주 저녁 2시간 가능한 때 찾아 줘',
         sentAt: '2026-12-15T19:04:00+09:00',
       },
       {
