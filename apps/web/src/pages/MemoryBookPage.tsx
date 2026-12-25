@@ -100,7 +100,8 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
     gcTime: 0,
   });
   const gate = useAiGate();
-  const sharing = useMemorySharing(owner).data;
+  const sharingQuery = useMemorySharing(owner);
+  const sharing = sharingQuery.data;
   const mutation = useMutation({
     mutationFn: (
       request:
@@ -161,6 +162,9 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
 
   // 040 FR-019: saved health memories can only be viewed and deleted.
   const readOnly = category === 'health';
+  // The server names a memory as shared only while sharing is switched on.
+  const roomsMissing =
+    !sharing && sharingQuery.isError && query.data.items.some((item) => item.visibility === 'room');
 
   return (
     <SubPage title={query.data.category.name}>
@@ -208,6 +212,14 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
           </div>
         </form>
       )}
+      {roomsMissing ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-brand-ink">
+          <span>공유한 방을 불러오지 못했어요.</span>
+          <button type="button" className={secondary} onClick={() => void sharingQuery.refetch()}>
+            다시 시도
+          </button>
+        </div>
+      ) : null}
       {query.data.items.length > 0 && (
         <ul aria-label="기억한 내용" className="flex flex-col gap-3">
           {query.data.items.map((item) => (
@@ -222,17 +234,19 @@ function CategoryEditor({ owner, category }: { owner: string; category: string }
                     items={[
                       item.source_label,
                       // A shared memory names its room in the chip below instead.
-                      sharing && item.visibility === 'room' ? undefined : item.visibility_label,
+                      (sharing || roomsMissing) && item.visibility === 'room'
+                        ? undefined
+                        : item.visibility_label,
                     ]}
                   />
                 </p>
               </div>
-              {sharing ? (
+              {sharing || (roomsMissing && item.visibility === 'room') ? (
                 <MemorySharing
                   owner={owner}
                   category={category}
                   memory={item}
-                  sharing={sharing}
+                  sharing={sharing ?? undefined}
                   readOnly={gate.readOnly}
                   disabled={mutation.isPending}
                   onChanged={({ id, version }) =>

@@ -3,11 +3,11 @@ import { useEffect, useRef } from 'react';
 import { ApiError } from '../../api/http';
 import { memoryTopics } from '../memory/topics';
 import { type DisclosureItem, disclosureField, isDisclosureItem, levelLabel } from './fields';
-import {
-  type OwnerContextValues,
-  type OwnerContextView,
+import type {
+  OwnerContextValues,
+  OwnerContextView,
   useConfirmOwnerContext,
-  type useOwnerContext,
+  useOwnerContext,
 } from './use-owner-context';
 
 const RECONNECT = 'AI를 다시 연결하면 확인할 수 있어요.';
@@ -84,17 +84,19 @@ const itemName = (item: string) =>
 
 /**
  * What the owner's own AI reads in this room, exactly as the server gives it (spec 041 FR-021).
- * Draws nothing while the feature is switched off or not known yet.
+ * Draws nothing until one read has succeeded: before that, a failed read cannot be told apart
+ * from a server that has the feature switched off.
  */
 export function OwnerContextPreview({
-  roomId,
   query,
+  confirm,
   readOnly,
 }: {
-  roomId: string;
   query: ReturnType<typeof useOwnerContext>;
+  confirm: ReturnType<typeof useConfirmOwnerContext>;
   readOnly: boolean;
 }) {
+  if (!query.data) return null;
   if (query.isError)
     return (
       <Frame>
@@ -106,7 +108,7 @@ export function OwnerContextPreview({
         </div>
       </Frame>
     );
-  return query.data ? <Loaded roomId={roomId} view={query.data} readOnly={readOnly} /> : null;
+  return <Loaded view={query.data} confirm={confirm} readOnly={readOnly} />;
 }
 
 function Frame({ children }: { children: ReactNode }) {
@@ -124,15 +126,14 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 function Loaded({
-  roomId,
   view: { allowed, context, excluded, unconfirmed },
+  confirm,
   readOnly,
 }: {
-  roomId: string;
   view: OwnerContextView;
+  confirm: ReturnType<typeof useConfirmOwnerContext>;
   readOnly: boolean;
 }) {
-  const confirm = useConfirmOwnerContext(roomId);
   const status = useRef<HTMLParagraphElement>(null);
   const values = valueLines(context);
 

@@ -81,6 +81,8 @@ describe('sharing a memory to one room (040 US11)', () => {
     readOnly = false,
     room = null as string | null,
     refuse = undefined as number | undefined,
+    aiAllowed = true,
+    sharingStatus = (): number => 200,
   } = {}) {
     const patches: unknown[] = [];
     let item = {
@@ -94,9 +96,11 @@ describe('sharing a memory to one room (040 US11)', () => {
     };
     vi.mocked(apiFetch).mockImplementation(async (path, init) => {
       if (path === '/memory/sharing') {
-        if (on) return { rooms };
-        throw new ApiError(404, 'Not Found');
+        const status = on ? sharingStatus() : 404;
+        if (status === 200) return { rooms };
+        throw new ApiError(status, 'refused');
       }
+      if (path.endsWith('/ai-access')) return { room_id: 'r1', allowed: aiAllowed };
       if (init?.method === 'PATCH') {
         patches.push(init.body);
         if (refuse) throw new ApiError(refuse, 'refused');
@@ -175,6 +179,35 @@ describe('sharing a memory to one room (040 US11)', () => {
       'href',
       '/rooms/r2/privacy',
     );
+  });
+
+  it('says that this room must allow my AI, before and after sharing', async () => {
+    setup({ aiAllowed: false });
+    const text = '이 방에서 내 AI를 허용하면 읽을 수 있어요.';
+    const sheet = await pickRoom('가족 모임');
+    expect(await within(sheet).findByText(text)).toBeVisible();
+    fireEvent.click(within(sheet).getByRole('button', { name: '이 방에 공유' }));
+    expect(await screen.findByText('이 방 사람들: 가족 모임')).toBeVisible();
+    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.getByRole('link', { name: '이 방의 공개 설정 열기' })).toBeVisible();
+  });
+
+  it('can still hide a shared memory when the rooms fail to load', async () => {
+    const patches = setup({ room: 'r1', sharingStatus: () => 500 });
+    expect(await screen.findByText('공유한 방을 불러오지 못했어요.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '나만 보기로 바꾸기' }));
+    await waitFor(() => expect(screen.queryByText('공유한 방을 불러오지 못했어요.')).toBeNull());
+    expect(patches).toEqual([{ version: 3, visibility: { kind: 'owner_only' } }]);
+  });
+
+  it('loads the rooms again after a failure', async () => {
+    let status = 500;
+    setup({ room: 'r1', sharingStatus: () => status });
+    await screen.findByText('공유한 방을 불러오지 못했어요.');
+    status = 200;
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('이 방 사람들: 가족 모임')).toBeVisible();
+    expect(screen.queryByText('공유한 방을 불러오지 못했어요.')).toBeNull();
   });
 
   it.each(['places', 'health'])('US11.3 has no share action for %s', async (category) => {

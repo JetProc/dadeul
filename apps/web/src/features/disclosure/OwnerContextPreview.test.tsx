@@ -59,6 +59,15 @@ function open(
         fullRoomForbidden: false,
       },
     }),
+    [`POST ${PATH}`]: (body) => ({
+      status: 200,
+      body: {
+        scope: 'mentions',
+        canChangePolicy: false,
+        fullRoomForbidden: false,
+        ...(body as object),
+      },
+    }),
     [`GET ${PATH}/ai-context`]: read,
     [`POST ${PATH}/ai-context/confirm`]: (body) => {
       confirmed.push(body);
@@ -137,13 +146,26 @@ describe('what my AI reads in this room (spec 041 US7.12)', () => {
     expect(within(box).getByText('내용이 많아 일부만 읽어요.')).toBeVisible();
   });
 
-  it('reports a failed read and tries again', async () => {
-    let status = 500;
+  it('reports a failed read after one that worked, and tries again', async () => {
+    let status = 200;
     open(() => ({ status, body: view() }));
+    await section();
+    status = 500;
+    fireEvent.click(await screen.findByRole('checkbox', { name: /이 방에서 내 AI 허용/ }));
     const alert = (await screen.findByText('불러오지 못했어요.')).parentElement as HTMLElement;
     status = 200;
     fireEvent.click(within(alert).getByRole('button', { name: '다시 시도' }));
     expect(await screen.findByText('피하는 음식: 오이')).toBeVisible();
+  });
+
+  it('US7.9 draws nothing when the first read fails, as the server may have it off', async () => {
+    const { reads } = open(() => ({ status: 503, body: {} }));
+    expect(await screen.findByRole('form', { name: '내 공개 설정' })).toBeVisible();
+    await waitFor(() => expect(reads()).toBe(1));
+    // Wait for the answer itself, not only for the request.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.queryByText('불러오지 못했어요.')).toBeNull();
   });
 
   it('US7.9 draws nothing while the server has it switched off', async () => {
@@ -170,6 +192,22 @@ describe('confirming items that were open by default (spec 041 US7.14)', () => {
     expect(confirmed).toEqual([time]);
     expect(screen.queryByText('시간: 가능 여부만')).toBeNull();
     expect(screen.getByText('출발지: 출발역 이름')).toBeVisible();
+  });
+
+  it('stops saying my AI can read an item once it is made private', async () => {
+    let answer = view({ unconfirmed: [time] });
+    open(() => ({ status: 200, body: answer }), {
+      confirm: () => ({ status: 200, body: view() }),
+    });
+    await section();
+    fireEvent.click(confirmButtons()[0] as HTMLElement);
+    expect(await screen.findByText('이제 내 AI가 이 방에서 읽을 수 있어요.')).toBeVisible();
+    answer = view({ context: empty });
+    const levels = within(screen.getByRole('group', { name: '시간' }));
+    fireEvent.click(levels.getByRole('radio', { name: '비공개' }));
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByText('지금은 읽을 내용이 없어요.')).toBeVisible();
+    expect(screen.queryByText('이제 내 AI가 이 방에서 읽을 수 있어요.')).toBeNull();
   });
 
   it('does not say my AI can read now while this room does not allow it', async () => {

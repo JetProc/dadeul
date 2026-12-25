@@ -27,7 +27,11 @@ import {
   sharedMemoryOptions,
 } from '../features/disclosure/fields';
 import { OwnerContextPreview } from '../features/disclosure/OwnerContextPreview';
-import { ownerContextKey, useOwnerContext } from '../features/disclosure/use-owner-context';
+import {
+  ownerContextKey,
+  useConfirmOwnerContext,
+  useOwnerContext,
+} from '../features/disclosure/use-owner-context';
 import { type AiGateState, useAiGate } from '../features/gate/context';
 import { useRoomAiGate } from '../features/gate/use-room-ai-gate';
 import { usePageTitle } from './RootLayout';
@@ -58,6 +62,7 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
   const aiAccess = useRoomAiAccess(roomId);
   const setAiAccess = useSetRoomAiAccess(roomId ?? '');
   const ownerContext = useOwnerContext(roomId);
+  const confirmOwnerContext = useConfirmOwnerContext(roomId ?? '');
   const queryKey = privacyKey(roomId);
   const query = useQuery({
     queryKey,
@@ -69,6 +74,8 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
       apiFetch<Privacy>(room + path, { method: 'POST', body }),
     onSuccess: (data) => {
       client.setQueryData(queryKey, data);
+      // What it said about the old levels may no longer be true.
+      confirmOwnerContext.reset();
       void client.invalidateQueries({ queryKey: [...queryKey, 'preview'] });
       void client.invalidateQueries({ queryKey: ownerContextKey(roomId) });
     },
@@ -151,7 +158,11 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
           </section>
         ) : null}
         {roomId ? (
-          <OwnerContextPreview roomId={roomId} query={ownerContext} readOnly={gate.readOnly} />
+          <OwnerContextPreview
+            query={ownerContext}
+            confirm={confirmOwnerContext}
+            readOnly={gate.readOnly}
+          />
         ) : null}
         {query.data ? (
           <PrivacyForm

@@ -2,6 +2,7 @@ import { withKoreanParticle } from '@dadeul/room-protocol';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
+import { useRoomAiAccess } from '../../api/agents';
 import { ApiError, apiFetch } from '../../api/http';
 import { ActionSheet } from '../../components/ActionSheet';
 import { FeltRadio } from '../../components/FeltControls';
@@ -65,9 +66,15 @@ function blockedText(category: string): string {
     : '';
 }
 
+const AI_OFF = '이 방에서 내 AI를 허용하면 읽을 수 있어요.';
+
+/** True only when the owner's AI is known to be switched off in the room. */
+const useAiOff = (roomId: string | undefined) => useRoomAiAccess(roomId).data?.allowed === false;
+
 /**
  * Sharing one memory to one room, or hiding it again (spec 040 US11). The page renders this only
- * while the server has sharing switched on.
+ * while the server has sharing switched on. Without the list of rooms, a shared memory can still
+ * be hidden.
  */
 export function MemorySharing({
   owner,
@@ -81,7 +88,7 @@ export function MemorySharing({
   owner: string;
   category: string;
   memory: SharableMemory;
-  sharing: Sharing;
+  sharing: Sharing | undefined;
   readOnly: boolean;
   disabled: boolean;
   /** The server's new version of the memory, so an open edit can still be saved. */
@@ -104,10 +111,13 @@ export function MemorySharing({
     },
     onSettled: () => client.invalidateQueries({ queryKey: ['memory-book', owner] }),
   });
+  const shared = memory.visibility === 'room';
+  const room = shared
+    ? sharing?.rooms.find(({ room_id }) => room_id === memory.visibility_room_id)
+    : undefined;
+  const aiOff = useAiOff(room?.room_id);
   if (!coveringSetting(category)) return null;
 
-  const shared = memory.visibility === 'room';
-  const room = sharing.rooms.find(({ room_id }) => room_id === memory.visibility_room_id);
   const failure = change.isError ? (
     <p role="alert" className="text-sm text-brand-ink">
       {failureText(change.error, change.variables !== null)}
@@ -120,9 +130,12 @@ export function MemorySharing({
         <span className="room-tag max-w-full self-start [overflow-wrap:anywhere]">
           이 방 사람들{room ? `: ${room.name}` : ''}
         </span>
-        {room && !room.allowed[category] ? (
+        {room && (aiOff || !room.allowed[category]) ? (
           <>
-            <p className="text-guard-chip">{blockedText(category)}</p>
+            {aiOff ? <p className="font-semibold text-ink">{AI_OFF}</p> : null}
+            {room.allowed[category] ? null : (
+              <p className="text-guard-chip">{blockedText(category)}</p>
+            )}
             <Link to={`/rooms/${encodeURIComponent(room.room_id)}/privacy`} className={secondary}>
               이 방의 공개 설정 열기
             </Link>
@@ -140,6 +153,7 @@ export function MemorySharing({
       </div>
     );
 
+  if (!sharing) return null;
   return (
     <div className="flex flex-col gap-2 text-footnote break-keep text-sub">
       <button
@@ -204,6 +218,7 @@ function RoomPicker({
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const room = rooms.find(({ room_id }) => room_id === picked);
+  const aiOff = useAiOff(room?.room_id);
   return (
     <ActionSheet title="어느 방에 공유할까요?" focusTitle busy={busy} onDismiss={onDismiss}>
       <div className="flex flex-col gap-3 break-keep [overflow-wrap:anywhere]">
@@ -224,6 +239,7 @@ function RoomPicker({
             ))}
           </div>
         </fieldset>
+        {aiOff ? <p className="text-footnote font-semibold text-ink">{AI_OFF}</p> : null}
         {room && !room.allowed[category] ? (
           <p className="text-footnote text-guard-chip">{blockedText(category)}</p>
         ) : null}
