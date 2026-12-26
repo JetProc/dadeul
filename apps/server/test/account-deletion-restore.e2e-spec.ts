@@ -154,6 +154,12 @@ if (command === 'run') {
   record('migrate');
   const setting = args.find((arg) => arg.startsWith('RESTORE_DB='));
   const candidate = setting.slice('RESTORE_DB='.length);
+  if (process.env.TEST_FAULT === 'reuse') {
+    if (psqlQuery('postgres', 'DROP DATABASE ' + candidate).status !== 0 ||
+        psqlQuery('postgres', 'CREATE DATABASE ' + candidate).status !== 0) process.exit(2);
+    record('replacement ' + psqlQuery('postgres', "SELECT oid FROM pg_database WHERE datname = '" + candidate + "'").stdout.trim());
+    process.exit(1);
+  }
   const ledger = psqlQuery(candidate, "SELECT to_regclass('profile_photo_deletions')");
   if (ledger.status !== 0) process.exit(ledger.status ?? 1);
   if (ledger.stdout.trim()) process.exit(0);
@@ -216,10 +222,14 @@ if (command === 'exec') {
         mkdirSync(ledger);
       }
     }
+  } else if (sqlText.includes('DROP DATABASE dadeul_discard_')) {
+    record('sql-cleanup');
   } else if (sqlText.includes('ALTER DATABASE')) {
     record('sql-rename');
+    if (process.env.TEST_FAULT === 'swap') process.exit(1);
   } else if (sqlText.includes('CREATE DATABASE')) {
     record('sql-create');
+    if (process.env.TEST_FAULT === 'create') process.exit(1);
   } else if (sqlText.includes('DROP DATABASE')) {
     record('sql-drop');
   } else {
@@ -475,6 +485,42 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
       expect(opened).toEqual(Array(2).fill(`up-check ${none.join(',')}`));
     });
 
+    it.each(['create', 'reuse', 'swap'])(
+      'US1.5: never drops an unproven database (%s)',
+      (fault) => {
+        const result = fixture.restore(fixture.writeBackup(FULL_SCHEMA + CONTENT), {
+          TEST_FAULT: fault,
+        });
+        const candidate = `dadeul_restore_${result.pid}`;
+        const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
+        try {
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain('inspect residual databases');
+          expect(lines.some((line) => /^(sql-drop|up-)/.test(line))).toBe(false);
+          expect(lines.includes('sql-cleanup')).toBe(fault === 'reuse');
+          const oid = fixture.query(
+            'postgres',
+            `SELECT oid FROM pg_database WHERE datname = '${candidate}'`,
+          );
+          if (fault === 'reuse') {
+            expect(result.stderr.trim().split('\n')).toEqual([
+              'restore: could not migrate restore database',
+              'restore: could not clean up restore database; inspect residual databases',
+            ]);
+            expect(oid).toMatch(/^\d+$/);
+            expect(lines).toContain(`replacement ${oid}`);
+          } else if (fault === 'swap') {
+            expect(lines).toContain('sql-rename');
+            expect(oid).toMatch(/^\d+$/);
+          } else {
+            expect(result.stderr).toContain('could not create restore database');
+          }
+        } finally {
+          if (fault !== 'create') fixture.psql('postgres', `DROP DATABASE IF EXISTS ${candidate}`);
+        }
+      },
+    );
+
     it('US1.5: keeps the current database and stays closed when dropping access fails', () => {
       const backup = fixture.writeBackup(
         `${FULL_SCHEMA}${CONTENT}${ACCESS}
@@ -494,9 +540,15 @@ CREATE TRIGGER refuse BEFORE DELETE ON native_handoffs FOR EACH ROW EXECUTE FUNC
         expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
         expect(rows("SELECT id FROM users WHERE id = 'user-current'")).toEqual(['user-current']);
         expect(rows('SELECT id FROM sessions')).toEqual(['s-1']);
-        expect(fixture.query('postgres', `SELECT count(*) FROM pg_database WHERE datname = '${candidate}'`)).toBe('0');
+        expect(
+          fixture.query(
+            'postgres',
+            `SELECT count(*) FROM pg_database WHERE datname = '${candidate}'`,
+          ),
+        ).toBe('0');
         const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
         expect(lines).toContain('stop');
+        expect(lines).toContain('sql-cleanup');
         expect(lines.some((line) => /^(sql-rename|up-)/.test(line))).toBe(false);
       } finally {
         fixture.psql('postgres', `DROP DATABASE IF EXISTS ${candidate} WITH (FORCE)`);

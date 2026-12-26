@@ -192,6 +192,24 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
 
 복구하면 백업에 든 모든 로그인, AI 연결과 토큰, 방의 AI 허용, 진행 중인 연결 코드와 인증 상태를 지우고, 기다리거나 이미 한 승인은 만료시킨다(057). 백업 뒤에 로그아웃한 기기나 해제한 AI가 다시 접근하지 못하게 하기 위해서다. 건너뛰는 방법은 없고, 실패하면 DB를 교체하지 않으며 서비스는 중지 상태로 남는다.
 
+**복구 실패 시 잔여 DB 점검**
+
+교체 전 적재·마이그레이션·삭제 재적용이 실패하면 스크립트가 유지보수 잠금 안에서 이번 실행의 임시 DB만 제거한다. 원본과 사본의 이름·OID가 맞지 않거나 교체 명령을 이미 보냈다면 사본을 자동으로 지우지 않는다. 강제 종료나 연결 끊김으로도 사본이 남을 수 있다. 사본에는 탈퇴 계정과 로그인 정보가 남을 수 있고 백업 파일의 7일 자동 삭제가 적용되지 않는다.
+
+1. `inspect residual databases` 경고, 교체 이후 오류 또는 비정상 종료가 있으면 서비스를 멈춘 채로 둔다. 다른 복구·백업·수동 DB 변경을 중지하고 `deploy/`에서 아래처럼 유지보수 잠금을 잡는다. 잠금 안에서 별도 셸이 열린다.
+
+   ```sh
+   flock -x backups/.maintenance.lock bash
+   docker compose ps -a
+   docker compose exec -T postgres psql -X -U dadeul -d postgres -c "
+     SELECT d.datname, d.oid, count(a.pid) AS connections
+     FROM pg_database d LEFT JOIN pg_stat_activity a ON a.datid = d.oid
+     WHERE d.datname = 'dadeul' OR d.datname ~ '^dadeul_(restore|discard|previous)_'
+     GROUP BY d.datname, d.oid ORDER BY d.datname;"
+   ```
+2. `restore_`는 적재용, `discard_`는 제거 직전, `previous_`는 교체 전 원본일 수 있다. 작업 전후의 OID와 DB 관리 기록을 대조한다. 이름이나 접속 수만 보고 지우지 않는다. 교체 여부나 소유가 불명확하면 모두 보존하고 DB 담당자에게 확인한다. 로그와 문의에는 사용자 데이터나 인증 값을 넣지 않는다.
+3. 이번 실패의 불필요한 사본임이 확인된 경우에만 DB 담당자가 잠금 안에서 이름·OID와 접속 없음까지 다시 확인하고 해당 DB 하나만 제거한다. 강제 종료나 접두사 일괄 삭제는 하지 않는다. 조회를 반복해 원본 보존과 사본 제거를 확인하고 `exit`로 잠금을 놓은 뒤 복구를 재시도한다. 성공 후 `/api/health` 응답도 확인한다.
+
 **복구 뒤 이용자에게 알릴 것** — 서비스를 연 직후 아래 내용을 알린다. 서비스 안에는 전체 알림 기능이 없으므로 알릴 경로는 운영자가 고른다.
 
 - 어느 시각의 백업으로 돌아갔는지(파일 이름의 UTC 시각을 한국 시각으로 바꿔 적는다)와 그 뒤의 메시지와 변경은 없어졌다는 것
