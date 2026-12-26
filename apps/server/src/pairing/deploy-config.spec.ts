@@ -149,11 +149,12 @@ describe('home screen launch (spec 048 US1)', () => {
     expect(manifest.display).toBe('standalone');
   });
 
-  it('revalidates SPA HTML while retaining immutable assets', () => {
+  it('revalidates SPA HTML and the manifest while retaining immutable assets', () => {
     const spa = caddy.slice(caddy.indexOf('try_files {path} /index.html'));
     expect(spa).toMatch(
       /header \{\s+Cache-Control "no-cache"\s+match header Content-Type text\/html\*\s+\}/,
     );
+    expect(spa).toContain('header /manifest.webmanifest Cache-Control "no-cache"');
     expect(spa).toContain('header @assets Cache-Control "public, max-age=31536000, immutable"');
   });
 });
