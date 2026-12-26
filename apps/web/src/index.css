@@ -919,11 +919,14 @@ summary.felt-control {
 .chat-room .room-composer textarea {
   font-size: max(16px, 1rem);
 }
-/* Two 3rem buttons share the row with the Korean placeholder. */
+/* Leave room for 메시지 beside both buttons, keeping the 2.25rem send circle intact. */
 .chat-room .room-message-field {
   container-type: inline-size;
 }
 @container (width < 11.5rem) {
+  .room-message-field > button {
+    width: max(48px, 2.25rem);
+  }
   .room-message-field textarea:placeholder-shown {
     min-height: 4.5rem;
   }
