@@ -365,7 +365,8 @@ while (( $# )); do
     -U) shift ;;
     -d) shift; [[ $1 == dadeul ]] && args+=(-d "$TEST_PRIMARY_DB") || args+=(-d "$1") ;;
     -c) shift; sql=\${1//DATABASE dadeul RENAME/DATABASE $TEST_PRIMARY_DB RENAME}
-      args+=(-c "\${sql//TO dadeul;/TO $TEST_PRIMARY_DB;}") ;;
+      sql=\${sql//TO dadeul;/TO $TEST_PRIMARY_DB;}
+      args+=(-c "$(printf '%s' "$sql" | sed "s/'dadeul'/'$TEST_PRIMARY_DB'/g")") ;;
     *) args+=("$1") ;;
   esac
   shift

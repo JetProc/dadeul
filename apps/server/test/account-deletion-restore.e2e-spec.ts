@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -23,6 +23,8 @@ const psqlAvailable = spawnSync('psql', ['--version']).status === 0;
 
 class RestoreFixture {
   readonly primary = `dadeul_test_${randomBytes(6).toString('hex')}`;
+  readonly candidate = `${this.primary}_restore`;
+  private readonly owned = new Map<string, string>();
   readonly work: string;
   readonly bin: string;
   readonly dockerLog: string;
@@ -66,7 +68,9 @@ class RestoreFixture {
   }
 
   restore(backup: string, extraEnv: Record<string, string> = {}) {
-    return spawnSync('bash', [RESTORE, backup], {
+    const log = extraEnv.FAKE_DOCKER_LOG ?? this.dockerLog;
+    const offset = existsSync(log) ? readFileSync(log, 'utf8').length : 0;
+    const result = spawnSync('bash', [RESTORE, backup], {
       cwd: ROOT,
       encoding: 'utf8',
       env: {
@@ -79,6 +83,16 @@ class RestoreFixture {
         ...extraEnv,
       },
     });
+    const events = existsSync(log) ? readFileSync(log, 'utf8').slice(offset) : '';
+    const oid = /^created (\d+)$/m.exec(events)?.[1];
+    if (oid) {
+      this.owned.set(this.candidate, oid);
+      if (events.includes('swapped')) this.owned.set(this.primary, oid);
+      if (events.includes('moved')) this.owned.set(`${this.primary}_moved`, oid);
+      const discard = /^discard (dadeul_discard_[a-f0-9]{32})$/m.exec(events)?.[1];
+      if (discard) this.owned.set(discard, oid);
+    }
+    return result;
   }
 
   writeBackup(body: string, ageMs = DAY_MS): string {
@@ -88,21 +102,36 @@ class RestoreFixture {
     return path;
   }
 
+  create(name = this.primary, renamedTo?: string): void {
+    const oid = String(randomInt(16384, 2 ** 31));
+    this.psql('postgres', `CREATE DATABASE ${name} OID ${oid}`);
+    this.owned.set(name, oid);
+    if (renamedTo) this.owned.set(renamedTo, oid);
+  }
+
+  oid(name: string): string {
+    return this.query('postgres', `SELECT oid FROM pg_database WHERE datname = '${name}'`);
+  }
+
   drop(): void {
-    execFileSync(
-      'psql',
-      [
-        '-X',
-        '-q',
-        '-v',
-        'ON_ERROR_STOP=1',
-        '-d',
+    for (const [name, oid] of this.owned) {
+      if (this.oid(name) !== oid) continue;
+      // Recheck under the rename lock. A concurrent replacement must roll back.
+      const trash = `dadeul_test_drop_${randomBytes(12).toString('hex')}`;
+      this.psql(
         'postgres',
-        '-c',
-        `DROP DATABASE IF EXISTS ${this.primary} WITH (FORCE)`,
-      ],
-      { env: this.pgEnv, stdio: 'pipe' },
-    );
+        `
+        BEGIN;
+        ALTER DATABASE ${name} RENAME TO ${trash};
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT FROM pg_database WHERE datname = '${trash}' AND oid = ${oid})
+          THEN RAISE EXCEPTION 'fixture ownership changed'; END IF;
+        END $$;
+        COMMIT;
+        DROP DATABASE ${trash};`,
+      );
+    }
+    this.owned.clear();
   }
 }
 
@@ -126,6 +155,8 @@ const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
 const primary = process.env.TEST_PRIMARY_DB;
 const log = process.env.FAKE_DOCKER_LOG;
+const candidate = primary + '_restore';
+const scoped = (arg) => arg.replace(/\bdadeul_restore_\d+\b/g, candidate).replace(/\bdadeul\b/g, primary);
 const record = (line) => appendFileSync(log, line + '\n');
 const psqlQuery = (db, sql) =>
   spawnSync('psql', ['-X', '-q', '-At', '-d', db, '-c', sql], {
@@ -153,7 +184,15 @@ if (command === 'stop') {
 if (command === 'run') {
   record('migrate');
   const setting = args.find((arg) => arg.startsWith('RESTORE_DB='));
-  const candidate = setting.slice('RESTORE_DB='.length);
+  if (scoped(setting.slice('RESTORE_DB='.length)) !== candidate) process.exit(2);
+  if (process.env.TEST_FAULT === 'reuse') {
+    if (psqlQuery('postgres', 'ALTER DATABASE ' + candidate + ' RENAME TO ' + primary + '_moved').status !== 0) process.exit(2);
+    record('moved');
+    if (psqlQuery('postgres', 'ALTER DATABASE ' + process.env.TEST_OTHER + ' RENAME TO ' + candidate).status !== 0) process.exit(2);
+    record('replacement');
+    process.exit(1);
+  }
+  if (process.env.TEST_FAULT === 'drop') process.exit(1);
   const ledger = psqlQuery(candidate, "SELECT to_regclass('profile_photo_deletions')");
   if (ledger.status !== 0) process.exit(ledger.status ?? 1);
   if (ledger.stdout.trim()) process.exit(0);
@@ -195,12 +234,12 @@ if (command === 'exec') {
       i += 1;
     } else if (arg === '-d') {
       const db = input[i + 1];
-      out.push('-d', db === 'dadeul' ? primary : db);
+      out.push('-d', scoped(db));
       i += 1;
     } else if (arg === '-c') {
       const sql = input[i + 1];
       commands.push(sql);
-      out.push('-c', sql.replace(/\bdadeul\b/g, primary));
+      out.push('-c', scoped(sql));
       i += 1;
     } else {
       out.push(arg);
@@ -216,8 +255,14 @@ if (command === 'exec') {
         mkdirSync(ledger);
       }
     }
+  } else if (sqlText.includes('DROP DATABASE dadeul_discard_')) {
+    record('sql-cleanup');
+    record('discard ' + sqlText.match(/DROP DATABASE (dadeul_discard_[a-f0-9]+)/)[1]);
+    // PostgreSQL rejects DROP DATABASE inside a transaction, after the rename committed.
+    if (process.env.TEST_FAULT === 'drop') out.splice(-2, 0, '-c', 'BEGIN');
   } else if (sqlText.includes('ALTER DATABASE')) {
     record('sql-rename');
+    if (process.env.TEST_FAULT === 'swap') process.exit(1);
   } else if (sqlText.includes('CREATE DATABASE')) {
     record('sql-create');
   } else if (sqlText.includes('DROP DATABASE')) {
@@ -226,6 +271,9 @@ if (command === 'exec') {
     record('sql');
   }
   const result = spawnSync('psql', out, { env: process.env, stdio: 'inherit' });
+  if (result.status === 0 && sqlText.includes('ALTER DATABASE dadeul RENAME')) record('swapped');
+  const created = /^CREATE DATABASE (\w+) OID (\d+)$/.exec(sqlText);
+  if (created && result.status === 0) record('created ' + created[2]);
   process.exit(result.status ?? 1);
 }
 process.exit(2);
@@ -253,14 +301,7 @@ INSERT INTO profile_photos (user_id, id, image, thumbnail)
       mkdirSync(BACKUPS, { recursive: true });
       work = mkdtempSync(join(BACKUPS, '.restore-photo-e2e-'));
       fixture = new RestoreFixture(work);
-      execFileSync(
-        'psql',
-        ['-X', '-q', '-d', 'postgres', '-c', `CREATE DATABASE ${fixture.primary}`],
-        {
-          env: fixture.pgEnv,
-          stdio: 'pipe',
-        },
-      );
+      fixture.create();
       fixture.psql(fixture.primary, `${FULL_SCHEMA}${DATA}`);
     });
 
@@ -437,7 +478,7 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
       mkdirSync(BACKUPS, { recursive: true });
       work = mkdtempSync(join(BACKUPS, '.restore-access-e2e-'));
       fixture = new RestoreFixture(work);
-      fixture.psql('postgres', `CREATE DATABASE ${fixture.primary}`);
+      fixture.create();
       fixture.psql(fixture.primary, FULL_SCHEMA + CONTENT);
     });
 
@@ -475,6 +516,69 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
       expect(opened).toEqual(Array(2).fill(`up-check ${none.join(',')}`));
     });
 
+    it.each(['create', 'reuse', 'swap', 'drop'])(
+      'US1.5: never drops an unproven database (%s)',
+      (fault) => {
+        const other = new RestoreFixture(mkdtempSync(join(work, 'other-')));
+        if (fault === 'create') other.create(fixture.candidate);
+        if (fault === 'reuse') other.create(other.primary, fixture.candidate);
+        const before = fixture.oid(fault === 'reuse' ? other.primary : fixture.candidate);
+        const result = fixture.restore(fixture.writeBackup(FULL_SCHEMA + CONTENT), {
+          TEST_FAULT: fault,
+          TEST_OTHER: other.primary,
+        });
+        const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
+        const candidateOid = lines.find((line) => line.startsWith('created '))?.split(' ')[1];
+        try {
+          expect(result.status).toBe(1);
+          expect(result.stderr).toContain('inspect residual databases');
+          expect(lines.some((line) => /^(sql-drop|up-)/.test(line))).toBe(false);
+          expect(lines.includes('sql-cleanup')).toBe(fault === 'reuse' || fault === 'drop');
+          if (fault === 'create') {
+            expect(candidateOid).toBeUndefined();
+            expect(before).toMatch(/^\d+$/);
+            fixture.drop();
+            expect(other.oid(fixture.candidate)).toBe(before);
+          } else if (fault === 'swap') {
+            expect(lines).toContain('sql-rename');
+            expect(fixture.oid(fixture.candidate)).toBe(candidateOid);
+          } else {
+            expect(result.stderr.trim().split('\n')).toEqual([
+              'restore: could not migrate restore database',
+              'restore: could not clean up restore database; inspect residual databases',
+            ]);
+            if (fault === 'reuse') {
+              expect(lines).toContain('replacement');
+              expect(before).toMatch(/^\d+$/);
+              expect(before).not.toBe(candidateOid);
+              fixture.drop();
+              expect(other.oid(fixture.candidate)).toBe(before);
+            } else {
+              expect(candidateOid).toMatch(/^\d+$/);
+              const remaining = fixture.query(
+                'postgres',
+                `SELECT datname FROM pg_database WHERE oid = ${candidateOid}`,
+              );
+              expect(remaining).toMatch(/^dadeul_discard_/);
+              fixture.drop();
+              expect(fixture.oid(remaining)).toBe('');
+            }
+          }
+        } finally {
+          other.drop();
+        }
+      },
+    );
+
+    it('does not clean up an existing database after a failed CREATE', () => {
+      const other = new RestoreFixture(mkdtempSync(join(work, 'collision-')));
+      fixture.create(other.primary);
+      const oid = fixture.oid(other.primary);
+      expect(() => other.create()).toThrow();
+      other.drop();
+      expect(fixture.oid(other.primary)).toBe(oid);
+    });
+
     it('US1.5: keeps the current database and stays closed when dropping access fails', () => {
       const backup = fixture.writeBackup(
         `${FULL_SCHEMA}${CONTENT}${ACCESS}
@@ -487,21 +591,27 @@ CREATE TRIGGER refuse BEFORE DELETE ON native_handoffs FOR EACH ROW EXECUTE FUNC
       );
       fixture.psql(fixture.primary, `${ACCESS}INSERT INTO users (id) VALUES ('user-current');`);
       const result = fixture.restore(backup);
-      // The script names its database after its process id and leaves it behind on failure.
-      const candidate = `dadeul_restore_${result.pid}`;
-      try {
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain('could not reconcile the deletion ledger');
-        expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
-        expect(rows("SELECT id FROM users WHERE id = 'user-current'")).toEqual(['user-current']);
-        expect(rows('SELECT id FROM sessions')).toEqual(['s-1']);
-        expect(fixture.query(candidate, 'SELECT id FROM sessions')).toBe('s-1');
-        const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
-        expect(lines).toContain('stop');
-        expect(lines.some((line) => /^(sql-rename|sql-drop|up-)/.test(line))).toBe(false);
-      } finally {
-        fixture.psql('postgres', `DROP DATABASE IF EXISTS ${candidate} WITH (FORCE)`);
-      }
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('could not reconcile the deletion ledger');
+      expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
+      expect(rows("SELECT id FROM users WHERE id = 'user-current'")).toEqual(['user-current']);
+      expect(rows('SELECT id FROM sessions')).toEqual(['s-1']);
+      expect(
+        fixture.query(
+          'postgres',
+          `SELECT count(*) FROM pg_database WHERE datname = '${fixture.candidate}'`,
+        ),
+      ).toBe('0');
+      const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
+      expect(lines).toContain('stop');
+      const oid = lines.find((line) => line.startsWith('created '))?.split(' ')[1];
+      expect(oid).toMatch(/^\d+$/);
+      expect(fixture.query('postgres', `SELECT count(*) FROM pg_database WHERE oid = ${oid}`)).toBe(
+        '0',
+      );
+      expect(lines).toContain('sql-cleanup');
+      expect(lines.some((line) => /^(sql-rename|up-)/.test(line))).toBe(false);
     });
   },
 );
@@ -516,20 +626,7 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
       mkdirSync(BACKUPS, { recursive: true });
       work = mkdtempSync(join(BACKUPS, '.restore-e2e-'));
       fixture = new RestoreFixture(work);
-      execFileSync(
-        'psql',
-        [
-          '-X',
-          '-q',
-          '-v',
-          'ON_ERROR_STOP=1',
-          '-d',
-          'postgres',
-          '-c',
-          `CREATE DATABASE ${fixture.primary}`,
-        ],
-        { env: fixture.pgEnv, stdio: 'pipe' },
-      );
+      fixture.create();
       fixture.psql(fixture.primary, FULL_SCHEMA);
     });
 

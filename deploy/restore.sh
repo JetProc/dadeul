@@ -80,7 +80,6 @@ fi
 
 sql() { docker compose exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U dadeul "$@"; }
 candidate="dadeul_restore_$$"
-previous="dadeul_previous_$$"
 if ! docker compose stop web server > /dev/null 2> "$work/docker.err"; then
   fail "could not stop services"
 fi
@@ -155,9 +154,45 @@ SQL
 then
   fail "could not build deletion ledger restore"
 fi
-if ! sql -d postgres -c "CREATE DATABASE $candidate" > /dev/null 2> "$work/psql.err"; then
-  fail "could not create restore database"
+# Bind the identity at CREATE, not by looking up a possibly reused name afterwards.
+# PostgreSQL 17 accepts a user OID >= 16384 and rejects collisions.
+if ! identity=$(sql -d dadeul -At -c "SELECT oid, replace(gen_random_uuid()::text, '-', '')
+  FROM pg_database WHERE datname = current_database()" 2> "$work/psql.err") ||
+  [[ ! $identity =~ ^([0-9]+)\|([0-9a-f]{32})$ ]]; then
+  fail "could not identify current database"
 fi
+original_oid=${BASH_REMATCH[1]}
+nonce=${BASH_REMATCH[2]}
+candidate_oid=$((16384 + 16#${nonce:0:7}))
+previous="dadeul_previous_$nonce"
+
+# Check after RENAME while PostgreSQL still holds the locks. A name reused by
+# another process must roll back the rename, never become a DROP target.
+verify_pair() {
+  printf '%s' "DO \$\$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_database WHERE datname = '$1' AND oid = $original_oid)
+    OR NOT EXISTS (SELECT FROM pg_database WHERE datname = '$2' AND oid = $candidate_oid)
+    THEN RAISE EXCEPTION 'unexpected database identity'; END IF;
+  END \$\$;"
+}
+
+cleanup_candidate() {
+  local status=$? discard="dadeul_discard_$nonce"
+  # DROP cannot run in a transaction. Only drop the private name claimed
+  # in the verified transaction, never the reusable process-id name.
+  if ! sql -d postgres -c "BEGIN; ALTER DATABASE $candidate RENAME TO $discard;
+    $(verify_pair dadeul "$discard") COMMIT;" -c "DROP DATABASE $discard" \
+    > /dev/null 2> "$work/cleanup.err"; then
+    echo "restore: could not clean up restore database; inspect residual databases" >&2
+  fi
+  rm -rf "$work" || :
+  exit "$status"
+}
+
+if ! sql -d postgres -c "CREATE DATABASE $candidate OID $candidate_oid" > /dev/null 2> "$work/psql.err"; then
+  fail "could not create restore database; inspect residual databases"
+fi
+trap cleanup_candidate EXIT
 if ! gzip -dc -- "$snapshot" 2> "$work/gzip.err" | sql -d "$candidate" > /dev/null 2> "$work/psql.err"; then
   fail "could not load backup"
 fi
@@ -169,8 +204,10 @@ fi
 if ! sql -d "$candidate" -f - < "$reconcile" > /dev/null 2> "$work/psql.err"; then
   fail "could not reconcile the deletion ledger"
 fi
-if ! sql -d postgres -c "BEGIN; ALTER DATABASE dadeul RENAME TO $previous; ALTER DATABASE $candidate RENAME TO dadeul; COMMIT;" > /dev/null 2> "$work/psql.err"; then
-  fail "could not swap restore database"
+# Once the swap is sent, a lost response cannot tell us whether it committed.
+trap 'rm -rf "$work"' EXIT
+if ! sql -d postgres -c "BEGIN; ALTER DATABASE dadeul RENAME TO $previous; ALTER DATABASE $candidate RENAME TO dadeul; $(verify_pair "$previous" dadeul) COMMIT;" > /dev/null 2> "$work/psql.err"; then
+  fail "could not swap restore database; inspect residual databases"
 fi
 if ! sql -d postgres -c "DROP DATABASE $previous" > /dev/null 2> "$work/psql.err"; then
   fail "could not drop previous database"
