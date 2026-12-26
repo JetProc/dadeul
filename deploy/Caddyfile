@@ -124,6 +124,7 @@
 		}
 		file_server
 		@assets path /assets/*
+		header /manifest.webmanifest Cache-Control "no-cache"
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 	}
 
