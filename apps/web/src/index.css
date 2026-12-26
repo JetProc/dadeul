@@ -964,7 +964,18 @@ summary.felt-control {
   font-size: 12px;
 }
 .chat-room .room-log {
+  container-type: inline-size;
   scrollbar-width: thin;
+}
+/* Keep the timestamp below the bubble when the text scale leaves little line space. */
+@container (width < 12rem) {
+  .room-log article:has(> .felt-bubble-mine) {
+    flex-direction: column-reverse;
+  }
+  .room-log article div:has(> .felt-bubble + time) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 /* Text actions share the landing page geometry. Keep icons, tags and segmented controls distinct. */
 :is(button, a):is(.felt-brand, .felt-control).felt-press:not(
