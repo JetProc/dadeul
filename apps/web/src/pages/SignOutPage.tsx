@@ -20,6 +20,11 @@ export function SignOutPage() {
         <Notice
           role="alert"
           title="로그아웃하지 못했어요."
+          link={
+            window.matchMedia?.('(display-mode: standalone)').matches
+              ? { label: '처음 화면으로', to: '/' }
+              : undefined
+          }
           action={{ label: '다시 시도', onClick: () => mutate() }}
         />
       </div>
