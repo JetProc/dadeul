@@ -487,7 +487,6 @@ CREATE TRIGGER refuse BEFORE DELETE ON native_handoffs FOR EACH ROW EXECUTE FUNC
       );
       fixture.psql(fixture.primary, `${ACCESS}INSERT INTO users (id) VALUES ('user-current');`);
       const result = fixture.restore(backup);
-      // The script names its database after its process id and leaves it behind on failure.
       const candidate = `dadeul_restore_${result.pid}`;
       try {
         expect(result.status).toBe(1);
@@ -495,10 +494,10 @@ CREATE TRIGGER refuse BEFORE DELETE ON native_handoffs FOR EACH ROW EXECUTE FUNC
         expect(`${result.stdout}${result.stderr}`).not.toContain(SECRET);
         expect(rows("SELECT id FROM users WHERE id = 'user-current'")).toEqual(['user-current']);
         expect(rows('SELECT id FROM sessions')).toEqual(['s-1']);
-        expect(fixture.query(candidate, 'SELECT id FROM sessions')).toBe('s-1');
+        expect(fixture.query('postgres', `SELECT count(*) FROM pg_database WHERE datname = '${candidate}'`)).toBe('0');
         const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
         expect(lines).toContain('stop');
-        expect(lines.some((line) => /^(sql-rename|sql-drop|up-)/.test(line))).toBe(false);
+        expect(lines.some((line) => /^(sql-rename|up-)/.test(line))).toBe(false);
       } finally {
         fixture.psql('postgres', `DROP DATABASE IF EXISTS ${candidate} WITH (FORCE)`);
       }
