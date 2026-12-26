@@ -152,10 +152,6 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
         .auth(a.token, { type: 'bearer' })
         .send({
           levels: {
-            time: 'availability',
-            location: 'station',
-            food: 'none',
-            budget: 'none',
             remember,
             routines,
             tastes,
