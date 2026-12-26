@@ -140,3 +140,20 @@ describe('staging deploy script resilience', () => {
     );
   });
 });
+
+describe('home screen launch (spec 048 US1)', () => {
+  it('opens the installed web app in standalone mode', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(ROOT, 'apps/web/public/manifest.webmanifest'), 'utf8'),
+    );
+    expect(manifest.display).toBe('standalone');
+  });
+
+  it('revalidates SPA HTML while retaining immutable assets', () => {
+    const spa = caddy.slice(caddy.indexOf('try_files {path} /index.html'));
+    expect(spa).toMatch(
+      /header \{\s+Cache-Control "no-cache"\s+match header Content-Type text\/html\*\s+\}/,
+    );
+    expect(spa).toContain('header @assets Cache-Control "public, max-age=31536000, immutable"');
+  });
+});
