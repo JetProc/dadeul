@@ -176,9 +176,21 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
 ```sh
 ./backup.sh                                     # deploy/backups/dadeul-YYYYMMDDTHHMMSSZ.sql.gz
 
-# 복구
+# 복구 전 아래의 배포·외부 DDL 중단과 OID 기록을 먼저 마친다.
 ./restore.sh backups/<파일>.sql.gz
 ```
+
+**복구 전 필수 확인**
+
+1. `staging-ssm.sh` 배포 예약과 수동 배포를 중지하고 진행 중인 배포가 끝났는지 확인한다. 배포 잠금(`/run/lock/dadeul-staging-deploy.lock`)은 백업·복구 잠금(`backups/.maintenance.lock`)과 별개라서 복구 중에도 배포가 서비스를 다시 열 수 있다. 다른 복구와 외부 DDL(특히 DB 생성·이름 변경·삭제)도 중단한다. 사본 정리와 서비스 확인이 끝날 때까지 이 상태를 유지한다. DROP은 이름 변경 트랜잭션 밖에서 실행되므로 외부 작업을 통제할 수 없으면 복구를 시작하지 않는다.
+2. `deploy/`에서 다음 조회 결과와 작업 시작 시각, 실행 계정, 임시 경로(`TMPDIR` 기본값 `/tmp`)를 접근이 제한된 작업 기록에 남긴다. 원본 `dadeul`의 OID와 기존 사본을 구별하지 못하면 진행하지 않는다.
+
+   ```sh
+   docker compose exec -T postgres psql -X -U dadeul -d postgres -c "
+     SELECT datname, oid FROM pg_database
+     WHERE datname = 'dadeul' OR datname ~ '^dadeul_(restore|discard|previous)_'
+     ORDER BY datname;"
+   ```
 
 `backup.sh`는 덤프 선두에 같은 UTC 시각을 `-- dadeul-backup-created-at: YYYY-MM-DDTHH:MM:SSZ` 헤더로 기록한다. 복구는 잠금을 획득한 뒤 백업을 비공개 임시 사본으로 한 번만 복사하고, 파일 이름과 덤프 헤더의 생성 시각이 모두 유효하고 서로 일치하며 나이가 0일 이상 7일 이하인 사본만 허용한다. 7일을 초과했거나, 미래 시각이거나, 생성 시각을 확인할 수 없는 백업은 서비스 중지와 복구 전에 거부하고 중단한다.
 
@@ -208,7 +220,8 @@ DB 데이터는 `dadeul-staging_postgres-data` 볼륨에 있다. `docker compose
      GROUP BY d.datname, d.oid ORDER BY d.datname;"
    ```
 2. `restore_`는 적재용, `discard_`는 제거 직전, `previous_`는 교체 전 원본일 수 있다. 작업 전후의 OID와 DB 관리 기록을 대조한다. 이름이나 접속 수만 보고 지우지 않는다. 교체 여부나 소유가 불명확하면 모두 보존하고 DB 담당자에게 확인한다. 로그와 문의에는 사용자 데이터나 인증 값을 넣지 않는다.
-3. 이번 실패의 불필요한 사본임이 확인된 경우에만 DB 담당자가 잠금 안에서 이름·OID와 접속 없음까지 다시 확인하고 해당 DB 하나만 제거한다. 강제 종료나 접두사 일괄 삭제는 하지 않는다. 조회를 반복해 원본 보존과 사본 제거를 확인하고 `exit`로 잠금을 놓은 뒤 복구를 재시도한다. 성공 후 `/api/health` 응답도 확인한다.
+3. 강제 종료 후에는 DB 사본 외에 실행 당시 `${TMPDIR:-/tmp}/dadeul-restore.XXXXXX` 형식의 임시 디렉터리도 확인한다. 덤프 사본과 삭제 대장, SQL, 오류 파일이 남을 수 있다. 내용을 출력하지 말고 소유자·생성 시각과 실행 기록으로 해당 작업의 파일인지 확인한다. 실행 중인 프로세스가 없고 소유가 분명한 디렉터리만 개별 제거한다. 와일드카드로 일괄 삭제하지 않는다.
+4. 이번 실패의 불필요한 사본임이 확인된 경우에만 DB 담당자가 잠금 안에서 이름·OID와 접속 없음까지 다시 확인하고 해당 DB 하나만 제거한다. 강제 종료나 접두사 일괄 삭제는 하지 않는다. 조회를 반복해 원본 보존과 사본 제거를 확인하고 `exit`로 잠금을 놓은 뒤 복구를 재시도한다. 성공 후 `/api/health` 응답도 확인한다.
 
 **복구 뒤 이용자에게 알릴 것** — 서비스를 연 직후 아래 내용을 알린다. 서비스 안에는 전체 알림 기능이 없으므로 알릴 경로는 운영자가 고른다.
 
