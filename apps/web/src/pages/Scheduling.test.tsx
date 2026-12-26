@@ -17,10 +17,11 @@ describe('scheduling cards in a room (spec 017 FR-007)', () => {
       time_zone: 'Asia/Seoul',
     });
     const { container } = renderAt('/rooms/r_classmates', api);
-    const cards = await Promise.all([
-      screen.findByRole('region', { name: /다음 주 저녁 후보/ }),
-      screen.findByRole('region', { name: /검증용 약속/ }),
-    ]);
+    await screen.findByText('검증용 약속');
+    const cards = [
+      screen.getByRole('region', { name: /다음 주 저녁 후보/ }),
+      screen.getByRole('region', { name: /검증용 약속/ }),
+    ];
     await applyAppStyles(container);
     for (const card of cards) {
       for (const row of within(card).getAllByRole('listitem')) {
