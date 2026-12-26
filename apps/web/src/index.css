@@ -797,6 +797,7 @@ summary.felt-control {
 
 /* ── Conventional chat room and clean room list ─────────────────────────────── */
 .chat-room {
+  --text-headline: 1.0625rem;
   background-color: var(--color-bg);
   color: var(--color-ink);
 }
@@ -914,6 +915,24 @@ summary.felt-control {
 .chat-room .room-composer {
   border-top: 1px solid var(--color-line);
   background-color: var(--color-surface);
+}
+.chat-room .room-composer textarea {
+  font-size: max(16px, 1rem);
+}
+/* Two 3rem buttons share the row with the Korean placeholder. */
+.chat-room .room-message-field {
+  container-type: inline-size;
+}
+@container (width < 11.5rem) {
+  .room-message-field textarea:placeholder-shown {
+    min-height: 4.5rem;
+  }
+}
+.chat-room article {
+  --text-footnote: 0.8125rem;
+}
+.chat-room article time {
+  font-size: 0.6875rem;
 }
 .chat-room .felt-bubble {
   border-radius: 14px;
