@@ -76,6 +76,13 @@ describe('stitched-felt design tokens (spec 038 US1.1, US1.5, US1.6)', () => {
     );
   });
 
+  it('puts timestamps below bubbles when enlarged text leaves too little inline space', () => {
+    expect(css).toMatch(/\.chat-room \.room-log\s*\{[^}]*container-type: inline-size;/);
+    const narrow = css.split('@container (width < 12rem) {')[1]?.split('\n}')[0];
+    expect(narrow).toMatch(/:has\(> \.felt-bubble-mine\)\s*\{\s*flex-direction: column-reverse;/);
+    expect(narrow).toMatch(/:has\(> \.felt-bubble \+ time\)\s*\{\s*flex-direction: column;/);
+  });
+
   it('defines generously rounded radii, spacing and spring motion tokens', () => {
     expect(token('radius-chip')).toBe('9999px');
     expect(token('radius-sm')).toBe('14px');
