@@ -61,6 +61,28 @@ describe('stitched-felt design tokens (spec 038 US1.1, US1.5, US1.6)', () => {
     expect(html).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/);
   });
 
+  it('scales room typography with the message body at larger root font sizes (#339 N10)', () => {
+    expect(css).toMatch(/\.chat-room\s*\{\s*--text-headline: 1\.0625rem;/);
+    expect(css).toMatch(/\.chat-room article\s*\{\s*--text-footnote: 0\.8125rem;/);
+    expect(css).toMatch(/textarea:placeholder-shown\s*\{\s*min-height: 4\.5rem;/);
+    expect(css).toMatch(/\.chat-room article time\s*\{\s*font-size: 0\.6875rem;/);
+    expect(css).toMatch(/\.room-composer textarea\s*\{\s*font-size: max\(16px, 1rem\);/);
+  });
+
+  it('reserves room for three Korean glyphs beside the controls at 320px and 200%', () => {
+    // The 240px field must fit two buttons and the first word of the placeholder.
+    expect(css).toMatch(
+      /@container \(width < 11\.5rem\)\s*\{\s*\.room-message-field > button\s*\{\s*width: max\(48px, 2\.25rem\);/,
+    );
+  });
+
+  it('puts timestamps below bubbles when enlarged text leaves too little inline space', () => {
+    expect(css).toMatch(/\.chat-room \.room-log\s*\{[^}]*container-type: inline-size;/);
+    const narrow = css.split('@container (width < 12rem) {')[1]?.split('\n}')[0];
+    expect(narrow).toMatch(/:has\(> \.felt-bubble-mine\)\s*\{\s*flex-direction: column-reverse;/);
+    expect(narrow).toMatch(/:has\(> \.felt-bubble \+ time\)\s*\{\s*flex-direction: column;/);
+  });
+
   it('defines generously rounded radii, spacing and spring motion tokens', () => {
     expect(token('radius-chip')).toBe('9999px');
     expect(token('radius-sm')).toBe('14px');

@@ -797,6 +797,7 @@ summary.felt-control {
 
 /* ── Conventional chat room and clean room list ─────────────────────────────── */
 .chat-room {
+  --text-headline: 1.0625rem;
   background-color: var(--color-bg);
   color: var(--color-ink);
 }
@@ -915,6 +916,27 @@ summary.felt-control {
   border-top: 1px solid var(--color-line);
   background-color: var(--color-surface);
 }
+.chat-room .room-composer textarea {
+  font-size: max(16px, 1rem);
+}
+/* Leave room for 메시지 beside both buttons, keeping the 2.25rem send circle intact. */
+.chat-room .room-message-field {
+  container-type: inline-size;
+}
+@container (width < 11.5rem) {
+  .room-message-field > button {
+    width: max(48px, 2.25rem);
+  }
+  .room-message-field textarea:placeholder-shown {
+    min-height: 4.5rem;
+  }
+}
+.chat-room article {
+  --text-footnote: 0.8125rem;
+}
+.chat-room article time {
+  font-size: 0.6875rem;
+}
 .chat-room .felt-bubble {
   border-radius: 14px;
   border-top-left-radius: 4px;
@@ -942,7 +964,18 @@ summary.felt-control {
   font-size: 12px;
 }
 .chat-room .room-log {
+  container-type: inline-size;
   scrollbar-width: thin;
+}
+/* Keep the timestamp below the bubble when the text scale leaves little line space. */
+@container (width < 12rem) {
+  .room-log article:has(> .felt-bubble-mine) {
+    flex-direction: column-reverse;
+  }
+  .room-log article div:has(> .felt-bubble + time) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 /* Text actions share the landing page geometry. Keep icons, tags and segmented controls distinct. */
 :is(button, a):is(.felt-brand, .felt-control).felt-press:not(
