@@ -61,6 +61,14 @@ describe('stitched-felt design tokens (spec 038 US1.1, US1.5, US1.6)', () => {
     expect(html).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/);
   });
 
+  it('scales room typography with the message body at larger root font sizes (#339 N10)', () => {
+    const room = css.match(/\.chat-room\s*\{([^}]+)\}/)?.[1];
+    expect(room).toContain('--text-headline: 1.0625rem;');
+    expect(room).toContain('--text-footnote: 0.8125rem;');
+    expect(css).toMatch(/\.chat-room article time\s*\{\s*font-size: 0\.6875rem;/);
+    expect(css).toMatch(/\.room-composer textarea\s*\{\s*font-size: max\(16px, 1rem\);/);
+  });
+
   it('defines generously rounded radii, spacing and spring motion tokens', () => {
     expect(token('radius-chip')).toBe('9999px');
     expect(token('radius-sm')).toBe('14px');
