@@ -22,28 +22,18 @@
   },
   "save": {
     "levels": {
-      "time": "availability",
-      "location": "station",
-      "budget": "none",
-      "food": "none",
-      "tastes": "none",
-      "routines": "none",
-      "remember": "none"
+      "budget": "amount"
+    },
+    "expectedLevels": {
+      "budget": "none"
     }
   },
   "saveWithSharedMemories": {
     "levels": {
-      "time": "availability",
-      "location": "station",
-      "budget": "none",
-      "food": "none",
-      "tastes": "none",
-      "routines": "none",
-      "remember": "none",
-      "favorites": "none",
-      "dates": "none",
-      "errands": "none",
-      "contact": "none"
+      "favorites": "shared"
+    },
+    "expectedLevels": {
+      "favorites": "none"
     }
   }
 }

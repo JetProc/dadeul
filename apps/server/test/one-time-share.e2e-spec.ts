@@ -25,6 +25,7 @@ import {
   twoUsersThreeRooms,
   uniqueEmail,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 const NOTICE = '지금은 바로 답할 수 없어요.';
 const LIST = '못 먹는 거 있어?';
@@ -105,8 +106,11 @@ describe.skipIf(!hasDatabase)('one-time share of private information (spec 055, 
     });
     const owner = as(b.token);
     const base = `/rooms/${roomId}/one-time-shares`;
-    const privacy = (next: object) =>
-      owner.post(`/rooms/${roomId}/privacy`, { levels: next }).expect(200);
+    const privacy = async (next: object) => {
+      const path = `/rooms/${roomId}/privacy`;
+      const current = await owner.get(path).expect(200);
+      return owner.post(path, privacyEdit(next, current.body.levels)).expect(200);
+    };
     await privacy(levels);
     const ask = async (text: string, mentions = [b.userId]) => {
       const posted = await t.app.get(MessagesService).post({

@@ -14,6 +14,7 @@ import {
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 const TEXT = '조용한 카페를 좋아해요';
 const OPEN = {
@@ -72,7 +73,7 @@ describe.skipIf(!hasDatabase)('memories shared to one room (spec 040 US11, datab
     });
     for (const { userId } of users) await bindRoomsForUser(t, userId, [id]);
     if (open && users.includes(a))
-      await t.app.get(PrivacySettingsService).change(a.userId, id, { levels: OPEN });
+      await t.app.get(PrivacySettingsService).change(a.userId, id, privacyEdit(OPEN));
     return id;
   }
   interface Item {
@@ -261,7 +262,12 @@ describe.skipIf(!hasDatabase)('memories shared to one room (spec 040 US11, datab
       },
     });
     const level = (favorites: string) =>
-      http().post(`/rooms/${fresh}/privacy`).set(auth(a.token)).send({ levels: { favorites } });
+      http()
+        .post(`/rooms/${fresh}/privacy`)
+        .set(auth(a.token))
+        .send(
+          privacyEdit({ favorites }, { favorites: favorites === 'shared' ? 'none' : 'shared' }),
+        );
     expect((await level('shared').expect(200)).body.levels.favorites).toBe('shared');
     expect((await allowed()).allowed).toMatchObject({ favorites: true, dates: false });
     expect(await memories(fresh)).toHaveLength(1);
@@ -286,7 +292,7 @@ describe.skipIf(!hasDatabase)('memories shared to one room (spec 040 US11, datab
     await t.app.get(RoomsService).leave(a.userId, here);
     await db().roomMember.create({ data: { roomId: here, userId: a.userId } });
     await bindRoomsForUser(t, a.userId, [here]);
-    await t.app.get(PrivacySettingsService).change(a.userId, here, { levels: OPEN });
+    await t.app.get(PrivacySettingsService).change(a.userId, here, privacyEdit(OPEN));
     expect(await memories()).toEqual([]);
 
     const gone = await share(await remember('넷'), there);

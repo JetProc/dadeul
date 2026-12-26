@@ -19,7 +19,9 @@ function setup(banned = false) {
       fullRoomForbidden: banned,
     });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <MemoryRouter>
         <RoomPrivacySettingsPage />
       </MemoryRouter>
@@ -42,7 +44,9 @@ it('names keyboard controls and requires consent before sending', async () => {
   await waitFor(() =>
     expect(apiFetch).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ body: expect.objectContaining({ consent: true }) }),
+      expect.objectContaining({
+        body: { scope: 'full_room', expectedScope: 'schedule_signals', consent: true },
+      }),
     ),
   );
   expect(screen.getByLabelText('전체 열람 금지')).toBeInTheDocument();
@@ -131,7 +135,7 @@ describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
     fireEvent.submit(screen.getByRole('form'));
     await waitFor(() =>
       expect(sent).toEqual([
-        { levels: { time: 'availability', location: 'station', favorites: 'shared' } },
+        { levels: { favorites: 'shared' }, expectedLevels: { favorites: 'none' } },
       ]),
     );
   });
@@ -142,9 +146,13 @@ describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/rooms/r1/privacy/ai-context'));
     for (const name of names) expect(screen.queryByRole('group', { name })).toBeNull();
     expect(screen.queryByText(/공유한 기억|내 AI가 이 방에서 읽는 내용/)).toBeNull();
+    expect(screen.getByText('저장')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('제목까지'));
     fireEvent.submit(screen.getByRole('form'));
     await waitFor(() =>
-      expect(sent).toEqual([{ levels: { time: 'availability', location: 'station' } }]),
+      expect(sent).toEqual([
+        { levels: { time: 'details' }, expectedLevels: { time: 'availability' } },
+      ]),
     );
   });
 
@@ -156,5 +164,45 @@ describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '저장' })).toBeDisabled());
     fireEvent.submit(screen.getByRole('form'));
     expect(sent).toEqual([]);
+  });
+});
+
+it('keeps time private when another screen hid it before this budget edit', async () => {
+  setup();
+  await screen.findByLabelText('가능 여부만');
+  const stored = { time: 'availability', budget: 'none' };
+  function save(levels: Partial<typeof stored>) {
+    Object.assign(stored, levels);
+  }
+  save({ time: 'none' });
+  vi.mocked(apiFetch).mockImplementationOnce(async (_, init) => {
+    if (!init) throw new Error('Missing save request');
+    save((init.body as { levels: Partial<typeof stored> }).levels);
+    return { scope: 'schedule_signals', levels: stored };
+  });
+  fireEvent.click(screen.getByLabelText('정확한 금액'));
+  fireEvent.submit(screen.getByRole('form'));
+  await waitFor(() => expect(stored.budget).toBe('amount'));
+  expect(stored.time).toBe('none');
+});
+
+it('drops the stale room form on conflict even if the first reload fails', async () => {
+  setup();
+  fireEvent.click(await screen.findByLabelText('제목까지'));
+  const current = { scope: 'mentions', levels: { time: 'details' } };
+  vi.mocked(apiFetch)
+    .mockRejectedValueOnce(new ApiError(409, 'Conflict'))
+    .mockRejectedValueOnce(new ApiError(500, 'Failed'))
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce({ ...current, levels: { time: 'none' } });
+  fireEvent.submit(screen.getByRole('form'));
+  fireEvent.click(await screen.findByText('다시 시도'));
+  expect(await screen.findByLabelText('제목까지')).toBeChecked();
+  fireEvent.click(within(screen.getByRole('group', { name: '시간' })).getByLabelText('비공개'));
+  fireEvent.submit(screen.getByRole('form'));
+  await screen.findByText('저장했어요.');
+  expect(apiFetch).toHaveBeenLastCalledWith(expect.anything(), {
+    method: 'POST',
+    body: { levels: { time: 'none' }, expectedLevels: { time: 'details' } },
   });
 });

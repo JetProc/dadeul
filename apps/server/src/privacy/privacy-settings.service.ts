@@ -14,6 +14,7 @@ import {
 } from '@dadeul/privacy-guard';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -48,6 +49,8 @@ const updateWith = <L extends z.ZodRawShape>(levels: L) =>
         .strictObject(levels)
         .refine((values) => Object.keys(values).length > 0)
         .optional(),
+      expectedLevels: z.strictObject(levels).optional(),
+      expectedScope: z.enum(VisibilityScope).optional(),
       scope: z.enum(VisibilityScope).optional(),
       consent: z.boolean().optional(),
     })
@@ -96,8 +99,10 @@ export function isNarrowingOnly(
     for (const [key, requested] of Object.entries(input.levels)) {
       if (requested === undefined) continue;
       const order = LEVEL_ORDER[key as keyof DisclosureLevels];
-      const from = String(current.levels[key as keyof DisclosureLevels] ?? 'none');
-      if (order && order.indexOf(String(requested)) > order.indexOf(from)) return false;
+      if (!order) return false;
+      const from = order.indexOf(String(current.levels[key as keyof DisclosureLevels]));
+      const to = order.indexOf(requested);
+      if (from < 0 || to < 0 || to > from) return false;
     }
   }
   return true;
@@ -165,7 +170,18 @@ export class PrivacySettingsService {
     const notice = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings, confirmed, policy, displayName } = await memberPrivacy(tx, roomId, userId);
-      if (!isNarrowingOnly(settings, input)) {
+      // Without a baseline a stale form may only keep or reduce disclosure.
+      const narrowingOnly = isNarrowingOnly(settings, input);
+      if (input.levels && !input.expectedLevels && !narrowingOnly) throw new ConflictException();
+      if (input.expectedScope !== undefined && input.expectedScope !== settings.scope)
+        throw new ConflictException();
+      if (input.expectedLevels) {
+        const keys = Object.keys(input.levels ?? {}) as (keyof typeof input.expectedLevels)[];
+        for (const key of keys) {
+          if (input.expectedLevels[key] !== settings.levels[key]) throw new ConflictException();
+        }
+      }
+      if (!narrowingOnly) {
         await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
           ...(auth ? { auth } : {}),
           roomId,
@@ -181,8 +197,7 @@ export class PrivacySettingsService {
         : { ok: true as const, settings, notifyMembers: false };
       if (!result.ok) throw new BadRequestException(result.reason);
       const levels = { ...settings.levels, ...input.levels };
-      // Only a level that differs from the stored one is a choice: the screen saves all of them
-      // together. Kept while the feature is off too, so a choice made earlier still counts.
+      // Record actual choices even while owner context is off.
       const chosen = new Set(confirmed);
       for (const item of CONFIRMABLE_ITEMS) {
         if (levels[item] === settings.levels[item]) continue;

@@ -17,6 +17,7 @@ import {
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 const SECRET = '합성숨김표식';
 const DAY = 24 * 60 * 60 * 1000;
@@ -79,7 +80,10 @@ describe.skipIf(!hasDatabase)('answer basis (spec 051 US2, US3, e2e, database)',
           .query({ message_ids: ids.join(',') })
           .auth(token, { type: 'bearer' }),
       privacy: (levels: object) =>
-        http.post(`/rooms/${roomId}/privacy`).auth(b.token, { type: 'bearer' }).send({ levels }),
+        http
+          .post(`/rooms/${roomId}/privacy`)
+          .auth(b.token, { type: 'bearer' })
+          .send(privacyEdit(levels)),
       manual: () =>
         cards.saveManual(b.userId, roomId, {
           busy_reasons: [

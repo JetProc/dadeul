@@ -79,6 +79,8 @@
 
 T001 → T002 → T003 → (US1, US2, US3 병렬) → US4 → US5 → 마무리. 테스트를 먼저 작성해 실패를 확인한다.
 
+- [x] T033 [US5] FR-006 — `apps/web/src/pages/RoomPrivacySettingsPage.test.tsx`와 `RoomPrivacyRoundTrip.test.tsx`, `apps/web/src/features/disclosure/AnswerBasis.test.tsx`, `apps/server/test/privacy-settings.e2e-spec.ts`에서 다른 화면의 비공개 유지, 같은 항목과 열람 범위 충돌 거절과 재시도, 일곱 항목 비공개 저장과 기준값 없는 확대 거절, 직접 선택 기록과 두 설정 모드의 왕복을 확인한다.
+
 ## 구현 전략
 
 US1·US2만으로 에이전트 읽기 경로가 안전해진다(기본값 + 필터). US3는 full_room을 켤 수 있게 하는 첫 시점이므로 US3 완료 전에는 서버가 full_room 요청을 거부해도 된다.

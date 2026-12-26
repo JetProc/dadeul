@@ -22,6 +22,7 @@ import {
   type TestApp,
   uniqueEmail,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 const MCP_HEADERS = {
   Accept: 'application/json, text/event-stream',
@@ -86,8 +87,11 @@ describe.skipIf(!hasDatabase)('context.read (spec 041 US7, e2e, database)', () =
     if (options.bind !== false) for (const user of users) await bindRoomsForUser(t, user, [id]);
     return id;
   }
-  const levels = (user: U, roomId: string, values: Levels) =>
-    t.app.get(PrivacySettingsService).change(user.userId, roomId, { levels: values });
+  const levels = async (user: U, roomId: string, values: Levels) => {
+    const settings = t.app.get(PrivacySettingsService);
+    const current = await settings.get(user.userId, roomId);
+    return settings.change(user.userId, roomId, privacyEdit(values, current.levels));
+  };
   const manual = (user: U, roomId: string, card: Parameters<CardsService['saveManual']>[2]) =>
     cards().saveManual(user.userId, roomId, card);
   const delegated = async (user: U, roomId: string, card: object, hours = 48) => {
@@ -613,10 +617,10 @@ describe.skipIf(!hasDatabase)('context.read (spec 041 US7, e2e, database)', () =
 
     it('FR-022 records a choice made while the feature is off', async () => {
       delete process.env.AI_OWNER_CONTEXT_ENABLED;
-      const change = (values: object) =>
-        http().post(`/rooms/${id}/privacy`).set(auth(a.token)).send({ levels: values });
-      await change({ time: 'none' }).expect(200);
-      const saved = await change({ time: 'availability' }).expect(200);
+      const change = (values: object, previous: object) =>
+        http().post(`/rooms/${id}/privacy`).set(auth(a.token)).send(privacyEdit(values, previous));
+      await change({ time: 'none' }, { time: 'availability' }).expect(200);
+      const saved = await change({ time: 'availability' }, { time: 'none' }).expect(200);
       expect(JSON.stringify(saved.body)).not.toMatch(/confirm/i);
       process.env.AI_OWNER_CONTEXT_ENABLED = '1';
       expect(await items()).toEqual(['time']);

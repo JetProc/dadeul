@@ -107,7 +107,12 @@ describe('answer basis sheet (spec 051 US2.2, US3)', () => {
       [`GET ${PATH}/preview`]: () => ({ status: 200, body: preview }),
       [`POST ${PATH}`]: (body) => {
         sent.push(body);
-        if (saveStatus !== 200) return { status: saveStatus, body: { message: 'failed' } };
+        if (saveStatus === 409 && sent.length === 1) {
+          current = { time: 'none' };
+          return { status: 409, body: {} };
+        }
+        if (saveStatus !== 200 && saveStatus !== 409)
+          return { status: saveStatus, body: { message: 'failed' } };
         current = { ...current, ...(body as { levels: Record<string, string> }).levels };
         return { status: 200, body: { ...saved, levels: current } };
       },
@@ -144,12 +149,58 @@ describe('answer basis sheet (spec 051 US2.2, US3)', () => {
     expect(screen.queryByText('전하지 않은 항목')).toBeNull();
   });
 
+  it('narrows all seven items from the levels read in the sheet', async () => {
+    const levels = {
+      time: 'details',
+      location: 'station',
+      food: 'preferences',
+      budget: 'amount',
+      tastes: 'preferences',
+      routines: 'summary',
+      remember: 'shared',
+    };
+    const used = Object.entries(levels).map(([item, level]) => ({
+      item: item as keyof typeof levels,
+      level,
+    }));
+    const { sent } = open({ levels, record: { ...basis, made_by: 'model', used }, readOnly: true });
+    const controls = await screen.findAllByLabelText('비공개');
+    expect(controls).toHaveLength(7);
+    for (const control of controls) fireEvent.click(control);
+    fireEvent.click(save());
+    await screen.findByText('저장했어요. 다음 답부터 적용돼요.');
+    expect(sent).toEqual([
+      {
+        levels: Object.fromEntries(Object.keys(levels).map((k) => [k, 'none'])),
+        expectedLevels: levels,
+      },
+    ]);
+  });
+
+  it('reloads a conflicting time and uses the fresh level on retry', async () => {
+    const { sent } = open({ levels: { time: 'details' }, saveStatus: 409 });
+    fireEvent.click(await screen.findByLabelText('가능 여부만'));
+    fireEvent.click(save());
+    await screen.findByRole('alert');
+    await waitFor(() => expect(screen.getByLabelText('비공개')).toBeChecked());
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('가능 여부만'));
+    fireEvent.click(save());
+    await screen.findByText('저장했어요. 다음 답부터 적용돼요.');
+    expect(sent).toEqual(
+      ['details', 'none'].map((time) => ({
+        levels: { time: 'availability' },
+        expectedLevels: { time },
+      })),
+    );
+  });
+
   it('US3.1 sends only the changed item', async () => {
     const { sent } = open();
     fireEvent.click(await screen.findByLabelText('비공개'));
     fireEvent.click(save());
     expect(await screen.findByText('저장했어요. 다음 답부터 적용돼요.')).toBeVisible();
-    expect(sent).toEqual([{ levels: { time: 'none' } }]);
+    expect(sent).toEqual([{ levels: { time: 'none' }, expectedLevels: { time: 'availability' } }]);
     expect(save()).toBeDisabled();
   });
 

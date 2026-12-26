@@ -15,6 +15,7 @@ import {
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 const SECRET = '합성숨김표식';
 
@@ -44,12 +45,17 @@ describe.skipIf(!hasDatabase)('disclosure preview (spec 051 US1, e2e, database)'
   const http = () => request(t.app.getHttpServer());
   const preview = (token: string, roomId: string) =>
     http().get(`/rooms/${roomId}/privacy/preview`).auth(token, { type: 'bearer' });
-  const setLevels = (token: string, roomId: string, levels: object) =>
-    http()
+  const setLevels = async (token: string, roomId: string, levels: object) => {
+    const current = await http()
+      .get(`/rooms/${roomId}/privacy`)
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    return http()
       .post(`/rooms/${roomId}/privacy`)
       .auth(token, { type: 'bearer' })
-      .send({ levels })
+      .send(privacyEdit(levels, current.body.levels))
       .expect(200);
+  };
 
   it.each(['delegated', 'manual'] as const)(
     'US1.3, US1.5 predicts what saving each level makes public (%s card)',

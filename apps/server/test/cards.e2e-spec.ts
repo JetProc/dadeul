@@ -13,6 +13,7 @@ import {
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 // Synthetic values only. The sentinels must never leave the server.
 const SECRET_TITLE = 'SENTINEL-야근-7731';
@@ -159,8 +160,13 @@ describe.skipIf(!hasDatabase)('card.update (spec 014, e2e, database)', () => {
     await update(roomId);
     await update(world.rooms.onlyA, card(world.rooms.onlyA));
     const settings = t.app.get(PrivacySettingsService);
-    const wide = { time: 'details', location: 'station', budget: 'amount', food: 'preferences' };
-    await settings.change(world.a.userId, roomId, { levels: wide as never });
+    const wide = {
+      time: 'details',
+      location: 'station',
+      budget: 'amount',
+      food: 'preferences',
+    } as const;
+    await settings.change(world.a.userId, roomId, privacyEdit(wide));
     const widened = JSON.stringify((await listCards(roomId).expect(200)).body);
     expect(widened).toContain(SECRET_TITLE);
     expect(widened).toContain(String(SECRET_AMOUNT));
