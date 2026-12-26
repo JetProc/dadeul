@@ -69,6 +69,13 @@ describe('stitched-felt design tokens (spec 038 US1.1, US1.5, US1.6)', () => {
     expect(css).toMatch(/\.room-composer textarea\s*\{\s*font-size: max\(16px, 1rem\);/);
   });
 
+  it('reserves room for three Korean glyphs beside the controls at 320px and 200%', () => {
+    // The 240px field must fit two buttons and the first word of the placeholder.
+    expect(css).toMatch(
+      /@container \(width < 11\.5rem\)\s*\{\s*\.room-message-field > button\s*\{\s*width: max\(48px, 2\.25rem\);/,
+    );
+  });
+
   it('defines generously rounded radii, spacing and spring motion tokens', () => {
     expect(token('radius-chip')).toBe('9999px');
     expect(token('radius-sm')).toBe('14px');
