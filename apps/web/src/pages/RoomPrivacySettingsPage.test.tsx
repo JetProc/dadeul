@@ -42,7 +42,9 @@ it('names keyboard controls and requires consent before sending', async () => {
   await waitFor(() =>
     expect(apiFetch).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ body: expect.objectContaining({ consent: true }) }),
+      expect.objectContaining({
+        body: { scope: 'full_room', expectedScope: 'schedule_signals', consent: true },
+      }),
     ),
   );
   expect(screen.getByLabelText('전체 열람 금지')).toBeInTheDocument();
@@ -131,7 +133,7 @@ describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
     fireEvent.submit(screen.getByRole('form'));
     await waitFor(() =>
       expect(sent).toEqual([
-        { levels: { time: 'availability', location: 'station', favorites: 'shared' } },
+        { levels: { favorites: 'shared' }, expectedLevels: { favorites: 'none' } },
       ]),
     );
   });
@@ -142,9 +144,13 @@ describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/rooms/r1/privacy/ai-context'));
     for (const name of names) expect(screen.queryByRole('group', { name })).toBeNull();
     expect(screen.queryByText(/공유한 기억|내 AI가 이 방에서 읽는 내용/)).toBeNull();
+    expect(screen.getByText('저장')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('제목까지'));
     fireEvent.submit(screen.getByRole('form'));
     await waitFor(() =>
-      expect(sent).toEqual([{ levels: { time: 'availability', location: 'station' } }]),
+      expect(sent).toEqual([
+        { levels: { time: 'details' }, expectedLevels: { time: 'availability' } },
+      ]),
     );
   });
 
@@ -168,7 +174,8 @@ it('keeps time private when another screen hid it before this budget edit', asyn
   }
   save({ time: 'none' });
   vi.mocked(apiFetch).mockImplementationOnce(async (_, init) => {
-    save((init?.body as { levels: typeof stored }).levels);
+    if (!init) throw new Error('Missing save request');
+    save((init.body as { levels: Partial<typeof stored> }).levels);
     return { scope: 'schedule_signals', levels: stored };
   });
   fireEvent.click(screen.getByLabelText('정확한 금액'));

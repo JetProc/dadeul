@@ -56,11 +56,21 @@ export function levelRank(item: DisclosureItem, level: string | undefined): numb
  * The levels this screen may save. The server also returns levels it does not accept back, such as
  * `health`, and refuses the whole request when one of those is sent.
  */
-export function editedLevels(levels: DisclosureLevels, sharedMemories = false): DisclosureLevels {
-  const fields = [...disclosureFields, ...(sharedMemories ? sharedMemoryFields : [])];
-  return Object.fromEntries(
-    fields.flatMap(([item]) => (levels[item] ? [[item, levels[item]]] : [])),
-  );
+export function editedLevels(
+  saved: DisclosureLevels,
+  draft: DisclosureLevels,
+  sharedMemories: boolean,
+) {
+  const levels: DisclosureLevels = {};
+  const expectedLevels: DisclosureLevels = {};
+  for (const [item] of [...disclosureFields, ...(sharedMemories ? sharedMemoryFields : [])]) {
+    const next = draft[item];
+    const previous = saved[item] ?? 'none';
+    if (!next || next === previous) continue;
+    levels[item] = next;
+    expectedLevels[item] = previous;
+  }
+  return Object.keys(levels).length ? { levels, expectedLevels } : undefined;
 }
 
 const roomPath = (roomId: string) => `/rooms/${encodeURIComponent(roomId)}`;

@@ -14,6 +14,7 @@ import {
 } from '@dadeul/privacy-guard';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -48,6 +49,8 @@ const updateWith = <L extends z.ZodRawShape>(levels: L) =>
         .strictObject(levels)
         .refine((values) => Object.keys(values).length > 0)
         .optional(),
+      expectedLevels: z.strictObject(levels).optional(),
+      expectedScope: z.enum(VisibilityScope).optional(),
       scope: z.enum(VisibilityScope).optional(),
       consent: z.boolean().optional(),
     })
@@ -165,6 +168,20 @@ export class PrivacySettingsService {
     const notice = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings, confirmed, policy, displayName } = await memberPrivacy(tx, roomId, userId);
+      // Older forms sent every card level, so we cannot distinguish edits from stale defaults.
+      if (
+        !input.expectedLevels &&
+        Object.keys(CARD_LEVELS).every((key) => Object.hasOwn(input.levels ?? {}, key))
+      )
+        throw new ConflictException();
+      if (input.expectedScope !== undefined && input.expectedScope !== settings.scope)
+        throw new ConflictException();
+      if (input.expectedLevels) {
+        const keys = Object.keys(input.levels ?? {}) as (keyof typeof input.expectedLevels)[];
+        for (const key of keys) {
+          if (input.expectedLevels[key] !== settings.levels[key]) throw new ConflictException();
+        }
+      }
       if (!isNarrowingOnly(settings, input)) {
         await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
           ...(auth ? { auth } : {}),
@@ -181,8 +198,7 @@ export class PrivacySettingsService {
         : { ok: true as const, settings, notifyMembers: false };
       if (!result.ok) throw new BadRequestException(result.reason);
       const levels = { ...settings.levels, ...input.levels };
-      // Only a level that differs from the stored one is a choice: the screen saves all of them
-      // together. Kept while the feature is off too, so a choice made earlier still counts.
+      // Record actual choices even while owner context is off.
       const chosen = new Set(confirmed);
       for (const item of CONFIRMABLE_ITEMS) {
         if (levels[item] === settings.levels[item]) continue;

@@ -111,7 +111,11 @@ describe('disclosure preview (spec 051 US1)', () => {
       within(await screen.findByRole('group', { name: '시간' })).getByLabelText('비공개'),
     );
     fireEvent.submit(screen.getByRole('form'));
-    await waitFor(() => expect(sent).toEqual([{ levels: { ...levels, time: 'none' } }]));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { levels: { time: 'none' }, expectedLevels: { time: 'availability' } },
+      ]),
+    );
   });
 
   it('US1.4 and US1.5 mark examples and explain what a wider level waits for', async () => {

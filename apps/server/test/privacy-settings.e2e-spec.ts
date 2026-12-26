@@ -7,7 +7,6 @@ import {
   connectChat,
   createTestApp,
   hasDatabase,
-  signIn,
   signInConnected,
   type TestApp,
   twoUsersThreeRooms,
@@ -63,12 +62,34 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
       });
     // A new level fails here first: add it to the fixture, then the web test shows what is sent.
     expect((await A.get().expect(200)).body).toEqual(roundTrip.response);
-    expect((await A.post(roundTrip.save).expect(200)).body).toEqual(roundTrip.response);
-    const narrowed = { levels: { ...roundTrip.save.levels, time: 'none' } };
-    expect((await A.post(narrowed).expect(200)).body.levels).toEqual({
-      ...roundTrip.response.levels,
-      time: 'none',
+    expect((await A.post(roundTrip.save).expect(200)).body).toEqual({
+      ...roundTrip.response,
+      levels: { ...roundTrip.response.levels, ...roundTrip.save.levels },
     });
+  });
+  it('preserves a later withdrawal and rejects stale edits atomically', async () => {
+    const { A, a, id, db } = await setup();
+    const first = (await A.get().expect(200)).body;
+    await A.post({ levels: { time: 'none' }, scope: 'mentions' }).expect(200);
+    await A.post(roundTrip.save).expect(200);
+    const { time, location, budget, food, tastes, routines, remember } = first.levels;
+    await A.post({ levels: { time, location, budget, food, tastes, routines, remember } }).expect(
+      409,
+    );
+    await A.post({
+      levels: { time: 'details', location: 'none' },
+      expectedLevels: { time: first.levels.time, location: first.levels.location },
+    }).expect(409);
+    await A.post({ ...full, expectedScope: first.scope }).expect(409);
+    expect((await A.get()).body).toMatchObject({
+      levels: { time: 'none', budget: 'amount', location: 'station' },
+      scope: 'mentions',
+      fullRoomConsentAt: null,
+    });
+    const row = await db.roomPrivacySetting.findUniqueOrThrow({
+      where: { roomId_userId: { roomId: id, userId: a.userId } },
+    });
+    expect(row.aiConfirmedItems).toEqual([]);
   });
   it('accepts what the web screen sends only while the owner context is on (040 US11.2)', async () => {
     const { A } = await setup();
@@ -76,8 +97,11 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
     process.env.AI_OWNER_CONTEXT_ENABLED = '1';
     try {
       expect((await A.get().expect(200)).body).toEqual(roundTrip.response);
-      for (const save of [roundTrip.save, roundTrip.saveWithSharedMemories])
-        expect((await A.post(save).expect(200)).body).toEqual(roundTrip.response);
+      const levels = { ...roundTrip.response.levels };
+      for (const save of [roundTrip.save, roundTrip.saveWithSharedMemories]) {
+        Object.assign(levels, save.levels);
+        expect((await A.post(save).expect(200)).body).toEqual({ ...roundTrip.response, levels });
+      }
     } finally {
       delete process.env.AI_OWNER_CONTEXT_ENABLED;
     }

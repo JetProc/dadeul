@@ -229,7 +229,8 @@ function PrivacyForm({
       sharedMemoryFields.some(
         ([key]) => levels[key] === 'shared' && data.levels[key] !== 'shared',
       ));
-  const blocked = readOnly && widening;
+  const edits = editedLevels(data.levels, levels, sharedMemories);
+  const blocked = (readOnly && widening) || (!edits && scope === data.scope);
   return (
     <div className="flex flex-1 flex-col gap-3 px-4 py-4">
       {roomId ? (
@@ -256,8 +257,10 @@ function PrivacyForm({
           submit({
             path: '/privacy',
             body: {
-              levels: editedLevels(levels, sharedMemories),
-              ...(scope !== data.scope ? { scope, consent } : {}),
+              ...edits,
+              ...(scope !== data.scope
+                ? { scope, expectedScope: data.scope, ...(activating ? { consent } : {}) }
+                : {}),
             },
           });
         }}
