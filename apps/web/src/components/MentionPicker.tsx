@@ -36,7 +36,7 @@ export function mentionOnEnter(
   const partial = named
     .filter(({ names }) => names.some((n) => n.includes(term)))
     .map((n) => n.target);
-  if (showsAll(term)) partial.push(ALL);
+  if ('모두'.startsWith(term)) partial.push(ALL);
   const fits = exact.length ? exact : partial;
   const [only] = fits;
   if (!only) return null;

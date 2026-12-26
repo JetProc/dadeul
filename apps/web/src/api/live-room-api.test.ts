@@ -3,7 +3,7 @@ import { waitFor } from '@testing-library/react';
 import { hasAi } from '../components/AiAvatar';
 import { FakeChatServer, users } from '../test/chat-socket';
 import { ApiError } from './http';
-import { createLiveRoomApi, toMessage, toRoom, toRoomSummary } from './live-room-api';
+import { createLiveRoomApi, toMessage, toneFor, toRoom, toRoomSummary } from './live-room-api';
 import {
   InviteCodeNotFoundError,
   NotConnectedError,
@@ -12,6 +12,16 @@ import {
   SendUncertainError,
   SessionEndedError,
 } from './room-api';
+
+it('uses all eight stable defaults and preserves picked avatar colors (053 US3.3)', () => {
+  const ids = Array.from({ length: 8 }, (_, i) => `member-${i}`);
+  const tones = ids.map((id) => toneFor(id));
+  expect(new Set(tones)).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8]));
+  ids.forEach((id, i) => {
+    expect(toneFor(id)).toBe(tones[i]);
+    expect(toneFor(id, i + 1)).toBe(i + 1);
+  });
+});
 
 function live(server: FakeChatServer, onSessionEnded = vi.fn(), readyTimeoutMs?: number) {
   const socket = server.socket(users.a.id);
