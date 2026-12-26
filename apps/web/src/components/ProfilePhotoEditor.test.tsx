@@ -91,7 +91,7 @@ it('lets the user retry a failed photo removal without dismissing the sheet', as
 
 it('saves the picked felt color with the name and shows it on the profile', async () => {
   const request = mockApi({
-    'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /auth/me': () => ({ status: 200, body: { ...me, avatarColor: 1 } }),
     'GET /agent-connections': () => ({ status: 200, body: [] }),
     'PATCH /auth/me': () => ({ status: 200, body: { ...me, avatarColor: 5 } }),
   });

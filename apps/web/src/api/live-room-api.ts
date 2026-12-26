@@ -57,7 +57,7 @@ export function toneFor(userId: string, picked?: number): PersonTone {
   if (picked && picked >= 1 && picked <= 8) return picked as PersonTone;
   let hash = 0;
   for (let i = 0; i < userId.length; i++) hash = (hash * 31 + userId.charCodeAt(i)) >>> 0;
-  return ((hash % 4) + 1) as PersonTone;
+  return ((hash % 8) + 1) as PersonTone;
 }
 
 /** Server room list entry → view model. AI counts are not provided, so they stay unset. */

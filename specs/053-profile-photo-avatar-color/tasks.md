@@ -19,7 +19,7 @@
 - [x] T009 US2.1~US2.3 — `profile-photo.e2e-spec.ts`(401, 방 참여 전후와 퇴장 뒤 404)
 - [ ] T010 US2.4 — e2e가 `no-store`만 확인한다. `nosniff` 단언이 없다
 - [x] T011 US3.1, US3.2 — `apps/server/test/auth.e2e-spec.ts`(색 저장, 9는 400, 구성원 응답)
-- [ ] T012 US3.3 — 색을 고르지 않은 사람의 기본 색을 확인하는 테스트를 찾지 못했다
+- [x] T012 US3.3 — `apps/web/src/api/live-room-api.test.ts`에서 8색 전체 배정, 사용자별 일관성, 직접 고른 색 유지를 확인했다(2026-12-26).
 - [x] T013 US4.1 — `profile-photo.e2e-spec.ts`의 탈퇴 뒤 행 없음
 - [ ] T014 AI 연결 토큰으로 사진 주소를 읽지 못하는지 확인하는 테스트가 없다
 
