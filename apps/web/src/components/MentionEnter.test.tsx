@@ -45,6 +45,12 @@ it('picks the only match on Enter while the list is open instead of sending a ha
   expect(send.mock.calls[0]?.[0]).toBe('@QA 다라 토요일 괜찮아?');
 });
 
+it.each(['@이', '@방', '@에게', '@두'])('does not select everyone for %s', (value) => {
+  const { send, chips } = typeAndEnter([minji], value);
+  expect(chips).toEqual([]);
+  expect(send).toHaveBeenCalledWith(value);
+});
+
 it('still sends on Enter when the open list has no match', () => {
   const send = vi.fn();
   render(<Composer members={[{ id: 'p1', name: 'QA 다라', tone: 1 }]} onSend={send} />);
@@ -61,6 +67,7 @@ it.each([
   ['@보리', 'AI 보리 멘션 삭제'],
   ['@준호의 AI', 'AI 보리 멘션 삭제'],
   ['@보', 'AI 보리 멘션 삭제'],
+  ['@모', 'AI 모두 멘션 삭제'],
   ['@모두', 'AI 모두 멘션 삭제'],
 ])('Enter on %s picks exactly that target (N2)', (typed, chip) => {
   const { send, chips } = typeAndEnter([minji, minjisu, junho], typed);
