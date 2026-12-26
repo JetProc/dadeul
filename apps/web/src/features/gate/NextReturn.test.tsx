@@ -39,7 +39,8 @@ describe('post-connect same-origin return (review fix)', () => {
     });
     const next = '/invite/CODE?resume=1';
     const router = renderAt(`/settings/agents/connect?next=${encodeURIComponent(next)}`);
-    expect(await screen.findByRole('heading', { name: '주말 모임' })).toBeVisible();
+    await screen.findByText('주말 모임');
+    expect(screen.getByRole('heading', { name: '주말 모임' })).toBeVisible();
     await waitFor(() => expect(router.state.location.pathname).toBe('/invite/CODE'));
     expect(new URLSearchParams(router.state.location.search).get('resume')).toBe('1');
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/invite/intents'))).toBe(false);
