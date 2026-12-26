@@ -236,6 +236,8 @@ if (command === 'exec') {
     record('sql');
   }
   const result = spawnSync('psql', out, { env: process.env, stdio: 'inherit' });
+  const created = /^CREATE DATABASE (\w+) OID (\d+)$/.exec(sqlText);
+  if (created && result.status === 0) record('created ' + created[2]);
   process.exit(result.status ?? 1);
 }
 process.exit(2);
@@ -521,6 +523,16 @@ describe.skipIf(!hasDatabase || !psqlAvailable)(
       },
     );
 
+    it('does not clean up an existing database after a failed CREATE', () => {
+      const other = new RestoreFixture(mkdtempSync(join(work, 'collision-')));
+      fixture.psql('postgres', `CREATE DATABASE ${other.primary}`);
+      const sql = `SELECT oid FROM pg_database WHERE datname = '${other.primary}'`;
+      const oid = fixture.query('postgres', sql);
+      expect(() => other.psql('postgres', `CREATE DATABASE ${other.primary}`)).toThrow();
+      other.drop();
+      expect(fixture.query('postgres', sql)).toBe(oid);
+    });
+
     it('US1.5: keeps the current database and stays closed when dropping access fails', () => {
       const backup = fixture.writeBackup(
         `${FULL_SCHEMA}${CONTENT}${ACCESS}
@@ -548,6 +560,9 @@ CREATE TRIGGER refuse BEFORE DELETE ON native_handoffs FOR EACH ROW EXECUTE FUNC
         ).toBe('0');
         const lines = readFileSync(fixture.dockerLog, 'utf8').split('\n');
         expect(lines).toContain('stop');
+        const oid = lines.find((line) => line.startsWith('created '))?.split(' ')[1];
+        expect(oid).toMatch(/^\d+$/);
+        expect(fixture.query('postgres', `SELECT count(*) FROM pg_database WHERE oid = ${oid}`)).toBe('0');
         expect(lines).toContain('sql-cleanup');
         expect(lines.some((line) => /^(sql-rename|up-)/.test(line))).toBe(false);
       } finally {
