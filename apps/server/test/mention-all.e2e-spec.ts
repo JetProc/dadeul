@@ -16,6 +16,7 @@ import { MentionAllService } from '../src/chat/mention-all.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
+import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   bindRoomsForUser,
   collect,
@@ -116,6 +117,21 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       ai_targets: 'all',
       ...extra,
     });
+  // The gateway starts the proxy before acknowledging the question. Wait for that work
+  // to finish before reading the bundle or closing the app with a transaction in flight.
+  async function sendForImmediateAnswer(socket: Socket, roomId: string, text: string, extra = {}) {
+    const proxy = vi.spyOn(t.app.get(ProxyRuntime), 'onMentionAll');
+    try {
+      const ack = await sendAll(socket, roomId, text, extra);
+      expect(ack.ok).toBe(true);
+      if (!ack.ok) throw new Error('expected posted');
+      expect(proxy.mock.calls[0]?.[0].id).toBe(ack.data.id);
+      await proxy.mock.results[0]?.value;
+      return ack.data;
+    } finally {
+      proxy.mockRestore();
+    }
+  }
   const postReply = (access: string, roomId: string, text: string, replyTo: string) =>
     http()
       .post(`/agent/rooms/${roomId}/messages`)
@@ -163,14 +179,11 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       ownerHandoffs.push({ ownerId: target!.userId, handoffs: collect(s, MentionAllHandoffEvent) });
     }
     const clientId = 'all-retry-1';
-    const ack = await sendAll(socket, room.id, '토요일 저녁 어때?', { client_id: clientId });
-    expect(ack).toMatchObject({ ok: true, data: { mention_all: true, mentions: [] } });
-    if (!ack.ok) throw new Error('expected posted');
-    const original = ack.data;
-
-    await vi.waitFor(async () =>
-      expect(await bundleMessages(room.id, original.id)).toHaveLength(1),
-    );
+    const original = await sendForImmediateAnswer(socket, room.id, '토요일 저녁 어때?', {
+      client_id: clientId,
+    });
+    expect(original).toMatchObject({ mention_all: true, mentions: [] });
+    expect(await bundleMessages(room.id, original.id)).toHaveLength(1);
     const request = await prisma().mentionAllRequest.findUniqueOrThrow({
       where: { messageId: original.id },
       include: { targets: true },
@@ -611,14 +624,8 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     await giveCard(a!.userId, room.id);
     const socket = await chat(sender!.token);
     const answer = async (text: string) => {
-      const sent = await sendAll(socket, room.id, text);
-      if (!sent.ok) throw new Error('expected posted');
-      await vi.waitFor(async () => {
-        expect(
-          await prisma().message.count({ where: { roomId: room.id, bundleId: sent.data.id } }),
-        ).toBeGreaterThan(0);
-      });
-      return sent.data.id;
+      const sent = await sendForImmediateAnswer(socket, room.id, text);
+      expect(await bundleMessages(room.id, sent.id)).toHaveLength(1);
     };
     // 1: proxy answer.
     await answer('첫 번째');
@@ -683,11 +690,7 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       text: '시간이 지난 뒤',
       mentions: [],
     });
-    const q5 = await sendAll(socket, room.id, '다섯 번째');
-    if (!q5.ok) throw new Error('expected posted');
-    await vi.waitFor(async () => {
-      expect(await bundleMessages(room.id, q5.data.id)).toHaveLength(1);
-    });
+    await answer('다섯 번째');
   });
 
   it('T002 FR-002 actual assistant sees an @모두 question through room.read and replies through the single posting path', async () => {
@@ -892,13 +895,12 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       text: '사람',
       mentions: [],
     });
-    const second = await sendAll(socket, room.id, '두 번째 질문');
-    if (!second.ok) throw new Error('expected posted');
+    const second = await sendForImmediateAnswer(socket, room.id, '두 번째 질문');
     await vi.waitFor(async () => {
       const handoffs = (
         await as(b!.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)
       ).body.handoffs as { message_id: string }[];
-      expect(handoffs.some((h) => h.message_id === second.data.id)).toBe(true);
+      expect(handoffs.some((h) => h.message_id === second.id)).toBe(true);
     });
     clock.advance(5 * 60 * 1000 + 1000);
     await t.app.get(MentionAllService).sweepDue();
