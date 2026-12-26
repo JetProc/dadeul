@@ -19,7 +19,8 @@ import {
   useRoomApi,
   useRoomTimeline,
 } from '../api';
-import { useAgentConnections } from '../api/agents';
+import { fetchRoomAiAccess, roomAiAccessKey, useAgentConnections } from '../api/agents';
+import { useMe } from '../api/auth';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
 import { UNKNOWN_NAME } from '../api/live-room-api';
@@ -170,6 +171,7 @@ function ChatRoom({ roomId }: { roomId: string }) {
   return (
     <RoomView
       room={room.data}
+      roomConfirmed={room.isSuccess && !room.isFetching}
       timeline={timeline}
       onAccessLost={() => setDenied(true)}
       onRecheck={() => recheckRoom(queryClient, api, roomId)}
@@ -197,13 +199,52 @@ const sendErrors: Partial<Record<SendState, string>> = {
 
 type LeaveState = 'idle' | 'confirming' | 'leaving' | 'checking' | 'failed' | 'check-failed';
 
+function SoloRoomNotice({ roomId, memberId }: { roomId: string; memberId: string }) {
+  const api = useRoomApi();
+  const account = useMe();
+  const confirmed =
+    account.isSuccess && account.data?.id === memberId && account.data.aiGate?.connected === true;
+  const access = useQuery({
+    queryKey: [...roomAiAccessKey(roomId), ...api.scope, memberId],
+    queryFn: () => fetchRoomAiAccess(roomId),
+    enabled: confirmed,
+    retry: false,
+    staleTime: 0,
+  });
+  const off =
+    confirmed &&
+    access.isSuccess &&
+    access.fetchStatus === 'idle' &&
+    access.data.room_id === roomId &&
+    access.data.allowed === false;
+  const invite = '채팅방 메뉴에서 ‘초대하기’를 눌러 친구를 초대해 보세요.';
+  return (
+    <Notice
+      visual={<Moin />}
+      title="아직 대화가 없어요"
+      body={
+        <>
+          {invite}
+          {off && (
+            <span className="mt-2 block">
+              이 방에서 내 AI 허용이 꺼져 있어요. 채팅방 메뉴의 ‘공개 설정’에서 켤 수 있어요.
+            </span>
+          )}
+        </>
+      }
+    />
+  );
+}
+
 function RoomView({
   room,
+  roomConfirmed,
   timeline,
   onAccessLost,
   onRecheck,
 }: {
   room: Room;
+  roomConfirmed: boolean;
   timeline: TimelineState & { timeline: RoomTimeline | null };
   onAccessLost: () => void;
   onRecheck: () => Promise<Room>;
@@ -329,11 +370,12 @@ function RoomView({
     }
   }, [readOnly, replies.clear]);
 
+  const hasMessages = timeline.messages.length > 0;
   // Keep the last message visible when the draft grows or late cards (votes, confirmations)
   // finish loading, without moving readers who scrolled up into history.
   useEffect(() => {
     const log = logRef.current;
-    if (!log || typeof ResizeObserver === 'undefined') return;
+    if (!hasMessages || !log || typeof ResizeObserver === 'undefined') return;
     let pinned = true;
     const onScroll = () => {
       pinned = log.scrollHeight - log.clientHeight - log.scrollTop <= 24;
@@ -356,7 +398,7 @@ function RoomView({
       added.disconnect();
       log.removeEventListener('scroll', onScroll);
     };
-  }, []);
+  }, [hasMessages]);
 
   const messageCount = timeline.messages.length;
   useEffect(() => {
@@ -708,7 +750,17 @@ function RoomView({
       />
     );
   } else if (timeline.messages.length === 0) {
-    log = <Notice visual={<Moin />} title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />;
+    log =
+      roomConfirmed &&
+      timeline.recovery === 'idle' &&
+      memberId &&
+      members.length === 1 &&
+      gate.canWrite &&
+      gate.connected ? (
+        <SoloRoomNotice roomId={roomId} memberId={memberId} />
+      ) : (
+        <Notice visual={<Moin />} title="아직 대화가 없어요" body="첫 메시지를 보내 보세요." />
+      );
   } else {
     const items = groupMentionAll(timeline.messages);
     log = items.map(({ message, answers }, index) => (
@@ -823,7 +875,7 @@ function RoomView({
             <Menu.Trigger
               ref={leaveButtonRef}
               aria-label="채팅방 메뉴"
-              className="room-icon-button inline-flex size-11 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+              className="room-icon-button inline-flex size-12 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
             >
               <Icon name="menu" size={20} />
             </Menu.Trigger>

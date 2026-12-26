@@ -86,3 +86,13 @@ it('exempts the server-listed 044 designated review room from read-only lock onl
   fireEvent.click(screen.getByRole('button', { name: '보내기' }));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 });
+
+it('does not suggest inviting or changing permissions in a read-only solo room (058)', async () => {
+  const requests = mockApi({ 'GET /auth/me': () => ({ status: 200, body: disconnected }) });
+  const api = createMockRoomApi();
+  const room = await api.createRoom('혼자');
+  renderAt(`/rooms/${room.id}`, api);
+  await screen.findByText('AI 연결이 끊겨 지금은 읽기만 할 수 있어요.');
+  expect(await screen.findByText('첫 메시지를 보내 보세요.')).toBeVisible();
+  expect(requests.mock.calls.some(([url]) => String(url).endsWith('/ai-access'))).toBe(false);
+});

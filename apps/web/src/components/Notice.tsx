@@ -9,7 +9,7 @@ export interface NoticeAction {
 
 export interface NoticeProps {
   title: string;
-  body?: string;
+  body?: ReactNode;
   action?: NoticeAction;
   secondaryAction?: NoticeAction;
   /** A link back, e.g. to the chat list. */
@@ -38,7 +38,7 @@ export function Notice({
 }: NoticeProps) {
   return (
     <div
-      className={`flex flex-col items-start justify-center gap-4 px-4 py-6 text-left ${compact ? '' : 'h-full flex-1'}`}
+      className={`flex flex-col items-start justify-center-safe gap-4 px-4 py-6 text-left ${compact ? '' : 'h-full flex-1'}`}
     >
       {visual ? <div className="flex justify-center">{visual}</div> : null}
       <div role={role} className="flex flex-col items-start gap-1">
