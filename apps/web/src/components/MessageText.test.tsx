@@ -80,3 +80,19 @@ it('compares parsed origins including the effective port (059)', () => {
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  'https:/broken/(https://example.org)',
+  'http://bad.test/(https://example.org)',
+  'javascript:alert(https://example.org)',
+  '//bad.test/(https://example.org)',
+  '/relative/(https://example.org)',
+])('keeps the entire invalid token %s inert and resumes after whitespace (059 FR-002)', (token) => {
+  const text = `${token} 참고(https://example.net/a(b)).\nhttps://example.com/qa`;
+  const { container } = render(<MessageText text={text} />);
+  expect(container.textContent).toBe(text);
+  expect([...container.querySelectorAll('a')].map((link) => link.textContent)).toEqual([
+    'https://example.net/a(b)',
+    'https://example.com/qa',
+  ]);
+});
