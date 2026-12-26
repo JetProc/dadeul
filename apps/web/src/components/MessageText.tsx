@@ -106,7 +106,9 @@ function externalAddress(raw: string) {
 export function MessageText({ text }: { text: string; onBrand?: boolean }) {
   const parts: ReactNode[] = [];
   let cursor = 0;
-  for (const match of text.matchAll(/(?:^|[\s(])(https:\/\/\S*)/gi)) {
+  // Start once per whitespace-delimited token. A label may precede an opening
+  // parenthesis, but a scheme or path must not expose a nested HTTPS link.
+  for (const match of text.matchAll(/(?:^|\s)(?:[^\s:/\\?#<>"']*?\()?(https:\/\/\S*)/gi)) {
     const candidate = match[1];
     if (!candidate) continue;
     const address = candidate.slice(0, addressEnd(candidate));
