@@ -158,3 +158,21 @@ describe('levels of shared memories (spec 040 US11.2, US11.7)', () => {
     expect(sent).toEqual([]);
   });
 });
+
+it('keeps time private when another screen hid it before this budget edit', async () => {
+  setup();
+  await screen.findByLabelText('가능 여부만');
+  const stored = { time: 'availability', budget: 'none' };
+  function save(levels: Partial<typeof stored>) {
+    Object.assign(stored, levels);
+  }
+  save({ time: 'none' });
+  vi.mocked(apiFetch).mockImplementationOnce(async (_, init) => {
+    save((init?.body as { levels: typeof stored }).levels);
+    return { scope: 'schedule_signals', levels: stored };
+  });
+  fireEvent.click(screen.getByLabelText('정확한 금액'));
+  fireEvent.submit(screen.getByRole('form'));
+  await waitFor(() => expect(stored.budget).toBe('amount'));
+  expect(stored.time).toBe('none');
+});
