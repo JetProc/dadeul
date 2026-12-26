@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { DEFAULT_DISCLOSURE_LEVELS } from '@dadeul/privacy-guard';
 import request from 'supertest';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { isNarrowingOnly } from '../src/privacy/privacy-settings.service.js';
 import {
   collect,
   connectChat,
@@ -20,6 +22,10 @@ const roundTrip = JSON.parse(
   ),
 );
 
+it('refuses to classify an unknown disclosure level as narrowing', () => {
+  const current = { levels: DEFAULT_DISCLOSURE_LEVELS, scope: 'mentions' } as const;
+  expect(isNarrowingOnly(current, { levels: { time: 'unknown' as never } })).toBe(false);
+});
 describe.skipIf(!hasDatabase)('room privacy', () => {
   let t: TestApp;
   beforeAll(async () => {
@@ -80,6 +86,7 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
     };
     await A.post({ levels }).expect(200);
     await A.post({ levels }).expect(200);
+    await A.post({ levels, ...full }).expect(409);
     await A.post({ levels: { time: 'availability' } }).expect(409);
     await A.post({ levels: { ...levels, food: 'preferences' } }).expect(409);
     expect((await A.get()).body.levels).toMatchObject(levels);

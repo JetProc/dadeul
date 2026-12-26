@@ -20,6 +20,7 @@ import {
   twoUsersThreeRooms,
   uniqueEmail,
 } from './helpers.js';
+import { privacyEdit } from './privacy-edit.js';
 
 describe.skipIf(!hasDatabase)('situation card free attempts', () => {
   const db = new PrismaService();
@@ -106,12 +107,11 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
       (await http.get(path(rooms.shared)).auth(b.token, { type: 'bearer' })).body.card,
     ).toBeNull();
 
-    const defaults = { time: 'availability', location: 'station', budget: 'none', food: 'none' };
     const levels = (remember: 'shared' | 'none') =>
       http
         .post(`/rooms/${rooms.shared}/privacy`)
         .auth(a.token, { type: 'bearer' })
-        .send({ levels: { ...defaults, remember } })
+        .send(privacyEdit({ remember }, { remember: remember === 'shared' ? 'none' : 'shared' }))
         .expect(200);
     await levels('shared');
     expect((await own()).body.public.remember).toBeUndefined();
@@ -150,13 +150,14 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
       http
         .post(`/rooms/${rooms.shared}/privacy`)
         .auth(a.token, { type: 'bearer' })
-        .send({
-          levels: {
-            remember,
-            routines,
-            tastes,
-          },
-        })
+        .send(
+          privacyEdit(
+            { remember, routines, tastes },
+            remember === 'none'
+              ? { remember: 'shared', routines: 'summary', tastes: 'preferences' }
+              : undefined,
+          ),
+        )
         .expect(200);
     const read = async (roomId = rooms.shared, token = b.token) => {
       const response = await http
@@ -258,13 +259,8 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
     // Private routines never answer in the room (spec 055); public ones do.
     expect(await ask('토요일 00:00부터 00:30까지 생활 리듬 괜찮아?')).toBeNull();
     await t.app.get(PrivacySettingsService).change(b.userId, roomId, {
-      levels: {
-        time: 'availability',
-        location: 'station',
-        budget: 'none',
-        food: 'none',
-        routines: 'summary',
-      },
+      levels: { routines: 'summary' },
+      expectedLevels: { routines: 'none' },
     });
     await t.app.get(CardsService).saveManual(b.userId, roomId, {
       routines: [{ days: [5], start: '23:00', end: '01:00', label: '합성 리듬 이름' }],
@@ -289,7 +285,7 @@ describe.skipIf(!hasDatabase)('manual situation card storage', () => {
       const roomId = rooms.shared;
       const levels = { time: 'none', location: 'none', budget: 'none', food: 'none' } as const;
       const owner = { ...levels, food: 'preferences' } as const;
-      await t.app.get(PrivacySettingsService).change(b.userId, roomId, { levels: owner });
+      await t.app.get(PrivacySettingsService).change(b.userId, roomId, privacyEdit(owner));
       await t.app
         .get(CardsService)
         .saveManual(b.userId, roomId, { food: { avoid: [word], like: ['합성두부'] } });

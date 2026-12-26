@@ -200,7 +200,7 @@ describe('answer basis sheet (spec 051 US2.2, US3)', () => {
     fireEvent.click(await screen.findByLabelText('비공개'));
     fireEvent.click(save());
     expect(await screen.findByText('저장했어요. 다음 답부터 적용돼요.')).toBeVisible();
-    expect(sent).toEqual([{ levels: { time: 'none' } }]);
+    expect(sent).toEqual([{ levels: { time: 'none' }, expectedLevels: { time: 'availability' } }]);
     expect(save()).toBeDisabled();
   });
 

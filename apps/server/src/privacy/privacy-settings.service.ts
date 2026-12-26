@@ -99,8 +99,10 @@ export function isNarrowingOnly(
     for (const [key, requested] of Object.entries(input.levels)) {
       if (requested === undefined) continue;
       const order = LEVEL_ORDER[key as keyof DisclosureLevels];
-      const from = String(current.levels[key as keyof DisclosureLevels] ?? 'none');
-      if (order && order.indexOf(String(requested)) > order.indexOf(from)) return false;
+      if (!order) return false;
+      const from = order.indexOf(String(current.levels[key as keyof DisclosureLevels]));
+      const to = order.indexOf(requested);
+      if (from < 0 || to < 0 || to > from) return false;
     }
   }
   return true;
@@ -168,12 +170,9 @@ export class PrivacySettingsService {
     const notice = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings, confirmed, policy, displayName } = await memberPrivacy(tx, roomId, userId);
-      // Older forms sent every card level, so we cannot distinguish edits from stale defaults.
-      if (
-        !input.expectedLevels &&
-        Object.keys(CARD_LEVELS).every((key) => Object.hasOwn(input.levels ?? {}, key))
-      )
-        throw new ConflictException();
+      // Without a baseline a stale form may only keep or reduce disclosure.
+      const narrowingOnly = isNarrowingOnly(settings, input);
+      if (input.levels && !input.expectedLevels && !narrowingOnly) throw new ConflictException();
       if (input.expectedScope !== undefined && input.expectedScope !== settings.scope)
         throw new ConflictException();
       if (input.expectedLevels) {
@@ -182,7 +181,7 @@ export class PrivacySettingsService {
           if (input.expectedLevels[key] !== settings.levels[key]) throw new ConflictException();
         }
       }
-      if (!isNarrowingOnly(settings, input)) {
+      if (!narrowingOnly) {
         await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
           ...(auth ? { auth } : {}),
           roomId,

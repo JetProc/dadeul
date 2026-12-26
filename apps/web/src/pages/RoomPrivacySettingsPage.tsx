@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useRoomAiAccess, useSetRoomAiAccess } from '../api/agents';
-import { apiFetch } from '../api/http';
+import { ApiError, apiFetch } from '../api/http';
 import { BackLink } from '../components/BackLink';
 import {
   FeltCheckbox,
@@ -79,7 +79,10 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
       void client.invalidateQueries({ queryKey: [...queryKey, 'preview'] });
       void client.invalidateQueries({ queryKey: ownerContextKey(roomId) });
     },
-    onError: () => client.invalidateQueries({ queryKey }),
+    onError: (error) =>
+      error instanceof ApiError && error.status === 409
+        ? client.resetQueries({ queryKey })
+        : client.invalidateQueries({ queryKey }),
   });
   return (
     <div className="felt-screen mx-auto flex h-full w-full max-w-[640px] flex-col">

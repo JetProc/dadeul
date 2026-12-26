@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { apiFetch } from '../../api/http';
+import { ApiError, apiFetch } from '../../api/http';
 import { ActionSheet } from '../../components/ActionSheet';
 import { FeltSegment } from '../../components/FeltControls';
 import { Icon } from '../../components/Icon';
@@ -9,6 +9,7 @@ import {
   type DisclosureItem,
   type DisclosureLevels,
   disclosureField,
+  editedLevels,
   levelLabel,
   levelRank,
   type Privacy,
@@ -80,24 +81,29 @@ function AnswerBasisSheet({
     retry: false,
   });
   const preview = useDisclosurePreview(roomId);
-  const [chosen, setChosen] = useState<DisclosureLevels>({});
+  const [draft, setDraft] = useState<{ initial: DisclosureLevels; chosen: DisclosureLevels }>();
+  const saved = draft?.initial ?? privacy.data?.levels;
+  const chosen = draft?.chosen ?? {};
+  const edits = saved && editedLevels(saved, chosen, false);
   const save = useMutation({
-    mutationFn: (levels: DisclosureLevels) =>
-      apiFetch<Privacy>(privacyPath(roomId), { method: 'POST', body: { levels } }),
+    mutationFn: (body: NonNullable<typeof edits>) =>
+      apiFetch<Privacy>(privacyPath(roomId), { method: 'POST', body }),
     onSuccess: async (data) => {
       client.setQueryData(queryKey, data);
-      setChosen({});
+      setDraft(undefined);
       await client.invalidateQueries({ queryKey: [...queryKey, 'preview'] });
     },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        setDraft(undefined);
+        await client.resetQueries({ queryKey });
+      }
+    },
   });
-  const saved = privacy.data?.levels;
   const levelOf = (item: DisclosureItem) => chosen[item] ?? saved?.[item] ?? 'none';
-  const changes = basis.used
-    .map(({ item }) => item)
-    .filter((item) => saved && levelOf(item) !== (saved[item] ?? 'none'));
   const blocked =
     readOnly &&
-    changes.some((item) => levelRank(item, levelOf(item)) > levelRank(item, saved?.[item]));
+    basis.used.some(({ item }) => levelRank(item, levelOf(item)) > levelRank(item, saved?.[item]));
   const withheld = withheldText(basis.withheld);
   // Only the list question names food; the yes-or-no rule always leaves the list out.
   const listed =
@@ -156,8 +162,8 @@ function AnswerBasisSheet({
         className="mt-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (changes.length === 0 || blocked || save.isPending) return;
-          save.mutate(Object.fromEntries(changes.map((item) => [item, levelOf(item)])));
+          if (!edits || blocked || save.isPending) return;
+          save.mutate(edits);
         }}
       >
         <h3 className="text-base font-semibold text-ink">다음 답부터 공개할 정보</h3>
@@ -182,7 +188,7 @@ function AnswerBasisSheet({
                         checked={levelOf(item) === value}
                         onChange={() => {
                           save.reset();
-                          setChosen((old) => ({ ...old, [item]: value }));
+                          setDraft({ initial: saved, chosen: { ...chosen, [item]: value } });
                         }}
                       />
                     ))}
@@ -248,7 +254,7 @@ function AnswerBasisSheet({
           </button>
           <button
             type="submit"
-            disabled={changes.length === 0 || blocked || save.isPending}
+            disabled={!edits || blocked || save.isPending}
             className="felt-brand felt-press min-h-12 flex-1 rounded-action bg-brand px-4 text-base font-semibold text-on-brand hover:bg-brand-ink disabled:opacity-50"
           >
             저장

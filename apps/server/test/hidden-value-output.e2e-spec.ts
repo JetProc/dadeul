@@ -156,12 +156,8 @@ describe.skipIf(!hasDatabase)('hidden values guard AI output only (039, 040, 041
   it('does not treat a value its owner made public as hidden (041 FR-003)', async () => {
     const roomId = await freshRoom();
     await t.app.get(PrivacySettingsService).change(c.userId, roomId, {
-      levels: {
-        time: 'availability',
-        location: 'station',
-        budget: 'none',
-        food: 'preferences',
-      },
+      levels: { food: 'preferences' },
+      expectedLevels: { food: 'none' },
     });
     await t.app.get(CardsService).saveManual(c.userId, roomId, {
       food: { avoid: [], like: [WORD] },

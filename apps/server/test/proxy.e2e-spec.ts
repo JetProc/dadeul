@@ -105,7 +105,8 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
   /** A manual card whose food the room may hear, so rule R2 answers at once (spec 041 US2.2). */
   async function saveSharedFood(roomId: string) {
     await t.app.get(PrivacySettingsService).change(world.b.userId, roomId, {
-      levels: { time: 'availability', location: 'station', budget: 'none', food: 'preferences' },
+      levels: { food: 'preferences' },
+      expectedLevels: { food: 'none' },
     });
     await t.app.get(CardsService).saveManual(world.b.userId, roomId, {
       food: { avoid: ['매운 음식'], like: [] },
@@ -147,11 +148,10 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     const settings = t.app.get(PrivacySettingsService);
     const setLevels = (enabled: boolean) =>
       settings.change(world.b.userId, roomId, {
+        expectedLevels: enabled
+          ? { remember: 'none', routines: 'none' }
+          : { remember: 'shared', routines: 'summary' },
         levels: {
-          time: 'availability',
-          location: 'station',
-          food: 'none',
-          budget: 'none',
           remember: enabled ? 'shared' : 'none',
           routines: enabled ? 'summary' : 'none',
         },
@@ -430,7 +430,8 @@ describe.skipIf(!hasDatabase)('proxy runtime (spec 015, e2e, database)', () => {
     ]);
     const food = { avoid: ['매운 음식'], like: [] };
     await t.app.get(PrivacySettingsService).change(world.b.userId, roomId, {
-      levels: { time: 'none', location: 'station', budget: 'none', food: 'preferences' },
+      levels: { time: 'none', food: 'preferences' },
+      expectedLevels: { time: 'availability', food: 'none' },
     });
     await t.app.get(CardsService).saveManual(world.b.userId, roomId, { food });
     await ask(roomId, '매운 음식 주문해 줘');

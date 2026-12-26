@@ -121,18 +121,24 @@ describe.skipIf(!hasDatabase).each([
   it.skipIf(create)('US7.9, US11.7 keeps the room privacy API', async () => {
     const path = `/rooms/${world.rooms.shared}/privacy`;
     expect(answer(await http().get(path).set(owner()))).toMatchSnapshot('defaults');
-    for (const levels of [
-      { food: 'preferences', time: 'availability' },
-      { time: 'none' },
-      { time: 'availability', location: 'station' },
-      { favorites: 'shared' },
-      { dates: 'shared', time: 'details' },
-      { errands: 'nope' },
-      { contact: 'none' },
-      {},
+    for (const body of [
+      {
+        levels: { food: 'preferences', time: 'availability' },
+        expectedLevels: { food: 'none', time: 'availability' },
+      },
+      { levels: { time: 'none' } },
+      {
+        levels: { time: 'availability', location: 'station' },
+        expectedLevels: { time: 'none', location: 'station' },
+      },
+      { levels: { favorites: 'shared' } },
+      { levels: { dates: 'shared', time: 'details' } },
+      { levels: { errands: 'nope' } },
+      { levels: { contact: 'none' } },
+      { levels: {} },
     ])
-      expect(answer(await http().post(path).set(owner()).send({ levels }))).toMatchSnapshot(
-        JSON.stringify(levels),
+      expect(answer(await http().post(path).set(owner()).send(body))).toMatchSnapshot(
+        JSON.stringify(body.levels),
       );
   });
 
