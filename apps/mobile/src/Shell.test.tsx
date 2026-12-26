@@ -238,6 +238,19 @@ describe('native shell', () => {
     );
   });
 
+  it.each(['ios', 'android'])('opens a message link outside the %s WebView (059)', (platform) => {
+    native.platform.OS = platform;
+    const { webView } = renderShell();
+    const open = webView.onOpenWindow;
+    if (!open) throw new Error('Expected a new window handler');
+    open({ nativeEvent: { targetUrl: externalUrl } } as Parameters<typeof open>[0]);
+    expect(native.openUrl).toHaveBeenCalledExactlyOnceWith(externalUrl);
+    expect(native.inject).not.toHaveBeenCalled();
+    expect(native.reload).not.toHaveBeenCalled();
+    receive(webView, ROOM_LINK_READY, externalUrl);
+    expect(native.inject).not.toHaveBeenCalled();
+  });
+
   it('fills the root with the configured WebView and hands external navigation to the OS', () => {
     const { root, webView } = renderShell();
     expect(root.props.style).toMatchObject({ flex: 1 });

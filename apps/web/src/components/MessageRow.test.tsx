@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { AgentMessage, Member, TextMessage } from '../api';
-import { AgentMessageRow, MyMessageRow, PersonMessageRow } from './MessageRow';
+import { AgentMessageRow, MyMessageRow, PersonMessageRow, SystemLine } from './MessageRow';
 import { DayDivider } from './MessageTime';
 
 const sender: Member = { id: 'u_mom', name: '엄마', tone: 1 };
@@ -90,4 +90,31 @@ describe('speech bubbles (spec 034 US3.2–US3.4, US1.6)', () => {
     expect(row.querySelector('svg.rounded-full')).not.toBeNull();
     expect(row.textContent).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
   });
+});
+
+it('opens only conversation links in isolated tabs without sending a referrer (059)', () => {
+  const url = 'https://example.com/qa';
+  const message: TextMessage = {
+    kind: 'text',
+    id: 'm',
+    text: url,
+    senderId: sender.id,
+    sentAt: '2026-12-17T14:10:00+09:00',
+  };
+  render(
+    <>
+      <PersonMessageRow message={message} sender={sender} />
+      <MyMessageRow message={message} />
+      <SystemLine text={url} />
+    </>,
+  );
+  const links = screen.getAllByRole('link', { name: url });
+  expect(links).toHaveLength(2);
+  for (const link of links) {
+    expect(link).toHaveAttribute('href', url);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(link).toHaveClass('underline');
+  }
 });
