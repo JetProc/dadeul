@@ -1,5 +1,6 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { vi } from 'vitest';
 import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
 
@@ -11,6 +12,15 @@ const view = {
 };
 
 describe('ReplyRoute login return (spec 035 FR-034)', () => {
+  it('keeps a standalone exit when the login check fails', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    mockApi({ 'GET /auth/me': () => ({ status: 503 }) });
+    const router = renderAt('/r/ref-1');
+    expect(await screen.findByText('로그인 상태를 확인하지 못했어요')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: '처음 화면으로' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+
   it('signed-out reply link stores the reference server-side and redirects with only /r as next', async () => {
     const intents: unknown[] = [];
     const fetch = mockApi({
@@ -39,6 +49,7 @@ describe('ReplyRoute login return (spec 035 FR-034)', () => {
   });
 
   it('after login returns to /r and uses the HttpOnly intent API without a reference in the URL', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const fetch = mockApi({
       'GET /auth/me': () => ({
         status: 200,
@@ -55,6 +66,7 @@ describe('ReplyRoute login return (spec 035 FR-034)', () => {
     expect(screen.getByRole('heading', { name: '가족 모임' })).toHaveClass('text-headline');
     expect(screen.getByRole('textbox').closest('section')).toHaveClass('felt-surface');
     expect(screen.getByRole('textbox')).toHaveClass('resize-none', 'text-base');
+    expect(screen.getByRole('link', { name: '처음 화면으로' })).toHaveAttribute('href', '/');
     expect(router.state.location.pathname).toBe('/r');
     expect(router.state.location.pathname).not.toContain('secret');
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/r'))).toBe(true);
@@ -71,5 +83,6 @@ describe('ReplyRoute login return (spec 035 FR-034)', () => {
     });
     renderAt('/r/ref-1');
     expect(await screen.findByText('가족 모임')).toBeVisible();
+    expect(screen.queryByRole('link', { name: '처음 화면으로' })).toBeNull();
   });
 });
