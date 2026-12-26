@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createMockRoomApi, type MessagePage } from '../api';
+import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render-chat';
 
 const room = '/rooms/r_classmates';
@@ -309,4 +310,51 @@ describe('ChatRoomPage', () => {
     renderAt('/rooms/nope');
     expect(await screen.findByText('채팅방을 찾을 수 없어요')).toBeInTheDocument();
   });
+});
+
+it('guides a solo member to the menu and rechecks permission on returning (058)', async () => {
+  const api = createMockRoomApi();
+  const solo = await api.createRoom('첫 방');
+  let allowed = false;
+  const requests = mockApi({
+    'GET /auth/me': () => ({ status: 200, body: { id: 'u_minji', aiGate: { connected: true } } }),
+    [`GET /rooms/${solo.id}/ai-access`]: () => ({
+      status: 200,
+      body: { room_id: solo.id, allowed },
+    }),
+  });
+  const path = `/rooms/${solo.id}`;
+  const { router } = renderAt(path, api);
+  const off = /이 방에서 내 AI 허용이 꺼져 있어요/;
+  await screen.findByText(off);
+  expect(screen.getByRole('log')).toHaveTextContent(/채팅방 메뉴에서 ‘초대하기’.*공개 설정/);
+  expect(requests.mock.calls.some(([, init]) => (init?.method ?? 'GET') !== 'GET')).toBe(false);
+  fireEvent.pointerDown(screen.getByRole('button', { name: '채팅방 메뉴' }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  expect(screen.getByRole('menuitem', { name: '초대하기' })).toBeEnabled();
+  expect(screen.getByRole('menuitem', { name: '공개 설정' })).toHaveAttribute(
+    'href',
+    `${path}/privacy`,
+  );
+  for (const next of [true, false]) {
+    await act(() => router.navigate('/'));
+    allowed = next;
+    await act(() => router.navigate(path));
+    await screen.findByText(/채팅방 메뉴에서 ‘초대하기’/);
+    await waitFor(() => expect(Boolean(screen.queryByText(off))).toBe(!next));
+  }
+});
+
+it('still explains invitations when the permission check fails (058)', async () => {
+  const api = createMockRoomApi();
+  const solo = await api.createRoom('새 방');
+  mockApi({
+    'GET /auth/me': () => ({ status: 200, body: { id: 'u_minji', aiGate: { connected: true } } }),
+    [`GET /rooms/${solo.id}/ai-access`]: () => ({ status: 503 }),
+  });
+  renderAt(`/rooms/${solo.id}`, api);
+  await screen.findByText(/채팅방 메뉴에서 ‘초대하기’/);
+  expect(screen.queryByText(/꺼져 있어요/)).toBeNull();
 });
