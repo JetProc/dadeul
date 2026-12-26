@@ -210,7 +210,7 @@ export function InvitePage() {
 
   if (!code) {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <form onSubmit={submitCode} className="flex flex-col gap-3">
           <label htmlFor="invite-code" className="text-sm font-semibold text-sub">
             초대 코드
@@ -236,7 +236,7 @@ export function InvitePage() {
 
   if (intentState === 'failed') {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <Notice
           role="alert"
           title={INVITE_MESSAGES.unavailable}
@@ -248,7 +248,7 @@ export function InvitePage() {
 
   if (resolveState.status === 'error') {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <Notice
           role="alert"
           title={INVITE_MESSAGES.unavailable}
@@ -260,7 +260,7 @@ export function InvitePage() {
 
   if (hardError) {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <Notice
           role="alert"
           title={hardError}
@@ -272,7 +272,7 @@ export function InvitePage() {
 
   if (!resume && (intentState === 'saving' || intentState === 'idle')) {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <Notice loading title="초대를 준비하는 중이에요" />
       </PublicCard>
     );
@@ -280,7 +280,7 @@ export function InvitePage() {
 
   if (me.isPending) {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <Notice loading title="로그인 상태를 확인하는 중이에요" />
       </PublicCard>
     );
@@ -290,7 +290,7 @@ export function InvitePage() {
 
   if (!me.data?.displayName) {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <p className="text-sm leading-relaxed text-sub">초대에 참여하려면 먼저 로그인해 주세요.</p>
         <Link
           to={`/sign-in?next=${encodeURIComponent(returnPath)}`}
@@ -304,7 +304,7 @@ export function InvitePage() {
 
   if (!aiReady || forceConnect) {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <p className="text-base leading-relaxed text-ink">{INVITE_MESSAGES.connect_required}</p>
         <Link
           to={connectPathWithNext(returnPath)}
@@ -318,14 +318,14 @@ export function InvitePage() {
 
   if (resolveState.status === 'loading' || resolveState.status === 'idle') {
     return (
-      <PublicCard title="초대받은 방에 참여하기">
+      <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
         <Notice loading title="초대 정보를 확인하는 중이에요" />
       </PublicCard>
     );
   }
 
   return (
-    <PublicCard title="초대받은 방에 참여하기">
+    <PublicCard title="초대받은 방에 참여하기" standaloneBackTo="/">
       <p className="text-sm text-sub">초대받은 방</p>
       <h2 className="font-title text-[22px] leading-tight font-bold break-keep text-ink">
         {resolveState.room_name}

@@ -139,4 +139,10 @@ async function setupSignup() {
   retry.addEventListener('click', send);
 }
 
+if (globalThis.matchMedia?.('(display-mode: standalone)').matches) {
+  const brand = document.querySelector('.brand');
+  brand.href = '/';
+  brand.setAttribute('aria-label', '다들 처음 화면으로');
+}
+
 setupSignup();
