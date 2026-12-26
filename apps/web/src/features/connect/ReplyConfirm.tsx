@@ -52,13 +52,13 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
 
   if (viewQuery.isPending)
     return (
-      <PublicCard title="답장 확인">
+      <PublicCard title="답장 확인" standaloneBackTo="/">
         <p role="status">답장을 확인하는 중이에요</p>
       </PublicCard>
     );
   if (viewQuery.isError || !viewQuery.data)
     return (
-      <PublicCard title="답장 확인">
+      <PublicCard title="답장 확인" standaloneBackTo="/">
         <p role="alert" className="text-sm text-brand-ink">
           {messageOf(viewQuery.error)}
         </p>
@@ -105,7 +105,7 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
   }
 
   return (
-    <PublicCard title={view.room_name}>
+    <PublicCard title={view.room_name} standaloneBackTo="/">
       <p className="text-sm text-sub">{view.guide || JOIN_MESSAGES.reply_guide}</p>
       <form className="flex flex-col gap-3" onSubmit={onSubmit}>
         <label className="flex flex-col gap-2 text-sm text-sub">

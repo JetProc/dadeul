@@ -118,6 +118,10 @@
 	handle {
 		root * /srv
 		try_files {path} /index.html
+		header {
+			Cache-Control "no-cache"
+			match header Content-Type text/html*
+		}
 		file_server
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"

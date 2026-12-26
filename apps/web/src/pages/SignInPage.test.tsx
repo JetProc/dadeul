@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { vi } from 'vitest';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render';
 
@@ -168,8 +169,10 @@ describe('sign-in', () => {
       'GET /auth/me': () => ({ status: 401 }),
       'POST /auth/sign-out': () => ({ status: ++attempts === 1 ? 503 : 204 }),
     });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const router = renderAt('/sign-out');
     expect(await screen.findByText('로그아웃하지 못했어요.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '처음 화면으로' })).toHaveAttribute('href', '/');
     expect(router.state.location.pathname).toBe('/sign-out');
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
