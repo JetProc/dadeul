@@ -67,6 +67,23 @@ describe.skipIf(!hasDatabase)('room privacy', () => {
       levels: { ...roundTrip.response.levels, ...roundTrip.save.levels },
     });
   });
+  it('allows legacy room saves only when every level stays equal or narrows', async () => {
+    const { A } = await setup();
+    const levels = {
+      time: 'none',
+      location: 'none',
+      food: 'none',
+      budget: 'none',
+      tastes: 'none',
+      remember: 'none',
+      routines: 'none',
+    };
+    await A.post({ levels }).expect(200);
+    await A.post({ levels }).expect(200);
+    await A.post({ levels: { time: 'availability' } }).expect(409);
+    await A.post({ levels: { ...levels, food: 'preferences' } }).expect(409);
+    expect((await A.get()).body.levels).toMatchObject(levels);
+  });
   it('preserves a later withdrawal and rejects stale edits atomically', async () => {
     const { A, a, id, db } = await setup();
     const first = (await A.get().expect(200)).body;

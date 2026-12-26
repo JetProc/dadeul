@@ -19,7 +19,9 @@ function setup(banned = false) {
       fullRoomForbidden: banned,
     });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <MemoryRouter>
         <RoomPrivacySettingsPage />
       </MemoryRouter>
@@ -182,4 +184,25 @@ it('keeps time private when another screen hid it before this budget edit', asyn
   fireEvent.submit(screen.getByRole('form'));
   await waitFor(() => expect(stored.budget).toBe('amount'));
   expect(stored.time).toBe('none');
+});
+
+it('drops the stale room form on conflict even if the first reload fails', async () => {
+  setup();
+  fireEvent.click(await screen.findByLabelText('제목까지'));
+  const current = { scope: 'mentions', levels: { time: 'details' } };
+  vi.mocked(apiFetch)
+    .mockRejectedValueOnce(new ApiError(409, 'Conflict'))
+    .mockRejectedValueOnce(new ApiError(500, 'Failed'))
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce({ ...current, levels: { time: 'none' } });
+  fireEvent.submit(screen.getByRole('form'));
+  fireEvent.click(await screen.findByText('다시 시도'));
+  expect(await screen.findByLabelText('제목까지')).toBeChecked();
+  fireEvent.click(within(screen.getByRole('group', { name: '시간' })).getByLabelText('비공개'));
+  fireEvent.submit(screen.getByRole('form'));
+  await screen.findByText('저장했어요.');
+  expect(apiFetch).toHaveBeenLastCalledWith(expect.anything(), {
+    method: 'POST',
+    body: { levels: { time: 'none' }, expectedLevels: { time: 'details' } },
+  });
 });
