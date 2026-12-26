@@ -55,7 +55,7 @@ function mentionSpans(text: string, names: readonly string[] | null): [number, n
  * Message text with mentions in semibold. `onBrand` (my own bubble) uses the same weight-only mark:
  * no underline, so a mention never looks like a link (N13).
  */
-export function MessageText({ text }: { text: string; onBrand?: boolean }) {
+function Mentions({ text }: { text: string }) {
   const names = useContext(NamesContext);
   const spans = mentionSpans(text, names);
   if (!spans.length) return <>{text}</>;
@@ -72,4 +72,62 @@ export function MessageText({ text }: { text: string; onBrand?: boolean }) {
   }
   if (last < text.length) out.push(<Fragment key={`text-${last}`}>{text.slice(last)}</Fragment>);
   return <>{out}</>;
+}
+
+// Keep balanced parentheses in paths, but leave sentence punctuation outside the link.
+function addressEnd(candidate: string) {
+  let balance = 0;
+  for (const char of candidate) {
+    if (char === '(') balance++;
+    if (char === ')') balance--;
+  }
+  let end = candidate.length;
+  while (end) {
+    const last = candidate[end - 1];
+    if (last === ')' && balance < 0) balance++;
+    else if (last !== '.' && last !== ',' && last !== '!') break;
+    end--;
+  }
+  return end;
+}
+
+function externalAddress(raw: string) {
+  // URL parsing can silently remove credentials, control characters or extra slashes.
+  if (/^https:\/\/(?:\/|[^/?#]*@)/i.test(raw) || /[\p{Cc}\p{Bidi_Control}\\<>"'‘’“”]/u.test(raw))
+    return false;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && url.hostname && url.origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function MessageText({ text }: { text: string; onBrand?: boolean }) {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(/(?:^|[\s(])(https:\/\/\S*)/gi)) {
+    const candidate = match[1];
+    if (!candidate) continue;
+    const address = candidate.slice(0, addressEnd(candidate));
+    if (!externalAddress(address)) continue;
+    const start = match.index + match[0].length - candidate.length;
+    if (start > cursor) parts.push(<Mentions key={cursor} text={text.slice(cursor, start)} />);
+    parts.push(
+      <a
+        key={start}
+        href={address}
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerPolicy="no-referrer"
+        className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        {address}
+      </a>,
+    );
+    cursor = start + address.length;
+  }
+  if (!cursor) return <Mentions text={text} />;
+  if (cursor < text.length) parts.push(<Mentions key={cursor} text={text.slice(cursor)} />);
+  return <>{parts}</>;
 }
