@@ -114,6 +114,95 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     expect((await s.get('/pair/links/current').expect(200)).body).toBeNull();
   });
 
+  it('US3.5 cancelling a pending replacement preserves the claimed connection until disconnect', async () => {
+    const s = await owner();
+    const first = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token: first.token }).expect(200);
+    await s
+      .post(`/pair/links/${first.issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    const claimed = await http()
+      .post('/join/claim')
+      .send({ claim_key: ex.body.claim_key })
+      .expect(200);
+    const who = () =>
+      http().get('/agent/whoami').set('Authorization', `Bearer ${claimed.body.access_token}`);
+    const grant = await prisma().agentGrant.findUniqueOrThrow({ where: { userId: s.userId } });
+    const replacement = await issue(s);
+    const pending = await http()
+      .post('/join/exchange')
+      .send({ token: replacement.token })
+      .expect(200);
+    await who().expect(200);
+
+    await s.delete('/pair/links/current').expect(204);
+    expect((await s.get('/pair/links/current').expect(200)).body).toBeNull();
+    await http().post('/join/claim').send({ claim_key: pending.body.claim_key }).expect(400);
+    expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(1);
+    expect(
+      await prisma().agentRoomBinding.count({
+        where: { grantId: grant.id, roomId: s.room.id, revokedAt: null },
+      }),
+    ).toBe(1);
+    await who().expect(200);
+
+    await s.delete(`/agent-connections/${grant.id}`).expect(204);
+    await who().expect(401);
+    expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(0);
+    expect(await prisma().agentRoomBinding.count({ where: { grantId: grant.id } })).toBe(0);
+  });
+
+  it('US3.5 cancellation queued behind a claim cannot revoke the winning connection', async () => {
+    const s = await owner();
+    const { issued, token } = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token }).expect(200);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    const waitForBlocked = (count: number) =>
+      vi.waitFor(
+        async () => {
+          const [waiting] = await prisma().$queryRaw<{ count: number }[]>`
+            SELECT count(*)::integer AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND (query LIKE '%connection_links%' OR query LIKE 'SELECT id FROM users%FOR UPDATE')
+          `;
+          expect(waiting?.count).toBeGreaterThanOrEqual(count);
+        },
+        { timeout: 2_000 },
+      );
+
+    // Hold the link until claim owns the account lock and cancellation is queued behind it.
+    const { claim, cancel } = await prisma().$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM connection_links WHERE id = ${issued.request_id} FOR UPDATE`;
+      const claim = http()
+        .post('/join/claim')
+        .send({ claim_key: ex.body.claim_key })
+        .then((res) => res);
+      await waitForBlocked(1);
+      const cancel = s.delete('/pair/links/current').then((res) => res.status);
+      await waitForBlocked(2);
+      return { claim, cancel };
+    });
+    const [claimed, cancelled] = await Promise.all([claim, cancel]);
+    expect(claimed.status).toBe(200);
+    expect(cancelled).toBe(204);
+    const row = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(row.status).toBe('full_claimed');
+    await http()
+      .get('/agent/whoami')
+      .set('Authorization', `Bearer ${claimed.body.access_token}`)
+      .expect(200);
+  });
+
   it('US3.1 599s exchange success and 600s link_invalid without creating a request or grant', async () => {
     const s = await owner();
     const { issued, token } = await issue(s);

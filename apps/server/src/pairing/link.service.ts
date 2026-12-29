@@ -752,18 +752,23 @@ export class ConnectionLinkService {
   }
 
   /** Cancel active links/requests & read-only passes for a user (DELETE current / disconnect). */
-  async cancelForUser(userId: string, reason: string, emit = true): Promise<void> {
-    const now = this.clock.now();
-    const active = await this.prisma.connectionLink.findMany({
-      where: {
-        userId,
-        status: {
-          in: ['issued', 'full_pending', 'full_approved', 'read_only_approved', 'full_claimed'],
-        },
-      },
-    });
-    if (active.length === 0) return;
-    await this.prisma.$transaction(async (tx) => {
+  async cancelForUser(
+    userId: string,
+    reason: 'cancelled' | 'connected' | 'disconnected',
+    emit = true,
+  ): Promise<void> {
+    const statuses = ['issued', 'full_pending', 'full_approved', 'read_only_approved'];
+    // Cancelling a replacement must preserve the existing connection (035 US3.5).
+    if (reason !== 'cancelled') statuses.push('full_claimed');
+    const changed = await this.prisma.$transaction(async (tx) => {
+      // Claim holds this same lock while turning a pending link into a connection.
+      if (reason === 'cancelled') {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      }
+      const now = this.clock.now();
+      const active = await tx.connectionLink.findMany({
+        where: { userId, status: { in: statuses } },
+      });
       for (const row of active) {
         await this.revokeRowIn(
           tx,
@@ -772,12 +777,12 @@ export class ConnectionLinkService {
           row.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
           reason,
         );
-        // An explicitly cancelled claimed link also ends the connection derived from it; tokens
-        // and room bindings cascade with the grant (spec 046 FR-014).
+        // Connection changes also remove the old grant, its tokens and room bindings (046 FR-014).
         if (row.grantId) await tx.agentGrant.deleteMany({ where: { id: row.grantId, userId } });
       }
+      return active.length > 0;
     });
-    if (emit) await this.gate.emitChanged(userId);
+    if (emit && changed) await this.gate.emitChanged(userId);
   }
 
   /** Revoke room-bound pending links and room access when its owner leaves that room. */
