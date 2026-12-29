@@ -751,20 +751,49 @@ export class ConnectionLinkService {
     return result.body;
   }
 
-  /** Cancel active links/requests & read-only passes for a user (DELETE current / disconnect). */
+  /** Serialize with issue and claim; only the selected unclaimed link may be revoked. */
+  async cancel(userId: string, id: string): Promise<boolean> {
+    const changed = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      const now = this.clock.now();
+      const target: Prisma.ConnectionLinkWhereInput = {
+        id,
+        userId,
+        revokedAt: null,
+        OR: [
+          { status: { in: ['issued', 'full_pending', 'full_approved'] }, expiresAt: { gt: now } },
+          { status: 'read_only_approved', readOnlyExpiresAt: { gt: now } },
+        ],
+      };
+      const row = await tx.connectionLink.findFirst({ where: target });
+      if (!row) return false;
+      return this.revokeRowIn(
+        tx,
+        row,
+        now,
+        row.status === 'read_only_approved' ? 'read_only_revoked' : 'link_cancelled',
+        'cancelled',
+        { ...target, status: row.status },
+      );
+    });
+    if (changed) await this.gate.emitChanged(userId);
+    return changed;
+  }
+
+  /** Account-wide cleanup is reserved for actual connection changes. */
   async cancelForUser(
     userId: string,
-    reason: 'cancelled' | 'connected' | 'disconnected',
+    reason: 'connected' | 'disconnected',
     emit = true,
   ): Promise<void> {
-    const statuses = ['issued', 'full_pending', 'full_approved', 'read_only_approved'];
-    // Cancelling a replacement must preserve the existing connection (035 US3.5).
-    if (reason !== 'cancelled') statuses.push('full_claimed');
+    const statuses = [
+      'issued',
+      'full_pending',
+      'full_approved',
+      'read_only_approved',
+      'full_claimed',
+    ];
     const changed = await this.prisma.$transaction(async (tx) => {
-      // Claim holds this same lock while turning a pending link into a connection.
-      if (reason === 'cancelled') {
-        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
-      }
       const now = this.clock.now();
       const active = await tx.connectionLink.findMany({
         where: { userId, status: { in: statuses } },
@@ -983,9 +1012,13 @@ export class ConnectionLinkService {
     now: Date,
     kind: 'link_cancelled' | 'read_only_revoked' | 'link_rejected',
     reason: string,
-  ): Promise<void> {
+    where: Prisma.ConnectionLinkWhereInput = {
+      id: row.id,
+      status: { notIn: ['revoked', 'locked'] },
+    },
+  ): Promise<boolean> {
     const updated = await tx.connectionLink.updateMany({
-      where: { id: row.id, status: { notIn: ['revoked', 'locked'] } },
+      where,
       data: {
         status: 'revoked',
         revokedAt: now,
@@ -1013,6 +1046,7 @@ export class ConnectionLinkService {
         tx,
       );
     }
+    return updated.count === 1;
   }
 
   private async recordCodeMismatch(row: ConnectionLink, userId: string): Promise<void> {

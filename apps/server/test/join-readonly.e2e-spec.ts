@@ -9,7 +9,6 @@ import {
   FakeClock,
   hasDatabase,
   seedActiveConnection,
-  signIn,
   signInConnected,
   type TestApp,
   uniqueEmail,

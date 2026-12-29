@@ -9,7 +9,6 @@ import {
   FakeClock,
   hasDatabase,
   seedActiveConnection,
-  signIn,
   signInConnected,
   type TestApp,
   uniqueEmail,
@@ -139,7 +138,8 @@ describe.skipIf(!hasDatabase)(
           await s.post(path, invalid).expect(400);
         }
         await s.post('/pair/links/%20/cancel', body).expect(400);
-        await s.post(path + '?unexpected=1', body).expect(400);
+        await s.post(path).type('form').send(body).expect(400);
+        await s.post(`${path}?unexpected=1`, body).expect(400);
         await s.post(path, { expected_owner_id: 'missing' }).expect(404);
         for (const retired of ['/pair/links/current', '/pair/links/current/retired']) {
           await http().delete(retired).expect(401);
