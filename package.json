@@ -22,11 +22,11 @@
     "test:promptfoo": "promptfoo eval -c tests/promptfoo/promptfoo.yaml --no-cache --no-write --no-table --no-progress-bar --no-share"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "promptfoo": "0.128.0",
     "turbo": "^2.11.17",
     "typescript": "~6.0.3",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }
