@@ -195,8 +195,9 @@ function LinkForm({
 
   async function copySentence() {
     const sentence = issued?.sentence ?? issuedActive?.sentence;
-    if (!sentence || !(await verifyOwner())) return;
+    if (!sentence || !(await session.verifyCopy())) return;
     try {
+      if (!session.confirmSession()) return;
       await navigator.clipboard.writeText(sentence);
       setCopied(true);
       setProblem(null);
@@ -294,8 +295,10 @@ function LinkForm({
   }
 
   async function copySummaryLink() {
-    if (!readOnlyResult || !(await verifyOwner()) || replaced(readOnlyResult.request_id)) return;
+    if (!readOnlyResult || !(await session.verifyCopy()) || replaced(readOnlyResult.request_id))
+      return;
     try {
+      if (!session.confirmSession()) return;
       await navigator.clipboard.writeText(readOnlyResult.summary_link);
       setSummaryCopied(true);
       setProblem(null);
@@ -369,13 +372,16 @@ function LinkForm({
     }
   }
   if (session.checking || (!scope && !signedOut)) {
-    if (me.isError && me.fetchStatus === 'idle')
+    if ((me.isError || session.blocked) && me.fetchStatus === 'idle')
       return (
         <Notice
           compact
           role="alert"
           title="로그인 상태를 확인하지 못했어요"
-          action={{ label: '다시 시도', onClick: () => void me.refetch() }}
+          action={{
+            label: '다시 시도',
+            onClick: () => void (session.blocked ? session.recheck() : me.refetch()),
+          }}
         />
       );
     return <Notice compact loading title="로그인 상태를 확인하는 중이에요" />;

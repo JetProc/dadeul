@@ -20,20 +20,28 @@ export class ApiError extends Error {
 let cachedToken: string | null | undefined;
 let cachedCsrf: string | null | undefined;
 
-function readCsrfCookie(): string | null {
+function readCsrfCookie(requireUnique = false): string | null {
   if (typeof document === 'undefined') return null;
-  for (const part of document.cookie.split(';')) {
-    const eq = part.indexOf('=');
-    if (eq === -1) continue;
-    if (part.slice(0, eq).trim() === 'dadeul_csrf') {
-      try {
-        return decodeURIComponent(part.slice(eq + 1).trim());
-      } catch {
-        return null;
-      }
+  let value: string | null = null;
+  try {
+    for (const part of document.cookie.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq === -1 || part.slice(0, eq).trim() !== 'dadeul_csrf') continue;
+      if (value !== null) return null;
+      value = decodeURIComponent(part.slice(eq + 1).trim());
+      if (!requireUnique) return value;
     }
+  } catch {
+    return null;
   }
-  return null;
+  return value;
+}
+
+/** A browser's cached token can outlive a cookie change in another tab. */
+export function hasCurrentCsrf(expected: string | undefined): boolean {
+  if (!expected?.trim()) return false;
+  if (bridge.isNative) return Boolean(cachedToken) && cachedCsrf === expected;
+  return readCsrfCookie(true) === expected;
 }
 
 export function setCsrfToken(token: string | null): void {
@@ -68,7 +76,13 @@ export async function setSessionToken(token: string | null): Promise<void> {
  */
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; body?: unknown; signal?: AbortSignal; csrfToken?: string } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    cache?: RequestCache;
+    signal?: AbortSignal;
+    csrfToken?: string;
+  } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
   const form = init.body instanceof FormData ? init.body : undefined;
@@ -86,6 +100,7 @@ export async function apiFetch<T>(
     headers,
     body: form ?? JSON.stringify(init.body),
     ...(init.signal ? { signal: init.signal } : {}),
+    ...(init.cache ? { cache: init.cache } : {}),
     credentials: 'include',
   });
   if (res.status === 204) return undefined as T;

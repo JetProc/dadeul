@@ -682,12 +682,16 @@ describe('private clipboard actions after the owner response has been selected',
     ['summary', 'overwritten by the old response'],
     ['sentence', 'overwritten by the old response'],
     ['summary', 'unverifiable'],
+    ['summary', 'switched during the final check'],
+    ['sentence', 'switched during the final check'],
     ['summary', 'duplicated'],
     ['sentence', 'inaccessible'],
   ])('blocks %s when the cookie is %s without notifications', async (kind, change) => {
     vi.stubGlobal('cookieStore', undefined);
     const cookie = vi.spyOn(document, 'cookie', 'get');
     let owner = me;
+    const holdPath = change === 'switched during the final check' ? '/auth/csrf' : '/auth/me';
+    let proofUnavailable = change === 'unverifiable';
     let checks = 0;
     let hold = false;
     let release: (() => void) | undefined;
@@ -697,7 +701,7 @@ describe('private clipboard actions after the owner response has been selected',
         return { status: 200, body: owner };
       },
       'GET /auth/csrf': () =>
-        change === 'unverifiable'
+        proofUnavailable
           ? { status: 503 }
           : { status: 200, body: { csrf_token: owner.csrf_token } },
       'GET /pair/links/current': () => ({
@@ -711,7 +715,7 @@ describe('private clipboard actions after the owner response has been selected',
     });
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const selected = await api(input, init);
-      if (hold && input.endsWith('/auth/me')) {
+      if (hold && input.endsWith(holdPath)) {
         hold = false;
         await new Promise<void>((resolve) => {
           release = resolve;
@@ -730,10 +734,10 @@ describe('private clipboard actions after the owner response has been selected',
     fireEvent.click(button);
     await waitFor(() => expect(typeof release).toBe('function'));
     const before = checks;
-    if (change === 'switched' || change === 'overwritten by the old response') {
+    if (change.startsWith('switched') || change === 'overwritten by the old response') {
       owner = { ...me, id: 'other', csrf_token: 'synthetic-b' };
       // A late /auth/me Set-Cookie can restore A's readable cookie while the session is B.
-      if (change === 'switched') cookie.mockReturnValue('dadeul_csrf=synthetic-b');
+      if (change.startsWith('switched')) cookie.mockReturnValue('dadeul_csrf=synthetic-b');
     } else if (change === 'duplicated') {
       cookie.mockReturnValue('dadeul_csrf=synthetic-a; dadeul_csrf=synthetic-b');
     } else if (change === 'inaccessible') {
@@ -750,5 +754,14 @@ describe('private clipboard actions after the owner response has been selected',
     expect(
       screen.queryByText(kind === 'summary' ? 'synthetic-summary' : linkA.sentence) === null,
     ).toBe(true);
+    if (proofUnavailable) {
+      const retry = await screen.findByRole('button', { name: '다시 시도' });
+      proofUnavailable = false;
+      fireEvent.click(retry);
+      const restored = await screen.findByRole('button', { name });
+      expect(clipboard.mock.calls.length).toBe(0);
+      fireEvent.click(restored);
+      await waitFor(() => expect(clipboard.mock.calls.length).toBe(1));
+    }
   });
 });
