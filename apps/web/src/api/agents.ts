@@ -70,6 +70,7 @@ export async function decideConsent(
 
 export const agentConnectionsKey = ['agent-connections'] as const;
 export const currentLinkKey = ['pair', 'links', 'current'] as const;
+export const currentLinkKeyFor = (ownerId?: string) => [...currentLinkKey, ownerId] as const;
 
 export function useConsentDetails(search: string, enabled = true) {
   return useQuery({
@@ -246,15 +247,18 @@ export function fetchCurrentLink(): Promise<CurrentLink | null> {
 }
 
 export function useCurrentLink({
+  ownerId,
   refetchInterval = false,
 }: {
+  ownerId?: string;
   refetchInterval?:
     | number
     | false
     | ((q: { state: { data?: CurrentLink | null } }) => number | false);
 } = {}) {
   return useQuery({
-    queryKey: currentLinkKey,
+    queryKey: currentLinkKeyFor(ownerId),
+    enabled: Boolean(ownerId),
     queryFn: fetchCurrentLink,
     refetchInterval: refetchInterval as never,
     retry: false,
@@ -336,9 +340,10 @@ export function confirmReply(
 }
 
 /** The owner's rooms for picking the link room when opened from settings. */
-export function useRoomsForConnect() {
+export function useRoomsForConnect(ownerId?: string) {
   return useQuery({
-    queryKey: ['rooms', 'connect'],
+    queryKey: ['rooms', 'connect', ownerId],
+    enabled: Boolean(ownerId),
     queryFn: () => apiFetch<{ id: string; name: string }[]>('/rooms'),
   });
 }

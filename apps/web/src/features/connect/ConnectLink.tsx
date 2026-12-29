@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   cancelLink,
-  currentLinkKey,
+  currentLinkKeyFor,
   decideLink,
   type IssuedCode,
   type IssuedLink,
@@ -58,11 +58,25 @@ function failureMessage(error: unknown): string {
  * collapsed advanced connection. No automatic action is created by connecting.
  */
 export function ConnectLink({ next }: { next?: string } = {}) {
-  const queryClient = useQueryClient();
   const me = useMe();
+  const ownerId = me.data?.id;
   const signedOut = me.isSuccess && !me.data?.displayName;
-  const linkQuery = useCurrentLink({ refetchInterval: 1500 });
-  const rooms = useRoomsForConnect();
+  return <LinkForm key={ownerId} ownerId={ownerId} signedOut={signedOut} next={next} />;
+}
+
+function LinkForm({
+  ownerId,
+  signedOut,
+  next,
+}: {
+  ownerId?: string;
+  signedOut: boolean;
+  next?: string;
+}) {
+  const queryClient = useQueryClient();
+  const currentLinkKey = currentLinkKeyFor(ownerId);
+  const linkQuery = useCurrentLink({ ownerId, refetchInterval: 1500 });
+  const rooms = useRoomsForConnect(ownerId);
   const options = useConnectOptions();
   const [addressCopied, setAddressCopied] = useState(false);
   const [issued, setIssued] = useState<IssuedLink | null>(null);
