@@ -286,6 +286,8 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
       expect(bodies).toEqual([{ approve: true, include: ['plan', 'messages'], user_code: '0042' }]),
     );
     expect(await screen.findByText(JOIN_MESSAGES.read_only_complete)).toBeVisible();
+    // A stale issued snapshot must not offer a second, unscoped cancellation path.
+    expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link }) === null).toBe(true);
     const warning = screen.getByText(JOIN_MESSAGES.summary_link_warning);
     const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_summary_link });
     expect(warning.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
