@@ -508,6 +508,7 @@ describe('US4.9 read-only revocation', () => {
       polls: 0,
       deleted: [] as string[],
       failDelete: false,
+      delayAuth: false,
       revoked: false,
     };
     let allowed = false;
@@ -553,6 +554,9 @@ describe('US4.9 read-only revocation', () => {
       },
     });
     vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (state.delayAuth && input.endsWith('/auth/me')) {
+        return new Promise((resolve) => setTimeout(resolve, 250)).then(() => api(input, init));
+      }
       if (state.pending && input.endsWith('/links/current')) {
         state.polls++;
         return new Promise<Response>((_, reject) =>
@@ -618,12 +622,15 @@ describe('US4.9 read-only revocation', () => {
     async (action) => {
       const { state } = await approved();
       state.owner = 'other';
+      state.delayAuth = true;
       fireEvent.click(
         action === 'copy'
           ? screen.getByRole('button', { name: JOIN_MESSAGES.copy_summary_link })
           : stop(),
       );
-      await waitFor(() => expect(screen.queryByText('synthetic-only') === null).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect.soft(screen.queryByText('synthetic-only') === null).toBe(true);
+      await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai });
       expect(clipboard.mock.calls.length).toBe(0);
       expect(state.deleted).toEqual([]);
       expect(ended()).toBe(false);
