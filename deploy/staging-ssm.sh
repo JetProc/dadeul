@@ -6,8 +6,15 @@ cd /opt/dadeul
 exec 9>/run/lock/dadeul-staging-deploy.lock
 flock -n 9
 
-GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/JetProc/dadeul.git main
-git checkout --detach FETCH_HEAD
+approved_sha=${1:?Missing approved commit}
+[[ "$approved_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+git diff --quiet HEAD --
+GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/JetProc/dadeul.git "$approved_sha"
+[[ "$(git rev-parse FETCH_HEAD)" == "$approved_sha" ]] || exit 1
+git checkout --detach "$approved_sha"
+[[ "$(git rev-parse HEAD)" == "$approved_sha" ]] || exit 1
+git diff --quiet HEAD --
+echo "Deploying verified commit $approved_sha"
 cd deploy
 
 # Docker Compose mounts the staging journal namespace socket into each container. After a reboot
@@ -27,19 +34,93 @@ cleanup_build_cache() {
 }
 trap cleanup_build_cache EXIT
 
-# Free old build layers and dangling images before rebuilding; never touch volumes/Postgres data.
+# Probe the local TLS listener directly. Never send cookies, authorization, a real ID or a body.
+probe() {
+  curl -q --noproxy '*' --resolve dadeul.app:443:127.0.0.1 --max-time 4 -sS \
+    -X "$1" -D - -o /dev/null "https://dadeul.app$2" |
+    awk '{ sub(/\r$/, "") } /^HTTP\// { code=$2 } tolower($1)=="x-dadeul-link-cancel:" { marker=$2 }
+         END { print code ":" marker }'
+}
+
+routes_ready() {
+  local phase=$1 prefix result
+  for prefix in '' /api; do
+    result=$(probe DELETE "$prefix/pair/links/current") || return 1
+    # An old unguarded server also returns 401. Require the proxy marker on both paths.
+    [[ $result == 401:retired || ( $phase == guard && $result == 410:retired ) ]] || return 1
+    if [[ $phase == ready ]]; then
+      result=$(probe POST "$prefix/pair/links/probe/cancel") || return 1
+      [[ $result == 401: ]] || return 1
+    fi
+  done
+}
+
+wait_routes() {
+  local attempt
+  for ((attempt=0; attempt<10; attempt++)); do
+    if routes_ready "$1"; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+# Persist the guard on pre-060 containers before reloading in place. A stale read-only
+# bind mount cannot be replaced in place; recreate with the same static assets below.
+reload_guard() {
+  docker compose exec -T web sh -ec '
+    cfg=/etc/caddy/Caddyfile
+    next=$(mktemp /etc/caddy/guard.XXXXXX)
+    trap "rm -f $next" EXIT
+    cat > "$next"
+    caddy validate --config "$next" --adapter caddyfile
+    if ! cmp -s "$next" "$cfg"; then mv "$next" "$cfg"; fi
+    caddy reload --config "$cfg" --adapter caddyfile
+  ' < Caddyfile
+}
+
+restore_guarded_web() {
+  # Keep the current Compose file and its read-only guard even when restoring old assets.
+  if docker compose -f compose.yaml -f - up -d --no-build --no-deps --pull never --force-recreate web <<'YAML' && wait_routes guard
+services:
+  web:
+    image: dadeul-staging-web:rollback-060
+YAML
+  then
+    return 0
+  fi
+  echo 'Cannot verify legacy cancellation guard. Stopping public ingress.' >&2
+  docker compose stop web
+  return 1
+}
+
+# The staging workflow upgrades a running stack, never bootstraps it.
+web_id=$(docker compose ps -q web)
+[[ -n "$web_id" ]] || exit 1
+docker tag "$(docker inspect --format '{{.Image}}' "$web_id")" dadeul-staging-web:rollback-060
+if ! reload_guard || ! routes_ready guard; then
+  restore_guarded_web
+fi
+
 cleanup_build_cache
-docker compose up -d --build
+docker compose build server hello web
+routes_ready guard || { restore_guarded_web; exit 1; }
+docker compose up -d --no-build --no-deps server hello
+if ! wait_routes ready; then
+  routes_ready guard || restore_guarded_web
+  echo 'Server routes are not ready. Keeping the guarded web.' >&2
+  exit 1
+fi
 
-for attempt in {1..4}; do
-  if REQUIRE_OAUTH=1 ./check.sh https://dadeul.app >/dev/null 2>&1; then
-    echo 'Staging check passed (REQUIRE_OAUTH=1).'
-    exit 0
-  fi
-  if (( attempt < 4 )); then
+if docker compose up -d --no-build --no-deps web && wait_routes ready; then
+  for attempt in {1..4}; do
+    if REQUIRE_OAUTH=1 ./check.sh https://dadeul.app >/dev/null 2>&1; then
+      echo 'Staging check passed (REQUIRE_OAUTH=1).'
+      exit 0
+    fi
     sleep 5
-  fi
-done
+  done
+fi
 
-echo 'Staging check failed (REQUIRE_OAUTH=1).' >&2
+echo 'Web switch failed. Restoring previous assets with the cancellation guard.' >&2
+restore_guarded_web
 exit 1

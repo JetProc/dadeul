@@ -71,6 +71,83 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     return { issued: res.body, token: tokenOf(res.body.link) };
   }
 
+  function cancel(s: Awaited<ReturnType<typeof owner>>, requestId: string, ownerId = s.userId) {
+    return s.post(`/pair/links/${requestId}/cancel`, { expected_owner_id: ownerId });
+  }
+
+  it('060 US2 rejects mismatched accounts and requests without affecting either owner', async () => {
+    const a = await owner();
+    const b = await owner();
+    const first = (await issue(a)).issued.request_id;
+    const second = (await issue(b)).issued.request_id;
+    for (const attempt of [
+      cancel(b, first, a.userId),
+      cancel(b, second, a.userId),
+      cancel(b, first),
+      cancel(b, 'missing'),
+    ]) {
+      expect((await attempt.expect(404)).body).toEqual({ error: 'not_found' });
+    }
+    expect((await a.get('/pair/links/current').expect(200)).body.request_id).toBe(first);
+    expect((await b.get('/pair/links/current').expect(200)).body.request_id).toBe(second);
+    expect(
+      await prisma().agentConnectionEvent.count({
+        where: { requestId: { in: [first, second] }, kind: 'link_cancelled' },
+      }),
+    ).toBe(0);
+  });
+
+  it('060 US1 allows a roomless disconnected owner to cancel once, even with concurrent clicks', async () => {
+    const user = await signIn(t, uniqueEmail('no-room'), '주인');
+    const s = await session(user.token);
+    const link = await s.post('/pair/links', {}).expect(201);
+    const id = link.body.request_id;
+    const attempt = () => s.post(`/pair/links/${id}/cancel`, { expected_owner_id: user.userId });
+    const results = await Promise.all([attempt(), attempt()]);
+    expect(results.map((result) => result.status).sort()).toEqual([204, 404]);
+    expect(results.find((result) => result.status === 404)?.body).toEqual({ error: 'not_found' });
+    expect(
+      await prisma().agentConnectionEvent.count({
+        where: { ownerId: user.userId, requestId: id, kind: 'link_cancelled' },
+      }),
+    ).toBe(1);
+  });
+
+  it('060 US3 a concurrent reissue survives cancellation of the old request', async () => {
+    const s = await owner();
+    const first = (await issue(s)).issued.request_id;
+    const [next, result] = await Promise.all([issue(s), cancel(s, first)]);
+    expect([204, 404]).toContain(result.status);
+    expect((await cancel(s, first).expect(404)).body).toEqual({ error: 'not_found' });
+    expect((await s.get('/pair/links/current').expect(200)).body.request_id).toBe(
+      next.issued.request_id,
+    );
+    clock.advance(600_000);
+    expect((await cancel(s, next.issued.request_id).expect(404)).body).toEqual({
+      error: 'not_found',
+    });
+    expect(
+      await prisma().agentConnectionEvent.count({
+        where: { requestId: next.issued.request_id, kind: 'link_cancelled' },
+      }),
+    ).toBe(0);
+  });
+
+  it('060 US1 ends an approved but unclaimed request and invalidates its claim key', async () => {
+    const s = await owner();
+    const { issued, token } = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token }).expect(200);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    await cancel(s, issued.request_id).expect(204);
+    await http().post('/join/claim').send({ claim_key: ex.body.claim_key }).expect(400);
+    expect(await prisma().agentGrant.count({ where: { userId: s.userId } })).toBe(0);
+  });
+
   it('US1.4 issuing again ends the old link, request and read-only pass; cancel ends them too', async () => {
     const s = await owner();
     const first = await issue(s);
@@ -109,7 +186,7 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     await http().get(`/join?token=${second.token}`).expect(404);
 
     // Cancel ends the new link and clears current.
-    await s.delete('/pair/links/current').expect(204);
+    await cancel(s, third.issued.request_id).expect(204);
     await http().get(`/join?token=${third.token}`).expect(404);
     expect((await s.get('/pair/links/current').expect(200)).body).toBeNull();
   });
@@ -138,7 +215,7 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
       .expect(200);
     await who().expect(200);
 
-    await s.delete('/pair/links/current').expect(204);
+    await cancel(s, replacement.issued.request_id).expect(204);
     expect((await s.get('/pair/links/current').expect(200)).body).toBeNull();
     await http().post('/join/claim').send({ claim_key: pending.body.claim_key }).expect(400);
     expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(1);
@@ -186,13 +263,15 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
         .send({ claim_key: ex.body.claim_key })
         .then((res) => res);
       await waitForBlocked(1);
-      const cancel = s.delete('/pair/links/current').then((res) => res.status);
+      const cancel = s
+        .post(`/pair/links/${issued.request_id}/cancel`, { expected_owner_id: s.userId })
+        .then((res) => res.status);
       await waitForBlocked(2);
       return { claim, cancel };
     });
     const [claimed, cancelled] = await Promise.all([claim, cancel]);
     expect(claimed.status).toBe(200);
-    expect(cancelled).toBe(204);
+    expect(cancelled).toBe(404);
     const row = await prisma().connectionLink.findUniqueOrThrow({
       where: { id: issued.request_id },
     });

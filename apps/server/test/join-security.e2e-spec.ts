@@ -1,13 +1,14 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
+import { ConnectionEventsService } from '../src/audit/connection-events.service.js';
+import { PersonalAiGateService } from '../src/personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   createTestApp,
   FakeClock,
   hasDatabase,
   seedActiveConnection,
-  signIn,
   signInConnected,
   type TestApp,
   uniqueEmail,
@@ -112,8 +113,79 @@ describe.skipIf(!hasDatabase)(
         .set('Authorization', `Bearer ${s.token}`)
         .set('Origin', ORIGIN)
         .expect(403);
-      await s.delete('/pair/links/current').expect(204);
+      await s.delete('/pair/links/current').expect(410);
       expect(ok.body.request_id).toBeTruthy();
+    });
+
+    it('060 US4 rejects unauthenticated, forged and malformed cancellations without side effects', async () => {
+      const s = await owner();
+      const id = (await s.post('/pair/links', {}).expect(201)).body.request_id;
+      const path = `/pair/links/${id}/cancel`;
+      const body = { expected_owner_id: s.userId };
+      const gate = vi.spyOn(t.app.get(PersonalAiGateService), 'emitChanged');
+      try {
+        await http().post(path).send(body).expect(401);
+        await s.post(path, body).unset('Origin').expect(403);
+        await s.post(path, body).set('Origin', 'https://other.example').expect(403);
+        await s.post(path, body).unset('X-CSRF-Token').expect(403);
+        await s.post(path, body).set('X-CSRF-Token', 'wrong').expect(403);
+        for (const invalid of [
+          {},
+          { expected_owner_id: ' ' },
+          { expected_owner_id: 1 },
+          { ...body, extra: true },
+        ]) {
+          await s.post(path, invalid).expect(400);
+        }
+        await s.post('/pair/links/%20/cancel', body).expect(400);
+        await s.post(path).type('form').send(body).expect(400);
+        await s.post(`${path}?unexpected=1`, body).expect(400);
+        await s.post(path, { expected_owner_id: 'missing' }).expect(404);
+        for (const retired of ['/pair/links/current', '/pair/links/current/retired']) {
+          await http().delete(retired).expect(401);
+          await s.delete(retired).unset('Origin').expect(403);
+          await s.delete(retired).unset('X-CSRF-Token').expect(403);
+          const legacy = await s.delete(retired).expect(410);
+          expect(legacy.body).toEqual({
+            error: 'client_update_required',
+            message: '링크를 취소하지 못했어요. 새로고침한 뒤 다시 시도해 주세요.',
+          });
+        }
+        expect((await s.get('/pair/links/current').expect(200)).body.request_id).toBe(id);
+        expect(
+          await prisma().agentConnectionEvent.count({
+            where: { requestId: id, kind: 'link_cancelled' },
+          }),
+        ).toBe(0);
+        expect(gate).not.toHaveBeenCalled();
+      } finally {
+        gate.mockRestore();
+      }
+    });
+
+    it('060 US4 rolls back on audit failure and emits only after a successful retry', async () => {
+      const s = await owner();
+      const id = (await s.post('/pair/links', {}).expect(201)).body.request_id;
+      const cancel = () => s.post(`/pair/links/${id}/cancel`, { expected_owner_id: s.userId });
+      const gate = vi.spyOn(t.app.get(PersonalAiGateService), 'emitChanged');
+      const audit = vi
+        .spyOn(t.app.get(ConnectionEventsService), 'record')
+        .mockRejectedValueOnce(new Error('synthetic audit failure'));
+      try {
+        await cancel().expect(500);
+        expect((await s.get('/pair/links/current').expect(200)).body.request_id).toBe(id);
+        expect(
+          await prisma().agentConnectionEvent.count({
+            where: { requestId: id, kind: 'link_cancelled' },
+          }),
+        ).toBe(0);
+        expect(gate).not.toHaveBeenCalled();
+        await cancel().expect(204);
+        expect(gate).toHaveBeenCalledExactlyOnceWith(s.userId);
+      } finally {
+        audit.mockRestore();
+        gate.mockRestore();
+      }
     });
 
     it('US3.8 query secrets are refused everywhere except /join?token= and /join/summary?pass=', async () => {
@@ -682,6 +754,9 @@ describe.skipIf(!hasDatabase)(
             confirm_nonce: prepared.body.confirm_nonce,
           })
           .expect(200);
+        await s
+          .post(`/pair/links/${issued3.body.request_id}/cancel`, { expected_owner_id: s.userId })
+          .expect(204);
       } finally {
         for (const spy of spies) spy.mockRestore();
       }
@@ -690,6 +765,8 @@ describe.skipIf(!hasDatabase)(
       expect(logText).not.toContain('/join?');
       expect(logText).not.toContain('/join/summary?');
       expect(logText).not.toContain('/r/');
+      expect(logText).not.toContain('/pair/links/');
+      expect(logText).not.toContain('expected_owner_id');
       const events = await prisma().agentConnectionEvent.findMany({ where: { ownerId: userId } });
       const eventsText = JSON.stringify(events);
       for (const value of secrets) expect(eventsText).not.toContain(value);
@@ -707,6 +784,7 @@ describe.skipIf(!hasDatabase)(
       expect(redactSensitiveUrl('/join?token=secret')).toBe('/join');
       expect(redactSensitiveUrl('/join/summary?pass=secret')).toBe('/join/summary');
       expect(redactSensitiveUrl('/r/secret-ref/prepare?x=1')).toBe('/r/[redacted]/prepare');
+      expect(redactSensitiveUrl('/pair/links/request-id/cancel')).toBe('/pair/links/[redacted]');
       expect(redactSensitiveUrl('/pair/links/current')).toBe('/pair/links/[redacted]');
     });
   },

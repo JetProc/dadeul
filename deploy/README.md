@@ -152,10 +152,12 @@ Actions 탭의 **Deploy staging** 실행이 성공하면 EC2의 Compose 빌드�
    배포 역할 ARN과 대상 EC2 ID를 지정한다. GitHub OIDC의 임시 자격 증명을 사용한다.
 
 Run Command는 기존 EC2에서 추가 요금 없이 사용할 수 있다.
-스크립트는 `/opt/dadeul`에서 공개 GitHub 저장소의 `main`을 가져와 `deploy`에서 Compose를 실행한다.
+Actions는 실행이 승인된 `main` 커밋과 체크아웃한 SHA가 같은지 확인해 SSM에 전달한다. 인스턴스는 그 SHA만 가져와 가져온 커밋과 체크아웃 결과를 모두 대조한다. 추적 파일이 변경됐거나 커밋이 일치하지 않으면 빌드 전에 중단한다.
 `deploy/.env`와 심사 영상이 있는 `/opt/dadeul-review` 경로는 배포 대상에서 제외한다.
 
 ### 직접 설치한 인스턴스 업데이트
+
+060 이전 버전에서 전환하는 경우 아래의 차단 규칙을 먼저 적용하고 검증한다. 적용할 수 없다면 전환이 끝날 때까지 외부 트래픽에서 제외한다.
 
 ```sh
 cd ~/dadeul && git pull
@@ -163,6 +165,30 @@ cd deploy && docker compose up -d --build
 docker image prune -f
 ./check.sh https://<SITE_ADDRESS>
 ```
+
+### 연결 요청 취소 경로를 전환하거나 되돌릴 때 (060)
+
+팀 스테이징 업데이트는 웹과 DB가 실행 중인 상태에서 시작한다. 최초 설치에는 앞의 초기 설정 절차를 사용한다. 서버 포트는 직접 공개하지 않는다.
+
+1. 기존 웹 이미지를 `dadeul-staging-web:rollback-060`으로 보존한다. 실행 중인 웹 컨테이너에 차단 설정을 저장하고 Caddy를 다시 로드한다. 읽기 전용 마운트 때문에 파일이 다르거나 적용을 확인할 수 없으면 같은 웹 이미지와 현재 차단 설정으로 웹만 다시 만든다.
+2. 인스턴스 안에서 로컬 TLS 리스너의 루트와 `/api`를 모두 확인한다. 쿠키·인증 헤더·사용자 데이터 없이 구형 취소를 호출해 `X-Dadeul-Link-Cancel: retired` 헤더와 410(이전 서버) 또는 401(현재 서버)을 함께 확인한다. 401만으로는 차단을 입증할 수 없다. 인증된 구형 웹에는 410과 갱신 안내가 표시되며 새로고침 전까지 복사 문장이 남을 수 있다.
+3. 빌드 후 차단을 재검사하고 서버를 교체한다. 두 경로에서 차단 헤더와 401, 새 취소 경로의 무인증 401까지 확인한 뒤에만 웹을 전환한다. 웹 교체 뒤 같은 검사와 전체 상태 검사를 반복한다.
+
+**실패 시 복구**
+
+- 빌드나 서버 준비가 실패하면 새 웹을 내보내지 않는다. 차단을 유지한 채 실패한 서버를 복구하고 검증한 커밋으로 업데이트를 다시 실행한다. 서버를 되돌릴 때도 웹의 현재 Caddyfile과 Compose 마운트를 유지한다.
+- 웹 교체나 최종 점검이 실패하면 이전 웹 이미지에 현재 차단 설정을 마운트해 복구한다. 차단을 다시 확인하지 못하면 웹을 중지한다. 이때 기존 컨테이너를 그대로 시작하지 않는다.
+- 웹이 중지됐다면 외부 유입을 차단하고 `deploy`에서 아래 명령으로 보호된 웹만 복구한다. 위 2단계의 양쪽 검사를 통과한 뒤에만 트래픽을 다시 허용한다. 실패하면 `docker compose stop web`으로 중지 상태를 유지한다.
+
+```sh
+docker compose -f compose.yaml -f - up -d --no-build --no-deps --pull never --force-recreate web <<'YAML'
+services:
+  web:
+    image: dadeul-staging-web:rollback-060
+YAML
+```
+
+저장소 루트에서 `node --test scripts/staging-rollout.test.mjs`로 승인 SHA와 전환·복구 순서를 시험한다. Caddy 2가 설치된 환경에서는 `node --test deploy/link-cancel.test.mjs`로 구형 취소 차단과 기존 조회·읽기 권한 철회를 확인한다.
 
 ### 이전 버전으로 되돌릴 때 (055)
 

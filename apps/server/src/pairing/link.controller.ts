@@ -23,6 +23,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { CurrentUser, Public } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { authCookie, readCookie } from '../auth/cookies.js';
@@ -51,6 +52,9 @@ import {
   REPLY_INTENT_TTL_SECONDS,
   ReplyIntentService,
 } from './reply-intent.service.js';
+
+const linkIdentifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+const cancelBody = z.strictObject({ expected_owner_id: linkIdentifier });
 
 interface ErrorBody {
   error: string;
@@ -414,17 +418,39 @@ export class LinkController {
     res.status(200).json((await this.links.current(auth.userId)) ?? null);
   }
 
-  @Delete('pair/links/current')
+  // Both direct and proxy-retired legacy requests must fail closed (060 US4).
+  @Delete(['pair/links/current', 'pair/links/current/retired'])
+  @HttpCode(410)
+  retiredCancel(
+    @CurrentUser() auth: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    setCommonHeaders(res);
+    assertSessionWrite(req, auth);
+    return {
+      error: 'client_update_required',
+      message: '링크를 취소하지 못했어요. 새로고침한 뒤 다시 시도해 주세요.',
+    };
+  }
+
+  @Post('pair/links/:id/cancel')
   @HttpCode(204)
   async cancel(
     @CurrentUser() auth: AuthUser,
     @Req() req: Request,
+    @Param('id') id: string,
+    @Body() rawBody: unknown,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
     setCommonHeaders(res);
     assertSessionWrite(req, auth);
     this.checkSimpleQuery(req);
-    await this.links.cancelForUser(auth.userId, 'cancelled');
+    const body = cancelBody.safeParse(rawBody);
+    if (!req.is('application/json') || !linkIdentifier.safeParse(id).success || !body.success)
+      throw new HttpException({ error: 'invalid_request' }, HttpStatus.BAD_REQUEST);
+    if (body.data.expected_owner_id !== auth.userId || !(await this.links.cancel(auth.userId, id)))
+      throw new NotFoundException({ error: 'not_found' });
   }
 
   @Post('pair/links/:id/decision')

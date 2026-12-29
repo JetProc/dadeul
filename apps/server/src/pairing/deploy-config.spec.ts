@@ -66,6 +66,21 @@ describe('deploy path for link onboarding, reply screen and log redaction (spec 
     expect(globalHeader).not.toContain('Referrer-Policy');
   });
 
+  it('060 protects both entry points independently of the web image version', () => {
+    const compose = readFileSync(join(ROOT, 'deploy/compose.yaml'), 'utf8');
+    expect(compose).toContain('./Caddyfile:/etc/caddy/Caddyfile:ro');
+    const guard = caddy.slice(caddy.indexOf('@legacy_cancel {'), caddy.indexOf('@api {'));
+    expect(guard).toContain('method DELETE');
+    expect(guard).toContain('/pair/links/current ');
+    expect(guard).toContain('/api/pair/links/current ');
+    expect(guard).toContain('rewrite * /pair/links/current/retired');
+    expect(guard).toContain('handle_response @unsupported');
+    expect(guard).toContain('410');
+    expect(lineStarting(caddy, '@sensitive_links path')).toContain(
+      '/pair/links/* /api/pair/links/*',
+    );
+  });
+
   it('strips client-supplied coarse network headers at the first hop', () => {
     for (const header of [
       '-X-Join-Asn',
@@ -122,7 +137,7 @@ describe('staging deploy script resilience', () => {
     expect(staging).toContain('systemctl start systemd-journald@dadeul.socket');
     expect(staging).toContain('deploy/setup-logs.sh');
     expect(staging.indexOf('systemd-journald@dadeul.socket')).toBeLessThan(
-      staging.indexOf('docker compose up -d --build'),
+      staging.indexOf('docker compose build server hello web'),
     );
   });
 
@@ -133,7 +148,7 @@ describe('staging deploy script resilience', () => {
     expect(staging).not.toContain('volume prune');
     expect(staging).toContain('trap cleanup_build_cache EXIT');
     expect(staging.indexOf('cleanup_build_cache')).toBeLessThan(
-      staging.indexOf('docker compose up -d --build'),
+      staging.indexOf('docker compose build server hello web'),
     );
     expect(dockerfile).toContain(
       'pnpm turbo run build --filter=@dadeul/server --filter=@dadeul/web --concurrency=1',

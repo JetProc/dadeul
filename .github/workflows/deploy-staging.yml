@@ -18,6 +18,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      APPROVED_SHA: ${{ github.sha }}
       INSTANCE_ID: ${{ vars.STAGING_SSM_INSTANCE_ID }}
       ROLE_ARN: ${{ vars.STAGING_SSM_ROLE_ARN }}
     steps:
@@ -27,7 +28,12 @@ jobs:
           : "${ROLE_ARN:?Set STAGING_SSM_ROLE_ARN}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify the approved main commit
+        run: |
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_SHA" ]]
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
@@ -36,8 +42,8 @@ jobs:
       - name: Deploy and check through SSM
         shell: bash
         run: |
-          parameters=$(jq -n --rawfile script deploy/staging-ssm.sh \
-            '{commands: ["bash <<\u0027DADEUL_STAGING_SCRIPT\u0027\n" + $script + "DADEUL_STAGING_SCRIPT"], executionTimeout: ["900"]}')
+          parameters=$(jq -n --arg sha "$APPROVED_SHA" --rawfile script deploy/staging-ssm.sh \
+            '{commands: ["bash -s -- " + $sha + " <<\u0027DADEUL_STAGING_SCRIPT\u0027\n" + $script + "DADEUL_STAGING_SCRIPT"], executionTimeout: ["900"]}')
           command_id=$(aws ssm send-command --document-name AWS-RunShellScript \
             --instance-ids "$INSTANCE_ID" --timeout-seconds 180 \
             --parameters "$parameters" --query 'Command.CommandId' --output text)

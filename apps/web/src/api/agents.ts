@@ -294,8 +294,12 @@ export function decideLink(
   });
 }
 
-export function cancelLink(csrfToken?: string): Promise<void> {
-  return apiFetch<void>('/pair/links/current', { method: 'DELETE', csrfToken });
+export function cancelLink(requestId: string, ownerId: string, csrfToken: string): Promise<void> {
+  return apiFetch<void>(`/pair/links/${encodeURIComponent(requestId)}/cancel`, {
+    method: 'POST',
+    body: { expected_owner_id: ownerId },
+    csrfToken,
+  });
 }
 
 export function readOnlyDecision(

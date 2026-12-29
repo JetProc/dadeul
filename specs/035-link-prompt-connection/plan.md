@@ -94,7 +94,7 @@
 정확한 경로·헤더·본문·응답·오류는 [contracts/join-api.md](./contracts/join-api.md)에 둔다. 요약:
 
 - 공개 안내: `GET/HEAD /join?token=...`(Markdown), `GET /join/summary?pass=...`, `GET /llms.txt`.
-- 길 A: `POST /pair/links`(방 지정 발급, CSRF+Origin), `GET/DELETE /pair/links/current`, `POST /join/exchange`, `POST /pair/links/{id}/decision`(4자리 숫자, CSRF+Origin), `POST /join/claim`, `POST /pair/refresh`.
+- 길 A: `POST /pair/links`(방 지정 발급, CSRF+Origin), `GET /pair/links/current`, `POST /pair/links/{request_id}/cancel`(060, 주인과 원 요청 일치 필수), `POST /join/exchange`, `POST /pair/links/{id}/decision`(4자리 숫자, CSRF+Origin), `POST /join/claim`, `POST /pair/refresh`.
 - 길 A 사용: `GET /agent/whoami`, `GET /agent/rooms`, `GET/POST /agent/rooms/{id}/messages`, `GET /agent/events?wait=25&cursor=...`; MCP 동등 도구는 기존 계약 유지.
 - 길 B: `POST/DELETE /pair/links/{id}/read-only`(CSRF+Origin, 별도 열쇠 발급), `GET /join/summary?pass=...`, `GET /r/{reply_ref}`(초안 붙여넣기 화면), `POST /r/{reply_ref}/prepare`, `POST /r/{reply_ref}/confirm`(모두 주인 세션+CSRF+Origin 확인 뒤).
 - 모든 `/agent/*`는 `Authorization: Bearer`만, JSON만, zod 검증, 쿼리 비밀 값 400, 캐시 금지, 오류는 존재 여부를 숨긴 고정 코드.
