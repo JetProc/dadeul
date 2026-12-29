@@ -905,6 +905,60 @@ describe('060 target-bound cancellation', () => {
     expect(screen.queryByText(pending.user_code)).toBeNull();
   });
 
+  it.each(['cleared', 'replaced', 'unverified'] as const)(
+    'discards the issued sentence when cancellation exits during owner verification (%s)',
+    async (outcome) => {
+      let current: typeof issuedCurrent | typeof next | null = null;
+      const api = setup({
+        'POST /pair/links': () => {
+          current = issuedCurrent;
+          return { status: 201, body: linkA };
+        },
+        'GET /pair/links/current': () => ({ status: 200, body: current }),
+      });
+      const client = mount();
+      fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
+      await screen.findByText(issuedCurrent.user_code);
+      const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_sentence });
+      let release: (() => void) | undefined;
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (!release && input.endsWith('/auth/me')) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          if (outcome === 'unverified') {
+            current = null;
+            return new Response(null, { status: 503 });
+          }
+        }
+        return api(input, init);
+      });
+      fireEvent.click(cancel());
+      await waitFor(() => expect(release).toBeDefined());
+      expect(screen.queryByText(linkA.sentence) === null).toBe(true);
+      await act(async () => {
+        if (outcome !== 'unverified') {
+          current = outcome === 'replaced' ? next : null;
+          await client.invalidateQueries({ queryKey: currentLinkKey });
+        }
+        release?.();
+      });
+      await waitFor(() => expect(screen.queryByText(linkA.sentence) === null).toBe(true));
+      if (outcome === 'replaced') {
+        expect(await screen.findByText(next.user_code)).toBeVisible();
+        expect(cancel()).toBeEnabled();
+      } else {
+        expect(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link })).toBeNull();
+      }
+      fireEvent.click(copy);
+      expect(clipboard).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: JOIN_MESSAGES.copy_sentence })).toBeNull();
+      expect(screen.queryByText(JOIN_MESSAGES.link_invalid)).toBeNull();
+      expect(api.mock.calls.filter(([, init]) => init?.method !== 'GET')).toHaveLength(1);
+    },
+  );
+
   it.each([
     { status: 204, replacement: false },
     { status: 404, replacement: false },
