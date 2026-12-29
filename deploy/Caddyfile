@@ -96,6 +96,7 @@
 		path /pair/links/current /pair/links/current/ /api/pair/links/current /api/pair/links/current/
 	}
 	handle @legacy_cancel {
+		header >X-Dadeul-Link-Cancel retired
 		rewrite * /pair/links/current/retired
 		reverse_proxy server:3000 {
 			@unsupported status 404

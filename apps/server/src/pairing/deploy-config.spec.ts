@@ -137,7 +137,7 @@ describe('staging deploy script resilience', () => {
     expect(staging).toContain('systemctl start systemd-journald@dadeul.socket');
     expect(staging).toContain('deploy/setup-logs.sh');
     expect(staging.indexOf('systemd-journald@dadeul.socket')).toBeLessThan(
-      staging.indexOf('docker compose up -d --build'),
+      staging.indexOf('docker compose build server hello web'),
     );
   });
 
@@ -148,7 +148,7 @@ describe('staging deploy script resilience', () => {
     expect(staging).not.toContain('volume prune');
     expect(staging).toContain('trap cleanup_build_cache EXIT');
     expect(staging.indexOf('cleanup_build_cache')).toBeLessThan(
-      staging.indexOf('docker compose up -d --build'),
+      staging.indexOf('docker compose build server hello web'),
     );
     expect(dockerfile).toContain(
       'pnpm turbo run build --filter=@dadeul/server --filter=@dadeul/web --concurrency=1',

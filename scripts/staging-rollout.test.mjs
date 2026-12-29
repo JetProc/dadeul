@@ -20,7 +20,7 @@ function deploy(failure = '', sha = approved) {
     git() {
       trace git "$@"
       case "$1" in
-        rev-parse) if [[ $FAIL == sha ]]; then echo wrong; else echo "$SHA"; fi ;;
+        rev-parse) if [[ $FAIL == sha || ( $FAIL == checkout && $2 == HEAD ) ]]; then echo wrong; else echo "$SHA"; fi ;;
         diff) [[ $FAIL != dirty ]] ;;
       esac
     }
@@ -29,7 +29,7 @@ function deploy(failure = '', sha = approved) {
         "compose ps -q web") echo running ;;
         "inspect "*) echo sha256:old ;;
         "compose exec "*) cat >/dev/null; trace reload; [[ $FAIL != reload ]] ;;
-        "compose -f "*) cat >/dev/null; trace guarded-rollback; touch restored ;;
+        "compose -f "*) cat >/dev/null; trace guarded-rollback ;;
         "compose build "*) trace build; [[ $FAIL != build ]] ;;
         "compose up "*" server"*) trace server; touch server ;;
         "compose up "*" web") trace web; touch web; [[ $FAIL != web ]] ;;
@@ -43,7 +43,7 @@ function deploy(failure = '', sha = approved) {
       local code=401
       if [[ $* == *DELETE* ]]; then
         if [[ ! -f server ]]; then code=410; fi
-        if [[ "$FAIL" == marker || ( "$FAIL" == rollback && -f web ) ]]; then
+        if [[ "$FAIL" == marker || ( "$FAIL" == rollback && -f web ) || ( "$FAIL" == lost && -f server ) ]]; then
           printf 'HTTP/2 401\\r\\n\\r\\n'
           return
         fi
@@ -79,7 +79,7 @@ test('staging pins the approved workflow commit before building', () => {
   const workflow = read('.github/workflows/deploy-staging.yml');
   assert.match(workflow, /github\.sha/);
   assert.match(workflow, /bash -s -- /);
-  for (const result of [deploy('sha'), deploy('dirty'), deploy('', 'main')]) {
+  for (const result of [deploy('sha'), deploy('checkout'), deploy('dirty'), deploy('', 'main')]) {
     assert.notEqual(result.status, 0);
     assert.doesNotMatch(result.log, /reload|build|^server$/m);
   }
@@ -88,7 +88,7 @@ test('staging pins the approved workflow commit before building', () => {
 test('both entry points must be guarded before switching the server and ready before the web', () => {
   const { status, log } = deploy();
   assert.equal(status, 0, log);
-  assert.match(log, new RegExp('fetch .*' + approved));
+  assert.match(log, new RegExp(`fetch .*${approved}`));
   assert.match(
     log,
     /reload[\s\S]*DELETE .*\/pair\/links\/current[\s\S]*DELETE .*\/api\/pair\/links\/current[\s\S]*\nserver\n[\s\S]*POST .*\/pair\/links\/probe\/cancel[\s\S]*POST .*\/api\/pair\/links\/probe\/cancel[\s\S]*\nweb\n/,
@@ -100,6 +100,10 @@ test('a missing guard never admits a server, including after recovery', () => {
   assert.notEqual(failed.status, 0);
   assert.match(failed.log, /guarded-rollback[\s\S]*\nstop\n/);
   assert.doesNotMatch(failed.log, /^server$|^web$/m);
+  const lost = deploy('lost');
+  assert.notEqual(lost.status, 0);
+  assert.match(lost.log, /\nserver\n[\s\S]*guarded-rollback[\s\S]*\nstop\n/);
+  assert.doesNotMatch(lost.log, /^web$/m);
   const recovered = deploy('reload');
   assert.equal(recovered.status, 0, recovered.log);
   assert.match(recovered.log, /guarded-rollback[\s\S]*\nserver\n/);

@@ -64,10 +64,13 @@ test('060 both public paths retire legacy cancellation through rollout and rollb
       const init = { method: 'DELETE', headers: { Origin: base } };
       const response = await fetch(legacy, init);
       assert.equal(response.status, 410);
+      assert.equal(response.headers.get('x-dadeul-link-cancel'), 'retired');
       assert.deepEqual(await response.json(), notice);
       assert.equal((await fetch(`${legacy}/`, init)).status, 410);
       assert.equal(mutations, 0);
-      if (!oldServer) assert.equal((await fetch(legacy, { method: 'DELETE' })).status, 403);
+      const probe = await fetch(legacy, { method: 'DELETE' });
+      assert.equal(probe.status, oldServer ? 410 : 403);
+      assert.equal(probe.headers.get('x-dadeul-link-cancel'), 'retired');
       assert.equal((await fetch(legacy)).status, 200);
       assert.equal((await fetch(`${links}/example/read-only`, init)).status, 204);
     }
