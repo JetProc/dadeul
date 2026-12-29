@@ -232,11 +232,10 @@ function LinkForm({
     };
     setBusy(true);
     setProblem(null);
+    // Owner verification can outlive the displayed request and return without a POST.
+    setIssued(null);
     try {
       if (!(await verifyOwner()) || !stillDisplayed() || !session.confirmSession()) return;
-      // A poll may clear the request before cancellation settles. Drop its one-time
-      // sentence now, since a late response must never update a replacement request.
-      setIssued(null);
       await cancelLink(cancelId, ownerId, csrf);
       if (!stillDisplayed()) return;
       setEndedId(cancelId);
