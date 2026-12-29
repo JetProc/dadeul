@@ -322,6 +322,53 @@ describe.skipIf(!hasDatabase)(
       expect(token).not.toBe(second.token);
     });
 
+    it('060 US1/US3 cancellation follows the separate read-only lifetime and closes summary and replies', async () => {
+      const s = await owner();
+      const approve = async (id: string) => {
+        const current = await s.get('/pair/links/current').expect(200);
+        const approved = await s
+          .post(`/pair/links/${id}/read-only`, {
+            approve: true,
+            user_code: current.body.user_code,
+            include: ['messages'],
+          })
+          .expect(200);
+        return new URL(approved.body.summary_link).searchParams.get('pass');
+      };
+      const cancel = (id: string) =>
+        s.post(`/pair/links/${id}/cancel`, { expected_owner_id: s.userId });
+      const first = (await issue(s)).issued.request_id;
+      clock.advance(9 * 60_000);
+      const pass = await approve(first);
+      clock.advance(60_000);
+      const summary = () => http().get(`/join/summary?pass=${pass}`);
+      const ref = (await summary().expect(200)).body.reply.reply_ref;
+      await s.post(`/r/${ref}/prepare`, { draft: '합성 답장' }).expect(200);
+      await cancel(first).expect(204);
+      await summary().expect(404);
+      await s.get(`/r/${ref}`).expect(410);
+      expect(
+        await prisma().replyPrepare.count({
+          where: { linkId: first, invalidatedAt: { not: null } },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma().agentConnectionEvent.count({
+          where: { requestId: first, kind: 'read_only_revoked' },
+        }),
+      ).toBe(1);
+
+      const second = (await issue(s)).issued.request_id;
+      await approve(second);
+      clock.advance(5 * 60_000);
+      expect((await cancel(second).expect(404)).body).toEqual({ error: 'not_found' });
+      expect(
+        await prisma().agentConnectionEvent.count({
+          where: { requestId: second, kind: 'read_only_revoked' },
+        }),
+      ).toBe(0);
+    });
+
     it('US4.3/US4.9 pass expires after 5 minutes / revoke ends summary and replies; other keys fail', async () => {
       const s = await owner();
       const { issued } = await issue(s);

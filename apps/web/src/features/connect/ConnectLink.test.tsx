@@ -1,6 +1,7 @@
 import { JOIN_MESSAGES, JOIN_SERVICE_NAMES, joinSentence } from '@dadeul/room-protocol';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { currentLinkKey } from '../../api/agents';
 import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
 import { ConnectLink } from './ConnectLink';
@@ -78,7 +79,6 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
   it('US1.1/US1.2 shows six service chips, header, pre-copy warning, copy box and exact sentence', async () => {
     setup({
       'POST /pair/links': () => ({ status: 201, body: linkA }),
-      'DELETE /pair/links/current': () => ({ status: 204 }),
     });
     renderAt('/settings/agents/connect');
     expect(
@@ -160,7 +160,7 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     let issued = linkA;
     const fetch = setup({
       'POST /pair/links': () => ({ status: 201, body: issued }),
-      'DELETE /pair/links/current': () => ({ status: 204 }),
+      'POST /pair/links/req-b/cancel': () => ({ status: 204 }),
     });
     renderAt('/settings/agents/connect');
     fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
@@ -172,6 +172,14 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/pair/links'))).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link }));
     expect(await screen.findByText(JOIN_MESSAGES.link_invalid)).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/pair\/links\/req-b\/cancel$/),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ expected_owner_id: me.id }),
+        headers: expect.objectContaining({ 'X-CSRF-Token': me.csrf_token }),
+      }),
+    );
   });
 
   it('US1.5 shows the same 4-digit number and exact prompt, approving with the number and rejecting without it', async () => {
@@ -652,24 +660,19 @@ describe('US4.9 read-only revocation', () => {
 
   it('does not cancel a new account’s current link before focus', async () => {
     let owner = me.id;
-    let deletes = 0;
-    setup({
+    const api = setup({
       'GET /auth/me': () => ({ status: 200, body: { ...me, id: owner } }),
       'GET /pair/links/current': () => ({
         status: 200,
         body: owner === me.id ? issuedCurrent : null,
       }),
-      'DELETE /pair/links/current': () => {
-        deletes++;
-        return { status: 204 };
-      },
     });
     renderAt('/settings/agents/change');
     const cancel = await screen.findByRole('button', { name: JOIN_MESSAGES.cancel_link });
     owner = 'other';
     fireEvent.click(cancel);
     await waitFor(() => expect(screen.queryByLabelText('4자리 숫자') === null).toBe(true));
-    expect(deletes).toBe(0);
+    expect(api.mock.calls.filter(([, init]) => init?.method !== 'GET')).toHaveLength(0);
   });
 });
 
@@ -763,5 +766,118 @@ describe('private clipboard actions after the owner response has been selected',
       fireEvent.click(restored);
       await waitFor(() => expect(clipboard.mock.calls.length).toBe(1));
     }
+  });
+});
+
+describe('060 target-bound cancellation', () => {
+  const cancel = () => screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link });
+  const next = { ...pending, request_id: 'req-b', user_code: '1234' };
+
+  function mount() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectLink />
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+
+  it('never combines a newly issued sentence with a different polled request', async () => {
+    let issued = false;
+    const api = setup({
+      'POST /pair/links': () => {
+        issued = true;
+        return { status: 201, body: linkA };
+      },
+      'GET /pair/links/current': () => ({ status: 200, body: issued ? next : null }),
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
+    await screen.findByText(next.user_code);
+    expect(cancel()).toBeDisabled();
+    fireEvent.click(cancel());
+    expect(api.mock.calls.filter(([, init]) => init?.method !== 'GET')).toHaveLength(1);
+  });
+
+  it('blocks a changed cookie even if an old account check succeeds', async () => {
+    const api = setup({ 'GET /pair/links/current': () => ({ status: 200, body: pending }) });
+    mount();
+    await screen.findByText(pending.user_code);
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue('dadeul_csrf=synthetic-b');
+    fireEvent.click(cancel());
+    await waitFor(() => expect(screen.queryByLabelText('4자리 숫자')).toBeNull());
+    await screen.findByText('로그인 상태를 확인하지 못했어요');
+    expect(api.mock.calls.some(([, init]) => init?.method !== 'GET')).toBe(false);
+  });
+
+  it.each([404, 503])('hides stale details until account and request reload after %i', async (status) => {
+    let failed = false;
+    let releaseOwner: (() => void) | undefined;
+    let releaseLink: (() => void) | undefined;
+    const api = setup({
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: failed ? next : { ...issuedCurrent, sentence: linkA.sentence },
+      }),
+      'POST /pair/links/req-a/cancel': () => {
+        failed = true;
+        return { status };
+      },
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (failed && input.endsWith('/auth/me') && !releaseOwner)
+        await new Promise<void>((resolve) => { releaseOwner = resolve; });
+      if (failed && input.endsWith('/links/current') && !releaseLink)
+        await new Promise<void>((resolve) => { releaseLink = resolve; });
+      return api(input, init);
+    });
+    mount();
+    await screen.findByText(linkA.sentence);
+    fireEvent.click(cancel());
+    const hidden = () => {
+      expect(screen.queryByText(linkA.sentence) === null).toBe(true);
+      expect(screen.queryByLabelText('4자리 숫자')).toBeNull();
+      for (const name of [JOIN_MESSAGES.cancel_link, JOIN_MESSAGES.copy_sentence,
+        JOIN_MESSAGES.copy_summary_link, JOIN_MESSAGES.read_only_approve, JOIN_MESSAGES.bring_ai])
+        expect(screen.queryByRole('button', { name })).toBeNull();
+    };
+    await waitFor(() => expect(releaseOwner).toBeDefined());
+    hidden();
+    releaseOwner?.();
+    await waitFor(() => expect(releaseLink).toBeDefined());
+    hidden();
+    releaseLink?.();
+    expect(await screen.findByText(next.user_code)).toBeVisible();
+    expect(screen.queryByText(linkA.sentence) === null).toBe(true);
+    const writes = api.mock.calls.filter(([, init]) => init?.method !== 'GET');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.[1]?.method).toBe('POST');
+    expect(JSON.parse(String(writes[0]?.[1]?.body))).toEqual({ expected_owner_id: me.id });
+  });
+
+  it.each([204, 404])('ignores a late %i cancellation after the displayed request changes', async (status) => {
+    let current = pending;
+    let release: (() => void) | undefined;
+    const api = setup({
+      'GET /pair/links/current': () => ({ status: 200, body: current }),
+      'POST /pair/links/req-a/cancel': () => ({ status }),
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const response = await api(input, init);
+      if (input.endsWith('/cancel')) await new Promise<void>((resolve) => { release = resolve; });
+      return response;
+    });
+    const client = mount();
+    await screen.findByText(pending.user_code);
+    fireEvent.click(cancel());
+    await waitFor(() => expect(release).toBeDefined());
+    current = next;
+    await client.invalidateQueries({ queryKey: currentLinkKey });
+    await screen.findByText(next.user_code);
+    await act(async () => release?.());
+    expect(screen.getByText(next.user_code)).toBeVisible();
+    expect(cancel()).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

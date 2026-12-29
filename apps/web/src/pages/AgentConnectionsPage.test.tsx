@@ -170,7 +170,6 @@ it('T-16 single-prompt screen has no developer words or typing fields and copies
         expires_at: new Date(Date.now() + 600_000).toISOString(),
       },
     }),
-    'DELETE /pair/links/current': () => ({ status: 204 }),
   });
   renderAt('/settings/agents/change');
   await screen.findByRole('heading', { name: '피클과 연결됨' });
