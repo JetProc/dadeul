@@ -794,9 +794,12 @@ describe('060 target-bound cancellation', () => {
     });
     mount();
     fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
+    const reload = await screen.findByRole('button', { name: '다시 확인' });
+    expect(screen.queryByText(linkA.sentence) === null).toBe(true);
+    expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link })).toBeNull();
+    fireEvent.click(reload);
     await screen.findByText(next.user_code);
-    expect(cancel()).toBeDisabled();
-    fireEvent.click(cancel());
+    expect(cancel()).toBeEnabled();
     expect(api.mock.calls.filter(([, init]) => init?.method !== 'GET')).toHaveLength(1);
   });
 
@@ -811,73 +814,125 @@ describe('060 target-bound cancellation', () => {
     expect(api.mock.calls.some(([, init]) => init?.method !== 'GET')).toBe(false);
   });
 
-  it.each([404, 503])('hides stale details until account and request reload after %i', async (status) => {
+  it.each([404, 503])(
+    'hides stale details until account and request reload after %i',
+    async (status) => {
+      let failed = false;
+      let releaseOwner: (() => void) | undefined;
+      let releaseLink: (() => void) | undefined;
+      const api = setup({
+        'GET /pair/links/current': () => ({
+          status: 200,
+          body: failed ? next : { ...issuedCurrent, sentence: linkA.sentence },
+        }),
+        'POST /pair/links/req-a/cancel': () => {
+          failed = true;
+          return { status };
+        },
+      });
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (failed && input.endsWith('/auth/me') && !releaseOwner)
+          await new Promise<void>((resolve) => {
+            releaseOwner = resolve;
+          });
+        if (failed && input.endsWith('/links/current') && !releaseLink)
+          await new Promise<void>((resolve) => {
+            releaseLink = resolve;
+          });
+        return api(input, init);
+      });
+      mount();
+      await screen.findByText(linkA.sentence);
+      fireEvent.click(cancel());
+      const hidden = () => {
+        expect(screen.queryByText(linkA.sentence) === null).toBe(true);
+        expect(screen.queryByLabelText('4자리 숫자')).toBeNull();
+        for (const name of [
+          JOIN_MESSAGES.cancel_link,
+          JOIN_MESSAGES.copy_sentence,
+          JOIN_MESSAGES.copy_summary_link,
+          JOIN_MESSAGES.read_only_approve,
+          JOIN_MESSAGES.bring_ai,
+        ])
+          expect(screen.queryByRole('button', { name })).toBeNull();
+      };
+      await waitFor(() => expect(releaseOwner).toBeDefined());
+      hidden();
+      releaseOwner?.();
+      await waitFor(() => expect(releaseLink).toBeDefined());
+      hidden();
+      releaseLink?.();
+      expect(await screen.findByText(next.user_code)).toBeVisible();
+      expect(screen.queryByText(linkA.sentence) === null).toBe(true);
+      const writes = api.mock.calls.filter(([, init]) => init?.method !== 'GET');
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.[1]?.method).toBe('POST');
+      expect(JSON.parse(String(writes[0]?.[1]?.body))).toEqual({ expected_owner_id: me.id });
+    },
+  );
+
+  it('does not restore an outstanding poll after a failed cancellation and reload', async () => {
+    let polling = false;
     let failed = false;
-    let releaseOwner: (() => void) | undefined;
-    let releaseLink: (() => void) | undefined;
+    let release: (() => void) | undefined;
     const api = setup({
-      'GET /pair/links/current': () => ({
-        status: 200,
-        body: failed ? next : { ...issuedCurrent, sentence: linkA.sentence },
-      }),
+      'GET /pair/links/current': () => ({ status: 200, body: failed ? next : pending }),
       'POST /pair/links/req-a/cancel': () => {
         failed = true;
-        return { status };
+        return { status: 403 };
       },
     });
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-      if (failed && input.endsWith('/auth/me') && !releaseOwner)
-        await new Promise<void>((resolve) => { releaseOwner = resolve; });
-      if (failed && input.endsWith('/links/current') && !releaseLink)
-        await new Promise<void>((resolve) => { releaseLink = resolve; });
-      return api(input, init);
-    });
-    mount();
-    await screen.findByText(linkA.sentence);
-    fireEvent.click(cancel());
-    const hidden = () => {
-      expect(screen.queryByText(linkA.sentence) === null).toBe(true);
-      expect(screen.queryByLabelText('4자리 숫자')).toBeNull();
-      for (const name of [JOIN_MESSAGES.cancel_link, JOIN_MESSAGES.copy_sentence,
-        JOIN_MESSAGES.copy_summary_link, JOIN_MESSAGES.read_only_approve, JOIN_MESSAGES.bring_ai])
-        expect(screen.queryByRole('button', { name })).toBeNull();
-    };
-    await waitFor(() => expect(releaseOwner).toBeDefined());
-    hidden();
-    releaseOwner?.();
-    await waitFor(() => expect(releaseLink).toBeDefined());
-    hidden();
-    releaseLink?.();
-    expect(await screen.findByText(next.user_code)).toBeVisible();
-    expect(screen.queryByText(linkA.sentence) === null).toBe(true);
-    const writes = api.mock.calls.filter(([, init]) => init?.method !== 'GET');
-    expect(writes).toHaveLength(1);
-    expect(writes[0]?.[1]?.method).toBe('POST');
-    expect(JSON.parse(String(writes[0]?.[1]?.body))).toEqual({ expected_owner_id: me.id });
-  });
-
-  it.each([204, 404])('ignores a late %i cancellation after the displayed request changes', async (status) => {
-    let current = pending;
-    let release: (() => void) | undefined;
-    const api = setup({
-      'GET /pair/links/current': () => ({ status: 200, body: current }),
-      'POST /pair/links/req-a/cancel': () => ({ status }),
-    });
-    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const response = await api(input, init);
-      if (input.endsWith('/cancel')) await new Promise<void>((resolve) => { release = resolve; });
+      if (polling && !failed && input.endsWith('/links/current'))
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
       return response;
     });
     const client = mount();
     await screen.findByText(pending.user_code);
-    fireEvent.click(cancel());
+    polling = true;
+    const stale = client.invalidateQueries({ queryKey: currentLinkKey });
     await waitFor(() => expect(release).toBeDefined());
-    current = next;
-    await client.invalidateQueries({ queryKey: currentLinkKey });
+    fireEvent.click(cancel());
     await screen.findByText(next.user_code);
-    await act(async () => release?.());
+    await act(async () => {
+      release?.();
+      await stale;
+    });
     expect(screen.getByText(next.user_code)).toBeVisible();
-    expect(cancel()).toBeEnabled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(pending.user_code)).toBeNull();
   });
+
+  it.each([204, 404])(
+    'ignores a late %i cancellation after the displayed request changes',
+    async (status) => {
+      let current = pending;
+      let release: (() => void) | undefined;
+      const api = setup({
+        'GET /pair/links/current': () => ({ status: 200, body: current }),
+        'POST /pair/links/req-a/cancel': () => ({ status }),
+      });
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        const response = await api(input, init);
+        if (input.endsWith('/cancel'))
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        return response;
+      });
+      const client = mount();
+      await screen.findByText(pending.user_code);
+      fireEvent.click(cancel());
+      await waitFor(() => expect(release).toBeDefined());
+      current = next;
+      await client.invalidateQueries({ queryKey: currentLinkKey });
+      await screen.findByText(next.user_code);
+      await act(async () => release?.());
+      expect(screen.getByText(next.user_code)).toBeVisible();
+      expect(cancel()).toBeEnabled();
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
 });

@@ -83,6 +83,7 @@ function LinkForm({
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recoveringCancel, setRecoveringCancel] = useState(false);
   const [endedId, setEndedId] = useState<string | null>(null);
   // The server returns the summary link only once. Keep its target across same-owner refetches.
   const [approval, setApproval] = useState<(ReadOnlyApproved & { request_id: string }) | null>(
@@ -103,6 +104,9 @@ function LinkForm({
 
   const current = linkQuery.data ?? null;
   const currentActive = current && endedId !== current.request_id ? current : null;
+  const conflictingTarget =
+    issued && currentActive && issued.request_id !== currentActive.request_id;
+  const cancelId = conflictingTarget ? undefined : (issued ?? currentActive)?.request_id;
   const superseded =
     approval &&
     linkQuery.isSuccess &&
@@ -153,6 +157,10 @@ function LinkForm({
       setProblem(JOIN_MESSAGES.link_invalid);
     }
   }, [expired, issued, pendingActive, issuedActive]);
+
+  useEffect(() => {
+    if (recoveringCancel && scope && linkQuery.isSuccess) setRecoveringCancel(false);
+  }, [recoveringCancel, scope, linkQuery.isSuccess]);
 
   const previousStatus = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -206,22 +214,38 @@ function LinkForm({
     }
   }
 
+  function reloadTarget() {
+    setIssued(null);
+    setApproval(null);
+    setRecoveringCancel(true);
+    queryClient.removeQueries({ queryKey: currentLinkKey, exact: true });
+    void session.recheck();
+  }
+
   async function cancelActive() {
+    const ownerId = me.data?.id;
+    if (!ownerId || !cancelId || !csrf || busy) return;
+    // The issue response can arrive before the first poll. Never retarget a click to a later poll.
+    const stillDisplayed = () => {
+      const latest = queryClient.getQueryData<CurrentLink | null>(currentLinkKey);
+      return isCurrent() && (latest ? latest.request_id === cancelId : !currentActive);
+    };
     setBusy(true);
     setProblem(null);
     try {
-      if (!(await verifyOwner())) return;
-      await cancelLink(csrf);
-      if (!isCurrent()) return;
-      if (currentActive) setEndedId(currentActive.request_id);
+      if (!(await verifyOwner()) || !stillDisplayed() || !session.confirmSession()) return;
+      await cancelLink(cancelId, ownerId, csrf);
+      if (!stillDisplayed()) return;
+      setEndedId(cancelId);
       setIssued(null);
       setApproval(null);
       queryClient.setQueryData(currentLinkKey, null);
       setProblem(JOIN_MESSAGES.link_invalid);
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-    } catch (error) {
-      if (!isCurrent()) return;
-      setProblem(failureMessage(error));
+    } catch {
+      if (!stillDisplayed()) return;
+      setProblem('링크를 취소하지 못했어요. 연결 요청을 다시 확인해 주세요.');
+      reloadTarget();
     } finally {
       setBusy(false);
     }
@@ -387,6 +411,31 @@ function LinkForm({
     return <Notice compact loading title="로그인 상태를 확인하는 중이에요" />;
   }
 
+  if (recoveringCancel && !linkQuery.isSuccess) {
+    if (linkQuery.isError)
+      return (
+        <Notice
+          compact
+          role="alert"
+          title="연결 요청을 확인하지 못했어요"
+          action={{ label: '다시 시도', onClick: () => void session.recheck() }}
+        />
+      );
+    return <Notice compact loading title="연결 요청을 확인하는 중이에요" />;
+  }
+
+  if (conflictingTarget) {
+    if (busy) return <Notice compact loading title="연결 요청을 확인하는 중이에요" />;
+    return (
+      <Notice
+        compact
+        role="alert"
+        title="연결 요청이 바뀌었어요"
+        action={{ label: '다시 확인', onClick: reloadTarget }}
+      />
+    );
+  }
+
   const approvalLink = issuedActive
     ? issuedActive
     : issued
@@ -414,7 +463,12 @@ function LinkForm({
         <button type="button" className={quiet} disabled={busy} onClick={() => void startLink()}>
           {JOIN_MESSAGES.remake}
         </button>
-        <button type="button" className={quiet} disabled={busy} onClick={() => void cancelActive()}>
+        <button
+          type="button"
+          className={quiet}
+          disabled={busy || !cancelId || !csrf}
+          onClick={() => void cancelActive()}
+        >
           {JOIN_MESSAGES.cancel_link}
         </button>
       </div>
@@ -611,7 +665,7 @@ function LinkForm({
             <button
               type="button"
               className={`${quiet} self-end`}
-              disabled={busy}
+              disabled={busy || !cancelId || !csrf}
               onClick={() => void cancelActive()}
             >
               {JOIN_MESSAGES.cancel_link}
