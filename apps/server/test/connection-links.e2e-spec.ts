@@ -155,6 +155,54 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     expect(await prisma().agentRoomBinding.count({ where: { grantId: grant.id } })).toBe(0);
   });
 
+  it('US3.5 cancellation queued behind a claim cannot revoke the winning connection', async () => {
+    const s = await owner();
+    const { issued, token } = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token }).expect(200);
+    await s
+      .post(`/pair/links/${issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    const waitForBlocked = (count: number) =>
+      vi.waitFor(
+        async () => {
+          const [waiting] = await prisma().$queryRaw<{ count: number }[]>`
+            SELECT count(*)::integer AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND (query LIKE '%connection_links%' OR query LIKE 'SELECT id FROM users%FOR UPDATE')
+          `;
+          expect(waiting?.count).toBeGreaterThanOrEqual(count);
+        },
+        { timeout: 2_000 },
+      );
+
+    // Hold the link until claim owns the account lock and cancellation is queued behind it.
+    const { claim, cancel } = await prisma().$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM connection_links WHERE id = ${issued.request_id} FOR UPDATE`;
+      const claim = http()
+        .post('/join/claim')
+        .send({ claim_key: ex.body.claim_key })
+        .then((res) => res);
+      await waitForBlocked(1);
+      const cancel = s.delete('/pair/links/current').then((res) => res.status);
+      await waitForBlocked(2);
+      return { claim, cancel };
+    });
+    const [claimed, cancelled] = await Promise.all([claim, cancel]);
+    expect(claimed.status).toBe(200);
+    expect(cancelled).toBe(204);
+    const row = await prisma().connectionLink.findUniqueOrThrow({
+      where: { id: issued.request_id },
+    });
+    expect(row.status).toBe('full_claimed');
+    await http()
+      .get('/agent/whoami')
+      .set('Authorization', `Bearer ${claimed.body.access_token}`)
+      .expect(200);
+  });
+
   it('US3.1 599s exchange success and 600s link_invalid without creating a request or grant', async () => {
     const s = await owner();
     const { issued, token } = await issue(s);
