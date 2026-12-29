@@ -5,7 +5,7 @@ import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
 import { ConnectLink } from './ConnectLink';
 
-const me = { id: 'u1', displayName: '민지', email: null };
+const me = { id: 'u1', displayName: '민지', email: null, csrf_token: 'synthetic-a' };
 const room = { id: 'r1', name: '가족 모임' };
 const linkA = {
   request_id: 'req-a',
@@ -52,7 +52,9 @@ const options = {
 };
 
 let clipboard: ReturnType<typeof vi.fn>;
+afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
+  vi.spyOn(document, 'cookie', 'get').mockReturnValue('dadeul_csrf=synthetic-a');
   clipboard = vi.fn(async () => {});
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: clipboard },
@@ -63,6 +65,7 @@ beforeEach(() => {
 function setup(extra: Record<string, (body: unknown) => { status: number; body?: unknown }> = {}) {
   return mockApi({
     'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /auth/csrf': () => ({ status: 200, body: { csrf_token: me.csrf_token } }),
     'GET /agent-connections': () => ({ status: 200, body: [] }),
     'GET /pair/options': () => ({ status: 200, body: options }),
     'GET /pair/links/current': () => ({ status: 200, body: null }),
@@ -671,17 +674,20 @@ describe('US4.9 read-only revocation', () => {
 });
 
 describe('private clipboard actions after the owner response has been selected', () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it.each([
     ['summary', 'switched'],
     ['sentence', 'switched'],
     ['summary', 'removed'],
     ['sentence', 'malformed'],
+    ['summary', 'overwritten by the old response'],
+    ['sentence', 'overwritten by the old response'],
+    ['summary', 'unverifiable'],
+    ['summary', 'duplicated'],
+    ['sentence', 'inaccessible'],
   ])('blocks %s when the cookie is %s without notifications', async (kind, change) => {
     vi.stubGlobal('cookieStore', undefined);
-    const cookie = vi.spyOn(document, 'cookie', 'get').mockReturnValue('dadeul_csrf=synthetic-a');
-    let owner = { ...me, csrf_token: 'synthetic-a' };
+    const cookie = vi.spyOn(document, 'cookie', 'get');
+    let owner = me;
     let checks = 0;
     let hold = false;
     let release: (() => void) | undefined;
@@ -690,6 +696,10 @@ describe('private clipboard actions after the owner response has been selected',
         checks++;
         return { status: 200, body: owner };
       },
+      'GET /auth/csrf': () =>
+        change === 'unverifiable'
+          ? { status: 503 }
+          : { status: 200, body: { csrf_token: owner.csrf_token } },
       'GET /pair/links/current': () => ({
         status: 200,
         body: owner.id === me.id ? { ...issuedCurrent, sentence: linkA.sentence } : null,
@@ -720,10 +730,17 @@ describe('private clipboard actions after the owner response has been selected',
     fireEvent.click(button);
     await waitFor(() => expect(typeof release).toBe('function'));
     const before = checks;
-    if (change === 'switched') {
+    if (change === 'switched' || change === 'overwritten by the old response') {
       owner = { ...me, id: 'other', csrf_token: 'synthetic-b' };
-      cookie.mockReturnValue('dadeul_csrf=synthetic-b');
-    } else {
+      // A late /auth/me Set-Cookie can restore A's readable cookie while the session is B.
+      if (change === 'switched') cookie.mockReturnValue('dadeul_csrf=synthetic-b');
+    } else if (change === 'duplicated') {
+      cookie.mockReturnValue('dadeul_csrf=synthetic-a; dadeul_csrf=synthetic-b');
+    } else if (change === 'inaccessible') {
+      cookie.mockImplementation(() => {
+        throw new Error('Cookies unavailable');
+      });
+    } else if (change !== 'unverifiable') {
       cookie.mockReturnValue(change === 'removed' ? '' : 'dadeul_csrf=%');
     }
     release?.();

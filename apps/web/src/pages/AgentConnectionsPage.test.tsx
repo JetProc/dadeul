@@ -141,7 +141,11 @@ it('T-18 names each service with 와/과 and keeps the safety guide on the chang
   expect(document.body.textContent).not.toMatch(/확인 안 됨|검증|미인증/);
 });
 
-it('T-16 single-prompt screen has no developer words or typing fields and copies a clean sentence', async () => {
+it('T-16 single-prompt screen has no developer words or typing fields and copies a clean sentence', async ({
+  onTestFinished,
+}) => {
+  const cookie = vi.spyOn(document, 'cookie', 'get').mockReturnValue('dadeul_csrf=synthetic-a');
+  onTestFinished(() => cookie.mockRestore());
   const clipboard: ReturnType<typeof vi.fn> = vi.fn(async () => {});
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: clipboard },
@@ -150,7 +154,8 @@ it('T-16 single-prompt screen has no developer words or typing fields and copies
   const link = 'https://dadeul.app/join?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const sentence = joinSentence(link);
   mockApi({
-    'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /auth/me': () => ({ status: 200, body: { ...me, csrf_token: 'synthetic-a' } }),
+    'GET /auth/csrf': () => ({ status: 200, body: { csrf_token: 'synthetic-a' } }),
     'GET /agent-connections': () => ({ status: 200, body: [pickleConnection] }),
     'GET /pair/options': () => ({ status: 200, body: options }),
     'GET /pair/links/current': () => ({ status: 200, body: null }),
