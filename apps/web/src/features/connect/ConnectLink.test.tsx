@@ -669,3 +669,69 @@ describe('US4.9 read-only revocation', () => {
     expect(deletes).toBe(0);
   });
 });
+
+describe('private clipboard actions after the owner response has been selected', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['summary', 'switched'],
+    ['sentence', 'switched'],
+    ['summary', 'removed'],
+    ['sentence', 'malformed'],
+  ])('blocks %s when the cookie is %s without notifications', async (kind, change) => {
+    vi.stubGlobal('cookieStore', undefined);
+    const cookie = vi.spyOn(document, 'cookie', 'get').mockReturnValue('dadeul_csrf=synthetic-a');
+    let owner = { ...me, csrf_token: 'synthetic-a' };
+    let checks = 0;
+    let hold = false;
+    let release: (() => void) | undefined;
+    const api = setup({
+      'GET /auth/me': () => {
+        checks++;
+        return { status: 200, body: owner };
+      },
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: owner.id === me.id ? { ...issuedCurrent, sentence: linkA.sentence } : null,
+      }),
+      'POST /pair/links/req-a/read-only': () => ({
+        status: 200,
+        body: { status: 'approved', room_name: room.name, summary_link: 'synthetic-summary' },
+      }),
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const selected = await api(input, init);
+      if (hold && input.endsWith('/auth/me')) {
+        hold = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return selected;
+    });
+    renderAt('/settings/agents/change');
+    if (kind === 'summary') {
+      fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+      await screen.findByText('synthetic-summary');
+    }
+    const name = kind === 'summary' ? JOIN_MESSAGES.copy_summary_link : JOIN_MESSAGES.copy_sentence;
+    const button = await screen.findByRole('button', { name });
+    hold = true;
+    fireEvent.click(button);
+    await waitFor(() => expect(typeof release).toBe('function'));
+    const before = checks;
+    if (change === 'switched') {
+      owner = { ...me, id: 'other', csrf_token: 'synthetic-b' };
+      cookie.mockReturnValue('dadeul_csrf=synthetic-b');
+    } else {
+      cookie.mockReturnValue(change === 'removed' ? '' : 'dadeul_csrf=%');
+    }
+    release?.();
+    await waitFor(() => expect(checks > before || clipboard.mock.calls.length > 0).toBe(true));
+    expect(clipboard.mock.calls.length).toBe(0);
+    expect(checks).toBeGreaterThan(before);
+    expect(
+      screen.queryByText(kind === 'summary' ? 'synthetic-summary' : linkA.sentence) === null,
+    ).toBe(true);
+  });
+});
