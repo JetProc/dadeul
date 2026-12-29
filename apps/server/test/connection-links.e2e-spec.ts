@@ -114,6 +114,47 @@ describe.skipIf(!hasDatabase)('connection link lifecycle (spec 035 e2e)', () => 
     expect((await s.get('/pair/links/current').expect(200)).body).toBeNull();
   });
 
+  it('US3.5 cancelling a pending replacement preserves the claimed connection until disconnect', async () => {
+    const s = await owner();
+    const first = await issue(s);
+    const ex = await http().post('/join/exchange').send({ token: first.token }).expect(200);
+    await s
+      .post(`/pair/links/${first.issued.request_id}/decision`, {
+        approve: true,
+        user_code: ex.body.user_code,
+      })
+      .expect(200);
+    const claimed = await http()
+      .post('/join/claim')
+      .send({ claim_key: ex.body.claim_key })
+      .expect(200);
+    const who = () =>
+      http().get('/agent/whoami').set('Authorization', `Bearer ${claimed.body.access_token}`);
+    const grant = await prisma().agentGrant.findUniqueOrThrow({ where: { userId: s.userId } });
+    const replacement = await issue(s);
+    const pending = await http()
+      .post('/join/exchange')
+      .send({ token: replacement.token })
+      .expect(200);
+    await who().expect(200);
+
+    await s.delete('/pair/links/current').expect(204);
+    expect((await s.get('/pair/links/current').expect(200)).body).toBeNull();
+    await http().post('/join/claim').send({ claim_key: pending.body.claim_key }).expect(400);
+    expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(1);
+    expect(
+      await prisma().agentRoomBinding.count({
+        where: { grantId: grant.id, roomId: s.room.id, revokedAt: null },
+      }),
+    ).toBe(1);
+    await who().expect(200);
+
+    await s.delete(`/agent-connections/${grant.id}`).expect(204);
+    await who().expect(401);
+    expect(await prisma().agentGrant.count({ where: { id: grant.id } })).toBe(0);
+    expect(await prisma().agentRoomBinding.count({ where: { grantId: grant.id } })).toBe(0);
+  });
+
   it('US3.1 599s exchange success and 600s link_invalid without creating a request or grant', async () => {
     const s = await owner();
     const { issued, token } = await issue(s);
