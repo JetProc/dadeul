@@ -1,5 +1,6 @@
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import request from 'supertest';
+import { ConnectionEventsService } from '../src/audit/connection-events.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { replyRefHash as replyRefHashForTest } from '../src/pairing/join-secret.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -321,24 +322,113 @@ describe.skipIf(!hasDatabase)(
       expect(token).not.toBe(second.token);
     });
 
+    async function approveReadOnly(s: Awaited<ReturnType<typeof owner>>, id: string) {
+      const current = await s.get('/pair/links/current').expect(200);
+      const approved = await s
+        .post(`/pair/links/${id}/read-only`, {
+          approve: true,
+          user_code: current.body.user_code,
+          include: ['messages'],
+        })
+        .expect(200);
+      return new URL(approved.body.summary_link).searchParams.get('pass');
+    }
+
+    async function prepareReadOnlyReply() {
+      const s = await owner();
+      const { request_id: id } = (await issue(s)).issued;
+      const pass = await approveReadOnly(s, id);
+      const summary = () => http().get(`/join/summary?pass=${pass}`);
+      const ref = (await summary().expect(200)).body.reply.reply_ref;
+      await s.post(`/r/${ref}/prepare`, { draft: '합성 답장' }).expect(200);
+      return { s, id, summary, ref };
+    }
+
+    it.each(['revoke', 'cancel'] as const)(
+      '060 US1/US3 serializes read-only revocation and cancellation with %s first',
+      async (first) => {
+        const { s, id, summary, ref } = await prepareReadOnlyReply();
+        const binding = await prisma().agentRoomBinding.findFirstOrThrow({
+          where: { userId: s.userId, roomId: s.room.id, revokedAt: null },
+        });
+
+        const revoke = () => s.delete(`/pair/links/${id}/read-only`).then((r) => r.status);
+        const cancel = () =>
+          s.post(`/pair/links/${id}/cancel`, { expected_owner_id: s.userId }).then((r) => r.status);
+        const waitForWaiter = (blocker: number) =>
+          vi.waitFor(
+            async () => {
+              const [waiter] = await prisma().$queryRaw<{ pid: number }[]>`
+                SELECT pid FROM pg_stat_activity
+                WHERE datname = current_database() AND ${blocker} = ANY(pg_blocking_pids(pid))
+              `;
+              if (!waiter) throw new Error('Waiting for a blocked request');
+              return waiter.pid;
+            },
+            { timeout: 2_000 },
+          );
+
+        // Hold the link until both HTTP requests are queued, in a known order.
+        const pending = await prisma().$transaction(async (tx) => {
+          const [lock] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM connection_links WHERE id = ${id} FOR UPDATE
+          `;
+          if (!lock) throw new Error('Missing test link');
+          const firstResponse = first === 'revoke' ? revoke() : cancel();
+          const waiter = await waitForWaiter(lock.pid);
+          const secondResponse = first === 'revoke' ? cancel() : revoke();
+          await waitForWaiter(waiter);
+          return [firstResponse, secondResponse];
+        });
+        expect(await Promise.all(pending)).toEqual([204, first === 'revoke' ? 404 : 204]);
+        await summary().expect(404);
+        await s.get(`/r/${ref}`).expect(410);
+        expect(
+          await prisma().replyPrepare.count({
+            where: { linkId: id, invalidatedAt: { not: null } },
+          }),
+        ).toBe(1);
+        expect(
+          await prisma().agentConnectionEvent.findMany({
+            where: { requestId: id, kind: 'read_only_revoked' },
+            select: { reason: true },
+          }),
+        ).toEqual([{ reason: first === 'revoke' ? 'revoked' : 'cancelled' }]);
+        expect(await prisma().agentRoomBinding.findUnique({ where: { id: binding.id } })).toEqual(
+          binding,
+        );
+      },
+    );
+
+    it('US4.9 rolls back read-only revocation and reply invalidation when the audit fails', async () => {
+      const { s, id, summary, ref } = await prepareReadOnlyReply();
+      const audit = vi
+        .spyOn(t.app.get(ConnectionEventsService), 'record')
+        .mockRejectedValueOnce(new Error('synthetic audit failure'));
+      try {
+        await s.delete(`/pair/links/${id}/read-only`).expect(500);
+      } finally {
+        audit.mockRestore();
+      }
+      await summary().expect(200);
+      await s.get(`/r/${ref}`).expect(200);
+      expect(
+        await prisma().replyPrepare.count({ where: { linkId: id, invalidatedAt: null } }),
+      ).toBe(1);
+      expect(
+        await prisma().agentConnectionEvent.count({
+          where: { requestId: id, kind: 'read_only_revoked' },
+        }),
+      ).toBe(0);
+    });
+
     it('060 US1/US3 cancellation follows the separate read-only lifetime and closes summary and replies', async () => {
       const s = await owner();
-      const approve = async (id: string) => {
-        const current = await s.get('/pair/links/current').expect(200);
-        const approved = await s
-          .post(`/pair/links/${id}/read-only`, {
-            approve: true,
-            user_code: current.body.user_code,
-            include: ['messages'],
-          })
-          .expect(200);
-        return new URL(approved.body.summary_link).searchParams.get('pass');
-      };
       const cancel = (id: string) =>
         s.post(`/pair/links/${id}/cancel`, { expected_owner_id: s.userId });
       const first = (await issue(s)).issued.request_id;
       clock.advance(9 * 60_000);
-      const pass = await approve(first);
+      const pass = await approveReadOnly(s, first);
       clock.advance(60_000);
       const summary = () => http().get(`/join/summary?pass=${pass}`);
       const ref = (await summary().expect(200)).body.reply.reply_ref;
@@ -358,7 +448,7 @@ describe.skipIf(!hasDatabase)(
       ).toBe(1);
 
       const second = (await issue(s)).issued.request_id;
-      await approve(second);
+      await approveReadOnly(s, second);
       clock.advance(5 * 60_000);
       expect((await cancel(second).expect(404)).body).toEqual({ error: 'not_found' });
       expect(
