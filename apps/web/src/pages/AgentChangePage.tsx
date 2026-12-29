@@ -6,6 +6,7 @@ import { BackLink } from '../components/BackLink';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FeltAccordion, FeltToast } from '../components/FeltControls';
 import { ConnectLink } from '../features/connect/ConnectLink';
+import { useConnectionSession } from '../features/connect/use-connection-session';
 import { type FromState, popOverlay, setFlash } from '../lib/navigation';
 import { ConnectedService } from './AgentConnectionsPage';
 import { usePageTitle } from './RootLayout';
@@ -17,11 +18,12 @@ import { usePageTitle } from './RootLayout';
  */
 export function AgentChangePage() {
   usePageTitle('AI 비서 변경');
-  const { data } = useAgentConnections();
+  const { scope, guardClick } = useConnectionSession();
+  const { data } = useAgentConnections({ ownerId: scope, enabled: Boolean(scope) });
   const disconnect = useDisconnectAgent();
   const navigate = useNavigate();
   const location = useLocation();
-  const connections = data ?? [];
+  const connections = scope ? (data ?? []) : [];
   const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
   const disconnectButtons = useRef(new Map<string, HTMLButtonElement>());
 
@@ -33,7 +35,10 @@ export function AgentChangePage() {
           AI 비서 변경
         </h1>
       </header>
-      <main className="mx-auto flex w-full max-w-[640px] flex-col gap-4 px-4 pt-2 pb-6">
+      <main
+        onClickCapture={scope ? guardClick : undefined}
+        className="mx-auto flex w-full max-w-[640px] flex-col gap-4 px-4 pt-2 pb-6"
+      >
         {connections.map((c) => (
           <section
             key={c.id}
@@ -87,7 +92,7 @@ export function AgentChangePage() {
             ))}
           </section>
         ) : null}
-        {confirming ? (
+        {confirming && connections.some((c) => c.id === confirming.id) ? (
           <ConfirmDialog
             title={`${confirming.name} 연결을 해제할까요?`}
             description={`해제하면 ${withKoreanParticle(confirming.name, '이/가')} 더는 내 방을 읽거나 나 대신 답하지 못해요. 다시 쓰려면 연결 문장으로 처음부터 연결해야 해요.`}

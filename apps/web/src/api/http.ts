@@ -68,7 +68,7 @@ export async function setSessionToken(token: string | null): Promise<void> {
  */
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; body?: unknown } = {},
+  init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
   const form = init.body instanceof FormData ? init.body : undefined;
@@ -85,6 +85,7 @@ export async function apiFetch<T>(
     method,
     headers,
     body: form ?? JSON.stringify(init.body),
+    ...(init.signal ? { signal: init.signal } : {}),
     credentials: 'include',
   });
   if (res.status === 204) return undefined as T;

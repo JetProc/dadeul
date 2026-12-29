@@ -94,7 +94,7 @@ export function useAgentConnections({
     queryKey: ownerId ? [...agentConnectionsKey, ownerId] : agentConnectionsKey,
     refetchInterval,
     enabled,
-    queryFn: () => apiFetch<AgentConnection[]>('/agent-connections'),
+    queryFn: ({ signal }) => apiFetch<AgentConnection[]>('/agent-connections', { signal }),
   });
 }
 
@@ -242,8 +242,8 @@ export function useSetRoomAiAccess(roomId: string) {
   });
 }
 
-export function fetchCurrentLink(): Promise<CurrentLink | null> {
-  return apiFetch<CurrentLink | null>('/pair/links/current');
+export function fetchCurrentLink(signal?: AbortSignal): Promise<CurrentLink | null> {
+  return apiFetch<CurrentLink | null>('/pair/links/current', { signal });
 }
 
 export function useCurrentLink({
@@ -259,7 +259,9 @@ export function useCurrentLink({
   return useQuery({
     queryKey: currentLinkKeyFor(ownerId),
     enabled: Boolean(ownerId),
-    queryFn: fetchCurrentLink,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => fetchCurrentLink(signal),
     refetchInterval: refetchInterval as never,
     retry: false,
   });
@@ -344,6 +346,8 @@ export function useRoomsForConnect(ownerId?: string) {
   return useQuery({
     queryKey: ['rooms', 'connect', ownerId],
     enabled: Boolean(ownerId),
-    queryFn: () => apiFetch<{ id: string; name: string }[]>('/rooms'),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => apiFetch<{ id: string; name: string }[]>('/rooms', { signal }),
   });
 }

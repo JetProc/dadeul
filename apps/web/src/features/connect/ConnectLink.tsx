@@ -16,12 +16,12 @@ import {
   useCurrentLink,
   useRoomsForConnect,
 } from '../../api/agents';
-import { useMe } from '../../api/auth';
 import { ApiError } from '../../api/http';
 import { FeltAccordion, FeltToast } from '../../components/FeltControls';
 import { Notice } from '../../components/Notice';
 import { ReadOnlyApproval } from './ReadOnlyApproval';
 import { ServiceIcon } from './ServiceIcon';
+import { useConnectionSession } from './use-connection-session';
 
 const focus =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
@@ -58,25 +58,23 @@ function failureMessage(error: unknown): string {
  * collapsed advanced connection. No automatic action is created by connecting.
  */
 export function ConnectLink({ next }: { next?: string } = {}) {
-  const me = useMe();
-  const ownerId = me.data?.id;
-  const signedOut = me.isSuccess && !me.data?.displayName;
-  return <LinkForm key={ownerId} ownerId={ownerId} signedOut={signedOut} next={next} />;
+  const session = useConnectionSession();
+  return <LinkForm key={session.me.data?.id} session={session} next={next} />;
 }
 
 function LinkForm({
-  ownerId,
-  signedOut,
+  session,
   next,
 }: {
-  ownerId?: string;
-  signedOut: boolean;
+  session: ReturnType<typeof useConnectionSession>;
   next?: string;
 }) {
   const queryClient = useQueryClient();
-  const currentLinkKey = currentLinkKeyFor(ownerId);
-  const linkQuery = useCurrentLink({ ownerId, refetchInterval: 1500 });
-  const rooms = useRoomsForConnect(ownerId);
+  const { me, scope, isCurrent, guardClick } = session;
+  const signedOut = me.isSuccess && !me.data?.displayName;
+  const currentLinkKey = currentLinkKeyFor(scope);
+  const linkQuery = useCurrentLink({ ownerId: scope, refetchInterval: 1500 });
+  const rooms = useRoomsForConnect(scope);
   const options = useConnectOptions();
   const [addressCopied, setAddressCopied] = useState(false);
   const [issued, setIssued] = useState<IssuedLink | null>(null);
@@ -131,6 +129,7 @@ function LinkForm({
 
   const previousStatus = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (!scope || linkQuery.isPending) return;
     const previous = previousStatus.current;
     previousStatus.current = currentStatus;
     const wasConnecting =
@@ -143,7 +142,7 @@ function LinkForm({
     const finished =
       currentStatus === undefined || currentStatus === 'revoked' || currentStatus === 'locked';
     if (wasConnecting && finished) refreshAccountGate();
-  }, [currentStatus, refreshAccountGate]);
+  }, [currentStatus, refreshAccountGate, scope, linkQuery.isPending]);
 
   async function startLink() {
     setBusy(true);
@@ -154,11 +153,12 @@ function LinkForm({
     setEndedId(null);
     try {
       const next = await issueLink(selectedRoom);
+      if (!isCurrent()) return;
       setIssued(next);
       setNow(Date.now());
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
     } finally {
       setBusy(false);
@@ -181,14 +181,16 @@ function LinkForm({
     setBusy(true);
     setProblem(null);
     try {
-      if (currentActive) setEndedId(currentActive.request_id);
       await cancelLink();
+      if (!isCurrent()) return;
+      if (currentActive) setEndedId(currentActive.request_id);
       setIssued(null);
       setReadOnlyResult(null);
       queryClient.setQueryData(currentLinkKey, null);
       setProblem(JOIN_MESSAGES.link_invalid);
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
     } finally {
       setBusy(false);
@@ -200,22 +202,25 @@ function LinkForm({
     setBusy(true);
     setProblem(null);
     try {
-      if (!approve) setEndedId(pendingActive.request_id);
       await decideLink(
         pendingActive.request_id,
         approve,
         approve ? pendingActive.user_code : undefined,
       );
+      if (!isCurrent()) return;
+      if (!approve) {
+        setEndedId(pendingActive.request_id);
+        setProblem(JOIN_MESSAGES.link_invalid);
+      }
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
-      refreshAccountGate();
-      if (!approve) setProblem(JOIN_MESSAGES.link_invalid);
+      if (isCurrent()) refreshAccountGate();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
       if (approve && error instanceof ApiError && (error.status === 400 || error.status === 429)) {
         setEndedId(pendingActive.request_id);
       }
-      void linkQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } finally {
       setBusy(false);
     }
@@ -232,6 +237,7 @@ function LinkForm({
     setProblem(null);
     try {
       const result = await readOnlyDecision(target.request_id, true, include, target.user_code);
+      if (!isCurrent()) return;
       if ('status' in result && result.status === 'approved') {
         setReadOnlyResult(result);
         setSummaryCopied(false);
@@ -240,11 +246,11 @@ function LinkForm({
         setProblem(JOIN_MESSAGES.link_invalid);
       }
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
-      if ('status' in result && result.status === 'approved') refreshAccountGate();
+      if (isCurrent() && result.status === 'approved') refreshAccountGate();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
-      void linkQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } finally {
       setBusy(false);
     }
@@ -268,12 +274,13 @@ function LinkForm({
     setProblem(null);
     try {
       if (id) await revokeReadOnly(id);
+      if (!isCurrent()) return;
       setReadOnlyResult(null);
       setProblem(JOIN_MESSAGES.read_only_ended);
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
-      refreshAccountGate();
+      if (isCurrent()) refreshAccountGate();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
     } finally {
       setBusy(false);
@@ -289,7 +296,7 @@ function LinkForm({
 
   async function copyAddress() {
     const url = options.data?.mcp_url ?? (await options.refetch()).data?.mcp_url;
-    if (!url) return;
+    if (!url || !isCurrent()) return;
     try {
       await navigator.clipboard.writeText(url);
       setAddressCopied(true);
@@ -313,13 +320,27 @@ function LinkForm({
     try {
       const provider = options.data?.assistants[0]?.id ?? 'claude';
       const next = await issueCode(provider);
+      if (!isCurrent()) return;
       setPairingCode(next);
     } catch (error) {
-      setPairingProblem(failureMessage(error));
+      if (isCurrent()) setPairingProblem(failureMessage(error));
     } finally {
       setPairingBusy(false);
     }
   }
+  if (!scope && !signedOut) {
+    if (me.isError && me.fetchStatus === 'idle')
+      return (
+        <Notice
+          compact
+          role="alert"
+          title="로그인 상태를 확인하지 못했어요"
+          action={{ label: '다시 시도', onClick: () => void me.refetch() }}
+        />
+      );
+    return <Notice compact loading title="로그인 상태를 확인하는 중이에요" />;
+  }
+
   const approvalLink = issuedActive
     ? issuedActive
     : issued
@@ -357,6 +378,7 @@ function LinkForm({
 
   return (
     <section
+      onClickCapture={signedOut ? undefined : guardClick}
       aria-labelledby="bring-ai"
       className="felt-surface flex flex-col gap-4 rounded-card border border-line p-4"
     >
