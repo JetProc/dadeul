@@ -66,6 +66,21 @@ describe('deploy path for link onboarding, reply screen and log redaction (spec 
     expect(globalHeader).not.toContain('Referrer-Policy');
   });
 
+  it('060 protects both entry points independently of the web image version', () => {
+    const compose = readFileSync(join(ROOT, 'deploy/compose.yaml'), 'utf8');
+    expect(compose).toContain('./Caddyfile:/etc/caddy/Caddyfile:ro');
+    const guard = caddy.slice(caddy.indexOf('@legacy_cancel {'), caddy.indexOf('@api {'));
+    expect(guard).toContain('method DELETE');
+    expect(guard).toContain('/pair/links/current ');
+    expect(guard).toContain('/api/pair/links/current ');
+    expect(guard).toContain('rewrite * /pair/links/current/retired');
+    expect(guard).toContain('handle_response @unsupported');
+    expect(guard).toContain('410');
+    expect(lineStarting(caddy, '@sensitive_links path')).toContain(
+      '/pair/links/* /api/pair/links/*',
+    );
+  });
+
   it('strips client-supplied coarse network headers at the first hop', () => {
     for (const header of [
       '-X-Join-Asn',

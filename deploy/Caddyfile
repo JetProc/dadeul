@@ -25,7 +25,7 @@
 	# Spec 035: never log link paths, queries, reply refs or Referer for these routes, before
 	# and after the /api prefix is stripped. Public /r/* is only the SPA confirmation screen;
 	# the reply API is /api/r/* which Caddy strips to /r/* on the server.
-	@sensitive_links path /join /join/* /llms.txt /r /r/* /sign-in /sign-in/* /api/join /api/join/* /api/llms.txt /api/r /api/r/* /api/sign-in /api/sign-in/* /auth/reply-intent /api/auth/reply-intent
+	@sensitive_links path /join /join/* /llms.txt /r /r/* /sign-in /sign-in/* /api/join /api/join/* /api/llms.txt /api/r /api/r/* /api/sign-in /api/sign-in/* /auth/reply-intent /api/auth/reply-intent /pair/links/* /api/pair/links/*
 	log_skip @sensitive_links
 	header @sensitive_links Referrer-Policy "no-referrer"
 
@@ -86,6 +86,24 @@
 		handle {
 			# Preserve Caddy's default error response and error-level logging for other routes.
 			error {http.error.status_code}
+		}
+	}
+
+	# 060: never forward a legacy cancel to the previous handler, even during a rollback.
+	# Current servers check session, Origin and CSRF. Older images lack this non-mutating route.
+	@legacy_cancel {
+		method DELETE
+		path /pair/links/current /pair/links/current/ /api/pair/links/current /api/pair/links/current/
+	}
+	handle @legacy_cancel {
+		rewrite * /pair/links/current/retired
+		reverse_proxy server:3000 {
+			@unsupported status 404
+			handle_response @unsupported {
+				header Content-Type application/json
+				header Cache-Control no-store
+				respond `{"error":"client_update_required","message":"링크를 취소하지 못했어요. 새로고침한 뒤 다시 시도해 주세요."}` 410
+			}
 		}
 	}
 
