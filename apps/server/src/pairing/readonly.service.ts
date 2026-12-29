@@ -290,8 +290,10 @@ export class ReadonlyService {
   async revokeReadOnly(userId: string, requestId: string): Promise<void> {
     const row = await this.prisma.connectionLink.findUnique({ where: { id: requestId } });
     if (!row || row.userId !== userId) throw new ReplyNotFound();
-    const now = this.clock.now();
     await this.prisma.$transaction(async (tx) => {
+      // Match cancel's lock order: the audit insert also locks the owner via its foreign key.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+      const now = this.clock.now();
       const updated = await tx.connectionLink.updateMany({
         where: { id: row.id, userId, status: { notIn: ['revoked', 'locked'] } },
         data: {
