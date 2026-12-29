@@ -2,8 +2,9 @@ import { JOIN_CAPABILITIES_FULL, JOIN_MESSAGES, JOIN_SERVICE_NAMES } from '@dade
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  type CurrentLink,
   cancelLink,
-  currentLinkKey,
+  currentLinkKeyFor,
   decideLink,
   type IssuedCode,
   type IssuedLink,
@@ -16,12 +17,12 @@ import {
   useCurrentLink,
   useRoomsForConnect,
 } from '../../api/agents';
-import { useMe } from '../../api/auth';
-import { ApiError } from '../../api/http';
+import { ApiError, getCsrfToken } from '../../api/http';
 import { FeltAccordion, FeltToast } from '../../components/FeltControls';
 import { Notice } from '../../components/Notice';
 import { ReadOnlyApproval } from './ReadOnlyApproval';
 import { ServiceIcon } from './ServiceIcon';
+import { useConnectionSession } from './use-connection-session';
 
 const focus =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:opacity-50';
@@ -58,11 +59,23 @@ function failureMessage(error: unknown): string {
  * collapsed advanced connection. No automatic action is created by connecting.
  */
 export function ConnectLink({ next }: { next?: string } = {}) {
+  const session = useConnectionSession();
+  return <LinkForm key={session.me.data?.id} session={session} next={next} />;
+}
+
+function LinkForm({
+  session,
+  next,
+}: {
+  session: ReturnType<typeof useConnectionSession>;
+  next?: string;
+}) {
   const queryClient = useQueryClient();
-  const me = useMe();
+  const { me, scope, isCurrent, guardClick, verifyOwner } = session;
   const signedOut = me.isSuccess && !me.data?.displayName;
-  const linkQuery = useCurrentLink({ refetchInterval: 1500 });
-  const rooms = useRoomsForConnect();
+  const currentLinkKey = currentLinkKeyFor(scope);
+  const linkQuery = useCurrentLink({ ownerId: scope, refetchInterval: 1500, verifyOwner });
+  const rooms = useRoomsForConnect(scope);
   const options = useConnectOptions();
   const [addressCopied, setAddressCopied] = useState(false);
   const [issued, setIssued] = useState<IssuedLink | null>(null);
@@ -71,7 +84,10 @@ export function ConnectLink({ next }: { next?: string } = {}) {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [endedId, setEndedId] = useState<string | null>(null);
-  const [readOnlyResult, setReadOnlyResult] = useState<ReadOnlyApproved | null>(null);
+  // The server returns the summary link only once. Keep its target across same-owner refetches.
+  const [approval, setApproval] = useState<(ReadOnlyApproved & { request_id: string }) | null>(
+    null,
+  );
   const [summaryCopied, setSummaryCopied] = useState(false);
   const [includePlan, setIncludePlan] = useState(true);
   const [includeMessages, setIncludeMessages] = useState(true);
@@ -87,6 +103,16 @@ export function ConnectLink({ next }: { next?: string } = {}) {
 
   const current = linkQuery.data ?? null;
   const currentActive = current && endedId !== current.request_id ? current : null;
+  const superseded =
+    approval &&
+    linkQuery.isSuccess &&
+    (currentActive?.request_id !== approval.request_id ||
+      currentActive.status === 'revoked' ||
+      currentActive.status === 'locked');
+  const readOnlyResult = superseded ? null : approval;
+  useEffect(() => {
+    if (superseded) setApproval(null);
+  }, [superseded]);
   const currentStatus = currentActive?.status as string | undefined;
   const pendingActive =
     currentActive &&
@@ -96,17 +122,30 @@ export function ConnectLink({ next }: { next?: string } = {}) {
       currentStatus === 'approved')
       ? currentActive
       : null;
-  const issuedActive = currentActive && currentActive.status === 'issued' ? currentActive : null;
+  const issuedActive = !readOnlyResult && currentActive?.status === 'issued' ? currentActive : null;
   const readOnlyActive =
     currentActive && currentStatus === 'read_only_approved' ? currentActive : null;
   const expiresAt =
     pendingActive?.expires_at ?? issued?.expires_at ?? issuedActive?.expires_at ?? null;
   const expired = expiresAt !== null && new Date(expiresAt).getTime() <= now;
 
+  const csrf = me.data?.csrf_token;
+  const refetchOwner = me.refetch;
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    // A sibling tab can sign in while this window stays visible and current is still pending.
+    const checkCookie = () => {
+      if (scope && csrf && getCsrfToken() !== csrf) void refetchOwner();
+    };
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      checkCookie();
+    }, 1000);
+    window.cookieStore?.addEventListener('change', checkCookie);
+    return () => {
+      clearInterval(timer);
+      window.cookieStore?.removeEventListener('change', checkCookie);
+    };
+  }, [scope, csrf, refetchOwner]);
 
   useEffect(() => {
     if (expired && (issued || pendingActive || issuedActive)) {
@@ -117,6 +156,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
 
   const previousStatus = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (!scope || !linkQuery.isSuccess) return;
     const previous = previousStatus.current;
     previousStatus.current = currentStatus;
     const wasConnecting =
@@ -129,22 +169,24 @@ export function ConnectLink({ next }: { next?: string } = {}) {
     const finished =
       currentStatus === undefined || currentStatus === 'revoked' || currentStatus === 'locked';
     if (wasConnecting && finished) refreshAccountGate();
-  }, [currentStatus, refreshAccountGate]);
+  }, [currentStatus, refreshAccountGate, scope, linkQuery.isSuccess]);
 
   async function startLink() {
     setBusy(true);
     setProblem(null);
     setCopied(false);
     setSummaryCopied(false);
-    setReadOnlyResult(null);
     setEndedId(null);
     try {
+      if (!(await verifyOwner())) return;
       const next = await issueLink(selectedRoom);
+      if (!isCurrent()) return;
+      setApproval(null);
       setIssued(next);
       setNow(Date.now());
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
     } finally {
       setBusy(false);
@@ -153,8 +195,9 @@ export function ConnectLink({ next }: { next?: string } = {}) {
 
   async function copySentence() {
     const sentence = issued?.sentence ?? issuedActive?.sentence;
-    if (!sentence) return;
+    if (!sentence || !(await session.verifyCopy())) return;
     try {
+      if (!session.confirmSession()) return;
       await navigator.clipboard.writeText(sentence);
       setCopied(true);
       setProblem(null);
@@ -167,14 +210,17 @@ export function ConnectLink({ next }: { next?: string } = {}) {
     setBusy(true);
     setProblem(null);
     try {
+      if (!(await verifyOwner())) return;
+      await cancelLink(csrf);
+      if (!isCurrent()) return;
       if (currentActive) setEndedId(currentActive.request_id);
-      await cancelLink();
       setIssued(null);
-      setReadOnlyResult(null);
+      setApproval(null);
       queryClient.setQueryData(currentLinkKey, null);
       setProblem(JOIN_MESSAGES.link_invalid);
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
     } finally {
       setBusy(false);
@@ -186,22 +232,26 @@ export function ConnectLink({ next }: { next?: string } = {}) {
     setBusy(true);
     setProblem(null);
     try {
-      if (!approve) setEndedId(pendingActive.request_id);
+      if (!(await verifyOwner())) return;
       await decideLink(
         pendingActive.request_id,
         approve,
         approve ? pendingActive.user_code : undefined,
       );
+      if (!isCurrent()) return;
+      if (!approve) {
+        setEndedId(pendingActive.request_id);
+        setProblem(JOIN_MESSAGES.link_invalid);
+      }
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
-      refreshAccountGate();
-      if (!approve) setProblem(JOIN_MESSAGES.link_invalid);
+      if (isCurrent()) refreshAccountGate();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
       if (approve && error instanceof ApiError && (error.status === 400 || error.status === 429)) {
         setEndedId(pendingActive.request_id);
       }
-      void linkQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } finally {
       setBusy(false);
     }
@@ -217,28 +267,38 @@ export function ConnectLink({ next }: { next?: string } = {}) {
     setBusy(true);
     setProblem(null);
     try {
+      if (!(await verifyOwner())) return;
       const result = await readOnlyDecision(target.request_id, true, include, target.user_code);
+      if (!isCurrent()) return;
       if ('status' in result && result.status === 'approved') {
-        setReadOnlyResult(result);
+        setIssued(null);
+        setApproval({ ...result, request_id: target.request_id });
         setSummaryCopied(false);
       } else {
         setEndedId(target.request_id);
         setProblem(JOIN_MESSAGES.link_invalid);
       }
       await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
-      if ('status' in result && result.status === 'approved') refreshAccountGate();
+      if (isCurrent() && result.status === 'approved') refreshAccountGate();
     } catch (error) {
+      if (!isCurrent()) return;
       setProblem(failureMessage(error));
-      void linkQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: currentLinkKey });
     } finally {
       setBusy(false);
     }
   }
 
+  function replaced(id: string) {
+    const latest = queryClient.getQueryData<CurrentLink | null>(currentLinkKey);
+    return latest !== undefined && latest?.request_id !== id;
+  }
+
   async function copySummaryLink() {
-    if (!readOnlyResult) return;
+    if (!readOnlyResult || !(await session.verifyCopy()) || replaced(readOnlyResult.request_id))
+      return;
     try {
+      if (!session.confirmSession()) return;
       await navigator.clipboard.writeText(readOnlyResult.summary_link);
       setSummaryCopied(true);
       setProblem(null);
@@ -248,19 +308,23 @@ export function ConnectLink({ next }: { next?: string } = {}) {
   }
 
   async function stopReadOnly() {
-    if (!readOnlyActive && !readOnlyResult) return;
-    const id = readOnlyActive?.request_id;
+    const id = readOnlyResult?.request_id ?? readOnlyActive?.request_id;
+    if (!id || busy) return;
     setBusy(true);
     setProblem(null);
     try {
-      if (id) await revokeReadOnly(id);
-      setReadOnlyResult(null);
+      if (!(await verifyOwner()) || replaced(id)) return;
+      await revokeReadOnly(id, csrf);
+      if (!isCurrent() || replaced(id)) return;
+      // Revoking read-only access does not change the connected assistant.
+      previousStatus.current = undefined;
+      setEndedId(id);
+      setApproval(null);
       setProblem(JOIN_MESSAGES.read_only_ended);
-      await queryClient.invalidateQueries({ queryKey: currentLinkKey });
-      void linkQuery.refetch();
-      refreshAccountGate();
-    } catch (error) {
-      setProblem(failureMessage(error));
+      void queryClient.invalidateQueries({ queryKey: currentLinkKey });
+    } catch {
+      if (isCurrent() && !replaced(id))
+        setProblem('읽기 허용을 끊지 못했어요. 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }
@@ -275,7 +339,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
 
   async function copyAddress() {
     const url = options.data?.mcp_url ?? (await options.refetch()).data?.mcp_url;
-    if (!url) return;
+    if (!url || !isCurrent()) return;
     try {
       await navigator.clipboard.writeText(url);
       setAddressCopied(true);
@@ -299,13 +363,30 @@ export function ConnectLink({ next }: { next?: string } = {}) {
     try {
       const provider = options.data?.assistants[0]?.id ?? 'claude';
       const next = await issueCode(provider);
+      if (!isCurrent()) return;
       setPairingCode(next);
     } catch (error) {
-      setPairingProblem(failureMessage(error));
+      if (isCurrent()) setPairingProblem(failureMessage(error));
     } finally {
       setPairingBusy(false);
     }
   }
+  if (session.checking || (!scope && !signedOut)) {
+    if ((me.isError || session.blocked) && me.fetchStatus === 'idle')
+      return (
+        <Notice
+          compact
+          role="alert"
+          title="로그인 상태를 확인하지 못했어요"
+          action={{
+            label: '다시 시도',
+            onClick: () => void (session.blocked ? session.recheck() : me.refetch()),
+          }}
+        />
+      );
+    return <Notice compact loading title="로그인 상태를 확인하는 중이에요" />;
+  }
+
   const approvalLink = issuedActive
     ? issuedActive
     : issued
@@ -343,6 +424,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
 
   return (
     <section
+      onClickCapture={signedOut ? undefined : guardClick}
       aria-labelledby="bring-ai"
       className="felt-surface flex flex-col gap-4 rounded-card border border-line p-4"
     >
@@ -401,7 +483,7 @@ export function ConnectLink({ next }: { next?: string } = {}) {
         </FeltToast>
       ) : null}
 
-      {!pendingActive && !issued && !issuedActive ? (
+      {!pendingActive && !issued && !issuedActive && !readOnlyResult && !readOnlyActive ? (
         <div className="flex flex-col gap-3">
           {rooms.data && rooms.data.length > 0 ? (
             <fieldset className="flex min-w-0 flex-col gap-2">
@@ -546,7 +628,12 @@ export function ConnectLink({ next }: { next?: string } = {}) {
           </p>
           <p className="text-sm break-keep text-sub-chip">{JOIN_MESSAGES.summary_link_warning}</p>
           <p className={copyBox}>{readOnlyResult.summary_link}</p>
-          <button type="button" className={primary} onClick={() => void copySummaryLink()}>
+          <button
+            type="button"
+            className={primary}
+            disabled={busy}
+            onClick={() => void copySummaryLink()}
+          >
             {JOIN_MESSAGES.copy_summary_link}
           </button>
           {summaryCopied ? <FeltToast tone="ink">요약 링크를 복사했어요.</FeltToast> : null}

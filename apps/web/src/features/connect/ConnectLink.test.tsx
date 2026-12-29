@@ -5,7 +5,7 @@ import { mockApi } from '../../test/fetch-mock';
 import { renderAt } from '../../test/render';
 import { ConnectLink } from './ConnectLink';
 
-const me = { id: 'u1', displayName: '민지', email: null };
+const me = { id: 'u1', displayName: '민지', email: null, csrf_token: 'synthetic-a' };
 const room = { id: 'r1', name: '가족 모임' };
 const linkA = {
   request_id: 'req-a',
@@ -52,7 +52,9 @@ const options = {
 };
 
 let clipboard: ReturnType<typeof vi.fn>;
+afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
+  vi.spyOn(document, 'cookie', 'get').mockReturnValue('dadeul_csrf=synthetic-a');
   clipboard = vi.fn(async () => {});
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: clipboard },
@@ -63,6 +65,7 @@ beforeEach(() => {
 function setup(extra: Record<string, (body: unknown) => { status: number; body?: unknown }> = {}) {
   return mockApi({
     'GET /auth/me': () => ({ status: 200, body: me }),
+    'GET /auth/csrf': () => ({ status: 200, body: { csrf_token: me.csrf_token } }),
     'GET /agent-connections': () => ({ status: 200, body: [] }),
     'GET /pair/options': () => ({ status: 200, body: options }),
     'GET /pair/links/current': () => ({ status: 200, body: null }),
@@ -211,6 +214,47 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     expect(await screen.findByText(JOIN_MESSAGES.link_invalid)).toBeVisible();
   });
 
+  it('drops the previous owner’s summary link and rooms when focus detects an account change', async () => {
+    let switched = false;
+    let approved = false;
+    const summaryLink = 'https://dadeul.app/join/summary?pass=synthetic-owner-a';
+    setup({
+      'GET /auth/me': () => ({
+        status: 200,
+        body: switched
+          ? { ...me, id: 'u2', aiGate: { connected: false, activeGrantCount: 0 } }
+          : me,
+      }),
+      'GET /rooms': () => ({
+        status: 200,
+        body: switched ? [{ id: 'r2', name: '둘째 모임' }] : [room],
+      }),
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: switched
+          ? null
+          : { ...issuedCurrent, status: approved ? 'read_only_approved' : 'issued' },
+      }),
+      'POST /pair/links/req-a/read-only': () => {
+        approved = true;
+        return {
+          status: 200,
+          body: { status: 'approved', room_name: room.name, summary_link: summaryLink },
+        };
+      },
+    });
+    renderAt('/settings/agents/connect');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    expect(await screen.findByText(summaryLink)).toBeVisible();
+    switched = true;
+    fireEvent.focus(window);
+    await screen.findByRole('textbox', { name: '초대 코드' });
+    expect(screen.queryByText(summaryLink)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: JOIN_MESSAGES.copy_summary_link })).toBeNull();
+    expect(screen.queryAllByText(room.name)).toHaveLength(0);
+    expect(await screen.findByRole('button', { name: '둘째 모임' })).toBeVisible();
+  });
+
   it('US4.2 read-only approval selects include items and shows summary link once with warning before copy', async () => {
     const bodies: unknown[] = [];
     const summaryLink = 'https://dadeul.app/join/summary?pass=secret-pass';
@@ -245,6 +289,8 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
       expect(bodies).toEqual([{ approve: true, include: ['plan', 'messages'], user_code: '0042' }]),
     );
     expect(await screen.findByText(JOIN_MESSAGES.read_only_complete)).toBeVisible();
+    // A stale issued snapshot must not offer a second, unscoped cancellation path.
+    expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link }) === null).toBe(true);
     const warning = screen.getByText(JOIN_MESSAGES.summary_link_warning);
     const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_summary_link });
     expect(warning.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -323,4 +369,399 @@ it('US3.3/US3.9 shows the lock/anomaly owner alert even after the link is no lon
   });
   renderAt('/settings/agents/connect');
   expect(await screen.findByText(JOIN_MESSAGES.link_locked)).toBeVisible();
+});
+
+describe('account revalidation on the AI change page', () => {
+  const change = '/settings/agents/change';
+  const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function session() {
+    const state = { owner: 'a', authDelay: 0, failed: false, delayLink: 0, polls: 0, writes: 0 };
+    const api = setup({
+      'GET /auth/me': () => ({
+        status: state.failed ? 503 : 200,
+        body: { ...me, id: state.owner, aiGate: { connected: true, activeGrantCount: 1 } },
+      }),
+      'GET /agent-connections': () => ({
+        status: 200,
+        body: [{ id: state.owner, provider_name: state.owner === 'a' ? '피클' : '닷츠' }],
+      }),
+      'GET /pair/links/current': () => {
+        state.polls++;
+        return {
+          status: 200,
+          body:
+            state.owner === 'a'
+              ? issuedCurrent
+              : {
+                  ...issuedCurrent,
+                  request_id: 'req-b',
+                  room_name: '둘째 모임',
+                  user_code: '1234',
+                },
+        };
+      },
+      'POST /pair/links/req-a/read-only': () => ({
+        status: 200,
+        body: { status: 'approved', room_name: room.name, summary_link: 'synthetic-summary' },
+      }),
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (init?.method !== 'GET') state.writes++;
+      const response = api(input, init);
+      if (input.endsWith('/auth/me') && state.authDelay) await delay(state.authDelay);
+      if (input.endsWith('/links/current') && state.delayLink) await delay(state.delayLink);
+      return response;
+    });
+    renderAt(change);
+    return state;
+  }
+
+  it('blocks the old clipboard action and DOM during a 250ms owner check', async () => {
+    const state = session();
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    const copy = await screen.findByRole('button', { name: JOIN_MESSAGES.copy_summary_link });
+    state.owner = 'b';
+    state.authDelay = 250;
+    fireEvent.focus(window);
+    fireEvent.click(copy);
+    await delay(40);
+    expect.soft(clipboard.mock.calls.length).toBe(0);
+    expect.soft(screen.queryByText('synthetic-summary') === null).toBe(true);
+    expect.soft(screen.queryByRole('button', { name: '피클 연결 해제' }) === null).toBe(true);
+    await screen.findByText('둘째 모임');
+  });
+
+  it('keeps approval and cancellation unavailable on 503 and while retrying', async () => {
+    const state = session();
+    await screen.findByLabelText('4자리 숫자');
+    const cancel = screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link });
+    state.failed = true;
+    fireEvent.focus(window);
+    fireEvent.click(cancel);
+    await delay(50);
+    expect.soft(state.writes).toBe(0);
+    expect.soft(screen.queryByLabelText('4자리 숫자') === null).toBe(true);
+    expect
+      .soft(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link }) === null)
+      .toBe(true);
+    const retry = screen.queryByRole('button', { name: '다시 시도' });
+    if (!retry) throw new Error('Missing revalidation retry');
+    state.failed = false;
+    state.owner = 'b';
+    state.authDelay = 250;
+    fireEvent.click(retry);
+    await delay(40);
+    expect(screen.queryByLabelText('4자리 숫자') === null).toBe(true);
+    await screen.findByText('둘째 모임');
+  });
+
+  it('does not poll under A while checking B for 1.8s or replay B’s data when A returns', async () => {
+    const state = session();
+    await screen.findByLabelText('4자리 숫자');
+    const before = state.polls;
+    state.owner = 'b';
+    state.authDelay = 1800;
+    fireEvent.focus(window);
+    await delay(1650);
+    expect.soft(state.polls - before).toBe(0);
+    await delay(200);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '닷츠 연결 해제' }) !== null).toBe(true),
+    );
+    await screen.findByText('둘째 모임');
+    state.owner = 'a';
+    state.authDelay = 0;
+    state.delayLink = 250;
+    fireEvent.focus(window);
+    await screen.findByRole('button', { name: '피클 연결 해제' });
+    await delay(40);
+    expect.soft(screen.queryAllByText('둘째 모임').length).toBe(0);
+    expect.soft(screen.queryByLabelText('4자리 숫자')?.textContent === '1234').toBe(false);
+    await waitFor(() =>
+      expect(screen.queryByLabelText('4자리 숫자')?.textContent === '0042').toBe(true),
+    );
+  });
+
+  it('drops a late poll after the original owner has been verified again', async () => {
+    const state = session();
+    await screen.findByLabelText('4자리 숫자');
+    const initial = state.polls;
+    // A tab's cookie changes before the focus event, then changes back while that poll is in flight.
+    state.owner = 'b';
+    state.delayLink = 400;
+    await waitFor(() => expect(state.polls).toBeGreaterThan(initial), { timeout: 2500 });
+    state.owner = 'a';
+    state.delayLink = 0;
+    fireEvent.focus(window);
+    await delay(500);
+    expect(screen.queryAllByText('둘째 모임').length).toBe(0);
+    expect(screen.queryByLabelText('4자리 숫자')?.textContent === '0042').toBe(true);
+  });
+});
+
+describe('US4.9 read-only revocation', () => {
+  const stop = () => screen.getByRole('button', { name: JOIN_MESSAGES.read_only_stop });
+  const ended = () => screen.queryByText(JOIN_MESSAGES.read_only_ended) !== null;
+
+  async function approved() {
+    const state = {
+      owner: me.id,
+      id: 'req-a',
+      pending: false,
+      unavailable: false,
+      polls: 0,
+      deleted: [] as string[],
+      failDelete: false,
+      delayAuth: false,
+      revoked: false,
+    };
+    let allowed = false;
+    const api = setup({
+      'GET /auth/me': () => ({ status: 200, body: { ...me, id: state.owner } }),
+      'GET /pair/links/current': () => {
+        state.polls++;
+        if (state.unavailable) return { status: 503 };
+        return {
+          status: 200,
+          body:
+            state.revoked || state.owner !== me.id
+              ? null
+              : {
+                  ...issuedCurrent,
+                  request_id: state.id,
+                  room_name: state.id === 'req-a' ? room.name : '새 요청 방',
+                  status: allowed ? 'read_only_approved' : 'issued',
+                },
+        };
+      },
+      'POST /pair/links/req-a/read-only': () => {
+        allowed = true;
+        return {
+          status: 200,
+          body: {
+            status: 'approved',
+            room_name: room.name,
+            summary_link: 'synthetic-only',
+            expires_at: issuedCurrent.expires_at,
+          },
+        };
+      },
+      'DELETE /pair/links/req-a/read-only': () => {
+        state.deleted.push('original');
+        if (state.failDelete) return { status: 503 };
+        state.revoked = true;
+        return { status: 204 };
+      },
+      'DELETE /pair/links/req-b/read-only': () => {
+        state.deleted.push('replacement');
+        return { status: 204 };
+      },
+    });
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (state.delayAuth && input.endsWith('/auth/me')) {
+        return new Promise((resolve) => setTimeout(resolve, 250)).then(() => api(input, init));
+      }
+      if (state.pending && input.endsWith('/links/current')) {
+        state.polls++;
+        return new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      }
+      return api(input, init);
+    });
+    renderAt('/settings/agents/change');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    await screen.findByText('synthetic-only');
+    // Drain the account refresh that follows the approval before switching sessions.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await waitFor(() => expect(stop()).toBeEnabled());
+    const refresh = async () => {
+      const before = state.polls;
+      fireEvent.focus(window);
+      await waitFor(() => expect(state.polls).toBeGreaterThan(before));
+    };
+    return { state, refresh };
+  }
+
+  it.each(['pending', 'unavailable'] as const)(
+    'revokes exactly the approved request when current is %s after focus',
+    async (mode) => {
+      const { state, refresh } = await approved();
+      state[mode] = true;
+      await refresh();
+      fireEvent.click(stop());
+      await waitFor(() => expect(ended()).toBe(true));
+      expect(state.deleted).toEqual(['original']);
+      expect(screen.queryByText('synthetic-only')).toBeNull();
+    },
+  );
+
+  it('keeps the original target after a failed DELETE and only announces success on retry', async () => {
+    const { state, refresh } = await approved();
+    state.unavailable = true;
+    state.failDelete = true;
+    await refresh();
+    fireEvent.click(stop());
+    await waitFor(() => expect(state.deleted).toEqual(['original']));
+    await waitFor(() => expect(stop()).toBeEnabled());
+    expect(ended()).toBe(false);
+    state.failDelete = false;
+    fireEvent.click(stop());
+    await waitFor(() => expect(ended()).toBe(true));
+    expect(state.deleted).toEqual(['original', 'original']);
+  });
+
+  it('discards the old summary instead of targeting a replacement request', async () => {
+    const { state, refresh } = await approved();
+    state.id = 'req-b';
+    await refresh();
+    await waitFor(() => expect(screen.queryAllByText('새 요청 방').length).toBeGreaterThan(0));
+    expect(screen.queryByText('synthetic-only')).toBeNull();
+    expect(state.deleted).toEqual([]);
+    expect(ended()).toBe(false);
+  });
+
+  it.each(['copy', 'revoke'] as const)(
+    'checks for an account switch before %s without a focus event',
+    async (action) => {
+      const { state } = await approved();
+      state.owner = 'other';
+      state.delayAuth = true;
+      fireEvent.click(
+        action === 'copy'
+          ? screen.getByRole('button', { name: JOIN_MESSAGES.copy_summary_link })
+          : stop(),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect.soft(screen.queryByText('synthetic-only') === null).toBe(true);
+      await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai });
+      expect(clipboard.mock.calls.length).toBe(0);
+      expect(state.deleted).toEqual([]);
+      expect(ended()).toBe(false);
+    },
+  );
+  it('removes the summary if the active link disappears without focus', async () => {
+    const { state } = await approved();
+    state.revoked = true;
+    await waitFor(() => expect(screen.queryByText('synthetic-only') === null).toBe(true), {
+      timeout: 2500,
+    });
+    expect(ended()).toBe(false);
+  });
+
+  it('does not cancel a new account’s current link before focus', async () => {
+    let owner = me.id;
+    let deletes = 0;
+    setup({
+      'GET /auth/me': () => ({ status: 200, body: { ...me, id: owner } }),
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: owner === me.id ? issuedCurrent : null,
+      }),
+      'DELETE /pair/links/current': () => {
+        deletes++;
+        return { status: 204 };
+      },
+    });
+    renderAt('/settings/agents/change');
+    const cancel = await screen.findByRole('button', { name: JOIN_MESSAGES.cancel_link });
+    owner = 'other';
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByLabelText('4자리 숫자') === null).toBe(true));
+    expect(deletes).toBe(0);
+  });
+});
+
+describe('private clipboard actions after the owner response has been selected', () => {
+  it.each([
+    ['summary', 'switched'],
+    ['sentence', 'switched'],
+    ['summary', 'removed'],
+    ['sentence', 'malformed'],
+    ['summary', 'overwritten by the old response'],
+    ['sentence', 'overwritten by the old response'],
+    ['summary', 'unverifiable'],
+    ['summary', 'switched during the final check'],
+    ['sentence', 'switched during the final check'],
+    ['summary', 'duplicated'],
+    ['sentence', 'inaccessible'],
+  ])('blocks %s when the cookie is %s without notifications', async (kind, change) => {
+    vi.stubGlobal('cookieStore', undefined);
+    const cookie = vi.spyOn(document, 'cookie', 'get');
+    let owner = me;
+    const holdPath = change === 'switched during the final check' ? '/auth/csrf' : '/auth/me';
+    let proofUnavailable = change === 'unverifiable';
+    let checks = 0;
+    let hold = false;
+    let release: (() => void) | undefined;
+    const api = setup({
+      'GET /auth/me': () => {
+        checks++;
+        return { status: 200, body: owner };
+      },
+      'GET /auth/csrf': () =>
+        proofUnavailable
+          ? { status: 503 }
+          : { status: 200, body: { csrf_token: owner.csrf_token } },
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: owner.id === me.id ? { ...issuedCurrent, sentence: linkA.sentence } : null,
+      }),
+      'POST /pair/links/req-a/read-only': () => ({
+        status: 200,
+        body: { status: 'approved', room_name: room.name, summary_link: 'synthetic-summary' },
+      }),
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const selected = await api(input, init);
+      if (hold && input.endsWith(holdPath)) {
+        hold = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return selected;
+    });
+    renderAt('/settings/agents/change');
+    if (kind === 'summary') {
+      fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+      await screen.findByText('synthetic-summary');
+    }
+    const name = kind === 'summary' ? JOIN_MESSAGES.copy_summary_link : JOIN_MESSAGES.copy_sentence;
+    const button = await screen.findByRole('button', { name });
+    hold = true;
+    fireEvent.click(button);
+    await waitFor(() => expect(typeof release).toBe('function'));
+    const before = checks;
+    if (change.startsWith('switched') || change === 'overwritten by the old response') {
+      owner = { ...me, id: 'other', csrf_token: 'synthetic-b' };
+      // A late /auth/me Set-Cookie can restore A's readable cookie while the session is B.
+      if (change.startsWith('switched')) cookie.mockReturnValue('dadeul_csrf=synthetic-b');
+    } else if (change === 'duplicated') {
+      cookie.mockReturnValue('dadeul_csrf=synthetic-a; dadeul_csrf=synthetic-b');
+    } else if (change === 'inaccessible') {
+      cookie.mockImplementation(() => {
+        throw new Error('Cookies unavailable');
+      });
+    } else if (change !== 'unverifiable') {
+      cookie.mockReturnValue(change === 'removed' ? '' : 'dadeul_csrf=%');
+    }
+    release?.();
+    await waitFor(() => expect(checks > before || clipboard.mock.calls.length > 0).toBe(true));
+    expect(clipboard.mock.calls.length).toBe(0);
+    expect(checks).toBeGreaterThan(before);
+    expect(
+      screen.queryByText(kind === 'summary' ? 'synthetic-summary' : linkA.sentence) === null,
+    ).toBe(true);
+    if (proofUnavailable) {
+      const retry = await screen.findByRole('button', { name: '다시 시도' });
+      proofUnavailable = false;
+      fireEvent.click(retry);
+      const restored = await screen.findByRole('button', { name });
+      expect(clipboard.mock.calls.length).toBe(0);
+      fireEvent.click(restored);
+      await waitFor(() => expect(clipboard.mock.calls.length).toBe(1));
+    }
+  });
 });

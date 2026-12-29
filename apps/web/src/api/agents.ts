@@ -70,6 +70,7 @@ export async function decideConsent(
 
 export const agentConnectionsKey = ['agent-connections'] as const;
 export const currentLinkKey = ['pair', 'links', 'current'] as const;
+export const currentLinkKeyFor = (ownerId?: string) => [...currentLinkKey, ownerId] as const;
 
 export function useConsentDetails(search: string, enabled = true) {
   return useQuery({
@@ -93,7 +94,7 @@ export function useAgentConnections({
     queryKey: ownerId ? [...agentConnectionsKey, ownerId] : agentConnectionsKey,
     refetchInterval,
     enabled,
-    queryFn: () => apiFetch<AgentConnection[]>('/agent-connections'),
+    queryFn: ({ signal }) => apiFetch<AgentConnection[]>('/agent-connections', { signal }),
   });
 }
 
@@ -241,21 +242,42 @@ export function useSetRoomAiAccess(roomId: string) {
   });
 }
 
-export function fetchCurrentLink(): Promise<CurrentLink | null> {
-  return apiFetch<CurrentLink | null>('/pair/links/current');
+export function fetchCurrentLink(signal?: AbortSignal): Promise<CurrentLink | null> {
+  return apiFetch<CurrentLink | null>('/pair/links/current', { signal });
 }
 
 export function useCurrentLink({
+  ownerId,
+  verifyOwner,
   refetchInterval = false,
 }: {
+  ownerId?: string;
+  verifyOwner: (signal: AbortSignal) => Promise<boolean>;
   refetchInterval?:
     | number
     | false
     | ((q: { state: { data?: CurrentLink | null } }) => number | false);
-} = {}) {
+}) {
   return useQuery({
-    queryKey: currentLinkKey,
-    queryFn: fetchCurrentLink,
+    queryKey: currentLinkKeyFor(ownerId),
+    enabled: Boolean(ownerId),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal, client, queryKey }) => {
+      const previous = client.getQueryData<CurrentLink | null>(queryKey);
+      const link = await fetchCurrentLink(signal).catch(async (error) => {
+        if (previous) await verifyOwner(signal);
+        throw error;
+      });
+      // Each scope starts with a verified account. Recheck when a later poll changes targets.
+      if (
+        previous !== undefined &&
+        link?.request_id !== previous?.request_id &&
+        !(await verifyOwner(signal))
+      )
+        return null;
+      return link;
+    },
     refetchInterval: refetchInterval as never,
     retry: false,
   });
@@ -272,8 +294,8 @@ export function decideLink(
   });
 }
 
-export function cancelLink(): Promise<void> {
-  return apiFetch<void>('/pair/links/current', { method: 'DELETE' });
+export function cancelLink(csrfToken?: string): Promise<void> {
+  return apiFetch<void>('/pair/links/current', { method: 'DELETE', csrfToken });
 }
 
 export function readOnlyDecision(
@@ -292,9 +314,10 @@ export function readOnlyDecision(
   });
 }
 
-export function revokeReadOnly(requestId: string): Promise<void> {
+export function revokeReadOnly(requestId: string, csrfToken?: string): Promise<void> {
   return apiFetch<void>(`/pair/links/${encodeURIComponent(requestId)}/read-only`, {
     method: 'DELETE',
+    csrfToken,
   });
 }
 
@@ -336,9 +359,12 @@ export function confirmReply(
 }
 
 /** The owner's rooms for picking the link room when opened from settings. */
-export function useRoomsForConnect() {
+export function useRoomsForConnect(ownerId?: string) {
   return useQuery({
-    queryKey: ['rooms', 'connect'],
-    queryFn: () => apiFetch<{ id: string; name: string }[]>('/rooms'),
+    queryKey: ['rooms', 'connect', ownerId],
+    enabled: Boolean(ownerId),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => apiFetch<{ id: string; name: string }[]>('/rooms', { signal }),
   });
 }
