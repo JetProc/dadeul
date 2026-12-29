@@ -905,10 +905,15 @@ describe('060 target-bound cancellation', () => {
     expect(screen.queryByText(pending.user_code)).toBeNull();
   });
 
-  it.each([204, 404])(
-    'drops the issued sentence when a poll clears the request before a late %i cancellation',
-    async (status) => {
-      let current: typeof issuedCurrent | null = null;
+  it.each([
+    { status: 204, replacement: false },
+    { status: 404, replacement: false },
+    { status: 204, replacement: true },
+    { status: 404, replacement: true },
+  ])(
+    'drops the issued sentence when a poll clears the request before a late $status cancellation (replacement: $replacement)',
+    async ({ status, replacement }) => {
+      let current: typeof issuedCurrent | typeof next | null = null;
       let release: (() => void) | undefined;
       const api = setup({
         'POST /pair/links': () => {
@@ -930,24 +935,34 @@ describe('060 target-bound cancellation', () => {
       fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai }));
       await screen.findByText(linkA.sentence);
       await screen.findByText(issuedCurrent.user_code);
+      const copy = screen.getByRole('button', { name: JOIN_MESSAGES.copy_sentence });
       fireEvent.click(cancel());
       await waitFor(() => expect(release).toBeDefined());
       current = null;
       await act(async () => {
         await client.invalidateQueries({ queryKey: currentLinkKey });
       });
-      const hidden = () => {
+      const empty = () => {
         expect(screen.queryByText(linkA.sentence) === null).toBe(true);
         expect(screen.queryByRole('button', { name: JOIN_MESSAGES.copy_sentence })).toBeNull();
         expect(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link })).toBeNull();
       };
-      await waitFor(hidden);
-      current = next;
-      await client.invalidateQueries({ queryKey: currentLinkKey });
-      await screen.findByText(next.user_code);
+      await screen.findByRole('button', { name: JOIN_MESSAGES.bring_ai });
+      empty();
+      if (replacement) {
+        current = next;
+        await client.invalidateQueries({ queryKey: currentLinkKey });
+        await screen.findByText(next.user_code);
+      }
       await act(async () => release?.());
-      expect(screen.getByText(next.user_code)).toBeVisible();
-      expect(cancel()).toBeEnabled();
+      if (replacement) {
+        expect(screen.getByText(next.user_code)).toBeVisible();
+        expect(cancel()).toBeEnabled();
+      } else {
+        expect(screen.getByRole('button', { name: JOIN_MESSAGES.bring_ai })).toBeEnabled();
+        empty();
+      }
+      fireEvent.click(copy);
       expect(screen.queryByText(linkA.sentence) === null).toBe(true);
       expect(screen.queryByRole('button', { name: JOIN_MESSAGES.copy_sentence })).toBeNull();
       expect(clipboard).not.toHaveBeenCalled();

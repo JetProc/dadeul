@@ -234,10 +234,12 @@ function LinkForm({
     setProblem(null);
     try {
       if (!(await verifyOwner()) || !stillDisplayed() || !session.confirmSession()) return;
+      // A poll may clear the request before cancellation settles. Drop its one-time
+      // sentence now, since a late response must never update a replacement request.
+      setIssued(null);
       await cancelLink(cancelId, ownerId, csrf);
       if (!stillDisplayed()) return;
       setEndedId(cancelId);
-      setIssued(null);
       setApproval(null);
       queryClient.setQueryData(currentLinkKey, null);
       setProblem(JOIN_MESSAGES.link_invalid);
