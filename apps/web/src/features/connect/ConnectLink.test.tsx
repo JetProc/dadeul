@@ -365,3 +365,116 @@ it('US3.3/US3.9 shows the lock/anomaly owner alert even after the link is no lon
   renderAt('/settings/agents/connect');
   expect(await screen.findByText(JOIN_MESSAGES.link_locked)).toBeVisible();
 });
+
+describe('account revalidation on the AI change page', () => {
+  const change = '/settings/agents/change';
+  const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function session() {
+    const state = { owner: 'a', authDelay: 0, failed: false, delayLink: 0, polls: 0, writes: 0 };
+    const api = setup({
+      'GET /auth/me': () => ({
+        status: state.failed ? 503 : 200,
+        body: { ...me, id: state.owner, aiGate: { connected: true, activeGrantCount: 1 } },
+      }),
+      'GET /agent-connections': () => ({
+        status: 200,
+        body: [{ id: state.owner, provider_name: state.owner === 'a' ? '피클' : '닷츠' }],
+      }),
+      'GET /pair/links/current': () => {
+        state.polls++;
+        return {
+          status: 200,
+          body:
+            state.owner === 'a'
+              ? issuedCurrent
+              : {
+                  ...issuedCurrent,
+                  request_id: 'req-b',
+                  room_name: '둘째 모임',
+                  user_code: '1234',
+                },
+        };
+      },
+      'POST /pair/links/req-a/read-only': () => ({
+        status: 200,
+        body: { status: 'approved', room_name: room.name, summary_link: 'synthetic-summary' },
+      }),
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (init?.method !== 'GET') state.writes++;
+      const response = api(input, init);
+      if (input.endsWith('/auth/me') && state.authDelay) await delay(state.authDelay);
+      if (input.endsWith('/links/current') && state.delayLink) await delay(state.delayLink);
+      return response;
+    });
+    renderAt(change);
+    return state;
+  }
+
+  it('blocks the old clipboard action and DOM during a 250ms owner check', async () => {
+    const state = session();
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    const copy = await screen.findByRole('button', { name: JOIN_MESSAGES.copy_summary_link });
+    state.owner = 'b';
+    state.authDelay = 250;
+    fireEvent.focus(window);
+    fireEvent.click(copy);
+    await delay(40);
+    expect.soft(clipboard.mock.calls.length).toBe(0);
+    expect.soft(screen.queryByText('synthetic-summary') === null).toBe(true);
+    expect.soft(screen.queryByRole('button', { name: '피클 연결 해제' }) === null).toBe(true);
+    await screen.findByText('둘째 모임');
+  });
+
+  it('keeps approval and cancellation unavailable on 503 and while retrying', async () => {
+    const state = session();
+    await screen.findByLabelText('4자리 숫자');
+    const cancel = screen.getByRole('button', { name: JOIN_MESSAGES.cancel_link });
+    state.failed = true;
+    fireEvent.focus(window);
+    fireEvent.click(cancel);
+    await delay(50);
+    expect.soft(state.writes).toBe(0);
+    expect.soft(screen.queryByLabelText('4자리 숫자') === null).toBe(true);
+    expect
+      .soft(screen.queryByRole('button', { name: JOIN_MESSAGES.cancel_link }) === null)
+      .toBe(true);
+    const retry = screen.queryByRole('button', { name: '다시 시도' });
+    if (!retry) throw new Error('Missing revalidation retry');
+    state.failed = false;
+    state.owner = 'b';
+    state.authDelay = 250;
+    fireEvent.click(retry);
+    await delay(40);
+    expect(screen.queryByLabelText('4자리 숫자') === null).toBe(true);
+    await screen.findByText('둘째 모임');
+  });
+
+  it('does not poll under A while checking B for 1.8s or replay B’s data when A returns', async () => {
+    const state = session();
+    await screen.findByLabelText('4자리 숫자');
+    const before = state.polls;
+    state.owner = 'b';
+    state.authDelay = 1800;
+    fireEvent.focus(window);
+    await delay(1650);
+    expect.soft(state.polls - before).toBe(0);
+    await delay(200);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '닷츠 연결 해제' }) !== null).toBe(true),
+    );
+    await screen.findByText('둘째 모임');
+    state.owner = 'a';
+    state.authDelay = 0;
+    state.delayLink = 250;
+    fireEvent.focus(window);
+    await screen.findByRole('button', { name: '피클 연결 해제' });
+    await delay(40);
+    expect.soft(screen.queryAllByText('둘째 모임').length).toBe(0);
+    expect.soft(screen.queryByLabelText('4자리 숫자')?.textContent === '1234').toBe(false);
+    await waitFor(() =>
+      expect(screen.queryByLabelText('4자리 숫자')?.textContent === '0042').toBe(true),
+    );
+  });
+});
