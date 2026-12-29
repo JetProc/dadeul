@@ -61,7 +61,9 @@
   }
   ```
 - `GET /pair/links/current`: 활성 링크·대기·읽기만 승인 상태(토큰·수령 키·별도 열쇠 제외). 없으면 `null`. 4자리 숫자는 서버 비밀키와 저장 난수로 다시 계산해 표시한다.
-- `DELETE /pair/links/current`(CSRF+Origin): 204, 링크·대기·읽기만 승인·별도 열쇠·답장 참조 종료.
+- [060](../../060-link-cancel-guard/spec.md)에 따라 `POST /pair/links/{request_id}/cancel`(세션·CSRF·Origin, JSON 본문 `{"expected_owner_id":"<화면을 연 계정 ID>"}`)로 화면에 표시한 원 요청만 취소한다. 성공하면 204이고 해당 대기·수령 키·읽기만 승인·별도 열쇠·답장 참조를 끝낸다. 이미 수령한 연결과 방별 권한은 유지한다.
+- 인증 실패 401, CSRF·Origin 실패 403, 잘못된 본문·추가 필드·쿼리 400, 계정 또는 요청 불일치·만료·종료는 동일한 404다. 읽기 전용 승인은 별도 만료 시각을 적용한다.
+- 구형 `DELETE /pair/links/current`는 인증·CSRF·Origin 검사 뒤 410과 고정 갱신 안내만 반환한다. 신형 웹은 실패 시 이전 내용을 숨기고 계정과 요청을 순서대로 다시 확인한다. 구형 호출이나 새 대상으로 재시도하지 않는다.
 
 ### `POST /join/exchange`
 
