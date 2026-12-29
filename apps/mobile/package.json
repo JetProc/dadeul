@@ -14,10 +14,10 @@
   },
   "dependencies": {
     "@dadeul/native-bridge": "workspace:*",
-    "expo": "~58.1.4",
+    "expo": "~58.1.5",
     "expo-notifications": "~58.1.12",
     "expo-secure-store": "~58.0.4",
-    "expo-splash-screen": "~58.0.15",
+    "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
