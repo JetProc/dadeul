@@ -19,6 +19,13 @@ updates:
         dependency-type: development
         update-types: [minor, patch]
     ignore:
+      # Prisma 8 removes generate (#360). Upgrade the CLI, client and adapter together after migration.
+      - dependency-name: prisma
+        update-types: [version-update:semver-major]
+      - dependency-name: "@prisma/client"
+        update-types: [version-update:semver-major]
+      - dependency-name: "@prisma/adapter-pg"
+        update-types: [version-update:semver-major]
       # Expo SDK pins react / react-native / typescript; upgrade those with `expo install --fix`.
       - dependency-name: react
         update-types: [version-update:semver-major, version-update:semver-minor]
