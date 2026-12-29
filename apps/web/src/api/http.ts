@@ -68,7 +68,7 @@ export async function setSessionToken(token: string | null): Promise<void> {
  */
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  init: { method?: string; body?: unknown; signal?: AbortSignal; csrfToken?: string } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
   const form = init.body instanceof FormData ? init.body : undefined;
@@ -77,7 +77,7 @@ export async function apiFetch<T>(
   if (token) headers.Authorization = `Bearer ${token}`;
   const method = init.method ?? 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
-    const csrf = getCsrfToken();
+    const csrf = init.csrfToken ?? getCsrfToken();
     if (csrf) headers['X-CSRF-Token'] = csrf;
   }
 

@@ -248,20 +248,36 @@ export function fetchCurrentLink(signal?: AbortSignal): Promise<CurrentLink | nu
 
 export function useCurrentLink({
   ownerId,
+  verifyOwner,
   refetchInterval = false,
 }: {
   ownerId?: string;
+  verifyOwner: (signal: AbortSignal) => Promise<boolean>;
   refetchInterval?:
     | number
     | false
     | ((q: { state: { data?: CurrentLink | null } }) => number | false);
-} = {}) {
+}) {
   return useQuery({
     queryKey: currentLinkKeyFor(ownerId),
     enabled: Boolean(ownerId),
     gcTime: 0,
     refetchOnWindowFocus: false,
-    queryFn: ({ signal }) => fetchCurrentLink(signal),
+    queryFn: async ({ signal, client, queryKey }) => {
+      const previous = client.getQueryData<CurrentLink | null>(queryKey);
+      const link = await fetchCurrentLink(signal).catch(async (error) => {
+        if (previous) await verifyOwner(signal);
+        throw error;
+      });
+      // Each scope starts with a verified account. Recheck when a later poll changes targets.
+      if (
+        previous !== undefined &&
+        link?.request_id !== previous?.request_id &&
+        !(await verifyOwner(signal))
+      )
+        return null;
+      return link;
+    },
     refetchInterval: refetchInterval as never,
     retry: false,
   });
@@ -278,8 +294,8 @@ export function decideLink(
   });
 }
 
-export function cancelLink(): Promise<void> {
-  return apiFetch<void>('/pair/links/current', { method: 'DELETE' });
+export function cancelLink(csrfToken?: string): Promise<void> {
+  return apiFetch<void>('/pair/links/current', { method: 'DELETE', csrfToken });
 }
 
 export function readOnlyDecision(
@@ -298,9 +314,10 @@ export function readOnlyDecision(
   });
 }
 
-export function revokeReadOnly(requestId: string): Promise<void> {
+export function revokeReadOnly(requestId: string, csrfToken?: string): Promise<void> {
   return apiFetch<void>(`/pair/links/${encodeURIComponent(requestId)}/read-only`, {
     method: 'DELETE',
+    csrfToken,
   });
 }
 
