@@ -494,3 +494,169 @@ describe('account revalidation on the AI change page', () => {
     expect(screen.queryByLabelText('4자리 숫자')?.textContent === '0042').toBe(true);
   });
 });
+
+describe('US4.9 read-only revocation', () => {
+  const stop = () => screen.getByRole('button', { name: JOIN_MESSAGES.read_only_stop });
+  const ended = () => screen.queryByText(JOIN_MESSAGES.read_only_ended) !== null;
+
+  async function approved() {
+    const state = {
+      owner: me.id,
+      id: 'req-a',
+      pending: false,
+      unavailable: false,
+      polls: 0,
+      deleted: [] as string[],
+      failDelete: false,
+      revoked: false,
+    };
+    let allowed = false;
+    const api = setup({
+      'GET /auth/me': () => ({ status: 200, body: { ...me, id: state.owner } }),
+      'GET /pair/links/current': () => {
+        state.polls++;
+        if (state.unavailable) return { status: 503 };
+        return {
+          status: 200,
+          body:
+            state.revoked || state.owner !== me.id
+              ? null
+              : {
+                  ...issuedCurrent,
+                  request_id: state.id,
+                  room_name: state.id === 'req-a' ? room.name : '새 요청 방',
+                  status: allowed ? 'read_only_approved' : 'issued',
+                },
+        };
+      },
+      'POST /pair/links/req-a/read-only': () => {
+        allowed = true;
+        return {
+          status: 200,
+          body: {
+            status: 'approved',
+            room_name: room.name,
+            summary_link: 'synthetic-only',
+            expires_at: issuedCurrent.expires_at,
+          },
+        };
+      },
+      'DELETE /pair/links/req-a/read-only': () => {
+        state.deleted.push('original');
+        if (state.failDelete) return { status: 503 };
+        state.revoked = true;
+        return { status: 204 };
+      },
+      'DELETE /pair/links/req-b/read-only': () => {
+        state.deleted.push('replacement');
+        return { status: 204 };
+      },
+    });
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (state.pending && input.endsWith('/links/current')) {
+        state.polls++;
+        return new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      }
+      return api(input, init);
+    });
+    renderAt('/settings/agents/change');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    await screen.findByText('synthetic-only');
+    // Drain the account refresh that follows the approval before switching sessions.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await waitFor(() => expect(stop()).toBeEnabled());
+    const refresh = async () => {
+      const before = state.polls;
+      fireEvent.focus(window);
+      await waitFor(() => expect(state.polls).toBeGreaterThan(before));
+    };
+    return { state, refresh };
+  }
+
+  it.each(['pending', 'unavailable'] as const)(
+    'revokes exactly the approved request when current is %s after focus',
+    async (mode) => {
+      const { state, refresh } = await approved();
+      state[mode] = true;
+      await refresh();
+      fireEvent.click(stop());
+      await waitFor(() => expect(ended()).toBe(true));
+      expect(state.deleted).toEqual(['original']);
+      expect(screen.queryByText('synthetic-only')).toBeNull();
+    },
+  );
+
+  it('keeps the original target after a failed DELETE and only announces success on retry', async () => {
+    const { state, refresh } = await approved();
+    state.unavailable = true;
+    state.failDelete = true;
+    await refresh();
+    fireEvent.click(stop());
+    await waitFor(() => expect(state.deleted).toEqual(['original']));
+    await waitFor(() => expect(stop()).toBeEnabled());
+    expect(ended()).toBe(false);
+    state.failDelete = false;
+    fireEvent.click(stop());
+    await waitFor(() => expect(ended()).toBe(true));
+    expect(state.deleted).toEqual(['original', 'original']);
+  });
+
+  it('discards the old summary instead of targeting a replacement request', async () => {
+    const { state, refresh } = await approved();
+    state.id = 'req-b';
+    await refresh();
+    await waitFor(() => expect(screen.queryAllByText('새 요청 방').length).toBeGreaterThan(0));
+    expect(screen.queryByText('synthetic-only')).toBeNull();
+    expect(state.deleted).toEqual([]);
+    expect(ended()).toBe(false);
+  });
+
+  it.each(['copy', 'revoke'] as const)(
+    'checks for an account switch before %s without a focus event',
+    async (action) => {
+      const { state } = await approved();
+      state.owner = 'other';
+      fireEvent.click(
+        action === 'copy'
+          ? screen.getByRole('button', { name: JOIN_MESSAGES.copy_summary_link })
+          : stop(),
+      );
+      await waitFor(() => expect(screen.queryByText('synthetic-only') === null).toBe(true));
+      expect(clipboard.mock.calls.length).toBe(0);
+      expect(state.deleted).toEqual([]);
+      expect(ended()).toBe(false);
+    },
+  );
+  it('removes the summary if the active link disappears without focus', async () => {
+    const { state } = await approved();
+    state.revoked = true;
+    await waitFor(() => expect(screen.queryByText('synthetic-only') === null).toBe(true), {
+      timeout: 2500,
+    });
+    expect(ended()).toBe(false);
+  });
+
+  it('does not cancel a new account’s current link before focus', async () => {
+    let owner = me.id;
+    let deletes = 0;
+    setup({
+      'GET /auth/me': () => ({ status: 200, body: { ...me, id: owner } }),
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: owner === me.id ? issuedCurrent : null,
+      }),
+      'DELETE /pair/links/current': () => {
+        deletes++;
+        return { status: 204 };
+      },
+    });
+    renderAt('/settings/agents/change');
+    const cancel = await screen.findByRole('button', { name: JOIN_MESSAGES.cancel_link });
+    owner = 'other';
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByLabelText('4자리 숫자') === null).toBe(true));
+    expect(deletes).toBe(0);
+  });
+});
