@@ -211,6 +211,47 @@ describe('내 AI 데려오기 connect screen (spec 035 US1)', () => {
     expect(await screen.findByText(JOIN_MESSAGES.link_invalid)).toBeVisible();
   });
 
+  it('drops the previous owner’s summary link and rooms when focus detects an account change', async () => {
+    let switched = false;
+    let approved = false;
+    const summaryLink = 'https://dadeul.app/join/summary?pass=synthetic-owner-a';
+    setup({
+      'GET /auth/me': () => ({
+        status: 200,
+        body: switched
+          ? { ...me, id: 'u2', aiGate: { connected: false, activeGrantCount: 0 } }
+          : me,
+      }),
+      'GET /rooms': () => ({
+        status: 200,
+        body: switched ? [{ id: 'r2', name: '둘째 모임' }] : [room],
+      }),
+      'GET /pair/links/current': () => ({
+        status: 200,
+        body: switched
+          ? null
+          : { ...issuedCurrent, status: approved ? 'read_only_approved' : 'issued' },
+      }),
+      'POST /pair/links/req-a/read-only': () => {
+        approved = true;
+        return {
+          status: 200,
+          body: { status: 'approved', room_name: room.name, summary_link: summaryLink },
+        };
+      },
+    });
+    renderAt('/settings/agents/connect');
+    fireEvent.click(await screen.findByRole('button', { name: JOIN_MESSAGES.read_only_approve }));
+    expect(await screen.findByText(summaryLink)).toBeVisible();
+    switched = true;
+    fireEvent.focus(window);
+    await screen.findByRole('textbox', { name: '초대 코드' });
+    expect(screen.queryByText(summaryLink)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: JOIN_MESSAGES.copy_summary_link })).toBeNull();
+    expect(screen.queryAllByText(room.name)).toHaveLength(0);
+    expect(await screen.findByRole('button', { name: '둘째 모임' })).toBeVisible();
+  });
+
   it('US4.2 read-only approval selects include items and shows summary link once with warning before copy', async () => {
     const bodies: unknown[] = [];
     const summaryLink = 'https://dadeul.app/join/summary?pass=secret-pass';
