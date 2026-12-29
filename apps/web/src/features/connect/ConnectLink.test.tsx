@@ -477,4 +477,20 @@ describe('account revalidation on the AI change page', () => {
       expect(screen.queryByLabelText('4자리 숫자')?.textContent === '0042').toBe(true),
     );
   });
+
+  it('drops a late poll after the original owner has been verified again', async () => {
+    const state = session();
+    await screen.findByLabelText('4자리 숫자');
+    const initial = state.polls;
+    // A tab's cookie changes before the focus event, then changes back while that poll is in flight.
+    state.owner = 'b';
+    state.delayLink = 400;
+    await waitFor(() => expect(state.polls).toBeGreaterThan(initial), { timeout: 2500 });
+    state.owner = 'a';
+    state.delayLink = 0;
+    fireEvent.focus(window);
+    await delay(500);
+    expect(screen.queryAllByText('둘째 모임').length).toBe(0);
+    expect(screen.queryByLabelText('4자리 숫자')?.textContent === '0042').toBe(true);
+  });
 });
