@@ -230,10 +230,13 @@ function allowlistedPiiTypes(detected: ReadonlySet<string>): GuardPiiType[] {
   return known.length < detected.size ? [...known, 'OTHER'] : known;
 }
 
-/** Present only when Bedrock reports coverage; anything but full text coverage is partial. */
+/** Bedrock may leave coverage out. When it reports one, it must cover all the characters it counts. */
 const FullTextCoverage = z
   .object({ textCharacters: z.object({ guarded: z.number(), total: z.number() }) })
-  .refine(({ textCharacters: { guarded, total } }) => guarded >= total);
+  .refine(({ textCharacters: { guarded, total } }) => total > 0 && guarded === total)
+  .optional();
+/** The same coverage, reported per assessment. */
+const FullyCoveredMetrics = z.object({ guardrailCoverage: FullTextCoverage }).optional();
 
 /** Whether blocked names are the sole finding of a check that ran in full (spec 039 FR-015). */
 function isNameOnly({
@@ -250,7 +253,8 @@ function isNameOnly({
     regexes.every((r) => r.action === 'NONE' && r.detected !== true) &&
     (usage.contentPolicyUnits ?? 0) > 0 &&
     (usage.sensitiveInformationPolicyUnits ?? 0) > 0 &&
-    (guardrailCoverage === undefined || FullTextCoverage.safeParse(guardrailCoverage).success)
+    FullTextCoverage.safeParse(guardrailCoverage).success &&
+    assessments.every((a) => FullyCoveredMetrics.safeParse(a.invocationMetrics).success)
   );
 }
 

@@ -143,6 +143,61 @@ describe('name-only findings before a room read (spec 039 FR-015)', () => {
     expect(lines.join('\n')).not.toContain(OWNER_NAME);
   });
 
+  const coverage = (guarded: unknown, total: unknown) => ({ textCharacters: { guarded, total } });
+  const measured = (invocationMetrics: unknown, guardrailCoverage?: unknown) =>
+    intervened([], {
+      assessments: [
+        { sensitiveInformationPolicy: { piiEntities: [pii('NAME')] }, invocationMetrics },
+      ],
+      ...(guardrailCoverage === undefined ? {} : { guardrailCoverage }),
+    });
+  const inside = (value: unknown) => measured({ guardrailCoverage: value });
+
+  it.each([
+    ['inside 5/900', inside(coverage(5, 900))],
+    [
+      'inside 5/900 with 900/900 on top',
+      measured({ guardrailCoverage: coverage(5, 900) }, coverage(900, 900)),
+    ],
+    ['0/0 on top', measured(undefined, coverage(0, 0))],
+    ['9/1 on top', measured(undefined, coverage(9, 1))],
+    ['null on top', measured(undefined, null)],
+    ['inside null', inside(null)],
+    ['inside a string', inside('900/900')],
+    ['inside no text characters', inside({})],
+    ['inside null text characters', inside({ textCharacters: null })],
+    ['inside no total', inside({ textCharacters: { guarded: 900 } })],
+    ['inside no guarded count', inside({ textCharacters: { total: 900 } })],
+    ['inside counts as strings', inside(coverage('900', '900'))],
+    ['null metrics', measured(null)],
+    ['metrics as a string', measured('metrics')],
+    ['metrics as a list', measured([])],
+    [
+      'a second assessment that is partly covered',
+      intervened([], {
+        assessments: [
+          {
+            sensitiveInformationPolicy: { piiEntities: [pii('NAME')] },
+            invocationMetrics: { guardrailCoverage: coverage(900, 900) },
+          },
+          { invocationMetrics: { guardrailCoverage: coverage(5, 900) } },
+        ],
+      }),
+    ],
+  ])('still refuses NAME when coverage is not complete: %s', async (_label, response) => {
+    const { guard } = guardWith(() => response);
+    expect(await input(guard)).toMatchObject({ verdict: 'block', code: 'policy_violation' });
+  });
+
+  it.each([
+    ['inside and on top', measured({ guardrailCoverage: coverage(900, 900) }, coverage(900, 900))],
+    ['inside only', inside(coverage(900, 900))],
+    ['metrics without coverage', measured({ guardrailProcessingLatency: 12 })],
+  ])('passes NAME when reported coverage is complete: %s', async (_label, response) => {
+    const { guard } = guardWith(() => response);
+    expect(await input(guard)).toMatchObject({ verdict: 'allow' });
+  });
+
   it('still refuses when the check fails', async () => {
     const { guard } = guardWith(() => {
       throw Object.assign(new Error('slow down'), { name: 'ThrottlingException' });
