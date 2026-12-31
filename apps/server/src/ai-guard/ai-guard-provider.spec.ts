@@ -257,6 +257,37 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     expect(result).not.toHaveProperty('$metadata');
   });
 
+  it('reports detected PII types from the allowlist only, once each and in list order', () => {
+    const entity = (type: string, action: 'BLOCKED' | 'NONE' = 'BLOCKED') => ({
+      type,
+      match: '가상 값',
+      action,
+      detected: action === 'BLOCKED',
+    });
+    const parse = (sensitiveInformationPolicy: unknown, contentPolicy?: unknown) =>
+      parseGuardrailResponse(
+        guardrailResponse('GUARDRAIL_INTERVENED', [
+          { sensitiveInformationPolicy, ...(contentPolicy ? { contentPolicy } : {}) },
+        ]),
+        'INPUT',
+      );
+    const result = parse({
+      piiEntities: [
+        entity('PROVIDER_NEW_TYPE'),
+        entity('PHONE'),
+        entity('NAME'),
+        entity('PHONE'),
+        entity('EMAIL', 'NONE'),
+      ],
+      regexes: [{ name: 'custom-rule', match: '가상 값', regex: '.+', action: 'BLOCKED' }],
+    });
+    expect(result.piiTypes).toEqual(['NAME', 'PHONE', 'OTHER']);
+    expect(JSON.stringify(result)).not.toMatch(/가상 값|PROVIDER_NEW_TYPE|custom-rule/);
+    expect(parse({ regexes: [{ action: 'BLOCKED' }] }).piiTypes).toEqual(['OTHER']);
+    const harmful = { filters: [{ type: 'HATE', action: 'BLOCKED' }] };
+    expect(parse({ piiEntities: [entity('NAME')] }, harmful)).not.toHaveProperty('piiTypes');
+  });
+
   it('preflights region and resolved credentials before any provider send', async () => {
     const good = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
       region: 'ap-southeast-2',
