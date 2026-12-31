@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { GUARD_PII_TYPES } from './ai-guard.types.js';
 
 const root = resolve(import.meta.dirname, '../../../..');
 const read = (relative: string) => readFileSync(resolve(root, relative), 'utf8');
@@ -114,6 +115,8 @@ describe('Bedrock Guardrails infrastructure as code (spec 039 T10/T12)', () => {
     const entities = properties.SensitiveInformationPolicyConfig?.PiiEntitiesConfig ?? [];
     expect(entities.length).toBeGreaterThan(0);
     expect(entities.some((entity) => entity.Type === 'EMAIL')).toBe(true);
+    // The log allowlist follows the configured types (spec 039 FR-014).
+    expect(entities.map((entity) => entity.Type).sort()).toEqual([...GUARD_PII_TYPES].sort());
     for (const entity of entities) {
       expect(entity).toMatchObject({
         Action: 'BLOCK',
