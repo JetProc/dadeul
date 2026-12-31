@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 import { userRoom } from '../auth/socket-auth.js';
 import { chatRoom } from './chat-room.js';
+import { MultiMentionRetries } from './multi-mention-retries.js';
 
 /**
  * The socket.io side of rooms, for services that are not the gateway. The gateway hands over its
@@ -12,6 +13,7 @@ import { chatRoom } from './chat-room.js';
 @Injectable()
 export class RealtimeService {
   private server: Server | null = null;
+  readonly multiRetries = new MultiMentionRetries();
 
   private readonly pending = new Set<{ userId: string; left: Set<string> }>();
 
@@ -42,6 +44,7 @@ export class RealtimeService {
   }
 
   removeMember(userId: string, roomId: string): void {
+    this.multiRetries.leave(userId, roomId);
     for (const initial of this.pending) {
       if (initial.userId === userId) initial.left.add(roomId);
     }
@@ -66,6 +69,12 @@ export class RealtimeService {
   }
 
   broadcast(message: ChatMessage): void {
+    if (
+      message.reply_to &&
+      message.user_id &&
+      (message.author_kind === 'agent' || message.author_kind === 'proxy')
+    )
+      this.multiRetries.answered(message.reply_to, message.room_id, message.user_id);
     this.server?.to(chatRoom(message.room_id)).emit(ChatEvent.MessageNew, message);
   }
 }

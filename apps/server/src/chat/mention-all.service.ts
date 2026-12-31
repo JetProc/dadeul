@@ -10,7 +10,6 @@ import {
   MentionAllHandoffEvent,
   type MentionAllNotice,
   MentionAllNoticeEvent,
-  MentionAllProgressEvent,
   type ReplyProgress,
 } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
@@ -22,7 +21,7 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
-import { canViewMentionAllNow, senderProgress } from './mention-all-scope.js';
+import { canViewMentionAllNow, endHandoff } from './mention-all-scope.js';
 import { createHumanMessageRow } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
 
@@ -32,8 +31,7 @@ export const MENTION_ALL_IMMEDIATE_MS = 10 * 1000;
 export const MENTION_ALL_WINDOW_MS = 5 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 250;
 
-export const MENTION_ALL_NOTICE_TEXT: Record<MentionAllNotice['code'], string> = {
-  no_targets: '이 방에 연결된 AI가 없어요',
+const MENTION_ALL_NOTICE_TEXT = {
   no_answers: '아직 도착한 답이 없어요',
   late: '답할 시간이 지났어요. 새로 불러 주세요',
 };
@@ -282,7 +280,7 @@ export class MentionAllService implements OnModuleDestroy {
     }
   }
 
-  /** The sender's current allowed handoffs in one room, rechecked against connection snapshot. */
+  /** The owner's current allowed handoffs in one room, rechecked against connection snapshot. */
   async listHandoffs(userId: string, roomId: string): Promise<MentionAllHandoffView[]> {
     if (!(await canViewMentionAllNow(this.prisma, roomId, userId))) return [];
     const now = this.clock.now();
@@ -299,15 +297,18 @@ export class MentionAllService implements OnModuleDestroy {
       where: { userId },
       select: { id: true, provider: true, createdAt: true },
     });
-    const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-      select: { userId: true },
-    });
-    if (!grant || !member) return [];
+    if (
+      !grant ||
+      !(await this.gate.canAccessAgentRoom(this.prisma, userId, roomId, this.clock.now(), {
+        grantId: grant.id,
+      }))
+    )
+      return [];
     const views: MentionAllHandoffView[] = [];
     for (const request of requests) {
       const target = request.targets[0];
       if (
+        request.expiresAt <= this.clock.now() ||
         !target ||
         !target.canView ||
         target.status !== 'handoff' ||
@@ -353,6 +354,11 @@ export class MentionAllService implements OnModuleDestroy {
     const target = request.targets[0];
     if (!target) return { ok: false, reason: 'not_targeted', rule: 'not_targeted' };
     if (!target.canView) return { ok: false, reason: 'scope', rule: 'scope' };
+    if (
+      input.authorKind === 'proxy' &&
+      (target.status !== 'immediate' || request.representativeTargetId !== target.id)
+    )
+      return { ok: false, reason: 'closed', rule: 'not_representative' };
     if (target.status === 'answered' || target.status === 'closed')
       return { ok: false, reason: 'closed', rule: target.status };
     const member = await tx.roomMember.findUnique({
@@ -405,34 +411,27 @@ export class MentionAllService implements OnModuleDestroy {
   async markHandoff(messageId: string, ownerId: string): Promise<void> {
     const request = await this.prisma.mentionAllRequest.findUnique({
       where: { messageId },
-      include: { targets: { where: { ownerId } } },
+      include: { targets: { where: { ownerId, status: 'immediate' } } },
     });
-    if (!request) return;
-    const target = request.targets[0];
-    if (!target) return;
+    const target = request?.targets[0];
+    if (!request || !target || !target.canView || request.representativeTargetId !== target.id)
+      return;
+    const { roomId, expiresAt } = request;
+    const allowed =
+      target.grantId &&
+      (await this.gate.canAccessAgentRoom(this.prisma, ownerId, roomId, this.clock.now(), {
+        grantId: target.grantId,
+      })) &&
+      (await canViewMentionAllNow(this.prisma, roomId, ownerId));
+    if (expiresAt <= this.clock.now()) return;
     const updated = await this.prisma.mentionAllTarget.updateMany({
       where: { id: target.id, status: 'immediate' },
-      data: { status: 'handoff' },
+      data: { status: allowed ? 'handoff' : 'closed' },
     });
-    if (updated.count !== 1 || !target.canView) return;
-    if (!(await canViewMentionAllNow(this.prisma, request.roomId, ownerId))) {
-      await this.prisma.mentionAllTarget.updateMany({
-        where: { id: target.id, status: 'handoff' },
-        data: { status: 'closed' },
-      });
-      await this.sendOwnerProgress(request.roomId, messageId, ownerId, 'done');
-      await this.sendHandoff(request.roomId, messageId, ownerId, false);
-      return;
-    }
-    await this.sendOwnerProgress(request.roomId, messageId, ownerId, 'handoff');
-    await this.sendHandoff(
-      request.roomId,
-      messageId,
-      ownerId,
-      true,
-      target.provider ?? undefined,
-      request.expiresAt,
-    );
+    if (!updated.count) return;
+    if (!allowed) return endHandoff(this.realtime, roomId, messageId, ownerId);
+    this.sendOwnerProgress(roomId, messageId, ownerId, 'handoff');
+    this.sendHandoff(roomId, messageId, ownerId, true, target.provider ?? undefined, expiresAt);
   }
 
   /** A limit/refusal closes that owner's target; it is not retried. */
@@ -453,31 +452,36 @@ export class MentionAllService implements OnModuleDestroy {
       data: { status: 'closed' },
     });
     if (updated.count === 1) {
-      await this.sendOwnerProgress(request.roomId, messageId, ownerId, 'done');
-      await this.sendHandoff(request.roomId, messageId, ownerId, false);
+      this.sendOwnerProgress(request.roomId, messageId, ownerId, 'done');
+      this.sendHandoff(request.roomId, messageId, ownerId, false);
     }
   }
 
-  /** Mark the target answered inside the posting transaction. */
-  async markAnswered(
+  /** Claim only at the final locked write. A rollback also releases the claim. */
+  async claimAnswer(
     tx: Prisma.TransactionClient,
     messageId: string,
     ownerId: string,
-    answerId: string,
-  ): Promise<void> {
-    const request = await tx.mentionAllRequest.findUnique({
-      where: { messageId },
-      select: { id: true, roomId: true },
+    authorKind: 'proxy' | 'agent',
+  ) {
+    const now = this.clock.now();
+    const proxy = authorKind === 'proxy';
+    const [target] = await tx.mentionAllTarget.updateManyAndReturn({
+      where: {
+        ownerId,
+        status: proxy ? 'immediate' : { in: ['immediate', 'handoff'] },
+        request: {
+          messageId,
+          expiresAt: { gt: now },
+          ...(proxy
+            ? { createdAt: { gt: new Date(now.getTime() - MENTION_ALL_IMMEDIATE_MS) } }
+            : {}),
+        },
+      },
+      data: { status: 'answered' },
+      select: { id: true },
     });
-    if (!request) return;
-    const updated = await tx.mentionAllTarget.updateMany({
-      where: { requestId: request.id, ownerId },
-      data: { status: 'answered', answeredMessageId: answerId },
-    });
-    if (updated.count === 1) {
-      await this.sendOwnerProgress(request.roomId, messageId, ownerId, 'done');
-      await this.sendHandoff(request.roomId, messageId, ownerId, false);
-    }
+    return target?.id;
   }
 
   /** Send a fixed owner/sender-only notice through the user room (all devices). */
@@ -485,7 +489,7 @@ export class MentionAllService implements OnModuleDestroy {
     userId: string,
     roomId: string,
     messageId: string,
-    code: MentionAllNotice['code'],
+    code: keyof typeof MENTION_ALL_NOTICE_TEXT,
   ): Promise<void> {
     this.realtime.emitToUser(userId, MentionAllNoticeEvent, {
       room_id: roomId,
@@ -496,12 +500,12 @@ export class MentionAllService implements OnModuleDestroy {
   }
 
   /** Owner-only per-owner status; never sent to the question's sender. */
-  async sendOwnerProgress(
+  private sendOwnerProgress(
     roomId: string,
     messageId: string,
     ownerId: string,
     stage: ReplyProgress['stage'],
-  ): Promise<void> {
+  ): void {
     const progress: ReplyProgress = {
       roomId,
       requestId: messageId,
@@ -512,14 +516,14 @@ export class MentionAllService implements OnModuleDestroy {
   }
 
   /** Owner-only handoff availability; absent when the server does not allow it. */
-  async sendHandoff(
+  private sendHandoff(
     roomId: string,
     messageId: string,
     ownerId: string,
     available: boolean,
     provider?: string,
     expiresAt?: Date,
-  ): Promise<void> {
+  ): void {
     const payload: MentionAllHandoff = {
       room_id: roomId,
       message_id: messageId,
@@ -528,27 +532,6 @@ export class MentionAllService implements OnModuleDestroy {
       ...(available && expiresAt ? { expires_at: expiresAt.toISOString() } : {}),
     };
     this.realtime.emitToUser(ownerId, MentionAllHandoffEvent, payload);
-  }
-
-  /** Sender-only progress: whether any AI is still being asked, never how many or whose. */
-  async refreshProgress(messageId: string): Promise<void> {
-    try {
-      const request = await this.prisma.mentionAllRequest.findUnique({
-        where: { messageId },
-        include: { targets: { select: { canView: true, status: true } } },
-      });
-      if (!request) return;
-      const waiting = request.targets.some(
-        (t) => t.canView && t.status !== 'answered' && t.status !== 'closed',
-      );
-      this.realtime.emitToUser(
-        request.requesterId,
-        MentionAllProgressEvent,
-        senderProgress(request.roomId, messageId, waiting),
-      );
-    } catch (error) {
-      this.logger.warn(`progress failed: ${(error as Error).name}`);
-    }
   }
 
   /**
@@ -569,82 +552,47 @@ export class MentionAllService implements OnModuleDestroy {
       const now = this.clock.now();
       const expired = await this.prisma.mentionAllRequest.findMany({
         where: { expiresAt: { lte: now } },
-        include: {
-          targets: {
-            select: { ownerId: true, canView: true, provider: true, status: true },
+        select: { id: true, roomId: true },
+      });
+      for (const { id, roomId } of expired) {
+        // Use the posting lock so a concurrent commit cannot race the no-answer decision.
+        const result = await this.prisma.$transaction(async (tx) => {
+          await lockRoom(tx, roomId);
+          const request = await tx.mentionAllRequest.findUnique({
+            where: { id, expiresAt: { lte: now } },
+            include: {
+              targets: {
+                where: { canView: true, status: { in: ['immediate', 'handoff'] } },
+                select: { ownerId: true },
+              },
+            },
+          });
+          if (!request) return null;
+          const answer = await tx.message.findFirst({
+            where: { roomId, bundleId: request.messageId, authorKind: { in: ['proxy', 'agent'] } },
+            select: { id: true },
+          });
+          await tx.mentionAllRequest.delete({ where: { id } });
+          return { request, answer };
+        });
+        if (!result) continue;
+        const { request, answer } = result;
+        for (const { ownerId } of request.targets)
+          endHandoff(this.realtime, roomId, request.messageId, ownerId);
+        if (!answer)
+          await this.notify(request.requesterId, roomId, request.messageId, 'no_answers');
+      }
+      const due = await this.prisma.mentionAllTarget.findMany({
+        where: {
+          status: 'immediate',
+          request: {
+            expiresAt: { gt: now },
+            createdAt: { lte: new Date(now.getTime() - MENTION_ALL_IMMEDIATE_MS) },
           },
         },
+        select: { ownerId: true, request: { select: { messageId: true } } },
       });
-      for (const request of expired) {
-        const answers = await this.prisma.message.count({
-          where: {
-            roomId: request.roomId,
-            bundleId: request.messageId,
-            authorKind: { in: ['proxy', 'agent'] },
-          },
-        });
-        const deleted = await this.prisma.$transaction(async (tx) => {
-          const result = await tx.mentionAllRequest.deleteMany({
-            where: { id: request.id, expiresAt: { lte: now } },
-          });
-          return result.count === 1;
-        });
-        if (!deleted) continue;
-        for (const target of request.targets) {
-          if (!target.canView) continue;
-          await this.sendOwnerProgress(request.roomId, request.messageId, target.ownerId, 'done');
-          await this.sendHandoff(request.roomId, request.messageId, target.ownerId, false);
-        }
-        this.realtime.emitToUser(
-          request.requesterId,
-          MentionAllProgressEvent,
-          senderProgress(request.roomId, request.messageId, false),
-        );
-        if (answers === 0 && request.targets.length > 0)
-          await this.notify(request.requesterId, request.roomId, request.messageId, 'no_answers');
-      }
-      const live = await this.prisma.mentionAllRequest.findMany({
-        where: { expiresAt: { gt: now }, representativeTargetId: { not: null } },
-        select: {
-          roomId: true,
-          messageId: true,
-          createdAt: true,
-          expiresAt: true,
-          representativeTargetId: true,
-        },
-      });
-      for (const request of live) {
-        if (!request.representativeTargetId) continue;
-        if (now.getTime() < request.createdAt.getTime() + MENTION_ALL_IMMEDIATE_MS) continue;
-        const target = await this.prisma.mentionAllTarget.findUnique({
-          where: { id: request.representativeTargetId },
-          select: { id: true, ownerId: true, status: true, canView: true, provider: true },
-        });
-        if (!target || target.status !== 'immediate') continue;
-        const updated = await this.prisma.mentionAllTarget.updateMany({
-          where: { id: target.id, status: 'immediate' },
-          data: { status: 'handoff' },
-        });
-        if (updated.count !== 1 || !target.canView) continue;
-        if (!(await canViewMentionAllNow(this.prisma, request.roomId, target.ownerId))) {
-          await this.prisma.mentionAllTarget.updateMany({
-            where: { id: target.id, status: 'handoff' },
-            data: { status: 'closed' },
-          });
-          await this.sendOwnerProgress(request.roomId, request.messageId, target.ownerId, 'done');
-          await this.sendHandoff(request.roomId, request.messageId, target.ownerId, false);
-          continue;
-        }
-        await this.sendOwnerProgress(request.roomId, request.messageId, target.ownerId, 'handoff');
-        await this.sendHandoff(
-          request.roomId,
-          request.messageId,
-          target.ownerId,
-          true,
-          target.provider ?? undefined,
-          request.expiresAt,
-        );
-      }
+      for (const { request, ownerId } of due) await this.markHandoff(request.messageId, ownerId);
       const remaining = await this.prisma.mentionAllRequest.count({
         where: { expiresAt: { gt: now } },
       });
@@ -722,20 +670,20 @@ export class MentionAllService implements OnModuleDestroy {
       where: { messageId: message.id },
       include: { targets: true },
     });
-    if (!request) return;
-    if (request.targets.length === 0)
-      await this.notify(request.requesterId, request.roomId, request.messageId, 'no_targets');
-    const visible = request.targets.filter((t) => t.canView);
+    if (!request || request.expiresAt <= this.clock.now()) return;
+    const visible = request.targets.filter(
+      (t) => t.canView && (t.status === 'handoff' || t.status === 'immediate'),
+    );
     for (const target of visible) {
-      const isRep = target.ownerId === outcome.representativeOwnerId;
-      await this.sendOwnerProgress(
+      const isRep = target.status === 'immediate';
+      this.sendOwnerProgress(
         request.roomId,
         request.messageId,
         target.ownerId,
         isRep ? 'thinking' : 'handoff',
       );
       if (!isRep)
-        await this.sendHandoff(
+        this.sendHandoff(
           request.roomId,
           request.messageId,
           target.ownerId,
@@ -744,11 +692,6 @@ export class MentionAllService implements OnModuleDestroy {
           request.expiresAt,
         );
     }
-    this.realtime.emitToUser(
-      request.requesterId,
-      MentionAllProgressEvent,
-      senderProgress(request.roomId, request.messageId, visible.length > 0),
-    );
   }
 
   private startTimer(): void {

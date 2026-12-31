@@ -1039,6 +1039,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       [sender, target1, target2, outsider].map((u) => connectChat(t.url, u.token)),
     );
     const senderEvents = collect<ChatMessage>(sockets[0]!, ChatEvent.MessageNew);
+    const senderProgress = collect(sockets[0]!, 'mention.all.progress');
     const target1Events = collect<ChatMessage>(sockets[1]!, ChatEvent.MessageNew);
     const target2Events = collect<ChatMessage>(sockets[2]!, ChatEvent.MessageNew);
     const outsiderEvents = collect<ChatMessage>(sockets[3]!, ChatEvent.MessageNew);
@@ -1083,6 +1084,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       const noticesFor = (events: ChatMessage[]) =>
         events.filter((m) => m.author_kind === 'system' && m.text === AI_GUARD_NOTICE.blocked);
       expect(noticesFor(senderEvents)).toHaveLength(1);
+      expect(senderProgress).toEqual([]);
       expect(noticesFor(target1Events)).toHaveLength(1);
       expect(noticesFor(target2Events)).toHaveLength(1);
       expect(outsiderEvents).toHaveLength(0);

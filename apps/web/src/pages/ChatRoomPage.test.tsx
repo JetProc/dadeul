@@ -1,7 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createMockRoomApi, type MessagePage } from '../api';
+import { deferred, FakeChatServer, users } from '../test/chat-socket';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render-chat';
+import { renderLive } from '../test/render-live';
 
 const room = '/rooms/r_classmates';
 
@@ -357,4 +359,288 @@ it('still explains invitations when the permission check fails (058)', async () 
   renderAt(`/rooms/${solo.id}`, api);
   await screen.findByText(/채팅방 메뉴에서 ‘초대하기’/);
   expect(screen.queryByText(/꺼져 있어요/)).toBeNull();
+});
+
+describe('061 US2 explicit group mentions', () => {
+  const roomId = 'r_both';
+  afterEach(() => vi.useRealTimers());
+
+  async function group(names = ['다온의 AI', '나래의 AI']) {
+    const server = FakeChatServer.withRooms();
+    server.names.set('u_c', '다온');
+    server.addRoom(roomId, '같이 쓰는 방', [users.a.id, users.b.id, 'u_c']);
+    server.setAi(users.b.id);
+    server.setAi('u_c');
+    server.stubFetch(() => users.a.id);
+    const view = renderLive(server, users.a, `/rooms/${roomId}`);
+    await screen.findByText('아직 대화가 없어요');
+    const input = screen.getByRole('textbox', { name: '메시지 입력' });
+    for (const name of names) {
+      fireEvent.change(input, { target: { value: '@' } });
+      fireEvent.click(
+        within(screen.getByRole('navigation', { name: '멘션 후보' })).getByRole('button', { name }),
+      );
+    }
+    vi.useFakeTimers();
+    const send = async () => {
+      await act(async () => {
+        fireEvent.submit(input);
+      });
+      const message = server.messages.at(-1);
+      if (!message) throw new Error('missing question');
+      return message.id;
+    };
+    return { ...view, server, send };
+  }
+
+  it('displays one receipt, ignores legacy progress and offers the original order after 30 seconds', async () => {
+    const { socket, api, send } = await group();
+    const retry = vi.spyOn(api, 'retryMention').mockResolvedValue(true);
+    const requestId = await send();
+    act(() => {
+      socket.emitServer('mention.progress', {
+        roomId,
+        requestId,
+        ownerId: users.b.id,
+        stage: 'thinking',
+      });
+      socket.emitServer('mention.progress', {
+        roomId,
+        requestId,
+        ownerId: 'u_c',
+        stage: 'handoff',
+      });
+    });
+    expect(screen.queryAllByText(/생각 중|주인 실행 대기/)).toHaveLength(0);
+    expect(screen.getAllByText('질문을 보냈어요')).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(29_999));
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText('아직 도착한 답이 없어요')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+    const sheet = within(screen.getByRole('dialog'));
+    const choices = sheet.getAllByRole('button').filter((b) => b.textContent?.includes('AI'));
+    expect(choices.map((b) => b.textContent)).toEqual(['다온의 AI', '나래의 AI']);
+    expect(retry).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(choices[1] as HTMLElement);
+    });
+    expect(retry).toHaveBeenCalledExactlyOnceWith({ roomId, requestId, ownerId: users.b.id });
+    expect(screen.getByText('질문을 보냈어요')).toBeVisible();
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.getByText('아직 도착한 답이 없어요')).toBeVisible();
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [320, 680],
+    [360, 844],
+    [390, 844],
+  ])(
+    'keeps retry choices in the visible half of a %d×%d screen at 200% pinch zoom',
+    async (width, height) => {
+      const { send, api } = await group();
+      const retry = vi.spyOn(api, 'retryMention').mockResolvedValue(true);
+      const requestId = await send();
+      act(() => vi.advanceTimersByTime(30_000));
+      const viewport = Object.assign(new EventTarget(), {
+        scale: 2,
+        width: width / 2,
+        height: height / 2,
+        offsetLeft: width / 2,
+        offsetTop: 0,
+      });
+      vi.stubGlobal('innerWidth', width);
+      vi.stubGlobal('innerHeight', height);
+      vi.stubGlobal('visualViewport', viewport);
+      const open = () => {
+        fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+        return screen.getByRole('dialog', { name: '다시 요청할 AI 선택' });
+      };
+      const sheet = open();
+      const choices = within(sheet);
+      expect(sheet).toHaveStyle({
+        left: `${width / 2}px`,
+        width: `${width / 2}px`,
+        bottom: `${height / 2}px`,
+        maxHeight: `${height / 2}px`,
+      });
+      expect(choices.getByRole('button', { name: '다온의 AI' })).toHaveFocus();
+      Object.assign(viewport, { offsetLeft: 3, offsetTop: 69 });
+      act(() => viewport.dispatchEvent(new Event('scroll')));
+      expect(sheet).toHaveStyle({ left: '3px', bottom: `${height / 2 - 69}px` });
+      viewport.height = 250;
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(sheet).toHaveStyle({ maxHeight: '250px', bottom: `${height - 319}px` });
+      fireEvent.click(choices.getByRole('button', { name: '닫기' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(retry).not.toHaveBeenCalled();
+      const reopened = open();
+      Object.assign(viewport, { scale: 1, width, height, offsetLeft: 0, offsetTop: 0 });
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(reopened.style.maxHeight).toBe('');
+      Object.assign(viewport, { scale: 2, width: width / 2, height: height / 2 });
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(reopened).toHaveStyle({ width: `${width / 2}px` });
+      await act(async () => {
+        fireEvent.click(within(reopened).getByRole('button', { name: '나래의 AI' }));
+      });
+      expect(retry).toHaveBeenCalledExactlyOnceWith({ roomId, requestId, ownerId: users.b.id });
+    },
+  );
+
+  it('closes the picker at five minutes and does not restore it on reconnect', async () => {
+    const { socket, send, api } = await group();
+    const retry = vi.spyOn(api, 'retryMention');
+    await send();
+    act(() => vi.advanceTimersByTime(299_999));
+    fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+    await act(async () => {
+      socket.drop();
+      socket.restore();
+    });
+    expect(retry).not.toHaveBeenCalled();
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+  });
+
+  it('keeps a single selected AI progress and retry separate from group receipts', async () => {
+    const { socket, send, api } = await group(['나래의 AI']);
+    const retry = vi.spyOn(api, 'retryMention').mockResolvedValue(true);
+    const requestId = await send();
+    act(() =>
+      socket.emitServer('mention.progress', {
+        roomId,
+        requestId,
+        ownerId: users.b.id,
+        stage: 'failed',
+      }),
+    );
+    expect(screen.getByText('답을 받지 못했어요')).toBeVisible();
+    expect(screen.queryByText('질문을 보냈어요')).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+    });
+    expect(retry).toHaveBeenCalledWith(expect.objectContaining({ ownerId: users.b.id, requestId }));
+  });
+
+  it('never retries a lost ACK automatically or revives an old picker', async () => {
+    const { socket, send, api } = await group();
+    const retry = vi.spyOn(api, 'retryMention').mockResolvedValue(false);
+    await send();
+    act(() => vi.advanceTimersByTime(30_000));
+    fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: '나래의 AI' }),
+      );
+    });
+    expect(screen.getByText('다시 요청했는지 확인할 수 없어요')).toBeVisible();
+    await act(async () => {
+      socket.drop();
+      socket.restore();
+    });
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops open choices on reconnect and ignores late progress for the same request', async () => {
+    const { socket, send, api } = await group();
+    const retry = vi.spyOn(api, 'retryMention');
+    const requestId = await send();
+    act(() => vi.advanceTimersByTime(30_000));
+    fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+    await act(async () => {
+      socket.drop();
+      socket.restore();
+    });
+    act(() =>
+      socket.emitServer('mention.progress', {
+        roomId,
+        requestId,
+        ownerId: users.b.id,
+        stage: 'failed',
+      }),
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it.each([['나래의 AI'], ['나래의 AI', '다온의 AI']].map((names) => ({ names })))(
+    'only closes selected AI operations on a matching answer for $names',
+    async ({ names }) => {
+      const { socket, send } = await group(names);
+      const requestId = await send();
+      act(() => {
+        socket.emitServer('mention.progress', {
+          roomId,
+          requestId,
+          ownerId: users.b.id,
+          stage: 'failed',
+        });
+        socket.deliver({
+          id: 'other',
+          room_id: roomId,
+          user_id: users.a.id,
+          kind: 'chat',
+          author_kind: 'agent',
+          text: '다른 답',
+          mentions: [],
+          reply_to: requestId,
+          created_at: new Date().toISOString(),
+        });
+      });
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(screen.getByText('다시 요청')).toBeVisible();
+      act(() =>
+        socket.deliver({
+          id: 'chosen',
+          room_id: roomId,
+          user_id: users.b.id,
+          kind: 'chat',
+          author_kind: 'agent',
+          text: '선택한 답',
+          mentions: [],
+          reply_to: requestId,
+          created_at: new Date().toISOString(),
+        }),
+      );
+      expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not advertise a retry when a public answer precedes the send ACK', async () => {
+    const { api, send, socket } = await group();
+    const ack = deferred();
+    const original = api.sendMessage;
+    vi.spyOn(api, 'sendMessage').mockImplementation(async (input) => {
+      const sent = await original(input);
+      await ack.promise;
+      return sent;
+    });
+    const requestId = await send();
+    await act(async () => {
+      socket.deliver({
+        id: 'answer',
+        room_id: roomId,
+        user_id: users.b.id,
+        kind: 'chat',
+        author_kind: 'agent',
+        text: '답변입니다',
+        mentions: [],
+        reply_to: requestId,
+        created_at: new Date().toISOString(),
+      });
+      ack.resolve();
+    });
+    expect(screen.getByText('답변입니다')).toBeVisible();
+    expect(screen.queryByText('질문을 보냈어요')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
+  });
 });

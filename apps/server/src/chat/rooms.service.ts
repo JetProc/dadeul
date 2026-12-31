@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { cancelUnconfirmableRequests, deliverCancelledRequests } from './cancelled-requests.js';
 import { toChatMessage } from './chat-room.js';
+import { closeRoomHandoffs, endHandoff } from './mention-all-scope.js';
 import { RealtimeService } from './realtime.service.js';
 
 @Injectable()
@@ -223,6 +224,7 @@ export class RoomsService {
         where: { ownerId: userId, visibilityRoomId: roomId },
         data: { visibility: 'owner_only', visibilityRoomId: null, version: { increment: 1 } },
       });
+      await closeRoomHandoffs(tx, roomId, userId);
       await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
       await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
       // Without an owner, nobody may confirm the polls of someone who withdrew (#335).
@@ -253,7 +255,7 @@ export class RoomsService {
     allowed: boolean,
     auth?: import('../auth/auth.types.js').AuthUser,
   ): Promise<{ room_id: string; allowed: boolean }> {
-    await this.prisma.$transaction(async (tx) => {
+    const closed = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const member = await tx.roomMember.findUnique({
         where: { roomId_userId: { roomId, userId } },
@@ -284,8 +286,10 @@ export class RoomsService {
       } else {
         await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
         await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
+        return closeRoomHandoffs(tx, roomId, userId);
       }
     });
+    for (const id of closed ?? []) endHandoff(this.realtime, roomId, id, userId);
     return { room_id: roomId, allowed };
   }
 

@@ -3,25 +3,45 @@ import { Logger } from '@nestjs/common';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { MultiMentionRetries } from '../src/chat/multi-mention-retries.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
+import { CLOCK, type Clock } from '../src/common/clock.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   bindRoomsForUser,
   collect,
-  connectAgent,
   connectAgentWithAccess,
   connectChat,
   createTestApp,
   emitAck,
   hasDatabase,
   nextEvent,
-  signIn,
   signInConnected,
   type TestApp,
 } from './helpers.js';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+it('061 T003 bounds each sending socket independently and expires its selection', () => {
+  vi.useFakeTimers();
+  try {
+    const retries = new MultiMentionRetries();
+    const open = (key: string, id: string) =>
+      retries.open(key, { id, roomId: 'room', userId: 'asker' }, ['a', 'b'], new Date());
+    open('tab', 'other');
+    for (let index = 0; index <= 100; index++) open('first', String(index));
+    expect(retries.get('first', '0')).toBeUndefined();
+    expect(retries.get('first', '1')).toBeDefined();
+    retries.disconnect('first');
+    expect(retries.get('first', '100')).toBeUndefined();
+    expect(retries.get('tab', 'other')).toBeDefined();
+    vi.advanceTimersByTime(300_000);
+    expect(retries.get('tab', 'other')).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => {
   let t: TestApp;
@@ -96,7 +116,7 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     expect(ack).toMatchObject({ ok: true, data: { mentions: [], mention_all: true } });
     if (!ack.ok) throw new Error('expected accepted message');
     expect(ack.data).not.toHaveProperty('evidence');
-    await vi.waitFor(() => expect(progress.some((p) => p.pending > 0 && !p.done)).toBe(true));
+    expect(progress).toEqual([]);
     const retry = { roomId: room.id, requestId: ack.data.id, ownerId: junho.userId };
     expect(await emitAck(socket, 'mention.retry', retry)).toMatchObject({ ok: false });
     const history = await emitAck<ChatAck<MessageHistoryPage>>(socket, 'message.history', {
@@ -108,6 +128,72 @@ describe.skipIf(!hasDatabase)('rooms and real-time chat (e2e, database)', () => 
     await http().delete(path).set('Authorization', `Bearer ${junho.token}`).expect(204);
     expect(await members()).not.toContainEqual(expect.objectContaining({ ai_profile: profile }));
   });
+  it('061 T003 retries only the original AI selection on its sending socket, once in [30s, 5m)', async () => {
+    const { minji, junho, room } = await roomWithTwoMembers();
+    const third = await signInConnected(t);
+    const person = await signInConnected(t);
+    const db = t.app.get(PrismaService);
+    for (const member of [third, person]) {
+      await as(member.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    }
+    for (const member of [junho, third, person]) {
+      await db.agentGrant.update({
+        where: { userId: member.userId },
+        data: { profile: { name: '보리', face: 1, color: 3 } },
+      });
+    }
+    const socket = await chat(minji.token);
+    const tab = await chat(minji.token);
+    const ask = async () => {
+      const result = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+        room_id: room.id,
+        text: '오늘 어때요',
+        mentions: [person.userId],
+        ai_targets: [junho.userId, third.userId],
+      });
+      if (!result.ok) throw new Error('expected accepted message');
+      return result.data.id;
+    };
+    const retry = (requestId: string, ownerId = junho.userId, client = socket, roomId = room.id) =>
+      emitAck<ChatAck<true>>(client, 'mention.retry', { roomId, requestId, ownerId });
+    const started = Date.now();
+    let elapsed = 0;
+    const timer = vi
+      .spyOn(t.app.get<Clock>(CLOCK), 'now')
+      .mockImplementation(() => new Date(started + elapsed));
+    const other = await as(minji.token).post('/rooms', { name: '별도 방' }).expect(201);
+    const allowed = { ok: true, data: true };
+    const denied = { ok: false, error: { code: 'forbidden' } };
+    try {
+      const question = await ask();
+      const limit = await ask();
+      const expired = await ask();
+      const deleted = await ask();
+      elapsed = 29_999;
+      expect(await retry(question)).toMatchObject(denied);
+      elapsed = 30_000;
+      expect(await retry(question, person.userId)).toMatchObject(denied);
+      expect(await retry(question, junho.userId, tab)).toMatchObject(denied);
+      expect(await retry(question, junho.userId, socket, other.body.id)).toMatchObject(denied);
+      const simultaneous = await Promise.all([retry(question), retry(question, third.userId)]);
+      expect(simultaneous.filter((r) => r.ok)).toEqual([allowed]);
+      expect(await retry(question)).toMatchObject(denied);
+      await db.message.delete({ where: { id: deleted } });
+      expect(await retry(deleted)).toMatchObject(denied);
+      elapsed = 299_999;
+      expect(await retry(limit)).toEqual(allowed);
+      elapsed = 300_000;
+      expect(await retry(expired)).toMatchObject(denied);
+      const beforeLeave = await ask();
+      await t.app.get(RoomsService).leave(minji.userId, room.id, junho.userId);
+      await as(minji.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+      elapsed += 30_000;
+      expect(await retry(beforeLeave)).toMatchObject(denied);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
   it('046 hides room permission and connection state from other members, and shows the owner their own', async () => {
     const { minji, junho, room } = await roomWithTwoMembers();
     const prisma = t.app.get(PrismaService);

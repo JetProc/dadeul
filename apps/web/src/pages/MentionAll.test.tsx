@@ -4,7 +4,7 @@ import {
   MentionAllProgressEvent,
 } from '@dadeul/room-protocol';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { FakeChatServer, users } from '../test/chat-socket';
+import { deferred, FakeChatServer, users } from '../test/chat-socket';
 import { renderLive } from '../test/render-live';
 
 const roomId = 'r_both';
@@ -34,7 +34,7 @@ function renderRoom(
 }
 
 describe('@모두 mention all (spec 036)', () => {
-  it('FR-001 an unconnected sender picks @모두, is warned about mixed selection, sends once and sees the no-target notice only from the server', async () => {
+  it('061 US1.1 always acknowledges @모두 without disclosing old server no-target notices', async () => {
     const server = FakeChatServer.withRooms();
     const { socket } = renderRoom(server);
     await screen.findByText('아직 대화가 없어요');
@@ -63,7 +63,8 @@ describe('@모두 mention all (spec 036)', () => {
         code: 'no_targets',
       }),
     );
-    expect(await screen.findByText('이 방에 연결된 AI가 없어요')).toBeVisible();
+    expect(screen.queryByText('이 방에 연결된 AI가 없어요')).not.toBeInTheDocument();
+    expect(screen.getByText('질문을 보냈어요')).toBeVisible();
     expect(screen.queryByRole('link', { name: '내 AI에게 맡기기' })).not.toBeInTheDocument();
   });
 
@@ -205,7 +206,7 @@ describe('@모두 mention all (spec 036)', () => {
     );
   });
 
-  it('FR-002/005 shows sender progress without a count or per-owner state', async () => {
+  it('061 US1.2 ignores legacy waiting and done events even before an answer', async () => {
     const server = FakeChatServer.withRooms();
     const question = server.post(users.b.id, roomId, '토요일 저녁 어때?');
     question.mention_all = true;
@@ -219,7 +220,7 @@ describe('@모두 mention all (spec 036)', () => {
         done: false,
       }),
     );
-    expect(await screen.findByText('이 방의 AI에 물어보는 중이에요')).toBeVisible();
+    expect(screen.queryByText('이 방의 AI에 물어보는 중이에요')).not.toBeInTheDocument();
     act(() =>
       socket.emitServer(MentionAllProgressEvent, {
         room_id: roomId,
@@ -231,6 +232,80 @@ describe('@모두 mention all (spec 036)', () => {
     await waitFor(() =>
       expect(screen.queryByText('이 방의 AI에 물어보는 중이에요')).not.toBeInTheDocument(),
     );
+  });
+
+  it('061 US1.3 keeps a revoked handoff closed when a stale list arrives late', async () => {
+    const server = FakeChatServer.withRooms();
+    const question = server.post(users.b.id, roomId, '준비물을 정해요');
+    question.mention_all = true;
+    const other = server.post(users.b.id, roomId, '도착 시간을 정해요');
+    other.mention_all = true;
+    const { api, socket, queryClient } = renderRoom(server);
+    await screen.findByText('준비물을 정해요');
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const snapshot = deferred<Awaited<ReturnType<typeof api.listMentionAllHandoffs>>>();
+    const query = vi.spyOn(api, 'listMentionAllHandoffs').mockReturnValueOnce(snapshot.promise);
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ['mention-all-handoffs'] });
+    });
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    act(() =>
+      socket.emitServer(MentionAllHandoffEvent, {
+        room_id: roomId,
+        message_id: question.id,
+        available: false,
+      }),
+    );
+    await act(async () => {
+      snapshot.resolve({
+        handoffs: [
+          { message_id: question.id, provider: 'claude' },
+          { message_id: other.id, provider: 'chatgpt' },
+        ],
+      });
+    });
+    // The second question proves that the snapshot was applied rather than ignored.
+    const handoff = await screen.findByRole('link', { name: '내 AI에게 맡기기' });
+    expect(handoff).toHaveAttribute('href', 'https://chatgpt.com/');
+  });
+
+  it('061 US1.2 keeps the public count even if old personal progress or late handoff arrives', async () => {
+    const server = FakeChatServer.withRooms();
+    const question = server.post(users.a.id, roomId, '준비물을 정해요');
+    question.mention_all = true;
+    const reply = server.post(users.a.id, roomId, '랜턴을 챙길게요', 'agent');
+    reply.bundle_id = question.id;
+    const { socket } = renderRoom(server);
+    await screen.findByText('AI 답변 1개');
+    act(() => {
+      socket.emitServer('mention.progress', {
+        roomId,
+        requestId: question.id,
+        ownerId: users.a.id,
+        stage: 'handoff',
+      });
+      socket.emitServer(MentionAllHandoffEvent, {
+        room_id: roomId,
+        message_id: question.id,
+        available: true,
+        provider: 'claude',
+      });
+      socket.emitServer(MentionAllProgressEvent, {
+        room_id: roomId,
+        message_id: question.id,
+        pending: 1,
+        done: false,
+      });
+      socket.emitServer(MentionAllNoticeEvent, {
+        room_id: roomId,
+        message_id: question.id,
+        code: 'no_answers',
+      });
+    });
+    expect(screen.getByText('AI 답변 1개')).toBeVisible();
+    expect(
+      screen.queryAllByText(/주인 실행 대기|아직 도착한 답|이 방의 AI에 물어|내 AI에게 맡기기/),
+    ).toHaveLength(0);
   });
 
   it('FR-005 shows sender-only notices from the server and no-answers after five minutes', async () => {

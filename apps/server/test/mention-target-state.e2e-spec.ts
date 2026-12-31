@@ -1,11 +1,18 @@
 import type { ChatAck, ChatMessage, ReplyProgress } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
+import request from 'supertest';
+import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
+import { AuditService } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
+import { MessagesService } from '../src/chat/messages.service.js';
+import { RealtimeService } from '../src/chat/realtime.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { ProxyModel } from '../src/proxy/proxy-model.js';
+import { PROXY_DAILY_LIMIT, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   bindRoomsForUser,
   collect,
+  connectAgentWithAccess,
   connectChat,
   createTestApp,
   emitAck,
@@ -21,6 +28,8 @@ const STATES: State[] = ['allowed', 'not allowed', 'expired'];
 describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046, e2e)', () => {
   let t: TestApp;
   let fail = false;
+  let now = Date.now();
+  const clock = { now: () => new Date(now) };
   const model: ProxyModel = {
     reply: async () => {
       if (fail) throw new Error('synthetic model failure');
@@ -31,9 +40,10 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
   const db = () => t.app.get(PrismaService);
 
   beforeAll(async () => {
-    t = await createTestApp(undefined, { proxyModel: model });
+    t = await createTestApp(undefined, { proxyModel: model, clock });
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const s of sockets.splice(0)) s.close();
   });
   afterAll(async () => {
@@ -92,17 +102,297 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     const socket = await connectChat(t.url, asker.token);
     sockets.push(socket);
     const events = collect<ReplyProgress>(socket, 'mention.progress');
-    const ask = async (targets: Person[]) => {
+    const ask = async (targets: Person[], mentions: string[] = []) => {
       const ack = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
         room_id: room.id,
         text: '토요일 저녁에 뭐 할까',
+        mentions,
         ai_targets: targets.map((p) => p.userId),
       });
       if (!ack.ok) throw new Error(ack.error.code);
       return ack.data;
     };
-    return { asker, others, room, socket, events, ask };
+    const retry = (requestId: string, owner: Person) =>
+      emitAck<ChatAck<true>>(socket, 'mention.retry', {
+        roomId: room.id,
+        requestId,
+        ownerId: owner.userId,
+      });
+    return { asker, others, room, socket, events, ask, retry };
   }
+
+  // Sending a message returns before the asynchronous proxy finishes. Await that actual
+  // attempt rather than assuming model completion after a wall-clock delay.
+  function observeAnswers() {
+    const answer = vi.spyOn(t.app.get(ProxyRuntime), 'onHumanMessage');
+    return async (attempts: number) => {
+      await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(attempts), { timeout: 5000 });
+      await Promise.all(answer.mock.results.map((result) => result.value));
+    };
+  }
+
+  async function pendingRetry(httpOwner?: 'same' | 'other') {
+    const w = await world(2);
+    const [a, b] = w.others as [Person, Person];
+    for (const p of [a, b]) await setState(p, w.room.id, 'allowed');
+    const owner = httpOwner === 'same' ? b : a;
+    const conn = httpOwner ? await connectAgentWithAccess(t, owner.token) : undefined;
+    if (conn)
+      await db().agentGrant.update({
+        where: { userId: owner.userId },
+        data: { profile: { name: '보리', face: 1, color: 3 } },
+      });
+    const settled = observeAnswers();
+    fail = true;
+    const question = await w.ask([a, b]);
+    await settled(1);
+    now += 30_000;
+    fail = false;
+    const calls = vi.spyOn(model, 'reply');
+    const inputs = () =>
+      db().agentAuditEntry.count({ where: { roomId: w.room.id, kind: 'proxy_input' } });
+    expect(await inputs()).toBe(1);
+    const retry = async () => {
+      expect(await w.retry(question.id, b)).toEqual({ ok: true, data: true });
+      await settled(2);
+      expect(w.events).toEqual([]);
+    };
+    const replies = () =>
+      db().message.findMany({
+        where: { roomId: w.room.id, replyToId: question.id },
+        select: { userId: true, authorKind: true },
+      });
+    return { w, a, b, question, retry, calls, inputs, replies, owner, conn };
+  }
+
+  it.each(['same', 'other'] as const)(
+    '061 skips the retry model after a committed answer from the %s selected owner',
+    async (which) => {
+      const { w, owner, conn, question, retry, calls, inputs, replies } = await pendingRetry(which);
+      if (!conn) throw new Error('expected connection');
+      const messages = t.app.get(MessagesService);
+      const route = messages.routeFixedQuestion.bind(messages);
+      let status: string | undefined;
+      vi.spyOn(messages, 'routeFixedQuestion').mockImplementationOnce(async (...args) => {
+        const res = await request(t.app.getHttpServer())
+          .post(`/agent/rooms/${w.room.id}/messages`)
+          .set('Authorization', `Bearer ${conn.access}`)
+          .send({ text: '먼저 온 답', reply_to: question.id });
+        status = res.body.status;
+        return route(...args);
+      });
+      await retry();
+      expect(status).toBe('posted');
+      expect({
+        calls: calls.mock.calls.length,
+        inputs: await inputs(),
+        answers: await replies(),
+      }).toEqual({
+        calls: 0,
+        inputs: 1,
+        answers: [{ userId: owner.userId, authorKind: 'agent' }],
+      });
+    },
+  );
+
+  it.each(['model', 'output'])(
+    '061 keeps a reply that commits while the retry awaits %s',
+    async (phase) => {
+      const { w, a, question, retry, calls, inputs, replies } = await pendingRetry();
+      const messages = t.app.get(MessagesService);
+      let status: string | undefined;
+      const earlier = async () => {
+        status = (
+          await messages.post({
+            roomId: w.room.id,
+            userId: a.userId,
+            authorKind: 'agent',
+            text: '먼저 보낸 답',
+            replyToId: question.id,
+          })
+        ).status;
+      };
+      if (phase === 'model')
+        calls.mockImplementationOnce(async () => {
+          await earlier();
+          return '늦은 답';
+        });
+      else {
+        const assess = messages.assessBotOutput.bind(messages);
+        vi.spyOn(messages, 'assessBotOutput').mockImplementationOnce(async (...args) => {
+          const result = await assess(...args);
+          await earlier();
+          return result;
+        });
+      }
+      await retry();
+      expect(status).toBe('posted');
+      expect(calls).toHaveBeenCalledOnce();
+      expect(await inputs()).toBe(2);
+      expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
+    },
+  );
+
+  // Keep the same source and owner set while varying the race boundary.
+  it.each([
+    ...['expired', 'hold', 'deleted', 'revoked', 'blocked', 'quota', 'audit'].map((change) => ({
+      change,
+      started: false,
+    })),
+    ...['expired', 'hold', 'deleted', 'revoked', 'blocked'].map((change) => ({
+      change,
+      started: true,
+    })),
+  ])('061 rechecks $change with retry generation started=$started', async ({ change, started }) => {
+    const { w, a, b, question, retry, calls, inputs, replies } = await pendingRetry();
+    const messages = t.app.get(MessagesService);
+    const roomId = w.room.id;
+    let applied = false;
+    async function interrupt() {
+      switch (change) {
+        case 'expired':
+          now += 270_000;
+          break;
+        case 'hold':
+          await db().heldMessage.create({
+            data: {
+              roomId,
+              ownerId: a.userId,
+              authorKind: 'agent',
+              replyToId: question.id,
+              createdAt: clock.now(),
+              expiresAt: new Date(now + 60_000),
+            },
+          });
+          break;
+        case 'deleted':
+          await db().message.delete({ where: { id: question.id } });
+          break;
+        case 'revoked':
+          await db().agentRoomBinding.deleteMany({ where: { roomId, userId: b.userId } });
+          break;
+        case 'blocked':
+          await messages.noticeOnce(roomId, question.id, '이 질문은 답할 수 없어요');
+          break;
+        case 'quota':
+          await db().agentAuditEntry.createMany({
+            data: Array.from({ length: PROXY_DAILY_LIMIT - 1 }, () => ({
+              roomId,
+              ownerId: a.userId,
+              answerer: 'proxy' as const,
+              kind: 'proxy_input' as const,
+              refs: {},
+              createdAt: clock.now(),
+            })),
+          });
+          break;
+        case 'audit': {
+          const audit = t.app.get(AuditService);
+          const record = audit.record.bind(audit);
+          vi.spyOn(audit, 'record').mockImplementation(async (entry, tx) => {
+            if (entry.kind === 'proxy_input') throw new Error('synthetic audit failure');
+            return record(entry, tx);
+          });
+          break;
+        }
+      }
+      applied = true;
+    }
+    if (started) {
+      calls.mockImplementationOnce(async () => {
+        await interrupt();
+        return '유효한 답';
+      });
+    } else {
+      const route = messages.routeFixedQuestion.bind(messages);
+      vi.spyOn(messages, 'routeFixedQuestion').mockImplementationOnce(async (...args) => {
+        const result = await route(...args);
+        await interrupt();
+        return result;
+      });
+    }
+    await retry();
+    expect(applied).toBe(true);
+    expect(calls).toHaveBeenCalledTimes(started ? 1 : 0);
+    expect(await inputs()).toBe(change === 'quota' ? PROXY_DAILY_LIMIT : started ? 2 : 1);
+    // The deadline bounds the retry action, not an already running response.
+    expect(await replies()).toEqual(
+      started && change === 'expired' ? [{ userId: b.userId, authorKind: 'proxy' }] : [],
+    );
+    expect(await w.retry(question.id, a)).toMatchObject({ ok: false });
+  });
+
+  it('061 checks the original selection again after asynchronous input checks', async () => {
+    const { w, a, question, retry, calls, inputs, replies } = await pendingRetry();
+    const guard = t.app.get(AiGuardService);
+    const check = guard.checkInput.bind(guard);
+    let committed = false;
+    vi.spyOn(guard, 'checkInput').mockImplementationOnce(async (...args) => {
+      const verdict = await check(...args);
+      const early = await t.app.get(MessagesService).post({
+        authorKind: 'agent',
+        userId: a.userId,
+        roomId: w.room.id,
+        replyToId: question.id,
+        text: '먼저 온 답',
+      });
+      committed = early.status === 'posted';
+      return verdict;
+    });
+    await retry();
+    expect(committed).toBe(true);
+    expect(calls).not.toHaveBeenCalled();
+    expect(await inputs()).toBe(1);
+    expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
+  });
+
+  it.each(['budget', 'deadline'])(
+    '061 releases an unused audit slot on a late %s change',
+    async (reason) => {
+      const { retry, calls, inputs, replies } = await pendingRetry();
+      const audit = t.app.get(AuditService);
+      const record = audit.record.bind(audit);
+      let checked = false;
+      vi.spyOn(audit, 'record').mockImplementation(async (entry, tx) => {
+        const id = await record(entry, tx);
+        if (entry.kind === 'proxy_input') {
+          checked = true;
+          if (reason === 'deadline') now += 270_000;
+          else
+            vi.spyOn(t.app.get(AiGuardService), 'assertBudgetAvailable').mockResolvedValueOnce({
+              verdict: 'limit',
+              phase: 'input',
+              stage: 'moderation',
+              code: 'cost_limit',
+            });
+        }
+        return id;
+      });
+      await retry();
+      expect(checked).toBe(true);
+      expect(calls).not.toHaveBeenCalled();
+      expect(await inputs()).toBe(1);
+      expect(await replies()).toHaveLength(0);
+    },
+  );
+
+  it('061 leaves distinct real assistants free to answer the original question', async () => {
+    const { w, a, b, question, calls, inputs, replies } = await pendingRetry();
+    for (const person of [a, b]) {
+      const result = await t.app.get(MessagesService).post({
+        roomId: w.room.id,
+        userId: person.userId,
+        authorKind: 'agent',
+        text: '제 답이에요',
+        replyToId: question.id,
+      });
+      expect(result.status).toBe('posted');
+    }
+    expect(await replies()).toHaveLength(2);
+    expect(await w.retry(question.id, b)).toMatchObject({ ok: false });
+    expect(calls).not.toHaveBeenCalled();
+    expect(await inputs()).toBe(1);
+  });
 
   it('sends the same events and retry answers whether the AI is allowed, not allowed or expired', async () => {
     fail = true;
@@ -156,15 +446,176 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
           ),
         { timeout: 5000 },
       );
-      await vi.waitFor(() =>
-        expect(w.events.map((e) => [e.ownerId, e.stage])).toEqual([
-          [a.userId, 'handoff'],
-          [b.userId, 'thinking'],
-          [b.userId, 'done'],
-        ]),
-      );
+      now += 30_000;
+      expect(await w.retry(question.id, a)).toMatchObject({ ok: false });
+      expect(w.events).toEqual([]);
     },
   );
+
+  it.each(STATES)(
+    '061 T002 hides the representative and accepts the same retry when first is %s',
+    async (state) => {
+      const w = await world(2);
+      const [a, b] = w.others as [Person, Person];
+      await setState(a, w.room.id, state);
+      await setState(b, w.room.id, 'allowed');
+      const settled = observeAnswers();
+      fail = true;
+      const question = await w.ask([b, a]);
+      expect(question.mentions).toEqual([b.userId, a.userId]);
+      await settled(1);
+      expect(await db().message.count({ where: { roomId: w.room.id } })).toBe(1);
+      expect(w.events).toEqual([]);
+      fail = false;
+      now += 30_000;
+      expect(await w.retry(question.id, b)).toEqual({ ok: true, data: true });
+      await settled(2);
+      expect(
+        await db().message.findMany({
+          where: { roomId: w.room.id, replyToId: question.id },
+          select: { userId: true },
+        }),
+      ).toEqual([{ userId: b.userId }]);
+      expect(w.events).toEqual([]);
+    },
+  );
+
+  it('061 T002 suppresses missing-card notices, without changing a single mention', async () => {
+    const w = await world(2);
+    const [a, b] = w.others as [Person, Person];
+    await setState(a, w.room.id, 'allowed');
+    await db().delegationCard.deleteMany({ where: { roomId: w.room.id } });
+    const settled = observeAnswers();
+    await w.ask([a, b]);
+    await settled(1);
+    expect(await db().message.count({ where: { roomId: w.room.id, authorKind: 'system' } })).toBe(
+      0,
+    );
+    expect(w.events).toEqual([]);
+    await w.ask([a]);
+    await settled(2);
+    expect(await db().message.count({ where: { roomId: w.room.id, authorKind: 'system' } })).toBe(
+      1,
+    );
+  });
+
+  it('061 T003 acknowledges a held or revoked target without another model call or fallback', async () => {
+    const w = await world(2);
+    const [a, b] = w.others as [Person, Person];
+    await setState(a, w.room.id, 'allowed');
+    await setState(b, w.room.id, 'allowed');
+    const settled = observeAnswers();
+    fail = true;
+    const held = await w.ask([a, b]);
+    const revoked = await w.ask([a, b]);
+    const valid = await w.ask([a, b]);
+    await settled(3);
+    const hold = await db().heldMessage.create({
+      data: {
+        roomId: w.room.id,
+        ownerId: a.userId,
+        authorKind: 'agent',
+        replyToId: held.id,
+        createdAt: clock.now(),
+        expiresAt: new Date(now + 60_000),
+      },
+    });
+    await db().agentRoomBinding.deleteMany({ where: { roomId: w.room.id, userId: a.userId } });
+    const reply = vi.spyOn(model, 'reply');
+    fail = false;
+    now += 30_000;
+    // The original holds its place, revoked A never falls back to B, and the control reaches B.
+    for (const [source, target] of [
+      [held, b],
+      [revoked, a],
+      [valid, b],
+    ] as const) {
+      expect(await w.retry(source.id, target)).toEqual({ ok: true, data: true });
+    }
+    await settled(4);
+    expect(
+      await db().message.findFirst({
+        where: { replyToId: valid.id },
+        select: { userId: true },
+      }),
+    ).toEqual({ userId: b.userId });
+    expect(await db().heldMessage.findUnique({ where: { id: hold.id } })).toMatchObject({
+      status: 'pending',
+    });
+    expect(reply).toHaveBeenCalledOnce();
+    expect(w.events).toEqual([]);
+  });
+
+  it('061 T003 ignores a reply from a person-only mention and respects a committed answer without a broadcast', async () => {
+    const w = await world(3);
+    const [a, b, person] = w.others as [Person, Person, Person];
+    for (const member of w.others) await setState(member, w.room.id, 'allowed');
+    const settled = observeAnswers();
+    fail = true;
+    const question = await w.ask([a, b], [person.userId]);
+    const lost = await w.ask([a, b]);
+    await settled(2);
+    const reply = {
+      roomId: w.room.id,
+      authorKind: 'agent' as const,
+      text: '저녁에 가능해요',
+    };
+    expect(
+      await t.app
+        .get(MessagesService)
+        .post({ ...reply, userId: person.userId, replyToId: question.id }),
+    ).toMatchObject({ status: 'posted' });
+    await db().message.create({ data: { ...reply, userId: a.userId, replyToId: lost.id } });
+    fail = false;
+    now += 30_000;
+    expect(await w.retry(question.id, b)).toEqual({ ok: true, data: true });
+    expect(await w.retry(lost.id, b)).toMatchObject({ ok: false });
+    await settled(3);
+    expect(
+      await db().message.count({
+        where: { replyToId: question.id, userId: b.userId },
+      }),
+    ).toBe(1);
+    expect(w.events).toEqual([]);
+  });
+
+  it('061 T003 preserves a late original answer across an unacknowledged retry', async () => {
+    const w = await world(2);
+    const [a, b] = w.others as [Person, Person];
+    await setState(a, w.room.id, 'allowed');
+    await setState(b, w.room.id, 'allowed');
+    let finish!: (answer: string) => void;
+    const delayed = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const settled = observeAnswers();
+    const reply = vi.spyOn(model, 'reply').mockReturnValue(delayed);
+    const question = await w.ask([a, b]);
+    try {
+      await vi.waitFor(() => expect(reply).toHaveBeenCalledOnce(), { timeout: 5000 });
+      now += 30_000;
+      const consumed = vi.spyOn(t.app.get(RealtimeService).multiRetries, 'take');
+      w.socket.emit('mention.retry', {
+        roomId: w.room.id,
+        requestId: question.id,
+        ownerId: b.userId,
+      });
+      // No ACK listener: wait for server consumption, then replay the same request.
+      await vi.waitFor(() => expect(consumed).toHaveReturnedWith(true), { timeout: 5000 });
+      expect(await w.retry(question.id, b)).toMatchObject({ ok: false });
+    } finally {
+      finish('토요일 저녁 비어 있대요');
+    }
+    await settled(1);
+    expect(
+      await db().message.findMany({
+        where: { roomId: w.room.id, replyToId: question.id },
+        select: { userId: true },
+      }),
+    ).toEqual([{ userId: a.userId }]);
+    expect(reply).toHaveBeenCalledOnce();
+    expect(w.events).toEqual([]);
+  });
 
   it('checks membership before anything else on retry', async () => {
     const w = await world(1);
