@@ -33,7 +33,13 @@ import { ProxyRuntime, type ReplyAuthContext } from '../proxy/proxy-runtime.js';
 import { chatErrorLog } from './chat-error-log.js';
 import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
-import type { MultiMention } from './multi-mention-retries.js';
+import {
+  type MultiMention,
+  type MultiRetry,
+  multiRetryFor,
+  retryStillNeeded,
+  selectedAnswer,
+} from './multi-mention-retries.js';
 import { RealtimeService } from './realtime.service.js';
 import { RoomsService } from './rooms.service.js';
 
@@ -175,7 +181,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     message: ChatMessage,
     targets: string[],
     multiple?: MultiMention,
-    retry?: { callerUserId: string; targetGrantId: string | null },
+    retry?: { callerUserId: string; targetGrantId: string | null; multiRetry?: MultiRetry },
   ) {
     const failures = this.failures.get(socket) ?? new Set<string>();
     this.failures.set(socket, failures);
@@ -232,6 +238,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         ? { callerUserId: retry?.callerUserId ?? (message.user_id as string) }
         : {}),
       targetGrantId,
+      ...(retry?.multiRetry ? { multiRetry: retry.multiRetry } : {}),
     };
     if (multiple) {
       context.onMultiFailure = () => {
@@ -270,12 +277,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
           // The stored mentions also contain people. Only an explicitly selected AI can
           // settle this retry, even when its broadcast never reached this socket.
           const answer = await tx.message.findFirst({
-            where: {
-              roomId,
-              replyToId: requestId,
-              userId: { in: [...group.targets] },
-              authorKind: { in: ['proxy', 'agent'] },
-            },
+            where: selectedAnswer(roomId, requestId, group.targets),
             select: { id: true },
           });
           if (answer) this.realtime.multiRetries.close(requestId);
@@ -309,35 +311,24 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   ) {
     const roomId = message.room_id;
     try {
-      const blocked = await this.prisma.$transaction(async (tx) => {
+      const multiRetry = multiRetryFor(group);
+      const source = { roomId, userId: ownerId, replyToId: message.id, callerUserId: group.userId };
+      const targetGrantId = await this.prisma.$transaction(async (tx) => {
         await lockRoom(tx, roomId);
-        const replied = await tx.message.findFirst({
-          where: {
-            roomId,
-            OR: [
-              {
-                replyToId: message.id,
-                userId: { in: [...group.targets] },
-                authorKind: { in: ['proxy', 'agent'] },
-              },
-              { guardNoticeFor: message.id },
-            ],
-          },
-          select: { id: true },
-        });
-        if (replied) return true;
-        return !!(await tx.heldMessage.findFirst({
-          where: {
-            roomId,
-            replyToId: message.id,
-            ownerId: { in: [...group.targets] },
-            status: 'pending',
-            expiresAt: { gt: this.clock.now() },
-          },
-          select: { id: true },
-        }));
+        const now = this.clock.now();
+        if (
+          now.getTime() >= multiRetry.expiresAt ||
+          !(await retryStillNeeded(tx, source, multiRetry, now))
+        )
+          return null;
+        return this.gate.activeGrantIdForRoom(tx, ownerId, roomId, now);
       });
-      if (!blocked && socket.connected) await this.startReply(socket, message, [ownerId], group);
+      if (targetGrantId && socket.connected)
+        await this.startReply(socket, message, [ownerId], group, {
+          callerUserId: group.userId,
+          targetGrantId,
+          multiRetry,
+        });
     } catch (error) {
       this.logger.error(chatErrorLog('chat.reply_target_failed', error));
     }

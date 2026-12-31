@@ -19,7 +19,9 @@ import { promptCacheEnvironment, promptCacheKey } from '../ai-guard/prompt-cache
 import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
 import { MessagesService } from '../chat/messages.service.js';
+import type { MultiRetry } from '../chat/multi-mention-retries.js';
 import { CLOCK, type Clock } from '../common/clock.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { OneTimeShareService } from '../one-time-share/one-time-share.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -40,9 +42,17 @@ type Progress = (
 export interface ReplyAuthContext {
   /** Multi-selection only: enable a manual retry instead of publishing ordinary status notices. */
   onMultiFailure?: () => void;
+  multiRetry?: MultiRetry;
   callerUserId?: string;
   targetGrantId?: string;
 }
+// Abort the input audit and its daily allowance together if the last budget check fails.
+class RetryStopped extends Error {
+  constructor(readonly budget: GuardVerdict | null) {
+    super('Retry stopped before generation');
+  }
+}
+
 /** Model calls allowed per room per day (spec 015 P-03). */
 export const PROXY_DAILY_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -507,6 +517,7 @@ export class ProxyRuntime {
       authorKind: 'proxy' as const,
       text: '',
       replyToId: trigger.id,
+      ...(context?.multiRetry ? { multiRetry: context.multiRetry } : {}),
       ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
       ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
     };
@@ -559,6 +570,12 @@ export class ProxyRuntime {
     const requesterId = trigger.user_id;
     const permissionVersion = card.updatedAt.toISOString();
     const keys = this.cacheKeys(roomId, ownerId, requesterId, permissionVersion);
+    const retry = context?.multiRetry;
+    if (
+      retry &&
+      (this.clock.now().getTime() >= retry.expiresAt || (await this.messages.refuseByOrder(bot)))
+    )
+      return;
     if (!precheck?.inputChecked) {
       const inputVerdict = await this.guard.checkInput({
         path,
@@ -604,26 +621,62 @@ export class ProxyRuntime {
     if (!this.model) {
       return ordinaryNotice(PROXY_NOTICE.noModel);
     }
-    if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {
-      return ordinaryNotice(PROXY_NOTICE.later);
-    }
-
-    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
-    // What the model sees, by reference (018): the trigger and the card version.
-    await this.audit.record({
+    const input = {
       kind: 'proxy_input',
       messageIds: [trigger.id],
-      cardVersion: card.updatedAt.toISOString(),
+      cardVersion: permissionVersion,
       roomId,
       ownerId,
       answerer: 'proxy',
-    });
-    const budgetVerdict = await this.guard.assertBudgetAvailable();
-    if (budgetVerdict) {
-      await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
-      return;
+    } as const;
+    if (retry) {
+      // refuseByOrder takes the room lock. Commit the audit only for a still-needed call.
+      // No model or external check runs inside this transaction.
+      const ready = await this.prisma
+        .$transaction(async (tx) => {
+          if (await this.messages.refuseByOrder(bot, tx)) return false;
+          const current = this.clock.now();
+          if (
+            current.getTime() >= retry.expiresAt ||
+            (await this.callsToday(roomId, current, tx)) >= PROXY_DAILY_LIMIT
+          )
+            return false;
+          const unchanged = await tx.delegationCard.findFirst({
+            where: {
+              roomId,
+              userId: ownerId,
+              updatedAt: card.updatedAt,
+              validUntil: { gt: current },
+            },
+            select: { validUntil: true },
+          });
+          if (!unchanged?.validUntil) return false;
+          await this.audit.record(input, tx);
+          const budget = await this.guard.assertBudgetAvailable();
+          const start = this.clock.now();
+          if (budget || start.getTime() >= retry.expiresAt || unchanged.validUntil <= start)
+            throw new RetryStopped(budget);
+          return true;
+        })
+        .catch(async (err: unknown) => {
+          if (!(err instanceof RetryStopped)) throw err;
+          if (err.budget) await this.messages.refuseGuard(bot, err.budget, trigger.id);
+          return false;
+        });
+      if (!ready) return;
+    } else {
+      if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {
+        return ordinaryNotice(PROXY_NOTICE.later);
+      }
+      if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
+      await this.audit.record(input);
+      const budgetVerdict = await this.guard.assertBudgetAvailable();
+      if (budgetVerdict) {
+        await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
+        return;
+      }
+      if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     }
-    if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
     progress(ownerId, 'writing');
     const reply = await this.replyWithBudget(
       {
@@ -683,8 +736,12 @@ export class ProxyRuntime {
       return this.notice(roomId, PROXY_NOTICE.checking(ownerName), ownerId);
   }
 
-  private async callsToday(roomId: string, now: Date): Promise<number> {
-    return this.prisma.agentAuditEntry.count({
+  private async callsToday(
+    roomId: string,
+    now: Date,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
+    return db.agentAuditEntry.count({
       where: {
         roomId,
         kind: 'proxy_input',

@@ -1,6 +1,7 @@
 import type { ChatAck, ChatMessage, ReplyProgress } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
+import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { AuditService } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
@@ -320,6 +321,60 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     );
     expect(await w.retry(question.id, a)).toMatchObject({ ok: false });
   });
+
+  it('061 checks the original selection again after asynchronous input checks', async () => {
+    const { w, a, question, retry, calls, inputs, replies } = await pendingRetry();
+    const guard = t.app.get(AiGuardService);
+    const check = guard.checkInput.bind(guard);
+    let committed = false;
+    vi.spyOn(guard, 'checkInput').mockImplementationOnce(async (...args) => {
+      const verdict = await check(...args);
+      const early = await t.app.get(MessagesService).post({
+        authorKind: 'agent',
+        userId: a.userId,
+        roomId: w.room.id,
+        replyToId: question.id,
+        text: '먼저 온 답',
+      });
+      committed = early.status === 'posted';
+      return verdict;
+    });
+    await retry();
+    expect(committed).toBe(true);
+    expect(calls).not.toHaveBeenCalled();
+    expect(await inputs()).toBe(1);
+    expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
+  });
+
+  it.each(['budget', 'deadline'])(
+    '061 releases an unused audit slot on a late %s change',
+    async (reason) => {
+      const { retry, calls, inputs, replies } = await pendingRetry();
+      const audit = t.app.get(AuditService);
+      const record = audit.record.bind(audit);
+      let checked = false;
+      vi.spyOn(audit, 'record').mockImplementation(async (entry, tx) => {
+        const id = await record(entry, tx);
+        if (entry.kind === 'proxy_input') {
+          checked = true;
+          if (reason === 'deadline') now += 270_000;
+          else
+            vi.spyOn(t.app.get(AiGuardService), 'assertBudgetAvailable').mockResolvedValueOnce({
+              verdict: 'limit',
+              phase: 'input',
+              stage: 'moderation',
+              code: 'cost_limit',
+            });
+        }
+        return id;
+      });
+      await retry();
+      expect(checked).toBe(true);
+      expect(calls).not.toHaveBeenCalled();
+      expect(await inputs()).toBe(1);
+      expect(await replies()).toHaveLength(0);
+    },
+  );
 
   it('061 leaves distinct real assistants free to answer the original question', async () => {
     const { w, a, b, question, calls, inputs, replies } = await pendingRetry();

@@ -43,6 +43,7 @@ import {
 import { toChatMessage } from './chat-room.js';
 import { MentionAllService } from './mention-all.service.js';
 import { endHandoff } from './mention-all-scope.js';
+import { type MultiRetry, retryStillNeeded } from './multi-mention-retries.js';
 import { RealtimeService } from './realtime.service.js';
 
 /** A held message expires this long after it was held (spec 011 D-14). */
@@ -94,6 +95,8 @@ export interface OutgoingMessage {
   grantId?: string;
   /** The human requester whose live connection/membership must survive a delayed AI reply. */
   callerUserId?: string;
+  /** Server-only selection for a manually retried multi-mention proxy (061). */
+  multiRetry?: MultiRetry;
   /** Runs inside the room-locked persistence transaction, atomically with the held/posted row. */
   onLocked?: (tx: Prisma.TransactionClient, now: Date) => Promise<void>;
 }
@@ -583,6 +586,13 @@ export class MessagesService {
     const now = this.clock.now();
     const accessRefusal = await this.botAccessRefusal(tx, bot, now);
     if (accessRefusal) return accessRefusal;
+    // The first check precedes output processing; the final check and insert share this lock.
+    if (
+      bot.authorKind === 'proxy' &&
+      bot.multiRetry &&
+      !(await retryStillNeeded(tx, bot, bot.multiRetry, now))
+    )
+      return { status: 'denied', reason: 'empty' };
     if (bot.bundleId !== undefined) {
       const check = await this.mentions.validateAnswer(tx, {
         roomId: bot.roomId,
