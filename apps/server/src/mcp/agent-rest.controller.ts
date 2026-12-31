@@ -7,6 +7,7 @@ import {
 import {
   connectFailureMessage,
   JOIN_MESSAGES,
+  PrepareReplyInput,
   ToolInputSchemas,
   type ToolName,
   ToolName as Tools,
@@ -19,6 +20,7 @@ import { sha256 } from '../auth/crypto.js';
 import { toChatMessage } from '../chat/chat-room.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { mcpResource } from '../oauth/oauth.config.js';
+import { Scope } from '../oauth/scopes.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
 import { bearerToken, hasTokenInQuery } from '../pairing/bearer.js';
@@ -27,6 +29,8 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MCP_RATE_LIMITER, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool, toolOffered } from './mcp-tools.js';
+import { MentionReplyService } from './mention-reply.service.js';
+import { REPLY_HEADER } from './mention-reply-retry.js';
 import type { RateLimiter } from './rate-limiter.js';
 
 type DeliveryOutcome = 'sent' | 'retry' | 'missing' | 'denied' | 'invalid_token' | 'token_expired';
@@ -56,6 +60,7 @@ const ROOM_CONTENT_TOOLS: ToolName[] = [Tools.RoomsList, Tools.RoomRead, Tools.R
 @Controller('agent')
 export class AgentRestController {
   constructor(
+    @Inject(MentionReplyService) private readonly replies: MentionReplyService,
     @Inject(TokensService) private readonly tokens: TokensService,
     @Inject(PairingService) private readonly pairing: PairingService,
     @Inject(ROOM_ACCESS) private readonly rooms: RoomAccess,
@@ -92,6 +97,37 @@ export class AgentRestController {
   context(@Req() req: Request, @Res() res: Response) {
     this.assertOffered(req, Tools.ContextRead);
     return this.call(req, res, Tools.ContextRead, { ...req.query, room_id: req.params.roomId });
+  }
+
+  @Post('rooms/:roomId/reply-intents')
+  async prepareReply(@Req() req: Request, @Res() res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (Object.keys(req.query).length || req.headers[REPLY_HEADER] !== undefined) {
+      res.status(400).json({ error: 'invalid_arguments' });
+      return;
+    }
+    const principal = await this.principalOf(req, res);
+    if (!principal) return;
+    if (!principal.scopes.includes(Scope.RoomsWrite)) {
+      res.status(403).json({ error: 'insufficient_scope' });
+      return;
+    }
+    const input = PrepareReplyInput.safeParse(req.body);
+    const roomId = req.params.roomId;
+    if (!input.success || typeof roomId !== 'string') {
+      res.status(400).json({ error: 'invalid_arguments' });
+      return;
+    }
+    const result = await this.replies.prepare(
+      { principal, tokenHash: sha256(bearerToken(req) ?? '') },
+      roomId,
+      input.data,
+    );
+    if (!result.ok) {
+      res.status(STATUS[result.code] ?? 503).json({ error: result.code });
+      return;
+    }
+    res.status(201).json(result.output);
   }
 
   @Post('rooms/:roomId/messages')
@@ -596,6 +632,12 @@ export class AgentRestController {
       this.rooms,
       name,
       parsed.data as Record<string, unknown>,
+      name === Tools.RoomPost
+        ? this.replies.handler(req.headers[REPLY_HEADER], {
+            principal,
+            tokenHash: sha256(bearerToken(req) ?? ''),
+          })
+        : undefined,
     );
     if (!outcome.ok) {
       res.status(STATUS[outcome.code] ?? 422).json({ error: outcome.code });

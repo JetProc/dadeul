@@ -226,6 +226,7 @@ enum MessageAuthorKind {
 }
 
 model Message {
+  replyIntents     MentionReplyIntent[]
   id               String            @id @default(cuid())
   roomId           String            @map("room_id")
   /// The human owner the message is attributed to. Null for system messages.
@@ -1038,6 +1039,7 @@ model MemoryAuditEntry {
 /// Explicit owner permission for one connection (grant) to reach one room (spec 046).
 /// The single authority for AI/agent room access; never derived from membership or grant.roomId.
 model AgentRoomBinding {
+  replyIntents MentionReplyIntent[]
   id        String     @id @default(cuid())
   grantId   String     @map("grant_id")
   userId    String     @map("user_id")
@@ -1069,4 +1071,30 @@ model InviteIntent {
   @@index([userId, expiresAt])
   @@index([expiresAt])
   @@map("invite_intents")
+}
+
+/// A prepared personal reply (062). Binding owns the user, grant and room.
+/// Only an existing intent can be consumed. No body or credential is retained.
+model MentionReplyIntent {
+  idHash        String           @id @map("id_hash")
+  bindingId     String           @map("binding_id")
+  sourceId      String           @map("source_id")
+  sourceVersion Int              @map("source_version")
+  inputDigest   String           @map("input_digest")
+  expiresAt     DateTime         @map("expires_at")
+  state         ReplyIntentState @default(prepared)
+  result        Json?
+  binding       AgentRoomBinding @relation(fields: [bindingId], references: [id], onDelete: Cascade)
+  source        Message          @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([bindingId])
+  @@index([sourceId])
+  @@index([expiresAt])
+  @@map("mention_reply_intents")
+}
+
+enum ReplyIntentState {
+  prepared
+  processing
+  completed
 }
