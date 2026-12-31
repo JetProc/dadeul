@@ -882,7 +882,11 @@ export class AiGuardService {
   private async guardrail(
     phase: 'input' | 'output',
     request: GuardrailRequest,
-  ): Promise<{ verdict: GuardVerdict; piiTypes?: readonly GuardPiiType[] }> {
+  ): Promise<{
+    verdict: GuardVerdict;
+    piiTypes?: readonly GuardPiiType[];
+    nameOnly?: true;
+  }> {
     if (!this.provider) {
       return {
         verdict: { verdict: 'unavailable', phase, stage: 'guardrail', code: 'not_configured' },
@@ -913,6 +917,7 @@ export class AiGuardService {
           ...(result.reason ? { reason: result.reason } : {}),
         },
         ...(result.piiTypes ? { piiTypes: result.piiTypes } : {}),
+        ...(result.nameOnly ? { nameOnly: result.nameOnly } : {}),
       };
     }
     return { verdict: { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' } };
@@ -966,6 +971,7 @@ export class AiGuardService {
       this.noticeLog(preflight, request);
       return preflight;
     }
+    let passedTypes: readonly GuardPiiType[] | undefined;
     for (const [index, chunk] of chunks.entries()) {
       const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
       const moderated = await this.moderate('input', evidence, 'moderation');
@@ -973,11 +979,17 @@ export class AiGuardService {
         this.noticeLog(moderated, request);
         return moderated;
       }
-      const { verdict, piiTypes } = await this.guardrail('input', {
+      const { verdict, piiTypes, nameOnly } = await this.guardrail('input', {
         source: 'INPUT',
         fields: [chunk],
         ...(index === 0 && safeData ? { data: safeData } : {}),
       });
+      // The room and owner names checked here are not part of what `room_read` returns, so a
+      // name alone does not stop the read (spec 039 FR-015). Every other path keeps the block.
+      if (nameOnly && request.path === 'room_read') {
+        passedTypes = piiTypes;
+        continue;
+      }
       if (verdict.verdict !== 'allow') {
         this.noticeLog(verdict, request, piiTypes);
         return verdict;
@@ -989,7 +1001,7 @@ export class AiGuardService {
       stage: 'guardrail',
       code: 'clean',
     };
-    this.noticeLog(allowed, request);
+    this.noticeLog(allowed, request, passedTypes);
     return allowed;
   }
 

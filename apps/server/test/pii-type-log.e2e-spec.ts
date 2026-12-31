@@ -17,10 +17,11 @@ import {
   twoUsersThreeRooms,
 } from './helpers.js';
 
-describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-014)', () => {
+describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-014, FR-015)', () => {
   let t: TestApp;
   let world: Awaited<ReturnType<typeof twoUsersThreeRooms>>;
   let detected = '';
+  let types = ['NAME'];
   const client = {
     send: async (command: unknown) => {
       const { input } = command as { input: { content: { text: { text: string } }[] } };
@@ -32,12 +33,12 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
           ? [
               {
                 sensitiveInformationPolicy: {
-                  piiEntities: [{ type: 'NAME', match: detected, action: 'BLOCKED' }],
+                  piiEntities: types.map((type) => ({ type, match: detected, action: 'BLOCKED' })),
                 },
               },
             ]
           : [],
-        usage: { sensitiveInformationPolicyUnits: 1 },
+        usage: { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 1 },
       };
     },
   };
@@ -57,6 +58,7 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
   });
   afterEach(() => {
     detected = '';
+    types = ['NAME'];
     vi.restoreAllMocks();
   });
 
@@ -65,7 +67,7 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
     ['input', 'owner display name', '홍가상'],
     ['output', 'author name in a message', '김예시'],
   ] as const)(
-    'refuses room.read on %s (%s) with the usual result, notice and audit',
+    'lets a lone name through before the read and refuses other findings: %s (%s)',
     async (phase, field, match) => {
       const db = t.app.get(PrismaService);
       const { a, b } = world;
@@ -114,11 +116,26 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
       // Without a detection the same room is readable, so the refusal below is the guard's.
       expect(await read()).toMatchObject({ ok: true });
 
+      const systemNotices = () =>
+        db.message.findMany({ where: { roomId: room.id, authorKind: 'system' } });
+      const deniedEntries = () =>
+        db.agentAuditEntry.findMany({
+          where: { roomId: room.id, ownerId: a.userId, kind: 'denied' },
+        });
       const lines: string[] = [];
       vi.spyOn(Logger.prototype, 'log').mockImplementation((message: unknown) => {
         lines.push(String(message));
       });
       detected = match;
+      if (phase === 'input') {
+        // A name alone passes (FR-015): neither name is part of what the AI receives.
+        const passed = await read();
+        expect(passed).toMatchObject({ ok: true });
+        expect(JSON.stringify(passed)).not.toContain(match);
+        expect(await systemNotices()).toEqual([]);
+        expect(await deniedEntries()).toEqual([]);
+        types = ['NAME', 'EMAIL'];
+      }
       expect(await read()).toEqual({ ok: false, code: 'blocked' });
 
       const verdicts = lines.filter((line) => line.includes('ai_guard.verdict'));
@@ -126,19 +143,13 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
         path: 'room_read',
         phase,
         code: 'policy_violation',
-        pii_types: ['NAME'],
+        pii_types: phase === 'input' ? ['EMAIL', 'NAME'] : ['NAME'],
       });
       expect(lines.join('\n')).not.toContain(match);
       for (const id of [room.id, a.userId, b.userId]) expect(verdicts.join('\n')).not.toContain(id);
 
-      const notices = await db.message.findMany({
-        where: { roomId: room.id, authorKind: 'system' },
-      });
-      expect(notices.map(({ text }) => text)).toEqual([AI_GUARD_NOTICE.blocked]);
-      const denied = await db.agentAuditEntry.findMany({
-        where: { roomId: room.id, ownerId: a.userId, kind: 'denied' },
-      });
-      expect(denied.map(({ snapshot }) => snapshot)).toEqual([
+      expect((await systemNotices()).map(({ text }) => text)).toEqual([AI_GUARD_NOTICE.blocked]);
+      expect((await deniedEntries()).map(({ snapshot }) => snapshot)).toEqual([
         {
           action: 'guard',
           rule: 'ai_guard',
@@ -148,6 +159,14 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
           policy_version: AI_GUARD_POLICY_VERSION,
         },
       ]);
+
+      // The exception grants nothing: without the room's permission there is no read.
+      types = ['NAME'];
+      await db.agentRoomBinding.updateMany({
+        where: { roomId: room.id, userId: a.userId },
+        data: { revokedAt: new Date() },
+      });
+      expect(await read()).toEqual({ ok: false, code: 'not_found' });
     },
   );
 

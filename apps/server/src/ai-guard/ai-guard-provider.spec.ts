@@ -288,6 +288,53 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     expect(parse({ piiEntities: [entity('NAME')] }, harmful)).not.toHaveProperty('piiTypes');
   });
 
+  it('marks a result name-only when blocked names are the sole, fully checked finding', () => {
+    const units = { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 1 };
+    const entity = (type: string, action = 'BLOCKED') => ({ type, action, detected: true });
+    const nameOnly = (
+      policy: Record<string, unknown>,
+      usage: Record<string, number> = units,
+      extra: Record<string, unknown> = {},
+    ) =>
+      parseGuardrailResponse(
+        { ...guardrailResponse('GUARDRAIL_INTERVENED', [policy], usage), ...extra },
+        'INPUT',
+      ).nameOnly;
+    const pii = (...piiEntities: unknown[]) => ({ sensitiveInformationPolicy: { piiEntities } });
+    const covered = (guarded: number) => ({
+      guardrailCoverage: { textCharacters: { guarded, total: 9 } },
+    });
+
+    expect(nameOnly(pii(entity('NAME')))).toBe(true);
+    expect(nameOnly(pii(entity('NAME')), units, covered(9))).toBe(true);
+    for (const other of [entity('EMAIL'), entity('NEW_TYPE'), entity('NAME', 'NONE')])
+      expect(nameOnly(pii(entity('NAME'), other))).toBeUndefined();
+    expect(
+      nameOnly({
+        sensitiveInformationPolicy: {
+          piiEntities: [entity('NAME')],
+          regexes: [{ action: 'BLOCKED' }],
+        },
+      }),
+    ).toBeUndefined();
+    for (const type of ['HATE', 'PROMPT_ATTACK'])
+      expect(
+        nameOnly({ ...pii(entity('NAME')), contentPolicy: { filters: [entity(type)] } }),
+      ).toBeUndefined();
+    for (const usage of [{ contentPolicyUnits: 1 }, { sensitiveInformationPolicyUnits: 1 }])
+      expect(
+        nameOnly(pii(entity('NAME')), {
+          ...units,
+          ...{ contentPolicyUnits: 0, sensitiveInformationPolicyUnits: 0 },
+          ...usage,
+        }),
+      ).toBeUndefined();
+    expect(nameOnly(pii(entity('NAME')), units, covered(8))).toBeUndefined();
+    expect(
+      nameOnly(pii(entity('NAME')), units, { guardrailCoverage: { textCharacters: 'all' } }),
+    ).toBeUndefined();
+  });
+
   it('preflights region and resolved credentials before any provider send', async () => {
     const good = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
       region: 'ap-southeast-2',

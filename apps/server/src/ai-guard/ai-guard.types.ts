@@ -1,7 +1,7 @@
 import type { AiGuardCode, GuardTextField } from '@dadeul/privacy-guard';
 
 /** Version of the guard policy; stored in audit snapshots and cache partitions (spec 039). */
-export const AI_GUARD_POLICY_VERSION = '2026-12-18.1';
+export const AI_GUARD_POLICY_VERSION = '2026-12-31.1';
 
 /** Plain Korean notices shown to the whole room. No accusation, attack text, emoji or dev terms. */
 export const AI_GUARD_NOTICE = {
@@ -163,6 +163,11 @@ export interface GuardrailResult {
    * notices, tool results and audit entries.
    */
   piiTypes?: readonly GuardPiiType[];
+  /**
+   * The block rests on blocked `NAME` entities alone and the whole text was fully checked. Only
+   * the `room_read` input check may act on it (spec 039 FR-015); the verdict stays `block`.
+   */
+  nameOnly?: true;
   usage?: GuardrailUsageSummary;
   costUsd?: number;
 }
