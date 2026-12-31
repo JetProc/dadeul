@@ -919,6 +919,71 @@ describe.skipIf(!hasDatabase)(
       expect(refreshFailed.body).toMatchObject({ error: 'invalid_grant' });
     });
 
+    it.each([
+      { offset: -1, idle: false },
+      { offset: 0, idle: false },
+      { offset: 1, idle: false },
+      { offset: 0, idle: true },
+    ])(
+      'US6.1 honors the access deadline at delivery ($offset ms, idle: $idle)',
+      async ({ offset, idle }) => {
+        const { world, roomId, agentGet } = await connectLink();
+        const initial = await agentGet('/agent/events?wait=0').expect(200);
+        const { expiresAt } = await prisma().oAuthToken.findFirstOrThrow({
+          where: { grant: { userId: world.a.userId }, kind: 'access', revokedAt: null },
+          select: { expiresAt: true },
+        });
+        if (!idle) {
+          await prisma().message.create({
+            data: {
+              roomId,
+              userId: world.b.userId,
+              authorKind: 'human',
+              kind: 'chat',
+              text: '합성 질문',
+            },
+          });
+        }
+        const controller = t.app.get(AgentRestController) as unknown as {
+          revalidateDelivery: (...args: unknown[]) => Promise<unknown>;
+        };
+        const recheck = controller.revalidateDelivery.bind(controller);
+        const now = vi.spyOn(clock, 'now');
+        let checks = 0;
+        const spy = vi
+          .spyOn(controller, 'revalidateDelivery')
+          .mockImplementation(async (...args) => {
+            const result = await recheck(...args);
+            if (++checks === (idle ? 1 : 2))
+              now.mockReturnValue(new Date(expiresAt.getTime() + offset));
+            return result;
+          });
+        try {
+          const response = await agentGet('/agent/events?wait=0').query({
+            cursor: initial.body.cursor,
+          });
+          const reads = await prisma().agentAuditEntry.count({
+            where: { ownerId: world.a.userId, roomId, kind: 'read' },
+          });
+          if (offset < 0) {
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(reads).toBe(1);
+            return;
+          }
+          expect(response.status).toBe(401);
+          expect(response.headers['www-authenticate']).toContain('token_expired');
+          expect(response.body.error).toBe('token_expired');
+          expect(response.body.events).toBeUndefined();
+          expect(response.body.cursor).toBeUndefined();
+          expect(reads).toBe(0);
+        } finally {
+          spy.mockRestore();
+          now.mockRestore();
+        }
+      },
+    );
+
     it('US6.1 reports natural token expiry during a wait as 401 token_expired', async () => {
       const { agentGet } = await connectLink();
       const controller = t.app.get(AgentRestController) as unknown as {
