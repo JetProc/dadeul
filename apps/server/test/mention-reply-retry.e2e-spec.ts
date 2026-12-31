@@ -7,6 +7,7 @@ import { AuditService } from '../src/audit/audit.service.js';
 import { sha256 } from '../src/auth/crypto.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import type { MultiRetry } from '../src/chat/multi-mention-retries.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import { MentionReplyService } from '../src/mcp/mention-reply.service.js';
@@ -277,7 +278,7 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
     const pending = f.rest(await f.prepare()).then((r) => r.body);
     try {
       await reply.started;
-      const last = (multiRetry?: { targets: readonly string[]; expiresAt: number }) =>
+      const last = (multiRetry?: MultiRetry) =>
         db.$transaction((tx) =>
           t.app.get(MessagesService).refuseByOrder(
             {

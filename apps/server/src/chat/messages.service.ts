@@ -101,11 +101,6 @@ export interface OutgoingMessage {
   onLocked?: (tx: Prisma.TransactionClient, now: Date) => Promise<void>;
 }
 
-/** The AIs the sender originally selected, set only while a 061 retry is running. */
-interface SelectedRetry {
-  multiRetry?: { targets: readonly string[] };
-}
-
 export interface BotGuardMetadata {
   path: AiGuardPath;
   inputChecked?: boolean;
@@ -559,7 +554,7 @@ export class MessagesService {
    * Pass the caller's transaction to lock and judge atomically with its own writes.
    */
   async refuseByOrder(
-    bot: BotOutgoing & SelectedRetry,
+    bot: BotOutgoing,
     tx?: Prisma.TransactionClient,
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     if (!tx) return this.prisma.$transaction((t) => this.refuseBeforeModel(t, bot));
@@ -576,7 +571,7 @@ export class MessagesService {
    */
   private async refuseBeforeModel(
     tx: Prisma.TransactionClient,
-    bot: BotOutgoing & SelectedRetry,
+    bot: BotOutgoing,
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
     const refusal = await this.checkOrder(tx, bot);
     if (
