@@ -17,6 +17,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { Public } from '../auth/auth.decorators.js';
 import { sha256 } from '../auth/crypto.js';
 import { toChatMessage } from '../chat/chat-room.js';
+import { CLOCK, type Clock } from '../common/clock.js';
 import { mcpResource } from '../oauth/oauth.config.js';
 import { type AgentPrincipal, TokensService } from '../oauth/tokens.service.js';
 import { AnomalyService, extractSignals } from '../pairing/anomaly.js';
@@ -28,7 +29,7 @@ import { MCP_RATE_LIMITER, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool, toolOffered } from './mcp-tools.js';
 import type { RateLimiter } from './rate-limiter.js';
 
-type DeliveryOutcome = 'sent' | 'retry' | 'missing' | 'denied';
+type DeliveryOutcome = 'sent' | 'retry' | 'missing' | 'denied' | 'invalid_token' | 'token_expired';
 type EventBinding = { id: string; roomId: string; userId: string; grantId: string };
 
 const STATUS: Record<string, number> = {
@@ -63,6 +64,7 @@ export class AgentRestController {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   @Get('whoami')
@@ -315,16 +317,22 @@ export class AgentRestController {
         }
         let outcome: DeliveryOutcome;
         try {
-          outcome = await this.deliverIfCurrent(binding, check.scope, events.length > 0, () => {
-            if (disconnected || req.aborted) return false;
-            res.status(200).json({
-              data_untrusted: true,
-              idle: events.length === 0,
-              events,
-              cursor: nextCursor,
-            });
-            return true;
-          });
+          outcome = await this.deliverIfCurrent(
+            binding,
+            sha256(token),
+            check.scope,
+            events.length > 0,
+            () => {
+              if (disconnected || req.aborted) return false;
+              res.status(200).json({
+                data_untrusted: true,
+                idle: events.length === 0,
+                events,
+                cursor: nextCursor,
+              });
+              return true;
+            },
+          );
         } catch {
           // A commit error cannot retract a sent response or its read audit.
           if (res.headersSent) return;
@@ -336,6 +344,10 @@ export class AgentRestController {
         if (auditEntryId && !(await this.discardAuditEntry(res, auditEntryId))) return;
         if (disconnected || req.aborted) return;
         if (outcome === 'retry') continue;
+        if (outcome === 'invalid_token' || outcome === 'token_expired') {
+          this.denyEventAccess(res, outcome);
+          return;
+        }
         if (outcome === 'missing') {
           // Wait for a conflicting writer only after releasing the room. Recheck
           // the original binding, never a replacement created by a new permission.
@@ -384,6 +396,7 @@ export class AgentRestController {
   // held during polling, audit writes or network completion.
   private async deliverIfCurrent(
     binding: EventBinding,
+    tokenHash: string,
     checkedScope: VisibilityScope,
     hasEvents: boolean,
     send: () => boolean,
@@ -421,6 +434,14 @@ export class AgentRestController {
         if (resolveScope(settings, { fullRoomForbidden: room.forbidden }) !== checkedScope)
           return 'retry';
       }
+      // Lock waits can outlast this access token even while the grant stays active.
+      const access = await tx.oAuthToken.findUnique({
+        where: { tokenHash, grantId: binding.grantId, kind: 'access' },
+        select: { expiresAt: true, revokedAt: true, pairingState: true },
+      });
+      if (!access || access.revokedAt || access.pairingState === 'superseded')
+        return 'invalid_token';
+      if (access.expiresAt <= this.clock.now()) return 'token_expired';
       return send() ? 'sent' : 'denied';
     });
   }
