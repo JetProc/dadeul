@@ -222,7 +222,12 @@ export function GroupReceipt({
         </button>
       )}
       {choosing && !disabled && (
-        <ActionSheet title="다시 요청할 AI 선택" onDismiss={() => setChoosing(false)} busy={false}>
+        <ActionSheet
+          fitVisualViewport
+          title="다시 요청할 AI 선택"
+          onDismiss={() => setChoosing(false)}
+          busy={false}
+        >
           {question.owners.map((id, index) => {
             const person = member(id);
             return (
