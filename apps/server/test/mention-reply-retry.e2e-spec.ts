@@ -1,21 +1,28 @@
 import { randomUUID } from 'node:crypto';
+import type { ChatAck, ChatMessage } from '@dadeul/room-protocol';
 import request from 'supertest';
 import { vi } from 'vitest';
 import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { AuditService } from '../src/audit/audit.service.js';
 import { sha256 } from '../src/auth/crypto.js';
+import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { RoomsService } from '../src/chat/rooms.service.js';
 import { MentionReplyService } from '../src/mcp/mention-reply.service.js';
 import { PersonalAiGateService } from '../src/personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import type { ProxyModel } from '../src/proxy/proxy-model.js';
+import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   connectAgentWithAccess,
+  connectChat,
   createTestApp,
+  emitAck,
   hasDatabase,
   registerAgent,
   rpcResult,
+  signInConnected,
   type TestApp,
   twoUsersThreeRooms,
 } from './helpers.js';
@@ -26,12 +33,13 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
   let db: PrismaService;
   let now: number;
   const clock = { now: () => new Date(now) };
+  const model: ProxyModel = { reply: async () => '저녁에 가능해요' };
   const http = (app = t) => request(app.app.getHttpServer());
   const auth = (value: string) => ({ Authorization: 'Bearer ' + value });
   beforeAll(async () => {
     vi.stubEnv('REPLY_INTENT_SECRET', randomUUID());
     now = Date.now();
-    t = await createTestApp(undefined, { clock });
+    t = await createTestApp(undefined, { clock, proxyModel: model });
     db = t.app.get(PrismaService);
     clientId = await registerAgent(t);
   });
@@ -175,6 +183,125 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
       await pending;
       await second.app.close();
     }
+  });
+  /** Hold the personal reply inside its input check, after it was claimed. */
+  function pauseReply() {
+    let signal!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      signal = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const guard = t.app.get(AiGuardService);
+    const real = guard.checkInput.bind(guard);
+    vi.spyOn(guard, 'checkInput').mockImplementation(async (req) => {
+      if (req.path === 'mcp_room_post') {
+        signal();
+        await resume;
+      }
+      return real(req);
+    });
+    return { started, release };
+  }
+  it.each([
+    { selected: 'another owner', answers: 1 },
+    { selected: 'the same owner', answers: 0 },
+  ])(
+    'US3.3 a reply in progress stops only its own owner: $selected is asked',
+    async ({ selected, answers }) => {
+      const f = await fixture();
+      const asker = await signInConnected(t, undefined, '마바');
+      await db.roomMember.create({ data: { roomId: f.roomId, userId: asker.userId } });
+      // A is mentioned as a person. Only `target` is selected as an AI.
+      const target = selected === 'another owner' ? f.b : f.a;
+      await db.agentGrant.updateMany({
+        where: { userId: target.userId },
+        data: { profile: { name: '보리', face: 1, color: 3 } },
+      });
+      const card = await t.app.get(CardsService).update(target.userId, {
+        room_id: f.roomId,
+        card: {
+          room_id: f.roomId,
+          valid_until: new Date(now + 86_400_000).toISOString(),
+          availability: [
+            { start: '2026-12-26T18:00+09:00', end: '2026-12-26T23:00+09:00', status: 'free' },
+          ],
+        },
+      });
+      expect(card.ok).toBe(true);
+      const calls = vi.spyOn(model, 'reply');
+      const runtime = t.app.get(ProxyRuntime);
+      const answer = runtime.onHumanMessage.bind(runtime);
+      let start!: () => void;
+      const claimed = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      const proxy = vi.spyOn(runtime, 'onHumanMessage').mockImplementationOnce(async (...args) => {
+        await claimed;
+        return answer(...args);
+      });
+      const reply = pauseReply();
+      const socket = await connectChat(t.url, asker.token);
+      try {
+        const ack = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
+          room_id: f.roomId,
+          text: '토요일 저녁에 뭐 할까',
+          mentions: [f.a.userId],
+          ai_targets: [target.userId],
+        });
+        if (!ack.ok) throw new Error(ack.error.code);
+        f.input.reply_to = ack.data.id;
+        const pending = f.rest(await f.prepare()).then((r) => r.body);
+        await reply.started;
+        start();
+        await vi.waitFor(() => expect(proxy).toHaveBeenCalledOnce(), { timeout: 5000 });
+        await proxy.mock.results[0]?.value;
+        expect(calls).toHaveBeenCalledTimes(answers);
+        reply.release();
+        expect(await pending).toMatchObject({ status: 'posted' });
+        const count = (authorKind: 'proxy' | 'agent') =>
+          db.message.count({ where: { replyToId: ack.data.id, authorKind } });
+        expect([await count('proxy'), await count('agent')]).toEqual([answers, 1]);
+      } finally {
+        start();
+        reply.release();
+        socket.close();
+      }
+    },
+  );
+  it('US3.3 the last check of a 061 retry covers the AIs it selected, and no one else', async () => {
+    const f = await fixture();
+    const reply = pauseReply();
+    const pending = f.rest(await f.prepare()).then((r) => r.body);
+    try {
+      await reply.started;
+      const last = (multiRetry?: { targets: readonly string[] }) =>
+        db.$transaction((tx) =>
+          t.app.get(MessagesService).refuseByOrder(
+            {
+              authorKind: 'proxy',
+              roomId: f.roomId,
+              userId: f.b.userId,
+              replyToId: f.question.id,
+              text: '',
+              ...(multiRetry ? { multiRetry } : {}),
+            },
+            tx,
+          ),
+        );
+      expect(await last({ targets: [f.a.userId, f.b.userId] })).toEqual({
+        status: 'denied',
+        reason: 'duplicate',
+      });
+      // A was mentioned as a person here, or is not part of the retry at all.
+      expect(await last({ targets: [f.b.userId] })).toBeNull();
+      expect(await last()).toBeNull();
+    } finally {
+      reply.release();
+    }
+    expect(await pending).toMatchObject({ status: 'posted' });
   });
   it('US1.3 counts intentional identical follow-ups but never recharges the first reply', async () => {
     const f = await fixture();
