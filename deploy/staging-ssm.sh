@@ -93,6 +93,52 @@ YAML
   return 1
 }
 
+# Run only under the approved checkout and deployment lock. Do not source the
+# host environment, put keys in arguments or replace an existing assignment.
+prepare_reply_key() (
+  set +x
+  umask 077
+  [[ -f .env && ! -L .env && -r .env && -s .env ]] || exit 1
+  [[ -z ${REPLY_INTENT_SECRET+x} && -z ${REPLY_INTENT_SECRET_PREVIOUS+x} ]] || exit 1
+  # Accept simple, single assignments only. Ambiguous settings require operator review.
+  state=$(awk '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*(export[[:space:]]+)?REPLY_INTENT_SECRET(_PREVIOUS)?[[:space:]=:]/ {
+      if ($0 !~ /^REPLY_INTENT_SECRET(_PREVIOUS)?=[A-Za-z0-9_+.\/=\-]*$/) exit 1
+      value = substr($0, index($0, "=") + 1)
+      if (length(value) && length(value) < 32) exit 1
+      if (/^REPLY_INTENT_SECRET=/) { count++; current = length(value) }
+      else { oldCount++; previous = length(value) }
+    }
+    END {
+      if (count > 1 || oldCount > 1 || (!current && previous)) exit 1
+      print current ? "ready" : "missing"
+    }' .env)
+  [[ $state != ready ]] || exit 0
+  next=$(mktemp .env.reply.XXXXXXXX)
+  trap 'rm -f "$next"' EXIT
+  sed '/^REPLY_INTENT_SECRET=$/d' .env > "$next"
+  value=$(openssl rand -hex 32)
+  [[ $value =~ ^[0-9a-f]{64}$ ]] || exit 1
+  printf '\nREPLY_INTENT_SECRET=%s\n' "$value" >> "$next"
+  chown --reference=.env "$next"
+  chmod 600 "$next"
+  mv "$next" .env
+)
+
+# Check the running container against the host without printing either value.
+verify_reply_key() (
+  set +x
+  sed -n 's/^REPLY_INTENT_SECRET=//p' .env |
+    docker compose exec -T server node --input-type=module -e '
+      import {readFileSync} from "node:fs";
+      import {replyDigest} from "./dist/mcp/mention-reply-retry.js";
+      const expected = readFileSync(0, "utf8").trim();
+      if (expected !== process.env.REPLY_INTENT_SECRET ||
+          !replyDigest("probe", "room", {reply_to: "message", text: "probe"})) process.exit(1);
+    '
+)
+
 # The staging workflow upgrades a running stack, never bootstraps it.
 web_id=$(docker compose ps -q web)
 [[ -n "$web_id" ]] || exit 1
@@ -104,10 +150,11 @@ fi
 cleanup_build_cache
 docker compose build server hello web
 routes_ready guard || { restore_guarded_web; exit 1; }
+prepare_reply_key
 docker compose up -d --no-build --no-deps server hello
-if ! wait_routes ready; then
+if ! wait_routes ready || ! verify_reply_key; then
   routes_ready guard || restore_guarded_web
-  echo 'Server routes are not ready. Keeping the guarded web.' >&2
+  echo 'Server routes or reply preparation are not ready. Keeping the guarded web.' >&2
   exit 1
 fi
 
