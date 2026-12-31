@@ -42,6 +42,7 @@ import {
 } from '../situation-card/direct-situation-reply.js';
 import { toChatMessage } from './chat-room.js';
 import { MentionAllService } from './mention-all.service.js';
+import { endHandoff } from './mention-all-scope.js';
 import { RealtimeService } from './realtime.service.js';
 
 /** A held message expires this long after it was held (spec 011 D-14). */
@@ -300,17 +301,14 @@ export class MessagesService {
       }
       if ('bundleChanged' in stored) {
         if (attempt >= 4) {
-          if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
           return { status: 'denied', reason: 'bundle_changed' };
         }
         continue;
       }
       if ('denied' in stored && stored.denied) {
-        if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
         return stored.denied;
       }
       if (!stored.row) return { status: 'denied', reason: 'empty' };
-      if (bot.bundleId !== undefined) void this.mentions.refreshProgress(bot.bundleId);
       return { status: 'posted', message: this.deliver(stored.row, bot.clientId) };
     }
   }
@@ -478,6 +476,11 @@ export class MessagesService {
       this.logDecision(bot, 'denied_empty', decision.findings.length);
       return null;
     }
+    const targetId =
+      bot.bundleId === undefined
+        ? undefined
+        : await this.mentions.claimAnswer(tx, bot.bundleId, bot.userId, bot.authorKind);
+    if (bot.bundleId !== undefined && !targetId) return null;
     const labels = protectionLabels(decision.findings);
     const stored = await tx.message.create({
       data: { ...this.rowOf(bot, decision.text), protectionLabels: labels },
@@ -494,8 +497,11 @@ export class MessagesService {
       },
       tx,
     );
-    if (bot.bundleId !== undefined)
-      await this.mentions.markAnswered(tx, bot.bundleId, bot.userId, stored.id);
+    if (targetId)
+      await tx.mentionAllTarget.update({
+        where: { id: targetId },
+        data: { answeredMessageId: stored.id },
+      });
     this.logDecision(bot, labels.length > 0 ? 'redact' : 'allow', decision.findings.length, {
       message_id: stored.id,
     });
@@ -808,6 +814,8 @@ export class MessagesService {
   deliver(stored: Prisma.MessageGetPayload<object>, clientId?: string): ChatMessage {
     const message = toChatMessage(stored, clientId);
     this.realtime.broadcast(message);
+    if (stored.bundleId && stored.userId)
+      endHandoff(this.realtime, stored.roomId, stored.bundleId, stored.userId);
     return message;
   }
 

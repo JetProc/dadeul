@@ -38,6 +38,8 @@ type Progress = (
 ) => void;
 
 export interface ReplyAuthContext {
+  /** Multi-selection only: enable a manual retry instead of publishing ordinary status notices. */
+  onMultiFailure?: () => void;
   callerUserId?: string;
   targetGrantId?: string;
 }
@@ -308,15 +310,9 @@ export class ProxyRuntime {
    * output/bundle checks in MessagesService. Guard refusals post one neutral room notice; other
    * failures keep the handoff-only behavior of spec 036.
    */
-  async onMentionAll(trigger: ChatMessage, ownerId: string, progress?: Progress): Promise<void> {
-    let settled = false;
-    const finish = (stage: 'done' | 'handoff') => {
-      if (settled) return;
-      settled = true;
-      progress?.(ownerId, stage);
-    };
+  async onMentionAll(trigger: ChatMessage, ownerId: string): Promise<void> {
     try {
-      await this.answerMentionAll(trigger, ownerId, progress, finish);
+      await this.answerMentionAll(trigger, ownerId);
     } catch (error) {
       this.logger.error(
         JSON.stringify({
@@ -327,20 +323,13 @@ export class ProxyRuntime {
         }),
       );
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
     }
   }
 
-  private async answerMentionAll(
-    trigger: ChatMessage,
-    ownerId: string,
-    progress: Progress | undefined,
-    finish: (stage: 'done' | 'handoff') => void,
-  ): Promise<void> {
+  private async answerMentionAll(trigger: ChatMessage, ownerId: string): Promise<void> {
     if (trigger.author_kind !== 'human' || trigger.user_id === null) return;
     const roomId = trigger.room_id;
     if (!(await this.gate.canAccessAgentRoom(this.prisma, ownerId, roomId, this.clock.now()))) {
-      finish('handoff');
       return;
     }
     const bot = {
@@ -353,30 +342,25 @@ export class ProxyRuntime {
     const refused = await this.messages.refuseByOrder({ ...bot });
     if (refused) {
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
-    progress?.(ownerId, 'reading');
     const { room, ownerName, authorName, card, publicCard, basis } = await this.targetContext(
       trigger,
       ownerId,
     );
     if (!room) {
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     const now = this.clock.now();
     if (!card?.validUntil) {
       await this.denyMentionAll(roomId, ownerId, 'no_card');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     if (isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
       await this.denyMentionAll(roomId, ownerId, 'card_expired');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     const rules = (card.privatePart as unknown as PrivateCard).standing_rules ?? [];
@@ -403,25 +387,21 @@ export class ProxyRuntime {
     if (inputVerdict.verdict !== 'allow') {
       await this.messages.refuseGuard(bot, inputVerdict, trigger.id);
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     if (rules.length > 0 && CONFIRM_WORDS.test(trigger.text)) {
       await this.denyMentionAll(roomId, ownerId, 'standing_rule');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     if (!this.model) {
       await this.denyMentionAll(roomId, ownerId, 'no_model');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {
       await this.denyMentionAll(roomId, ownerId, 'daily_limit');
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     await this.audit.record({
@@ -436,10 +416,9 @@ export class ProxyRuntime {
     if (budgetVerdict) {
       await this.messages.refuseGuard(bot, budgetVerdict, trigger.id);
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
-    progress?.(ownerId, 'writing');
+    if (await this.messages.refuseByOrder({ ...bot })) return;
     const reply = await this.replyWithBudget(
       {
         ownerName,
@@ -468,7 +447,6 @@ export class ProxyRuntime {
         await this.denyMentionAll(roomId, ownerId, 'model_failed');
       }
       await this.mentionAll.markHandoff(trigger.id, ownerId);
-      finish('handoff');
       return;
     }
     const text = reply.text;
@@ -484,11 +462,9 @@ export class ProxyRuntime {
       },
     });
     if (result.status === 'posted' || result.status === 'held') {
-      finish('done');
       return;
     }
     await this.mentionAll.markHandoff(trigger.id, ownerId);
-    finish('handoff');
   }
 
   private async replyAccessOk(
@@ -569,8 +545,12 @@ export class ProxyRuntime {
     // A card the owner typed never reaches a model.
     if (card?.manualVersion && (!card.validUntil || card.validUntil <= now)) return;
     if (card && !card.validUntil) return;
+    const ordinaryNotice = (text: string, subjectUserId?: string) => {
+      if (context?.onMultiFailure) return context.onMultiFailure();
+      return this.notice(roomId, text, subjectUserId);
+    };
     if (!card?.validUntil || isCardExpired({ valid_until: card.validUntil.toISOString() }, now)) {
-      return this.notice(roomId, PROXY_NOTICE.noCard(ownerName), ownerId);
+      return ordinaryNotice(PROXY_NOTICE.noCard(ownerName), ownerId);
     }
     // Standing rules are never read by the model; with any rule, confirmation talk becomes an
     // owner-only pending approval request (spec 015 US3.1, P-01 a, spec 012 FR-001).
@@ -621,9 +601,11 @@ export class ProxyRuntime {
       if (approval.notice) this.messages.deliver(approval.notice);
       return;
     }
-    if (!this.model) return this.notice(roomId, PROXY_NOTICE.noModel);
+    if (!this.model) {
+      return ordinaryNotice(PROXY_NOTICE.noModel);
+    }
     if ((await this.callsToday(roomId, now)) >= PROXY_DAILY_LIMIT) {
-      return this.notice(roomId, PROXY_NOTICE.later);
+      return ordinaryNotice(PROXY_NOTICE.later);
     }
 
     if (!(await this.replyAccessOk(roomId, ownerId, context))) return;
@@ -674,7 +656,7 @@ export class ProxyRuntime {
           ...reason,
         }),
       );
-      return this.notice(roomId, PROXY_NOTICE.later);
+      return ordinaryNotice(PROXY_NOTICE.later);
     }
     const text = reply.text;
     const result = await this.messages.post({
@@ -697,7 +679,7 @@ export class ProxyRuntime {
         result.reason === 'guard_limit')
     )
       return;
-    if (result.status === 'discarded')
+    if (result.status === 'discarded' && !context?.onMultiFailure)
       return this.notice(roomId, PROXY_NOTICE.checking(ownerName), ownerId);
   }
 

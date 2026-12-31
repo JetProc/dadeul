@@ -33,6 +33,7 @@ import { ProxyRuntime, type ReplyAuthContext } from '../proxy/proxy-runtime.js';
 import { chatErrorLog } from './chat-error-log.js';
 import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
+import type { MultiMention } from './multi-mention-retries.js';
 import { RealtimeService } from './realtime.service.js';
 import { RoomsService } from './rooms.service.js';
 
@@ -79,6 +80,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   async handleConnection(socket: Socket): Promise<void> {
     try {
       const { user } = socket.data as SocketData;
+      socket.once('disconnect', () => this.realtime.multiRetries.disconnect(socket.id));
       await this.realtime.subscribe(socket, user.userId, this.rooms.roomIdsForUser(user.userId));
       if (socket.connected) socket.emit(ChatEvent.Ready);
     } catch (error) {
@@ -134,15 +136,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         );
         if (!created) return forbidden;
         if (created.created && created.representativeOwnerId) {
-          const rep = created.representativeOwnerId;
-          void this.proxies.onMentionAll(created.message, rep, (ownerId, stage) => {
-            void this.mentionAll.sendOwnerProgress(
-              created.message.room_id,
-              created.message.id,
-              ownerId,
-              stage,
-            );
-          });
+          void this.proxies.onMentionAll(created.message, created.representativeOwnerId);
         }
         return { ok: true, data: created.message };
       }
@@ -160,7 +154,17 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       if (result.status !== 'posted') throw new Error('Human message was not posted');
       if (targets.length) {
         // Proxies answer mentions after the person's message is out (spec 015); not awaited.
-        void this.startReply(socket, result.message, targets);
+        const multiple =
+          targets.length > 1
+            ? this.realtime.multiRetries.open(
+                socket.id,
+                { id: result.message.id, roomId: input.room_id, userId },
+                targets,
+                this.clock.now(),
+              )
+            : undefined;
+        if (multiple && !socket.connected) this.realtime.multiRetries.close(result.message.id);
+        void this.startReply(socket, result.message, targets, multiple);
       } else void this.proxies.onHumanMessage(result.message);
       return { ok: true, data: result.message };
     });
@@ -170,7 +174,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     socket: Socket,
     message: ChatMessage,
     targets: string[],
-    retry?: { callerUserId: string; targetOwnerId: string; targetGrantId: string | null },
+    multiple?: MultiMention,
+    retry?: { callerUserId: string; targetGrantId: string | null },
   ) {
     const failures = this.failures.get(socket) ?? new Set<string>();
     this.failures.set(socket, failures);
@@ -190,7 +195,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
     // The asker sees only that an AI was asked and how it ended. The steps in between happen only
     // for an AI that is connected and allowed here, which other members must not learn (046).
     const progress = (ownerId: string, stage: ReplyProgress['stage']) => {
-      if (stage === 'reading' || stage === 'writing') return;
+      if (multiple || stage === 'reading' || stage === 'writing') return;
       const wait = stage === 'failed' ? startedAt + FAILED_NOT_BEFORE_MS - Date.now() : 0;
       if (wait > 0) setTimeout(() => emit(ownerId, stage), wait).unref();
       else emit(ownerId, stage);
@@ -203,7 +208,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       owner = targets.filter((id) => id !== message.user_id).sort()[0] ?? null;
     }
     if (!owner) return;
-    for (const id of targets) progress(id, id === owner ? 'thinking' : 'handoff');
+    if (!multiple) progress(owner, 'thinking');
     let targetGrantId: string | null = null;
     try {
       targetGrantId = retry
@@ -218,6 +223,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       this.logger.error(chatErrorLog('chat.reply_target_failed', error));
     }
     if (!targetGrantId) {
+      if (multiple) multiple.canStartRetry = true;
       progress(owner, 'failed');
       return;
     }
@@ -227,6 +233,11 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
         : {}),
       targetGrantId,
     };
+    if (multiple) {
+      context.onMultiFailure = () => {
+        multiple.canStartRetry = true;
+      };
+    }
     void this.proxies.onHumanMessage({ ...message, mentions: [owner] }, progress, 'proxy', context);
   }
 
@@ -239,6 +250,12 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       async (userId, input) => {
         const { roomId, requestId, ownerId } = input;
         if (!(await this.rooms.isMember(userId, roomId))) return forbidden;
+        const group = this.realtime.multiRetries.get(socket.id, requestId);
+        if (
+          group &&
+          (group.roomId !== roomId || group.userId !== userId || !group.targets.includes(ownerId))
+        )
+          return forbidden;
         // The target's state is never part of the answer: a retry of an AI that is not available
         // is accepted and then fails like any other (046).
         const targetGrantId = await this.prisma.$transaction(async (tx) => {
@@ -248,20 +265,82 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
             auth: (socket.data as SocketData).user,
             roomId,
           });
-          return this.gate.activeGrantIdForRoom(tx, ownerId, roomId, now);
+          // For multi-mentions grant checks are deferred to execution, never needed for the ACK.
+          if (!group) return this.gate.activeGrantIdForRoom(tx, ownerId, roomId, now);
+          // The stored mentions also contain people. Only an explicitly selected AI can
+          // settle this retry, even when its broadcast never reached this socket.
+          const answer = await tx.message.findFirst({
+            where: {
+              roomId,
+              replyToId: requestId,
+              userId: { in: [...group.targets] },
+              authorKind: { in: ['proxy', 'agent'] },
+            },
+            select: { id: true },
+          });
+          if (answer) this.realtime.multiRetries.close(requestId);
+          return null;
         });
+        if (group) {
+          const original = await this.rooms.retrySource(roomId, userId, requestId, ownerId);
+          if (!original || !this.realtime.multiRetries.take(requestId, group, this.clock.now()))
+            return forbidden;
+          if (group.canStartRetry) void this.runMultiRetry(socket, original, ownerId, group);
+          return { ok: true, data: true } as const;
+        }
         const key = `${requestId}:${ownerId}`;
         if (!this.failures.get(socket)?.delete(key)) return forbidden;
         const original = await this.rooms.retrySource(roomId, userId, requestId, ownerId);
         if (!original) return forbidden;
-        void this.startReply(socket, original, [ownerId], {
+        void this.startReply(socket, original, [ownerId], undefined, {
           callerUserId: userId,
-          targetOwnerId: ownerId,
           targetGrantId,
         });
         return { ok: true, data: true } as const;
       },
     );
+  }
+
+  private async runMultiRetry(
+    socket: Socket,
+    message: ChatMessage,
+    ownerId: string,
+    group: MultiMention,
+  ) {
+    const roomId = message.room_id;
+    try {
+      const blocked = await this.prisma.$transaction(async (tx) => {
+        await lockRoom(tx, roomId);
+        const replied = await tx.message.findFirst({
+          where: {
+            roomId,
+            OR: [
+              {
+                replyToId: message.id,
+                userId: { in: [...group.targets] },
+                authorKind: { in: ['proxy', 'agent'] },
+              },
+              { guardNoticeFor: message.id },
+            ],
+          },
+          select: { id: true },
+        });
+        if (replied) return true;
+        return !!(await tx.heldMessage.findFirst({
+          where: {
+            roomId,
+            replyToId: message.id,
+            ownerId: { in: [...group.targets] },
+            status: 'pending',
+            expiresAt: { gt: this.clock.now() },
+          },
+          select: { id: true },
+        }));
+      });
+      if (!blocked && socket.connected) await this.startReply(socket, message, [ownerId], group);
+    } catch (error) {
+      this.logger.error(chatErrorLog('chat.reply_target_failed', error));
+    }
   }
 
   @SubscribeMessage(ChatEvent.MessageHistory)

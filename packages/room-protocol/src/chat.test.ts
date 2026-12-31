@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ChatMessage, CreateRoomInput, MessageHistoryInput, SendMessageInput } from './index.js';
+import {
+  ChatMessage,
+  CreateRoomInput,
+  MentionAllNotice,
+  MentionAllProgress,
+  MessageHistoryInput,
+  ReplyProgress,
+  SendMessageInput,
+} from './index.js';
 
 describe('chat schemas', () => {
   it('trims and bounds message text', () => {
@@ -16,6 +24,16 @@ describe('chat schemas', () => {
     expect(SendMessageInput.safeParse({ room_id: 'r1', text: 'a', mentions: many }).success).toBe(
       false,
     );
+  });
+
+  it('061 preserves legacy progress shapes for older servers', () => {
+    const source = { room_id: 'r1', message_id: 'm1' };
+    const progress = { ...source, pending: 1, done: false };
+    const notice = { ...source, code: 'no_targets' };
+    const stage = { roomId: 'r1', requestId: 'm1', ownerId: 'u1', stage: 'handoff' };
+    expect(MentionAllNotice.parse(notice)).toEqual(notice);
+    expect(MentionAllProgress.parse(progress)).toEqual(progress);
+    expect(ReplyProgress.parse(stage)).toEqual(stage);
   });
 
   it('requires a room name', () => {
