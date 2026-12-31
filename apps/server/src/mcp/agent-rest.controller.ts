@@ -28,6 +28,9 @@ import { MCP_RATE_LIMITER, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool, toolOffered } from './mcp-tools.js';
 import type { RateLimiter } from './rate-limiter.js';
 
+type DeliveryOutcome = 'sent' | 'retry' | 'missing' | 'denied';
+type EventBinding = { id: string; roomId: string; userId: string; grantId: string };
+
 const STATUS: Record<string, number> = {
   not_found: 404,
   insufficient_scope: 403,
@@ -148,10 +151,11 @@ export class AgentRestController {
       typeof req.query.room_id === 'string' && req.query.room_id !== ''
         ? req.query.room_id
         : undefined;
-    if (
-      allowedRooms.length === 0 ||
-      (requestedRoom !== undefined && !allowedRooms.includes(requestedRoom))
-    ) {
+    const binding =
+      requestedRoom !== undefined
+        ? allowedRooms.find((row) => row.roomId === requestedRoom)
+        : (allowedRooms.find((row) => row.roomId === principal.roomId) ?? allowedRooms[0]);
+    if (!binding) {
       // Access revoked since principalOf also empties the room list; report that as 401/403.
       const state = await this.eventAccessState(token, principal);
       if (state !== 'active') {
@@ -161,15 +165,7 @@ export class AgentRestController {
       res.status(404).json({ error: 'not_found' });
       return;
     }
-    const eventRoomId =
-      requestedRoom ??
-      (principal.roomId && allowedRooms.includes(principal.roomId)
-        ? principal.roomId
-        : allowedRooms[0]);
-    if (!eventRoomId) {
-      res.status(404).json({ error: 'not_found' });
-      return;
-    }
+    const eventRoomId = binding.roomId;
     const rawWait = req.query.wait;
     const parsedWait = typeof rawWait === 'string' && rawWait.trim() !== '' ? Number(rawWait) : 25;
     if (!Number.isFinite(parsedWait) || parsedWait < 0 || parsedWait > 25) {
@@ -215,7 +211,7 @@ export class AgentRestController {
           this.denyEventAccess(res, state);
           return;
         }
-        const batch = await this.readEvents(principal.userId, eventRoomId, cursor);
+        const batch = await this.readEvents(binding, cursor);
         if (disconnected || req.aborted) return;
         if (!batch.member) {
           this.denyScope(res);
@@ -235,8 +231,9 @@ export class AgentRestController {
         );
         if (!slept) return;
       }
+      const nextCursor = encodeCursor(cursor);
       type DeliveryResult =
-        | { ok: true }
+        | { ok: true; scope: VisibilityScope }
         | {
             ok: false;
             respond?: 'access' | 'scope';
@@ -244,13 +241,7 @@ export class AgentRestController {
           };
       const evaluateDelivery = async (): Promise<DeliveryResult> => {
         if (disconnected || req.aborted) return { ok: false };
-        const check = await this.revalidateDelivery(
-          token,
-          principal,
-          eventRoomId,
-          events,
-          messageIds,
-        );
+        const check = await this.revalidateDelivery(token, principal, binding, events, messageIds);
         if (disconnected || req.aborted) return { ok: false };
         if (!check.ok) {
           return check.reason === 'access'
@@ -259,7 +250,7 @@ export class AgentRestController {
         }
         events = check.events;
         messageIds = check.messageIds;
-        return { ok: true };
+        return { ok: true, scope: check.scope };
       };
       const respondDeliveryFailure = (result: DeliveryResult): void => {
         if (result.ok) return;
@@ -270,107 +261,94 @@ export class AgentRestController {
       // authentication, membership, scope and memory re-check. If that check changes the set,
       // discard the stale audit entry and try again (bounded), never returning unaudited events.
       const MAX_DELIVERY_AUDIT_ATTEMPTS = 5;
-      let auditEntryId: string | null = null;
       for (let attempt = 0; attempt < MAX_DELIVERY_AUDIT_ATTEMPTS; attempt += 1) {
         let check = await evaluateDelivery();
         if (!check.ok) {
           respondDeliveryFailure(check);
           return;
         }
-        if (events.length === 0 || messageIds.length === 0) {
-          if (disconnected || req.aborted) return;
-          res.status(200).json({
-            data_untrusted: true,
-            idle: true,
-            events: [],
-            cursor: encodeCursor(cursor),
-          });
-          return;
+        let auditEntryId: string | null = null;
+        if (messageIds.length > 0) {
+          const auditedIds = [...messageIds];
+          try {
+            auditEntryId = await this.audit.record({
+              kind: 'read',
+              roomId: eventRoomId,
+              ownerId: principal.userId,
+              answerer: 'agent',
+              messageIds,
+            });
+          } catch {
+            if (disconnected || req.aborted) return;
+            const state = await this.eventAccessState(token, principal);
+            if (state !== 'active') {
+              if (disconnected || req.aborted) return;
+              this.denyEventAccess(res, state);
+              return;
+            }
+            const scope = await this.eventScope(binding);
+            if (!scope) {
+              if (disconnected || req.aborted) return;
+              this.denyScope(res);
+              return;
+            }
+            res.status(503).json({ error: 'unavailable' });
+            return;
+          }
+          try {
+            check = await evaluateDelivery();
+          } catch (error) {
+            if (await this.discardAuditEntry(res, auditEntryId)) throw error;
+            return;
+          }
+          if (!check.ok) {
+            if (await this.discardAuditEntry(res, auditEntryId)) respondDeliveryFailure(check);
+            return;
+          }
+          if (
+            auditedIds.length !== messageIds.length ||
+            auditedIds.some((id, index) => id !== messageIds[index])
+          ) {
+            if (!(await this.discardAuditEntry(res, auditEntryId))) return;
+            continue;
+          }
         }
-        const auditedIds = [...messageIds];
+        let outcome: DeliveryOutcome;
         try {
-          auditEntryId = await this.audit.record({
-            kind: 'read',
-            roomId: eventRoomId,
-            ownerId: principal.userId,
-            answerer: 'agent',
-            messageIds,
+          outcome = await this.deliverIfCurrent(binding, check.scope, events.length > 0, () => {
+            if (disconnected || req.aborted) return false;
+            res.status(200).json({
+              data_untrusted: true,
+              idle: events.length === 0,
+              events,
+              cursor: nextCursor,
+            });
+            return true;
           });
         } catch {
-          if (disconnected || req.aborted) return;
-          const state = await this.eventAccessState(token, principal);
-          if (state !== 'active') {
-            if (disconnected || req.aborted) return;
-            this.denyEventAccess(res, state);
-            return;
-          }
-          const scope = await this.eventScope(principal.userId, eventRoomId);
-          if (!scope) {
-            if (disconnected || req.aborted) return;
-            this.denyScope(res);
-            return;
-          }
-          res.status(503).json({ error: 'unavailable' });
+          // A commit error cannot retract a sent response or its read audit.
+          if (res.headersSent) return;
+          if (auditEntryId && !(await this.discardAuditEntry(res, auditEntryId))) return;
+          if (!disconnected && !req.aborted) res.status(503).json({ error: 'unavailable' });
           return;
         }
-        try {
-          check = await evaluateDelivery();
-          if (!check.ok) {
-            const removed = await this.discardAuditEntry(res, auditEntryId);
-            auditEntryId = null;
-            if (!removed) return;
-            respondDeliveryFailure(check);
-            return;
-          }
-          const changed =
-            auditedIds.length !== messageIds.length ||
-            auditedIds.some((id, index) => id !== messageIds[index]);
-          if (!changed) {
-            if (disconnected || req.aborted) {
-              if (auditEntryId) await this.discardAuditEntry(res, auditEntryId);
-              return;
-            }
-            res.status(200).json({
-              data_untrusted: true,
-              idle: false,
-              events,
-              cursor: encodeCursor(cursor),
-            });
-            return;
-          }
-          if (auditEntryId) {
-            const removed = await this.discardAuditEntry(res, auditEntryId);
-            auditEntryId = null;
-            if (!removed) return;
-          }
-          if (events.length === 0 || messageIds.length === 0) {
-            check = await evaluateDelivery();
-            if (!check.ok) {
-              respondDeliveryFailure(check);
-              return;
-            }
-            if (disconnected || req.aborted) return;
-            res.status(200).json({
-              data_untrusted: true,
-              idle: true,
-              events: [],
-              cursor: encodeCursor(cursor),
-            });
-            return;
-          }
-        } catch (error) {
-          if (auditEntryId) {
-            const staleAuditId = auditEntryId;
-            auditEntryId = null;
-            await this.prisma.agentAuditEntry.deleteMany({ where: { id: staleAuditId } });
-          }
-          throw error;
+        if (outcome === 'sent') return;
+        if (auditEntryId && !(await this.discardAuditEntry(res, auditEntryId))) return;
+        if (disconnected || req.aborted) return;
+        if (outcome === 'retry') continue;
+        if (outcome === 'missing') {
+          // Wait for a conflicting writer only after releasing the room. Recheck
+          // the original binding, never a replacement created by a new permission.
+          const stillBound = await this.prisma.$queryRaw<{ id: string }[]>`
+            SELECT id FROM agent_room_bindings WHERE id = ${binding.id}
+              AND grant_id = ${binding.grantId} AND user_id = ${binding.userId}
+              AND room_id = ${binding.roomId} AND revoked_at IS NULL
+            FOR SHARE
+          `;
+          if (stillBound.length) continue;
         }
-      }
-      if (auditEntryId) {
-        const removed = await this.discardAuditEntry(res, auditEntryId);
-        auditEntryId = null;
-        if (!removed) return;
+        if (!disconnected && !req.aborted) this.denyScope(res);
+        return;
       }
       if (disconnected || req.aborted) return;
       res.status(503).json({ error: 'unavailable' });
@@ -402,30 +380,78 @@ export class AgentRestController {
     });
   }
 
-  private async allowedEventRooms(principal: AgentPrincipal): Promise<string[]> {
+  // The HTTP handoff must be synchronous while these rows are protected. No lock is
+  // held during polling, audit writes or network completion.
+  private async deliverIfCurrent(
+    binding: EventBinding,
+    checkedScope: VisibilityScope,
+    hasEvents: boolean,
+    send: () => boolean,
+  ): Promise<DeliveryOutcome> {
+    return this.prisma.$transaction(async (tx) => {
+      // Privacy and permission writers lock the room first. Skip busy bindings
+      // so a waiting poll cannot block a change in scope.
+      const [room] = hasEvents
+        ? await tx.$queryRaw<{ forbidden: boolean }[]>`
+            SELECT full_room_forbidden AS forbidden FROM rooms
+            WHERE id = ${binding.roomId} FOR SHARE
+          `
+        : [];
+      if (hasEvents && !room) return 'denied';
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM agent_room_bindings
+        WHERE id = ${binding.id} AND grant_id = ${binding.grantId}
+          AND user_id = ${binding.userId} AND room_id = ${binding.roomId}
+          AND revoked_at IS NULL
+          AND EXISTS (SELECT 1 FROM room_members
+            WHERE user_id = ${binding.userId} AND room_id = ${binding.roomId})
+        FOR SHARE SKIP LOCKED
+      `;
+      if (!rows.length) return 'missing';
+      if (room) {
+        // The notice-failure rollback can also update an existing privacy row directly.
+        const [privacy] = await tx.$queryRaw<{ scope: string; consent: Date | null }[]>`
+          SELECT scope, full_room_consent_at AS consent FROM room_privacy_settings
+          WHERE room_id = ${binding.roomId} AND user_id = ${binding.userId} FOR SHARE
+        `;
+        const settings = parseRoomPrivacySettings({
+          scope: privacy?.scope,
+          fullRoomConsentAt: privacy?.consent?.toISOString(),
+        });
+        if (resolveScope(settings, { fullRoomForbidden: room.forbidden }) !== checkedScope)
+          return 'retry';
+      }
+      return send() ? 'sent' : 'denied';
+    });
+  }
+
+  private async allowedEventRooms(principal: AgentPrincipal): Promise<EventBinding[]> {
     if (!(await this.gate.isGrantActive(this.prisma, principal.userId, principal.grantId)))
       return [];
     const rows = await this.prisma.agentRoomBinding.findMany({
       where: { userId: principal.userId, grantId: principal.grantId, revokedAt: null },
-      select: { roomId: true },
+      select: { id: true, roomId: true, userId: true, grantId: true },
       distinct: ['roomId'],
       orderBy: { roomId: 'asc' },
     });
-    const allowed: string[] = [];
+    const allowed: EventBinding[] = [];
     for (const row of rows) {
       if (
         await this.gate.canAccessAgentRoom(this.prisma, principal.userId, row.roomId, undefined, {
           grantId: principal.grantId,
         })
       )
-        allowed.push(row.roomId);
+        allowed.push(row);
     }
     return allowed;
   }
 
-  private async eventScope(ownerId: string, roomId: string): Promise<VisibilityScope | null> {
+  private async eventScope(binding: EventBinding): Promise<VisibilityScope | null> {
     const member = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId: ownerId } },
+      where: {
+        roomId_userId: { roomId: binding.roomId, userId: binding.userId },
+        room: { agentRoomBindings: { some: { ...binding, revokedAt: null } } },
+      },
       select: {
         privacy: true,
         room: { select: { fullRoomForbidden: true } },
@@ -440,8 +466,7 @@ export class AgentRestController {
   }
 
   private async readEvents(
-    ownerId: string,
-    roomId: string,
+    binding: EventBinding,
     cursor: { t: number; id: string },
   ): Promise<{
     events: Record<string, unknown>[];
@@ -449,7 +474,8 @@ export class AgentRestController {
     cursor: { t: number; id: string };
     member: boolean;
   }> {
-    const scope = await this.eventScope(ownerId, roomId);
+    const { userId: ownerId, roomId } = binding;
+    const scope = await this.eventScope(binding);
     if (!scope) return { events: [], messageIds: [], cursor, member: false };
     const rows = await this.prisma.message.findMany({
       where: {
@@ -627,27 +653,28 @@ export class AgentRestController {
   private async revalidateDelivery(
     token: string,
     principal: AgentPrincipal,
-    roomId: string,
+    binding: EventBinding,
     events: Record<string, unknown>[],
     messageIds: string[],
   ): Promise<
-    | { ok: true; events: Record<string, unknown>[]; messageIds: string[] }
+    | { ok: true; scope: VisibilityScope; events: Record<string, unknown>[]; messageIds: string[] }
     | { ok: false; reason: 'access'; state: 'token_expired' | 'invalid_token' | 'anomaly' }
     | { ok: false; reason: 'scope' }
   > {
     const state = await this.eventAccessState(token, principal);
     if (state !== 'active') return { ok: false, reason: 'access', state };
-    const scope = await this.eventScope(principal.userId, roomId);
+    const scope = await this.eventScope(binding);
     if (!scope) return { ok: false, reason: 'scope' };
-    if (events.length === 0 || messageIds.length === 0) return { ok: true, events, messageIds };
+    if (events.length === 0 || messageIds.length === 0)
+      return { ok: true, scope, events, messageIds };
     const visible = await this.filterVisibleEvents(
       principal.userId,
-      roomId,
+      binding.roomId,
       scope,
       events,
       messageIds,
     );
-    return { ok: true, events: visible.events, messageIds: visible.messageIds };
+    return { ok: true, scope, events: visible.events, messageIds: visible.messageIds };
   }
 
   private async principalOf(req: Request, res: Response) {
