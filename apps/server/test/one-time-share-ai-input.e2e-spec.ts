@@ -284,6 +284,10 @@ describe.skipIf(!hasDatabase)('US2.9 confirmed sentences stay out of AI input (s
       card: {
         room_id: w.roomId,
         valid_until: new Date(Date.now() + 60 * 60_000).toISOString(),
+        // The private budget alone cannot qualify this proxy as the public representative.
+        availability: [
+          { start: '2027-01-01T11:00+09:00', end: '2027-01-01T12:00+09:00', status: 'free' },
+        ],
         budget: { per_person_max: 12_345 },
       },
     });
@@ -295,6 +299,7 @@ describe.skipIf(!hasDatabase)('US2.9 confirmed sentences stay out of AI input (s
       .get(MentionAllService)
       .createQuestion(w.roomId, w.a.userId, '@모두 이번 주말 어때?', [w.b.userId], undefined);
     if (!all) throw new Error('Expected an @모두 question');
+    expect(all.representativeOwnerId).toBe(w.b.userId);
     await proxy.onMentionAll(all.message, w.b.userId);
     expect(model.inputs).toHaveLength(2);
     expect(guard.moderationCalls.length + guard.guardrailCalls.length).toBeGreaterThan(0);

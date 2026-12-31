@@ -247,3 +247,14 @@ describe('live room api', () => {
     expect(socket.connected).toBe(false);
   });
 });
+
+it('061 sends a selected owner once and never replays a retry whose ACK was lost', async () => {
+  const { api, socket } = live(FakeChatServer.withRooms());
+  await waitFor(() => expect(socket.connected).toBe(true));
+  socket.ackMode = 'timeout';
+  const selected = { roomId: 'r_both', requestId: 'question', ownerId: users.b.id };
+  expect(await api.retryMention?.(selected)).toBe(false);
+  socket.drop();
+  socket.restore();
+  expect(socket.emitted).toEqual([{ event: 'mention.retry', payload: selected }]);
+});

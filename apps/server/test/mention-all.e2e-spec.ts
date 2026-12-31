@@ -159,6 +159,305 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     });
   const noticesOn = (socket: Socket) => collect<MentionAllNotice>(socket, MentionAllNoticeEvent);
 
+  // Freeze the injected clock only. HTTP and Socket.IO keep using real timers.
+  function freezeClock() {
+    let now = clock.now().getTime();
+    vi.spyOn(clock, 'now').mockImplementation(() => new Date(now));
+    return (ms: number) => {
+      now += ms;
+    };
+  }
+
+  it.each(['absent', 'hidden', 'waiting'])(
+    '061 keeps the same empty result for %s targets',
+    async (state) => {
+      const advance = freezeClock();
+      const {
+        users: [sender, other],
+        room,
+      } = await roomWith(['나', '친구']);
+      if (state !== 'absent') await connect(other!.token);
+      if (state === 'hidden')
+        await as(other!.token).post(`/rooms/${room.id}/privacy`, { scope: 'mentions' }).expect(200);
+      const socket = await chat(sender!.token);
+      const notices = noticesOn(socket);
+      const progress = collect(socket, MentionAllProgressEvent);
+      const ack = await sendAll(socket, room.id);
+      if (!ack.ok) throw new Error('expected posted');
+      const request = await prisma().mentionAllRequest.findUniqueOrThrow({
+        where: { messageId: ack.data.id },
+        include: { targets: true },
+      });
+      expect(request.targets.map((t) => t.canView)).toEqual(
+        state === 'absent' ? [] : [state === 'waiting'],
+      );
+      const service = t.app.get(MentionAllService);
+      advance(299_999);
+      await service.sweepDue();
+      expect(notices).toEqual([]);
+      advance(1);
+      await Promise.all([service.sweepDue(), service.sweepDue()]);
+      await vi.waitFor(() => expect(notices.map((n) => n.code)).toEqual(['no_answers']));
+      expect(progress).toEqual([]);
+    },
+  );
+
+  it('061 restores no retired work after disabling and re-enabling access to one room', async () => {
+    const {
+      users: [sender, other],
+      room,
+    } = await roomWith(['나', '친구']);
+    const conn = await connect(other!.token);
+    const socket = await chat(sender!.token);
+    const receiver = await chat(other!.token);
+    const handoffs = collect<MentionAllHandoff>(receiver, MentionAllHandoffEvent);
+    const progress = collect(socket, MentionAllProgressEvent);
+    const question = await sendAll(socket, room.id);
+    if (!question.ok) throw new Error('expected posted');
+    const path = `/rooms/${room.id}`;
+    const list = async () =>
+      (await as(other!.token).get(`${path}/mention-all/handoffs`).expect(200)).body.handoffs;
+    expect(await list()).toHaveLength(1);
+    const me = await as(other!.token).get('/auth/me').expect(200);
+    const allow = (allowed: boolean) =>
+      as(other!.token)
+        .put(`${path}/ai-access`, { allowed })
+        .set('Origin', 'http://localhost:5173')
+        .set('X-CSRF-Token', me.body.csrf_token)
+        .expect(200);
+    await allow(false);
+    expect(await list()).toEqual([]);
+    await vi.waitFor(() => expect(handoffs.map((h) => h.available)).toEqual([true, false]));
+    await allow(true);
+    expect(await list()).toEqual([]);
+    expect((await postReply(conn.access, room.id, '이전 답', question.data.id)).body.status).toBe(
+      'denied',
+    );
+    const fresh = await sendAll(socket, room.id);
+    if (!fresh.ok) throw new Error('expected posted');
+    expect((await postReply(conn.access, room.id, '새 답', fresh.data.id)).body.status).toBe(
+      'posted',
+    );
+    expect(progress).toEqual([]);
+  });
+
+  it('061 retires only the removed source and does not restore prior handoffs on rejoin', async () => {
+    const { users, room } = await roomWith(['나', '친구']);
+    const [sender, other] = users;
+    if (!sender || !other) throw new Error('Expected two members');
+    const conn = await connect(other.token);
+    const socket = await chat(sender.token);
+    const first = await sendAll(socket, room.id);
+    const second = await sendAll(socket, room.id);
+    if (!first.ok || !second.ok) throw new Error('Expected two questions');
+    const list = async () =>
+      (await as(other.token).get(`/rooms/${room.id}/mention-all/handoffs`).expect(200)).body
+        .handoffs;
+    await prisma().message.delete({ where: { id: first.data.id } });
+    expect(await list()).toEqual([expect.objectContaining({ message_id: second.data.id })]);
+    expect(
+      await prisma().mentionAllRequest.findUnique({ where: { messageId: first.data.id } }),
+    ).toBeNull();
+    await as(other.token).post(`/rooms/${room.id}/leave`, {}).expect(204);
+    await as(other.token).post('/rooms/join', { invite_code: room.invite_code }).expect(200);
+    await bindRoomsForUser(t, other.userId, [room.id]);
+    expect(await list()).toEqual([]);
+    expect((await postReply(conn.access, room.id, '이전 답', second.data.id)).body.status).toBe(
+      'denied',
+    );
+    expect(await bundleMessages(room.id, second.data.id)).toHaveLength(0);
+  });
+
+  it('061 keeps a confirmed early agent reply after a lost response, late proxy and expiry', async () => {
+    const advance = freezeClock();
+    const {
+      users: [sender, other],
+      room,
+    } = await roomWith(['나', '친구']);
+    const conn = await connect(sender!.token);
+    await connect(other!.token);
+    await giveCard(sender!.userId, room.id);
+    let release!: (text: string) => void;
+    const started = new Promise<void>((started) => {
+      model.answer = () =>
+        new Promise((resolve) => {
+          release = resolve;
+          started();
+        });
+    });
+    const socket = await chat(sender!.token);
+    const activity = collect<{ stage: string }>(socket, 'mention.progress');
+    const notices = noticesOn(socket);
+    const progress = collect(socket, MentionAllProgressEvent);
+    const handoffs = collect<MentionAllHandoff>(socket, MentionAllHandoffEvent);
+    const proxy = vi.spyOn(t.app.get(ProxyRuntime), 'onMentionAll');
+    const question = await sendAll(socket, room.id);
+    if (!question.ok) throw new Error('expected posted');
+    const id = question.data.id;
+    await started;
+    advance(9_999);
+    // Drop the HTTP response after the transaction commits, before the client receives it.
+    const messages = t.app.get(MessagesService);
+    const deliver = messages.deliver.bind(messages);
+    const controller = new AbortController();
+    vi.spyOn(messages, 'deliver').mockImplementationOnce((...args) => {
+      const message = deliver(...args);
+      controller.abort();
+      return message;
+    });
+    await expect(
+      fetch(`${t.url}/agent/rooms/${room.id}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${conn.access}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: '먼저 도착한 답', reply_to: id }),
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    release('나중에 온 답');
+    await proxy.mock.results[0]?.value;
+    expect((await postReply(conn.access, room.id, '먼저 도착한 답', id)).body.status).toBe(
+      'denied',
+    );
+    const answers = await bundleMessages(room.id, id);
+    expect(answers.map((m) => m.authorKind)).toEqual(['agent']);
+    advance(290_001);
+    await t.app.get(MentionAllService).sweepDue();
+    await as(sender!.token).get(`/rooms/${room.id}/messages`).expect(200);
+    expect(
+      activity.map((p) => p.stage).filter((stage) => stage === 'done' || stage === 'handoff'),
+    ).toEqual(['done']);
+    expect(handoffs.map((h) => h.available)).toEqual([false]);
+    expect(notices).toEqual([]);
+    expect(progress).toEqual([]);
+  });
+
+  it('061 rechecks the deadline at the final write and leaves no answer on rollback', async () => {
+    const advance = freezeClock();
+    const {
+      users: [sender, other],
+      room,
+    } = await roomWith(['나', '친구']);
+    await connect(other!.token);
+    const socket = await chat(sender!.token);
+    const owner = await chat(other!.token);
+    const activity = collect<{ stage: string }>(owner, 'mention.progress');
+    const question = await sendAll(socket, room.id);
+    if (!question.ok) throw new Error('expected posted');
+    const id = question.data.id;
+    const messages = t.app.get(MessagesService);
+    const persist = messages.persistChecked.bind(messages);
+    const bot = {
+      roomId: room.id,
+      userId: other!.userId,
+      authorKind: 'agent' as const,
+      text: '제 답이에요',
+      bundleId: id,
+    };
+    const run = async () => messages.post(bot);
+    const spy = vi.spyOn(messages, 'persistChecked').mockImplementationOnce(async (...args) => {
+      await persist(...args);
+      throw new Error('synthetic rollback');
+    });
+    await expect(run()).rejects.toThrow('synthetic rollback');
+    expect(await bundleMessages(room.id, id)).toHaveLength(0);
+    expect(
+      (await prisma().mentionAllTarget.findFirstOrThrow({ where: { request: { messageId: id } } }))
+        .status,
+    ).toBe('handoff');
+    expect(activity.some((p) => p.stage === 'done')).toBe(false);
+    advance(299_999);
+    spy.mockImplementationOnce((...args) => {
+      advance(1);
+      return persist(...args);
+    });
+    expect((await run()).status).toBe('denied');
+    expect(await bundleMessages(room.id, id)).toEqual([]);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('061 waits for the posting transaction before deciding whether to send an empty notice', async () => {
+    const advance = freezeClock();
+    const {
+      users: [sender, other],
+      room,
+    } = await roomWith(['나', '친구']);
+    await connect(other!.token);
+    const socket = await chat(sender!.token);
+    const notices = noticesOn(socket);
+    const question = await sendAll(socket, room.id);
+    if (!question.ok) throw new Error('expected posted');
+    const id = question.data.id;
+    const messages = t.app.get(MessagesService);
+    const service = t.app.get(MentionAllService);
+    const persist = messages.persistChecked.bind(messages);
+    let sweep: Promise<void> | undefined;
+    vi.spyOn(messages, 'persistChecked').mockImplementationOnce(async (...args) => {
+      const row = await persist(...args);
+      advance(1);
+      sweep = service.sweepDue();
+      return row;
+    });
+    advance(299_999);
+    const result = await messages.post({
+      roomId: room.id,
+      userId: other!.userId,
+      authorKind: 'agent',
+      text: '제 답이에요',
+      bundleId: id,
+    });
+    expect(result.status).toBe('posted');
+    expect(sweep).toBeDefined();
+    await sweep;
+    expect(await prisma().mentionAllRequest.findUnique({ where: { messageId: id } })).toBeNull();
+    expect(await bundleMessages(room.id, id)).toHaveLength(1);
+    await sendAll(socket, room.id);
+    expect(notices).toEqual([]);
+  });
+
+  it('061 lets only the designated proxy answer, and only until the handoff', async () => {
+    const advance = freezeClock();
+    const {
+      users: [sender, a, b],
+      room,
+    } = await roomWith(['나', '가', '나리']);
+    await connect(a!.token);
+    const conn = await connect(b!.token);
+    await giveCard(a!.userId, room.id);
+    const service = t.app.get(MentionAllService);
+    const call = await service.createQuestion(
+      room.id,
+      sender!.userId,
+      '이번 주 어때요?',
+      [],
+      undefined,
+    );
+    if (!call) throw new Error('expected question');
+    const id = call.message.id;
+    const proxy = (userId: string) =>
+      t.app
+        .get(MessagesService)
+        .post({ roomId: room.id, userId, authorKind: 'proxy', text: '즉시 답', bundleId: id });
+    expect((await proxy(b!.userId)).status).toBe('denied');
+    await service.markHandoff(id, a!.userId);
+    expect((await proxy(a!.userId)).status).toBe('denied');
+    advance(10_000);
+    expect((await postReply(conn.access, room.id, '첫 답', id)).body.status).toBe('posted');
+    expect(
+      (
+        await t.app.get(MessagesService).post({
+          roomId: room.id,
+          userId: a!.userId,
+          authorKind: 'agent',
+          text: '그 다음 답',
+          bundleId: id,
+        })
+      ).status,
+    ).toBe('posted');
+    expect((await bundleMessages(room.id, id)).map((m) => m.userId).sort()).toEqual(
+      [a!.userId, b!.userId].sort(),
+    );
+  });
+
   it('T001 FR-001 calls every connected AI once, keeps mentions empty, picks one immediate answer and bundles it under the question', async () => {
     const { users, room } = await roomWith(['나', '가', '다', '라', '민지']);
     const [sender, ...targets] = users;
@@ -214,16 +513,8 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     expect(history.body.messages.find((m: ChatMessage) => m.id === answer?.id)).toMatchObject({
       bundle_id: original.id,
     });
-    // Sender learns only that AIs are being asked, not how many; each owner gets only their own state.
     expect(senderProgress).toEqual([]);
-    await vi.waitFor(() =>
-      expect(
-        senderAggregate.some(
-          (p) => p.message_id === original.id && p.pending === 1 && p.done === false,
-        ),
-      ).toBe(true),
-    );
-    expect(senderAggregate.every((p) => p.pending <= 1)).toBe(true);
+    expect(senderAggregate).toEqual([]);
     for (const entry of ownerProgress)
       for (const event of entry.progress) expect(event.ownerId).toBe(entry.ownerId);
     await vi.waitFor(() => {
@@ -276,7 +567,7 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     ).toBeNull();
   });
 
-  it('T001 FR-001 handles zero targets with a sender-only notice, same-name people, mixed selections and other rooms', async () => {
+  it('T001 FR-001 keeps zero targets private, same-name people, mixed selections and other rooms', async () => {
     const { users, room } = await roomWith(['나', '민지', '민지']);
     const [sender, sameA, sameB] = users;
     // Same display name members are separate targets.
@@ -299,20 +590,14 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
       await prisma().message.findFirst({ where: { roomId: room.id, bundleId: ack.data.id } }),
     ).toBeNull();
 
-    // A room with no connected AI still accepts the question and tells only the sender.
+    // A room with no connected AI still accepts the question without a special notice.
     const empty = await roomWith(['혼자']);
     const emptySocket = await chat(empty.users[0]!.token);
     const notices = noticesOn(emptySocket);
     const emptyAck = await sendAll(emptySocket, empty.room.id, '아무도 없을 때');
     expect(emptyAck).toMatchObject({ ok: true, data: { mention_all: true } });
     if (!emptyAck.ok) throw new Error('expected posted');
-    await vi.waitFor(() => expect(notices).toHaveLength(1));
-    expect(notices[0]).toMatchObject({
-      room_id: empty.room.id,
-      message_id: emptyAck.data.id,
-      code: 'no_targets',
-      text: '이 방에 연결된 AI가 없어요',
-    });
+    expect(notices).toEqual([]);
     expect(
       await prisma().mentionAllRequest.findUnique({ where: { messageId: emptyAck.data.id } }),
     ).not.toBeNull();

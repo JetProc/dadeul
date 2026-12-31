@@ -49,7 +49,7 @@ import { DayDivider } from '../components/MessageTime';
 import { MetaList } from '../components/MetaList';
 import { Moin } from '../components/Moin';
 import { Notice } from '../components/Notice';
-import { PendingReplies, useReplies } from '../components/PendingReplies';
+import { GroupReceipt, PendingReplies, useReplies } from '../components/PendingReplies';
 import { ReadOnlyBanner } from '../components/ReadOnlyBanner';
 import { RequestCard } from '../components/RequestCard';
 import { RoomHeader } from '../components/RoomHeader';
@@ -84,7 +84,6 @@ export function mentionedIds(text: string, members: readonly { id: string; name:
 }
 
 export const MENTION_ALL_NOTICE_TEXT = {
-  no_targets: '이 방에 연결된 AI가 없어요',
   no_answers: '아직 도착한 답이 없어요',
   late: '답할 시간이 지났어요. 새로 불러 주세요',
 } as const;
@@ -265,9 +264,6 @@ function RoomView({
   const [handoffs, setHandoffs] = useState<
     Record<string, { provider?: string; expiresAt?: number }>
   >({});
-  const [allProgress, setAllProgress] = useState<
-    Record<string, { pending: number; done: boolean }>
-  >({});
   const [leave, setLeave] = useState<LeaveState>('idle');
   const sending = useRef(false);
   const alive = useRef(true);
@@ -280,7 +276,7 @@ function RoomView({
     `${timeline.messages.length}:${replies.rows.length}`,
     me.data?.name,
   );
-  const wasReadOnly = useRef(false);
+  const session = useRef(0);
   const [successor, setSuccessor] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -315,33 +311,49 @@ function RoomView({
   const mentionAllCount = timeline.messages.filter(
     (m) => m.kind === 'text' && m.mentionAll === true,
   ).length;
+  // A socket update that arrived after a list read began wins for that question only.
+  const handoffUpdates = useRef(new Set<string>());
   const handoffQuery = useQuery({
     queryKey: [
       'mention-all-handoffs',
+      ...api.scope,
       roomId,
       memberId,
       connection.readyCount,
       timeline.status,
       mentionAllCount,
     ],
-    queryFn: () => api.listMentionAllHandoffs(roomId),
-    enabled: Boolean(handoffEnabled && memberId && timeline.status === 'ready'),
+    queryFn: async () => {
+      handoffUpdates.current = new Set();
+      return api.listMentionAllHandoffs(roomId);
+    },
+    enabled: Boolean(handoffEnabled && memberId && !readOnly && connection.status === 'ready'),
+    gcTime: 0,
+    structuralSharing: false,
     staleTime: 0,
     retry: false,
   });
   useEffect(() => {
     if (!handoffQuery.data) return;
-    setHandoffs(
-      Object.fromEntries(
-        handoffQuery.data.handoffs.map((h) => [
-          h.message_id,
-          {
-            provider: h.provider,
-            ...(h.expires_at ? { expiresAt: Date.parse(h.expires_at) } : {}),
-          },
-        ]),
-      ),
+    const updates = handoffUpdates.current;
+    const snapshot = Object.fromEntries(
+      handoffQuery.data.handoffs.map((h) => [
+        h.message_id,
+        {
+          provider: h.provider,
+          ...(h.expires_at ? { expiresAt: Date.parse(h.expires_at) } : {}),
+        },
+      ]),
     );
+    setHandoffs((previous) => {
+      const next: typeof previous = { ...snapshot };
+      for (const id of updates) {
+        const latest = previous[id];
+        if (latest) next[id] = latest;
+        else delete next[id];
+      }
+      return next;
+    });
   }, [handoffQuery.data]);
   const ownership = useQuery({
     queryKey: ['leave-owner', roomId, me.data?.id],
@@ -358,17 +370,14 @@ function RoomView({
     };
   }, []);
 
-  // Leaving read-only (AI reconnected) drops replies queued against the old connection.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear all session-bound actions whenever the account, socket or write permission changes.
   useEffect(() => {
-    if (readOnly) {
-      wasReadOnly.current = true;
-      return;
-    }
-    if (wasReadOnly.current) {
-      wasReadOnly.current = false;
-      replies.clear();
-    }
-  }, [readOnly, replies.clear]);
+    session.current++;
+    replies.clear();
+    setAllSent({});
+    setHandoffs({});
+    setNotices({});
+  }, [readOnly, memberId, connection.readyCount, connection.status, replies.clear]);
 
   const hasMessages = timeline.messages.length > 0;
   // Keep the last message visible when the draft grows or late cards (votes, confirmations)
@@ -407,20 +416,14 @@ function RoomView({
   }, [messageCount]);
   useEffect(() => {
     const offNotice = api.subscribeMentionAll?.((notice) => {
-      if (notice.room_id !== roomId) return;
-      setNotices((prev) => ({
-        ...prev,
-        [notice.message_id]:
-          notice.text ??
-          (notice.code === 'no_targets'
-            ? MENTION_ALL_NOTICE_TEXT.no_targets
-            : notice.code === 'no_answers'
-              ? MENTION_ALL_NOTICE_TEXT.no_answers
-              : MENTION_ALL_NOTICE_TEXT.late),
-      }));
+      if (notice.room_id !== roomId || notice.code === 'no_targets') return;
+      const text = MENTION_ALL_NOTICE_TEXT[notice.code];
+      setNotices((prev) => ({ ...prev, [notice.message_id]: text }));
     });
     const offHandoff = api.subscribeMentionAllHandoff?.((handoff) => {
-      if (handoff.room_id !== roomId) return;
+      if (handoff.room_id !== roomId || readOnly || !memberId || connection.status !== 'ready')
+        return;
+      handoffUpdates.current.add(handoff.message_id);
       setHandoffs((prev) => {
         const next = { ...prev };
         if (handoff.available) {
@@ -438,19 +441,11 @@ function RoomView({
         return next;
       });
     });
-    const offProgress = api.subscribeMentionAllProgress?.((progress) => {
-      if (progress.room_id !== roomId) return;
-      setAllProgress((prev) => ({
-        ...prev,
-        [progress.message_id]: { pending: progress.pending, done: progress.done },
-      }));
-    });
     return () => {
       offNotice?.();
       offHandoff?.();
-      offProgress?.();
     };
-  }, [api, roomId]);
+  }, [api, roomId, readOnly, memberId, connection.status]);
 
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
@@ -538,6 +533,8 @@ function RoomView({
   const onSend = (text: string, targets: Target[] = [], plain = text) => {
     if (sending.current) return;
     const current = timeline.timeline;
+    const sentAt = Date.now();
+    const sentSession = session.current;
     sending.current = true;
     setSend('sending');
     const ids = targets.filter((t) => t.kind === 'ai').map((t) => t.id);
@@ -553,11 +550,13 @@ function RoomView({
         sending.current = false;
         if (!alive.current) return;
         current?.add(message);
-        if (targets.some((t) => t.kind === 'all')) {
+        if (sentSession === session.current && aiTargets === 'all') {
           setAllSent((prev) => ({
             ...prev,
-            [message.id]: Date.now() + 5 * 60 * 1000,
+            [message.id]: sentAt + 5 * 60 * 1000,
           }));
+        } else if (sentSession === session.current && ids.length) {
+          replies.register(message.id, ids, sentAt);
         }
         setDraft('');
         markSent((n) => n + 1);
@@ -701,7 +700,7 @@ function RoomView({
   const handoffFor = (message: Message) => {
     if (!handoffEnabled || message.kind !== 'text') return null;
     if (message.mentionAll) {
-      if (memberId === undefined) return null;
+      if (readOnly || !ready || memberId === undefined) return null;
       const entry = handoffs[message.id];
       if (!entry) return null;
       if (
@@ -763,66 +762,66 @@ function RoomView({
       );
   } else {
     const items = groupMentionAll(timeline.messages);
-    log = items.map(({ message, answers }, index) => (
-      <div key={message.id}>
-        <DayDivider sentAt={message.sentAt} previous={items[index - 1]?.message.sentAt} />
-        {renderMessage(message)}
-        {message.kind === 'text' && message.mentionAll && notices[message.id] ? (
-          <p
-            role="status"
-            className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] text-meta text-sub"
-          >
-            {notices[message.id]}
-          </p>
-        ) : null}
-        {message.kind === 'text' &&
-        message.mentionAll &&
-        answers.length === 0 &&
-        allProgress[message.id] &&
-        !allProgress[message.id]?.done &&
-        (allProgress[message.id]?.pending ?? 0) > 0 ? (
-          <p
-            role="status"
-            className="mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] text-meta text-sub"
-          >
-            이 방의 AI에 물어보는 중이에요
-          </p>
-        ) : null}
-        {message.kind === 'text' && message.mentionAll && answers.length > 0 ? (
-          <details className="mt-2 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-3 text-sm">
-            <summary className="min-h-12 cursor-pointer py-3 font-semibold text-brand-ink">
-              AI 답변 {answers.length}개
-            </summary>
-            <div className="flex flex-col gap-3 pb-3">
-              {answers.map((answer) => (
-                <div key={answer.id}>{renderMessage(answer)}</div>
-              ))}
-            </div>
-          </details>
-        ) : null}
-        {message.kind === 'text' && (
-          <PendingReplies
-            rows={replies.rows.filter((r) => r.requestId === message.id)}
-            member={memberById}
-            disabled={!ready || readOnly || send === 'sending' || !!draft}
-            retry={replies.retry}
-          />
-        )}
-        {oneTimeShares
-          .filter((share) => memberId !== undefined && share.source_message_id === message.id)
-          .map((share) => (
-            <OneTimeShareCard
-              key={share.id}
-              roomId={roomId}
-              ownerId={memberId ?? ''}
-              share={share}
-              readOnly={readOnly}
-              onDone={setShareResult}
+    const disabled = !ready || readOnly || send === 'sending' || !!draft;
+    const groups = new Map(replies.groups.map((q) => [q.requestId, q]));
+    log = items.map(({ message, answers }, index) => {
+      const group = groups.get(message.id);
+      return (
+        <div key={message.id}>
+          <DayDivider sentAt={message.sentAt} previous={items[index - 1]?.message.sentAt} />
+          {renderMessage(message)}
+          {message.kind === 'text' &&
+          message.mentionAll &&
+          (notices[message.id] === MENTION_ALL_NOTICE_TEXT.late ||
+            (!answers.length && (notices[message.id] || allSent[message.id]))) ? (
+            <p role="status" className="mt-1 ml-auto w-fit max-w-full text-meta text-sub">
+              {notices[message.id] ?? '질문을 보냈어요'}
+            </p>
+          ) : null}
+          {group && (
+            <GroupReceipt
+              question={group}
+              member={memberById}
+              disabled={disabled}
+              retry={replies.retryGroup}
             />
-          ))}
-        {handoffFor(message)}
-      </div>
-    ));
+          )}
+          {message.kind === 'text' && message.mentionAll && answers.length > 0 ? (
+            <details className="mt-2 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-lg border border-line bg-surface px-3 text-sm">
+              <summary className="min-h-12 cursor-pointer py-3 font-semibold text-brand-ink">
+                AI 답변 {answers.length}개
+              </summary>
+              <div className="flex flex-col gap-3 pb-3">
+                {answers.map((answer) => (
+                  <div key={answer.id}>{renderMessage(answer)}</div>
+                ))}
+              </div>
+            </details>
+          ) : null}
+          {message.kind === 'text' && (
+            <PendingReplies
+              rows={replies.rows.filter((r) => r.requestId === message.id)}
+              member={memberById}
+              disabled={disabled}
+              retry={replies.retry}
+            />
+          )}
+          {oneTimeShares
+            .filter((share) => memberId !== undefined && share.source_message_id === message.id)
+            .map((share) => (
+              <OneTimeShareCard
+                key={share.id}
+                roomId={roomId}
+                ownerId={memberId ?? ''}
+                share={share}
+                readOnly={readOnly}
+                onDone={setShareResult}
+              />
+            ))}
+          {handoffFor(message)}
+        </div>
+      );
+    });
   }
 
   return (
