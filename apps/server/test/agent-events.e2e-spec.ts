@@ -287,6 +287,99 @@ describe.skipIf(!hasDatabase)(
       expect((await agentGet('/agent/events?wait=0').expect(200)).body.idle).toBe(true);
     });
 
+    it.each([false, true])(
+      '046 ends an existing wait when permission is withdrawn (renewed: %s)',
+      async (renewed) => {
+        const { s, agentGet, roomId } = await connectLink();
+        const controller = t.app.get(AgentRestController) as unknown as {
+          sleepUnlessDisconnected: (...args: unknown[]) => Promise<boolean>;
+        };
+        const sleep = vi.spyOn(controller, 'sleepUnlessDisconnected');
+        try {
+          const pending = agentGet('/agent/events?wait=2').then((res) => res);
+          await waitFor(() => sleep.mock.calls.length > 0);
+          const path = `/rooms/${roomId}/ai-access`;
+          await s.put(path, { allowed: false }).expect(200);
+          if (renewed) await s.put(path, { allowed: true }).expect(200);
+          const response = await pending;
+          expect(response.status).toBe(403);
+          expect(response.body.events).toBeUndefined();
+          expect(response.body.cursor).toBeUndefined();
+          await agentGet('/agent/events?wait=0').expect(renewed ? 200 : 404);
+        } finally {
+          sleep.mockRestore();
+        }
+      },
+    );
+
+    it.each(['withdraw', 'narrow'] as const)(
+      'US6.3 applies the latest permission to delivery and audit (%s)',
+      async (change) => {
+        const { world, s, agentGet, roomId } = await connectLink();
+        const initial = await agentGet('/agent/events?wait=0').expect(200);
+        const data = {
+          roomId,
+          userId: world.b.userId,
+          authorKind: 'human' as const,
+          kind: 'chat' as const,
+          text: '합성 질문',
+        };
+        const ordinary = await prisma().message.create({ data });
+        const mention = await prisma().message.create({
+          data: { ...data, mentions: [world.a.userId] },
+        });
+        const controller = t.app.get(AgentRestController) as unknown as {
+          revalidateDelivery: (...args: unknown[]) => Promise<unknown>;
+        };
+        const recheck = controller.revalidateDelivery.bind(controller);
+        let updated = false;
+        const spy = vi
+          .spyOn(controller, 'revalidateDelivery')
+          .mockImplementation(async (...args) => {
+            const result = await recheck(...args);
+            if (
+              !updated &&
+              (await prisma().agentAuditEntry.count({ where: { roomId, kind: 'read' } }))
+            ) {
+              updated = true;
+              if (change === 'withdraw')
+                await s.put(`/rooms/${roomId}/ai-access`, { allowed: false }).expect(200);
+              else await s.post(`/rooms/${roomId}/privacy`, { scope: 'mentions' }).expect(200);
+            }
+            return result;
+          });
+        try {
+          const result = await agentGet('/agent/events?wait=0').query({
+            cursor: initial.body.cursor,
+          });
+          expect(updated).toBe(true);
+          const reads = await prisma().agentAuditEntry.findMany({
+            where: { ownerId: world.a.userId, roomId, kind: 'read' },
+            select: { refs: true },
+          });
+          if (change === 'withdraw') {
+            expect(result.status).toBe(403);
+            expect(result.body.events).toBeUndefined();
+            expect(result.body.cursor).toBeUndefined();
+            expect(reads).toHaveLength(0);
+            return;
+          }
+          expect(result.status).toBe(200);
+          expect(result.body.events).toHaveLength(1);
+          expect(result.body.events[0]).toMatchObject({ type: 'mention', message_id: mention.id });
+          expect(result.body.events[0].message).toBeUndefined();
+          expect(JSON.stringify(result.body)).not.toContain(ordinary.id);
+          expect(reads).toEqual([{ refs: { messageIds: [mention.id] } }]);
+          const next = await agentGet('/agent/events?wait=0')
+            .query({ cursor: result.body.cursor })
+            .expect(200);
+          expect(next.body.events).toEqual([]);
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
+
     it('US6.3 returns 401/403 with zero events on token revocation during a wait', async () => {
       const { world, s, agentGet } = await connectLink();
       const grant = await prisma().agentGrant.findUniqueOrThrow({
@@ -825,6 +918,71 @@ describe.skipIf(!hasDatabase)(
         .expect(400);
       expect(refreshFailed.body).toMatchObject({ error: 'invalid_grant' });
     });
+
+    it.each([
+      { offset: -1, idle: false },
+      { offset: 0, idle: false },
+      { offset: 1, idle: false },
+      { offset: 0, idle: true },
+    ])(
+      'US6.1 honors the access deadline at delivery ($offset ms, idle: $idle)',
+      async ({ offset, idle }) => {
+        const { world, roomId, agentGet } = await connectLink();
+        const initial = await agentGet('/agent/events?wait=0').expect(200);
+        const { expiresAt } = await prisma().oAuthToken.findFirstOrThrow({
+          where: { grant: { userId: world.a.userId }, kind: 'access', revokedAt: null },
+          select: { expiresAt: true },
+        });
+        if (!idle) {
+          await prisma().message.create({
+            data: {
+              roomId,
+              userId: world.b.userId,
+              authorKind: 'human',
+              kind: 'chat',
+              text: '합성 질문',
+            },
+          });
+        }
+        const controller = t.app.get(AgentRestController) as unknown as {
+          revalidateDelivery: (...args: unknown[]) => Promise<unknown>;
+        };
+        const recheck = controller.revalidateDelivery.bind(controller);
+        const now = vi.spyOn(clock, 'now');
+        let checks = 0;
+        const spy = vi
+          .spyOn(controller, 'revalidateDelivery')
+          .mockImplementation(async (...args) => {
+            const result = await recheck(...args);
+            if (++checks === (idle ? 1 : 2))
+              now.mockReturnValue(new Date(expiresAt.getTime() + offset));
+            return result;
+          });
+        try {
+          const response = await agentGet('/agent/events?wait=0').query({
+            cursor: initial.body.cursor,
+          });
+          const reads = await prisma().agentAuditEntry.count({
+            where: { ownerId: world.a.userId, roomId, kind: 'read' },
+          });
+          if (offset < 0) {
+            expect(response.status).toBe(200);
+            expect(response.body.events).toHaveLength(1);
+            expect(reads).toBe(1);
+            return;
+          }
+          expect(response.status).toBe(401);
+          expect(response.headers['www-authenticate']).toContain('token_expired');
+          expect(response.body.error).toBe('token_expired');
+          expect(response.body.events).toBeUndefined();
+          expect(response.body.cursor).toBeUndefined();
+          expect(reads).toBe(0);
+        } finally {
+          spy.mockRestore();
+          now.mockRestore();
+        }
+      },
+    );
 
     it('US6.1 reports natural token expiry during a wait as 401 token_expired', async () => {
       const { agentGet } = await connectLink();
