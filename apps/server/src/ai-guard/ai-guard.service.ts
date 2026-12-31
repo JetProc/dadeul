@@ -63,6 +63,20 @@ const AI_SPEECH_FIELDS: ReadonlySet<string> = new Set([
   'answer',
   'approval_summary',
 ]);
+/**
+ * Paths where the names below are added for checking only: no model, agent or room receives them
+ * from there. A lone name is then rechecked without them (spec 039 FR-016).
+ */
+const NAME_RECHECK_PATHS: ReadonlySet<AiGuardPath> = new Set([
+  'mcp_room_post',
+  'held_release',
+  'request_respond',
+  'request_vote',
+  'card_update',
+  'approval_ask',
+]);
+/** Fields the server fills with names from its own database, never with request content. */
+const SERVER_NAME_FIELDS: ReadonlySet<string> = new Set(['room_name', 'owner_name', 'author_name']);
 /** Newest room messages that count as already visible to the room (spec 039 FR-012). */
 const VISIBLE_MESSAGE_LIMIT = 500;
 
@@ -765,6 +779,7 @@ export class AiGuardService {
     verdict: GuardVerdict,
     req: { path?: AiGuardPath },
     piiTypes?: readonly GuardPiiType[],
+    nameRechecked?: true,
   ): void {
     this.logger.log(
       JSON.stringify({
@@ -775,6 +790,7 @@ export class AiGuardService {
         verdict: verdict.verdict,
         code: verdict.code,
         pii_types: piiTypes,
+        name_rechecked: nameRechecked,
         policy_version: AI_GUARD_POLICY_VERSION,
       }),
     );
@@ -886,6 +902,7 @@ export class AiGuardService {
     verdict: GuardVerdict;
     piiTypes?: readonly GuardPiiType[];
     nameOnly?: true;
+    complete?: true;
   }> {
     if (!this.provider) {
       return {
@@ -920,7 +937,39 @@ export class AiGuardService {
         ...(result.nameOnly ? { nameOnly: result.nameOnly } : {}),
       };
     }
-    return { verdict: { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' } };
+    return {
+      verdict: { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' },
+      ...(result.complete ? { complete: result.complete } : {}),
+    };
+  }
+
+  /**
+   * Second Guardrails pass over everything but the server-added names (spec 039 FR-016). Moderation
+   * already passed the same text. A name blocks here, and so does an allow that is not complete.
+   */
+  private async recheckWithoutNames(
+    fields: readonly GuardTextField[],
+    data?: Record<string, unknown>,
+  ): Promise<{ verdict: GuardVerdict; piiTypes?: readonly GuardPiiType[] }> {
+    const unavailable = (code: 'unavailable' | 'invalid_response'): GuardVerdict => ({
+      verdict: 'unavailable',
+      phase: 'input',
+      stage: 'guardrail',
+      code,
+    });
+    const chunks = guardrailChunkFields(fields, data);
+    if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS)
+      return { verdict: unavailable('unavailable') };
+    for (const [index, chunk] of chunks.entries()) {
+      const { verdict, piiTypes, complete } = await this.guardrail('input', {
+        source: 'INPUT',
+        fields: [chunk],
+        ...(index === 0 && data ? { data } : {}),
+      });
+      if (verdict.verdict !== 'allow') return { verdict, ...(piiTypes ? { piiTypes } : {}) };
+      if (!complete) return { verdict: unavailable('invalid_response') };
+    }
+    return { verdict: { verdict: 'allow', phase: 'input', stage: 'guardrail', code: 'clean' } };
   }
 
   /**
@@ -971,6 +1020,10 @@ export class AiGuardService {
       this.noticeLog(preflight, request);
       return preflight;
     }
+    const filled = (field: GuardTextField) => field.text.trim() !== '';
+    const recheckNames =
+      NAME_RECHECK_PATHS.has(request.path) &&
+      safeFields.some((field) => SERVER_NAME_FIELDS.has(field.source) && filled(field));
     let passedTypes: readonly GuardPiiType[] | undefined;
     for (const [index, chunk] of chunks.entries()) {
       const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
@@ -985,8 +1038,9 @@ export class AiGuardService {
         ...(index === 0 && safeData ? { data: safeData } : {}),
       });
       // The room and owner names checked here are not part of what `room_read` returns, so a
-      // name alone does not stop the read (spec 039 FR-015). Every other path keeps the block.
-      if (nameOnly && request.path === 'room_read') {
+      // name alone does not stop the read (spec 039 FR-015). Paths in NAME_RECHECK_PATHS finish
+      // this pass and are then rechecked below. Every other path keeps the block.
+      if (nameOnly && (request.path === 'room_read' || recheckNames)) {
         passedTypes = piiTypes;
         continue;
       }
@@ -995,13 +1049,26 @@ export class AiGuardService {
         return verdict;
       }
     }
+    let nameRechecked: true | undefined;
+    if (passedTypes && recheckNames) {
+      const rest = safeFields.filter((field) => !SERVER_NAME_FIELDS.has(field.source));
+      // With nothing else in the request, the name found can only be one the server added.
+      if (safeData || rest.some(filled)) {
+        nameRechecked = true;
+        const { verdict, piiTypes } = await this.recheckWithoutNames(rest, safeData);
+        if (verdict.verdict !== 'allow') {
+          this.noticeLog(verdict, request, piiTypes, nameRechecked);
+          return verdict;
+        }
+      }
+    }
     const allowed: GuardVerdict = {
       verdict: 'allow',
       phase: 'input',
       stage: 'guardrail',
       code: 'clean',
     };
-    this.noticeLog(allowed, request, passedTypes);
+    this.noticeLog(allowed, request, passedTypes, nameRechecked);
     return allowed;
   }
 

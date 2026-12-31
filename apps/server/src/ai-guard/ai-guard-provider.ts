@@ -238,23 +238,27 @@ const FullTextCoverage = z
 /** The same coverage, reported per assessment. */
 const FullyCoveredMetrics = z.object({ guardrailCoverage: FullTextCoverage }).optional();
 
-/** Whether blocked names are the sole finding of a check that ran in full (spec 039 FR-015). */
-function isNameOnly({
-  assessments,
-  usage,
-  guardrailCoverage,
-}: z.infer<typeof GuardrailResponseSchema>): boolean {
+type GuardrailResponse = z.infer<typeof GuardrailResponseSchema>;
+
+/** Whether the attack, harm and PII checks ran, and over the whole text as far as reported. */
+function isComplete({ assessments, usage, guardrailCoverage }: GuardrailResponse): boolean {
+  return (
+    (usage.contentPolicyUnits ?? 0) > 0 &&
+    (usage.sensitiveInformationPolicyUnits ?? 0) > 0 &&
+    FullTextCoverage.safeParse(guardrailCoverage).success &&
+    assessments.every((a) => FullyCoveredMetrics.safeParse(a.invocationMetrics).success)
+  );
+}
+
+/** Whether blocked names are the sole finding (spec 039 FR-015). */
+function isNameOnly({ assessments }: GuardrailResponse): boolean {
   const entities = assessments.flatMap((a) => a.sensitiveInformationPolicy?.piiEntities ?? []);
   const regexes = assessments.flatMap((a) => a.sensitiveInformationPolicy?.regexes ?? []);
   const found = entities.filter((e) => e.action !== 'NONE' || e.detected === true);
   return (
     found.length > 0 &&
     found.every((e) => e.type === 'NAME' && e.action === 'BLOCKED') &&
-    regexes.every((r) => r.action === 'NONE' && r.detected !== true) &&
-    (usage.contentPolicyUnits ?? 0) > 0 &&
-    (usage.sensitiveInformationPolicyUnits ?? 0) > 0 &&
-    FullTextCoverage.safeParse(guardrailCoverage).success &&
-    assessments.every((a) => FullyCoveredMetrics.safeParse(a.invocationMetrics).success)
+    regexes.every((r) => r.action === 'NONE' && r.detected !== true)
   );
 }
 
@@ -281,9 +285,15 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
   }
   const anyBlocked = promptAttack || harmfulContent || detectedPii.size > 0;
   const summary = { totalUnits: totalUsageUnits(usage) };
+  const complete = isComplete(parsed.data);
   if (action === 'NONE') {
     if (anyBlocked) throw new GuardProviderError('invalid_response');
-    return { verdict: 'allow', code: 'clean', usage: summary };
+    return {
+      verdict: 'allow',
+      code: 'clean',
+      ...(complete ? { complete } : {}),
+      usage: summary,
+    };
   }
   if (!anyBlocked) throw new GuardProviderError('invalid_response');
   if (source === 'OUTPUT' && promptAttack) throw new GuardProviderError('invalid_response');
@@ -308,7 +318,7 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
     code: 'policy_violation',
     reason: 'sensitive_information',
     piiTypes: allowlistedPiiTypes(detectedPii),
-    ...(isNameOnly(parsed.data) ? { nameOnly: true } : {}),
+    ...(complete && isNameOnly(parsed.data) ? { nameOnly: true } : {}),
     usage: summary,
   };
 }

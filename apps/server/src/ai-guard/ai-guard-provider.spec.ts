@@ -335,6 +335,24 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     ).toBeUndefined();
   });
 
+  it('marks an allow complete only when both checks ran over the whole text', () => {
+    const units = { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 1 };
+    const complete = (usage: Record<string, number>, extra: Record<string, unknown> = {}) =>
+      parseGuardrailResponse(
+        { ...guardrailResponse('NONE', [cleanAssessment], usage), ...extra },
+        'INPUT',
+      ).complete;
+    const covered = (guarded: number) => ({
+      guardrailCoverage: { textCharacters: { guarded, total: 9 } },
+    });
+    expect(complete(units)).toBe(true);
+    expect(complete(units, covered(9))).toBe(true);
+    expect(complete(units, covered(8))).toBeUndefined();
+    expect(complete({ contentPolicyUnits: 1 })).toBeUndefined();
+    expect(complete({ sensitiveInformationPolicyUnits: 1 })).toBeUndefined();
+    expect(complete(units, { assessments: [{ invocationMetrics: covered(8) }] })).toBeUndefined();
+  });
+
   it('preflights region and resolved credentials before any provider send', async () => {
     const good = new FakeBedrockClient(guardrailResponse('NONE', [cleanAssessment]), {
       region: 'ap-southeast-2',
