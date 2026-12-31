@@ -230,6 +230,30 @@ function allowlistedPiiTypes(detected: ReadonlySet<string>): GuardPiiType[] {
   return known.length < detected.size ? [...known, 'OTHER'] : known;
 }
 
+/** Present only when Bedrock reports coverage; anything but full text coverage is partial. */
+const FullTextCoverage = z
+  .object({ textCharacters: z.object({ guarded: z.number(), total: z.number() }) })
+  .refine(({ textCharacters: { guarded, total } }) => guarded >= total);
+
+/** Whether blocked names are the sole finding of a check that ran in full (spec 039 FR-015). */
+function isNameOnly({
+  assessments,
+  usage,
+  guardrailCoverage,
+}: z.infer<typeof GuardrailResponseSchema>): boolean {
+  const entities = assessments.flatMap((a) => a.sensitiveInformationPolicy?.piiEntities ?? []);
+  const regexes = assessments.flatMap((a) => a.sensitiveInformationPolicy?.regexes ?? []);
+  const found = entities.filter((e) => e.action !== 'NONE' || e.detected === true);
+  return (
+    found.length > 0 &&
+    found.every((e) => e.type === 'NAME' && e.action === 'BLOCKED') &&
+    regexes.every((r) => r.action === 'NONE' && r.detected !== true) &&
+    (usage.contentPolicyUnits ?? 0) > 0 &&
+    (usage.sensitiveInformationPolicyUnits ?? 0) > 0 &&
+    (guardrailCoverage === undefined || FullTextCoverage.safeParse(guardrailCoverage).success)
+  );
+}
+
 /** Parse and validate ApplyGuardrail output, mapping policies to stable server codes. */
 export function parseGuardrailResponse(value: unknown, source: GuardrailSource): GuardrailResult {
   const parsed = GuardrailResponseSchema.safeParse(value);
@@ -280,6 +304,7 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
     code: 'policy_violation',
     reason: 'sensitive_information',
     piiTypes: allowlistedPiiTypes(detectedPii),
+    ...(isNameOnly(parsed.data) ? { nameOnly: true } : {}),
     usage: summary,
   };
 }

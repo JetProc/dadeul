@@ -8,7 +8,7 @@
   - 시드니(`ap-southeast-2`) 리전에 Standard(`STANDARD`) tier 가드레일 `dadeul-ai-guard`를 만듭니다. AWS 계정의 AWS 관리형 SCP가 `ap-southeast-2`만 허용하는 AWS "project" free plan이어서 source 리전은 시드니로 고정합니다.
   - 교차 리전 프로필 `apac.guardrail.v1:0`을 지정해 시드니 source와 목적 리전(`ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`)에서 정책 평가가 라우팅될 수 있습니다. 가드레일 구성은 시드니에만 저장되고 검사 요청과 응답은 보관하지 않습니다.
   - `PROMPT_ATTACK`은 입력 `HIGH`, 출력 `NONE`입니다. 유해 콘텐츠 필터는 `HATE`, `INSULTS`, `SEXUAL`, `VIOLENCE`, `MISCONDUCT`에 입력·출력 `BLOCK`을 적용합니다.
-  - 민감 정보(PII)는 지원되는 유형을 입력·출력 모두 `BLOCK`으로 둡니다. 서버의 로컬 `sanitizeForProvider`가 연락처를 먼저 가리므로 기존 전화번호 가림·보류 동작이 유지됩니다.
+  - 민감 정보(PII)는 지원되는 유형을 입력·출력 모두 `BLOCK`으로 둡니다. 서버의 로컬 `sanitizeForProvider`가 연락처를 먼저 가리므로 기존 전화번호 가림·보류 동작이 유지됩니다. 방 읽기의 입력에서 이름(`NAME`)만 탐지된 경우는 가드레일 설정이 아니라 서버가 통과로 처리합니다(039 FR-015).
   - `AWS::Bedrock::GuardrailVersion`으로 게시 버전을 만들고 `GuardrailId`, `GuardrailArn`, `GuardrailVersion`을 출력합니다.
   - 런타임 관리형 정책 `dadeul-ai-guard-apply-guardrail`은 `bedrock:ApplyGuardrail`만 시드니 source 가드레일 ARN과 `apac.guardrail.v1:0`의 source·목적 리전 guardrail-profile ARN에 허용합니다. 참고: <https://docs.aws.amazon.com/bedrock/latest/userguide/guardrail-profiles-permissions.html>
 
