@@ -91,13 +91,13 @@ describe('detected PII types in the verdict log (spec 039 FR-014)', () => {
   const name = (match: string): Entity => ({ type: 'NAME', match, action: 'BLOCKED' });
 
   it.each([
-    ['input', 'room name', ROOM_NAME, readInput],
-    ['input', 'owner display name', OWNER_NAME, readInput],
-    ['output', 'author name in a message', AUTHOR_NAME, readOutput],
+    ['input', 'room name', 'EMAIL', ROOM_NAME, readInput],
+    ['input', 'owner display name', 'EMAIL', OWNER_NAME, readInput],
+    ['output', 'author name in a message', 'NAME', AUTHOR_NAME, readOutput],
   ] as const)(
-    'blocks room_read %s on a NAME in the %s and logs only the type',
-    async (phase, _field, match, run) => {
-      const verdict = await run(guardFor([name(match)]));
+    'blocks room_read %s on a finding in the %s and logs only the type %s',
+    async (phase, _field, type, match, run) => {
+      const verdict = await run(guardFor([{ type, match, action: 'BLOCKED' }]));
       // The whole returned verdict: callers build notices, tool results and audit rows from it.
       expect(verdict).toEqual<GuardVerdict>({
         verdict: 'block',
@@ -114,7 +114,7 @@ describe('detected PII types in the verdict log (spec 039 FR-014)', () => {
         stage: 'guardrail',
         verdict: 'block',
         code: 'policy_violation',
-        pii_types: ['NAME'],
+        pii_types: [type],
         policy_version: AI_GUARD_POLICY_VERSION,
       });
       for (const secret of [ROOM_NAME, OWNER_NAME, AUTHOR_NAME, ROOM_ID, OWNER_ID])
