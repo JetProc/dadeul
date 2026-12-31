@@ -283,10 +283,13 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
           where: { roomId: f.roomId, kind: result.status === 'posted' ? 'redacted' : 'denied' },
         }),
       ).toBe(1);
+      const budget = () => db.aiGuardBudget.aggregate({ _sum: { checks: true, spentUsd: true } });
+      const charged = await budget();
       const before = await db.message.count({ where: { roomId: f.roomId } });
       await t.app.get(AuditService).deleteRoom(f.a.userId, f.roomId);
       expect((await f.rest(id)).body).toEqual(result);
       expect(await db.message.count({ where: { roomId: f.roomId } })).toBe(before);
+      expect(await budget()).toEqual(charged);
       expect((await f.effects())[2]).toBe(0);
       expect(check).toHaveBeenCalledTimes(1);
     },
@@ -315,6 +318,32 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
     await f.rest(uncertain).expect(503);
     expect(check).toHaveBeenCalledTimes(3);
     expect(await f.effects()).toEqual([1, 0, 1]);
+  });
+  it('US2.4 checks expiry after waiting for the room lock', async () => {
+    const f = await fixture();
+    const id = await f.prepare();
+    now += 3599999;
+    await refresh(f);
+    let pending!: Promise<number>;
+    await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id=${f.roomId} FOR UPDATE`;
+        pending = f.rest(id).then((r) => r.status);
+        await vi.waitFor(
+          async () => {
+            const [blocked] = await tx.$queryRaw<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS waiting`;
+            expect(blocked?.waiting).toBe(true);
+          },
+          { timeout: 3500 },
+        );
+        now += 1;
+      },
+      { timeout: 6000 },
+    );
+    expect(await pending).toBe(404);
+    expect(await f.effects()).toEqual([0, 0, 0]);
   });
   it('US2.4 never resurrects expired rows before or after cleanup', async () => {
     const f = await fixture();
