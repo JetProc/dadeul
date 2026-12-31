@@ -29,3 +29,9 @@
 - [x] T20 FR-011–013 `apps/server/src/ai-guard/ai-guard.service.ts`와 단위 테스트 — 입력과 도구 결과에서 숨긴 값 비교를 빼고 원문을 외부 검사에 보낸다. 출력 판정, 장애와 같은 문구·결과·감사 코드, 승인 요청 요약의 출력 판정을 검증한다.
 - [x] T21 FR-011 `apps/server/src/memory/filter-memory-messages.ts`의 메시지 제외와 제목 가림을 없애고 `privacy/agent-room-reader.ts`, `mcp/mcp.module.ts`, `mcp/agent-rest.controller.ts`, `pairing/readonly.service.ts`, `scheduling/scheduling.service.ts`의 호출을 지운다.
 - [x] T22 FR-004, FR-012 저장된 숨긴 값이 모델 입력, 도구 결과, 게시된 AI 출력에 0건인지 e2e로 검증하고 `tests/promptfoo/promptfoo.yaml`의 기대값을 새 규칙에 맞춘 뒤 전체 사례를 통과시킨다.
+
+## Phase 4 — 판정 로그에 개인정보 유형 이름 추가 (2026-12-31 개정)
+
+- [ ] T23 FR-014 `apps/server/src/ai-guard/ai-guard-provider.spec.ts`와 `apps/server/src/ai-guard/bedrock-guardrail.infra.spec.ts` — 허용 목록 이름, 목록에 없는 유형과 정규식 탐지의 `OTHER`, 중복 제거와 목록 순서를 검증한다. 다른 사유의 차단과 허용에는 유형이 없고, 허용 목록이 `infra/bedrock-guardrail.yaml`의 유형과 같은지 확인한다.
+- [ ] T24 FR-014 `apps/server/src/ai-guard/pii-type-log.spec.ts` — 가짜 Guardrail 응답으로 `room_read` 입력(방 이름, 주인 표시 이름)과 출력(작성자 이름)에서 각각 `NAME`이 탐지되면 차단되고 로그에 유형만 남는지 먼저 실패하는 테스트로 고정한다. 원문, 탐지된 문자열, 방·계정 식별자, 위치와 개수가 로그에 없고 반환 판정에 유형이 없는지 확인한다.
+- [ ] T25 FR-014 `apps/server/test/pii-type-log.e2e-spec.ts` — 실제 방 읽기 경로에서 입력과 출력 차단 시 AI에 돌려주는 결과, 방 안내, 주인의 감사 기록이 기존과 같고 유형이 없는지 검증한다.
