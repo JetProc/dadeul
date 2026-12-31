@@ -28,7 +28,9 @@ export interface RoomConnection {
  * from `live-room-api.ts` for the signed-in account; tests use the mock in `mock-api.ts`.
  */
 export interface RoomApi {
-  retryMention?: (p: import('@dadeul/room-protocol').ReplyProgress) => Promise<boolean>;
+  retryMention?: (
+    p: Pick<import('@dadeul/room-protocol').ReplyProgress, 'roomId' | 'requestId' | 'ownerId'>,
+  ) => Promise<boolean>;
   subscribeProgress?: (
     listener: (p: import('@dadeul/room-protocol').ReplyProgress) => void,
   ) => () => void;
