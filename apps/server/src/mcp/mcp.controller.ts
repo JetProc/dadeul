@@ -22,6 +22,8 @@ import {
   type RoomAccess,
   toolOffered,
 } from './mcp-tools.js';
+import { MentionReplyService } from './mention-reply.service.js';
+import { REPLY_HEADER } from './mention-reply-retry.js';
 import { PoppySessionVerifier } from './poppy-session.js';
 import type { RateLimiter } from './rate-limiter.js';
 
@@ -40,6 +42,7 @@ export class McpController {
   private readonly logger = new Logger('MCP');
 
   constructor(
+    @Inject(MentionReplyService) private readonly replies: MentionReplyService,
     @Inject(TokensService) private readonly tokens: TokensService,
     @Inject(ROOM_ACCESS) private readonly rooms: RoomAccess,
     @Inject(MCP_RATE_LIMITER) private readonly limiter: RateLimiter,
@@ -187,7 +190,7 @@ export class McpController {
       }
     }
 
-    await this.dispatch(req, res, principal, body);
+    await this.dispatch(req, res, principal, body, sha256(token));
   }
 
   private async dispatch(
@@ -195,14 +198,22 @@ export class McpController {
     res: Response,
     principal: AgentPrincipal,
     body: unknown,
+    tokenHash: string,
   ): Promise<void> {
+    const prepared = this.replies.handler(req.headers[REPLY_HEADER], { principal, tokenHash });
     const handler = legacyStatelessFallback(
-      () => createAgentMcpServer(principal, this.rooms),
+      () => createAgentMcpServer(principal, this.rooms, prepared),
       (error) => this.logger.warn(`request failed: ${error.name}`),
     );
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
-      if (value === undefined || key === 'content-length' || key === 'poppy-session') continue;
+      if (
+        value === undefined ||
+        key === 'content-length' ||
+        key === 'poppy-session' ||
+        key === REPLY_HEADER
+      )
+        continue;
       headers.set(key, Array.isArray(value) ? value.join(', ') : value);
     }
     const hasBody = req.method === 'POST';

@@ -10,12 +10,18 @@ const staging = read('deploy/staging-ssm.sh');
 const approved = 'a'.repeat(40);
 
 // No host checkout, network, Docker daemon or credentials. Exercise the actual Bash control flow.
-function deploy(failure = '', sha = approved) {
+function deploy(failure = '', sha = approved, settings = 'OTHER=unchanged\n') {
   const dir = mkdtempSync(join(tmpdir(), 'staged-rollout-'));
   const env = { PATH: '/usr/bin:/bin', FAIL: failure, SHA: approved };
   const fakes = `
     trace() { echo "$*" >&2; }
     flock() { :; }
+    chown() { :; }
+    openssl() {
+      trace generated
+      [[ $FAIL != generate ]] || return 1
+      printf '%064d\\n' 1
+    }
     sleep() { :; }
     git() {
       trace git "$@"
@@ -28,6 +34,7 @@ function deploy(failure = '', sha = approved) {
       case "$*" in
         "compose ps -q web") echo running ;;
         "inspect "*) echo sha256:old ;;
+        "compose exec -T server "*) cat >/dev/null; trace verify-key; [[ $FAIL != verify ]] ;;
         "compose exec "*) cat >/dev/null; trace reload; [[ $FAIL != reload ]] ;;
         "compose -f "*) cat >/dev/null; trace guarded-rollback ;;
         "compose build "*) trace build; [[ $FAIL != build ]] ;;
@@ -55,6 +62,7 @@ function deploy(failure = '', sha = approved) {
     }
   `;
   try {
+    writeFileSync(join(dir, '.env'), settings, { mode: 0o600 });
     writeFileSync(join(dir, 'Caddyfile'), 'fixture');
     writeFileSync(join(dir, 'check.sh'), '#!/bin/sh\n[ "$FAIL" != smoke ]\n', { mode: 0o700 });
     const script = staging
@@ -69,7 +77,11 @@ function deploy(failure = '', sha = approved) {
       encoding: 'utf8',
       timeout: 5000,
     });
-    return { status: result.status, log: result.stderr };
+    return {
+      status: result.status,
+      log: result.stderr + result.stdout,
+      settings: readFileSync(join(dir, '.env'), 'utf8'),
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -121,4 +133,59 @@ test('build and readiness failures keep the guarded web, and failed switches res
     assert.match(result.log, /\nweb\n[\s\S]*guarded-rollback/);
     if (failure === 'rollback') assert.match(result.log, /^stop$/m);
   }
+});
+
+test('only an approved rollout initializes a missing reply key and keeps it across retries', () => {
+  const marker = 'OTHER=unchanged\n';
+  const fake = '1'.padStart(64, '0');
+  for (const initial of [marker, marker + 'REPLY_INTENT_SECRET=\n']) {
+    const first = deploy('', approved, initial);
+    assert.equal(first.status, 0);
+    assert.ok(first.settings.startsWith(marker));
+    assert.ok(first.settings.includes('REPLY_INTENT_SECRET=' + fake));
+    assert.ok(!first.log.includes(fake));
+    assert.match(first.log, /build[\s\S]*generated[\s\S]*server[\s\S]*verify-key[\s\S]*web/);
+    const again = deploy('', approved, first.settings);
+    assert.equal(again.status, 0);
+    assert.doesNotMatch(again.log, /generated/);
+    assert.ok(again.settings === first.settings);
+    assert.ok(!again.log.includes(fake));
+  }
+  const existing =
+    marker +
+    'REPLY_INTENT_SECRET=' +
+    'x'.repeat(64) +
+    '\nREPLY_INTENT_SECRET_PREVIOUS=' +
+    'y'.repeat(64) +
+    '\n';
+  const kept = deploy('', approved, existing);
+  assert.equal(kept.status, 0);
+  assert.ok(kept.settings === existing);
+  assert.doesNotMatch(kept.log, /generated|x{32}|y{32}/);
+});
+
+test('reply preparation fails closed on rollout faults without revealing or rotating existing values', () => {
+  for (const failure of ['checkout', 'build', 'generate']) {
+    const result = deploy(failure);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.settings, 'OTHER=unchanged\n');
+    assert.doesNotMatch(result.log, /^server$/m);
+  }
+  for (const initial of [
+    'REPLY_INTENT_SECRET=short\n',
+    'REPLY_INTENT_SECRET=\nREPLY_INTENT_SECRET=\n',
+    'REPLY_INTENT_SECRET_PREVIOUS=' + 'x'.repeat(64) + '\n',
+  ]) {
+    const result = deploy('', approved, initial);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.settings === initial);
+    assert.doesNotMatch(result.log, /generated|^server$/m);
+  }
+  const failure = deploy('verify');
+  assert.notEqual(failure.status, 0);
+  assert.doesNotMatch(failure.log, /^web$|0{32}/m);
+  const recovered = deploy('', approved, failure.settings);
+  assert.equal(recovered.status, 0);
+  assert.ok(recovered.settings === failure.settings);
+  assert.doesNotMatch(recovered.log, /generated/);
 });

@@ -13,3 +13,4 @@ export function createClient(options: DadeulClientOptions): { readonly serverUrl
   // TODO: connect to the room server. Tracked in the M1 milestone.
   return { serverUrl: options.serverUrl };
 }
+export { personalReply } from './personal-reply.js';

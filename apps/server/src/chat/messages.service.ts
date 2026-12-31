@@ -400,27 +400,64 @@ export class MessagesService {
     return snapshot.version === expectedVersion;
   }
 
+  /** Save a prepared reply's refusal and an optional notice before committing its receipt. */
+  async persistGuardRefusal(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    verdict: GuardVerdict,
+    sourceId: string,
+  ) {
+    await this.auditGuardRefusal(bot, verdict, sourceId, tx);
+    const text = noticeForVerdict(verdict);
+    if (!text) return null;
+    const [notice] = await tx.message.createManyAndReturn({
+      data: [
+        {
+          roomId: bot.roomId,
+          authorKind: 'system',
+          kind: 'system',
+          text,
+          guardNoticeFor: sourceId,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    return notice;
+  }
+
+  private async auditGuardRefusal(
+    bot: Pick<BotOutgoing, 'roomId' | 'userId' | 'authorKind'>,
+    verdict: GuardVerdict,
+    sourceId?: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    if (bot.userId !== null) {
+      await this.audit.record(
+        {
+          kind: 'denied',
+          action: 'guard',
+          rule: 'ai_guard',
+          stage: verdict.stage,
+          code: verdict.code,
+          verdict: verdict.verdict,
+          policyVersion: AI_GUARD_POLICY_VERSION,
+          ...(sourceId ? { sourceId } : {}),
+          roomId: bot.roomId,
+          ownerId: bot.userId,
+          answerer: bot.authorKind === 'agent' ? 'agent' : 'proxy',
+        },
+        tx,
+      );
+    }
+  }
+
   /** Record a guard refusal for the owner (stable codes only) and post one neutral room notice. */
   async refuseGuard(
     bot: Pick<BotOutgoing, 'roomId' | 'userId' | 'authorKind'>,
     verdict: GuardVerdict,
     sourceId?: string,
   ): Promise<{ status: 'denied'; reason: 'guard_blocked' | 'guard_unavailable' | 'guard_limit' }> {
-    if (bot.userId !== null) {
-      await this.audit.record({
-        kind: 'denied',
-        action: 'guard',
-        rule: 'ai_guard',
-        stage: verdict.stage,
-        code: verdict.code,
-        verdict: verdict.verdict,
-        policyVersion: AI_GUARD_POLICY_VERSION,
-        ...(sourceId ? { sourceId } : {}),
-        roomId: bot.roomId,
-        ownerId: bot.userId,
-        answerer: bot.authorKind === 'agent' ? 'agent' : 'proxy',
-      });
-    }
+    await this.auditGuardRefusal(bot, verdict, sourceId);
     const notice = noticeForVerdict(verdict);
     if (notice) await this.noticeOnce(bot.roomId, sourceId, notice);
     const reason =
@@ -520,7 +557,41 @@ export class MessagesService {
     bot: BotOutgoing,
     tx?: Prisma.TransactionClient,
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
-    return tx ? this.checkOrder(tx, bot) : this.prisma.$transaction((t) => this.checkOrder(t, bot));
+    if (!tx) return this.prisma.$transaction((t) => this.refuseBeforeModel(t, bot));
+    // A 061 retry makes its last check before the model inside its own transaction. Other
+    // callers with a transaction are saving a finished message, not starting a model.
+    return bot.multiRetry ? this.refuseBeforeModel(tx, bot) : this.checkOrder(tx, bot);
+  }
+
+  /**
+   * Also refuse a proxy while a prepared personal reply (062) is being processed. The claim and
+   * this check both hold the room lock, so whichever comes first is seen by the other. Only the
+   * proxy's own owner counts, or the AIs selected for a 061 retry: the stored mentions also name
+   * people, whose assistants must not stop the selected one. Preparing alone reserves nothing.
+   */
+  private async refuseBeforeModel(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    const refusal = await this.checkOrder(tx, bot);
+    if (
+      refusal ||
+      bot.authorKind !== 'proxy' ||
+      !bot.replyToId ||
+      bot.bundleId ||
+      bot.humanApproved
+    )
+      return refusal;
+    const pending = await tx.mentionReplyIntent.findFirst({
+      where: {
+        sourceId: bot.replyToId,
+        state: 'processing',
+        expiresAt: { gt: this.clock.now() },
+        binding: { userId: { in: [...(bot.multiRetry?.targets ?? [bot.userId])] } },
+      },
+      select: { sourceId: true },
+    });
+    return pending ? { status: 'denied', reason: 'duplicate' } : null;
   }
 
   private async botAccessRefusal(
@@ -829,6 +900,59 @@ export class MessagesService {
     return message;
   }
 
+  /** Prepared replies also commit their result inside the same transaction. */
+  async persistHold(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    decision: OutputDecision,
+    now: Date,
+  ) {
+    const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
+    const row = await tx.heldMessage.create({
+      data: {
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        authorKind: bot.authorKind,
+        kind: bot.kind ?? 'chat',
+        mentions: bot.mentions ?? [],
+        replyToId: bot.replyToId ?? null,
+        requestId: bot.requestId ?? null,
+        bundleId: bot.bundleId ?? null,
+        agentProvider: bot.authorKind === 'agent' ? (bot.agentProvider ?? null) : null,
+        // The candidate with phone numbers, addresses and account numbers already replaced
+        // (005 US2.2); findings without spans or values, for the owner's review.
+        text: decision.text,
+        findings: toAuditFindings(decision.findings) as unknown as Prisma.InputJsonValue,
+        createdAt: now,
+        expiresAt,
+      },
+      select: { id: true },
+    });
+    await this.audit.record(
+      {
+        kind: 'held',
+        roomId: bot.roomId,
+        ownerId: bot.userId,
+        answerer: bot.authorKind,
+        holdId: row.id,
+        findings: decision.findings,
+      },
+      tx,
+    );
+    return { holdId: row.id, expiresAt } as const;
+  }
+
+  scheduleHold(
+    bot: BotOutgoing,
+    decision: OutputDecision,
+    outcome: { holdId: string; expiresAt: Date },
+  ) {
+    this.expiry.schedule(outcome.expiresAt);
+    this.logDecision(bot, 'needs_approval', decision.findings.length, {
+      hold_id: outcome.holdId,
+    });
+  }
+
   /** Keep a `needs_approval` message for its owner only (spec 011 FR-003). Nothing is sent. */
   private async hold(bot: BotOutgoing, decision: OutputDecision): Promise<PostResult> {
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -837,45 +961,10 @@ export class MessagesService {
       const accessRefusal = await this.botAccessRefusal(tx, bot, now);
       if (accessRefusal) return { refused: accessRefusal } as const;
       if (bot.onLocked) await bot.onLocked(tx, now);
-      const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
-      const row = await tx.heldMessage.create({
-        data: {
-          roomId: bot.roomId,
-          ownerId: bot.userId,
-          authorKind: bot.authorKind,
-          kind: bot.kind ?? 'chat',
-          mentions: bot.mentions ?? [],
-          replyToId: bot.replyToId ?? null,
-          requestId: bot.requestId ?? null,
-          bundleId: bot.bundleId ?? null,
-          agentProvider: bot.authorKind === 'agent' ? (bot.agentProvider ?? null) : null,
-          // The candidate with phone numbers, addresses and account numbers already replaced
-          // (005 US2.2); findings without spans or values, for the owner's review.
-          text: decision.text,
-          findings: toAuditFindings(decision.findings) as unknown as Prisma.InputJsonValue,
-          createdAt: now,
-          expiresAt,
-        },
-        select: { id: true },
-      });
-      await this.audit.record(
-        {
-          kind: 'held',
-          roomId: bot.roomId,
-          ownerId: bot.userId,
-          answerer: bot.authorKind,
-          holdId: row.id,
-          findings: decision.findings,
-        },
-        tx,
-      );
-      return { holdId: row.id, expiresAt } as const;
+      return this.persistHold(tx, bot, decision, now);
     });
-    if ('refused' in outcome && outcome.refused) return outcome.refused;
-    this.expiry.schedule(outcome.expiresAt);
-    this.logDecision(bot, 'needs_approval', decision.findings.length, {
-      hold_id: outcome.holdId,
-    });
+    if ('refused' in outcome) return outcome.refused;
+    this.scheduleHold(bot, decision, outcome);
     return { status: 'held' };
   }
 

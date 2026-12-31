@@ -309,6 +309,8 @@ function roomOf(name: ToolName, args: Record<string, unknown>): string | undefin
 /** Result of one tool call: its output, or a fixed error code with no input values. */
 export type ToolOutcome = { ok: true; output: unknown } | { ok: false; code: string };
 
+type PreparedPost = (args: RoomPostInput) => Promise<ToolOutcome>;
+
 const fail = (code: string): ToolOutcome => ({ ok: false, code });
 const done = (output: unknown): ToolOutcome => ({ ok: true, output });
 
@@ -323,6 +325,7 @@ export async function runAgentTool(
   rooms: RoomAccess,
   name: ToolName,
   args: Record<string, unknown>,
+  preparedPost?: PreparedPost,
 ): Promise<ToolOutcome> {
   if (!allowed(principal, name)) return fail('insufficient_scope');
   const roomId = roomOf(name, args);
@@ -363,6 +366,7 @@ export async function runAgentTool(
       }
       case Tools.RoomPost: {
         const a = args as RoomPostInput;
+        if (preparedPost) return preparedPost(a);
         const output = await rooms.post(
           principal.userId,
           a.room_id,
@@ -460,7 +464,11 @@ const OUTPUT_SCHEMAS: Partial<Record<ToolName, z.ZodType>> = {
  * `ToolInputSchemas` is registered under its own name and schema (FR-007, D4 (a)), and each call
  * goes through `runAgentTool`. Tools that are switched off are left out (054 FR-009, 041 FR-019).
  */
-export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAccess): McpServer {
+export function createAgentMcpServer(
+  principal: AgentPrincipal,
+  rooms: RoomAccess,
+  preparedPost?: PreparedPost,
+): McpServer {
   const server = new McpServer(
     {
       name: 'dadeul',
@@ -485,7 +493,7 @@ export function createAgentMcpServer(principal: AgentPrincipal, rooms: RoomAcces
         ...(outputSchema ? { outputSchema } : {}),
       },
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
-        const outcome = await runAgentTool(principal, rooms, name, args ?? {});
+        const outcome = await runAgentTool(principal, rooms, name, args ?? {}, preparedPost);
         if (!outcome.ok) return errorResult(outcome.code);
         const text = JSON.stringify(outcome.output);
         return outputSchema

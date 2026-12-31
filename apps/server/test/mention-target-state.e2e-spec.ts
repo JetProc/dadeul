@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ChatAck, ChatMessage, ReplyProgress } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
@@ -17,6 +18,7 @@ import {
   createTestApp,
   emitAck,
   hasDatabase,
+  registerAgent,
   signInConnected,
   type TestApp,
 } from './helpers.js';
@@ -28,6 +30,7 @@ const STATES: State[] = ['allowed', 'not allowed', 'expired'];
 describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046, e2e)', () => {
   let t: TestApp;
   let fail = false;
+  let probeClient: string | undefined;
   let now = Date.now();
   const clock = { now: () => new Date(now) };
   const model: ProxyModel = {
@@ -44,6 +47,7 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     for (const s of sockets.splice(0)) s.close();
   });
   afterAll(async () => {
@@ -344,6 +348,115 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     expect(calls).not.toHaveBeenCalled();
     expect(await inputs()).toBe(1);
     expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
+  });
+
+  // A prepared personal reply (062) meets B's retry (061), before it or during its input check.
+  it.each([
+    { when: 'before', state: 'prepared', who: 'selected', calls: 1, agent: 0, held: 0 },
+    { when: 'before', state: 'processing', who: 'selected', calls: 0, agent: 1, held: 0 },
+    { when: 'before', state: 'processing', who: 'person', calls: 1, agent: 1, held: 0 },
+    { when: 'during', state: 'prepared', who: 'selected', calls: 1, agent: 0, held: 0 },
+    { when: 'during', state: 'processing', who: 'selected', calls: 0, agent: 1, held: 0 },
+    { when: 'during', state: 'processing', who: 'person', calls: 1, agent: 1, held: 0 },
+    { when: 'during', state: 'posted', who: 'selected', calls: 0, agent: 1, held: 0 },
+    { when: 'during', state: 'posted', who: 'person', calls: 1, agent: 1, held: 0 },
+    { when: 'during', state: 'held', who: 'selected', calls: 0, agent: 0, held: 1 },
+    { when: 'during', state: 'held', who: 'person', calls: 1, agent: 0, held: 1 },
+  ])('061 T003, 062 T016 $who reply $state $when the retry input check', async (c) => {
+    vi.stubEnv('REPLY_INTENT_SECRET', randomUUID());
+    const w = await world(3);
+    const [a, b, person] = w.others as [Person, Person, Person];
+    for (const p of w.others) await setState(p, w.room.id, 'allowed');
+    const who = c.who === 'person' ? person : a;
+    probeClient ??= await registerAgent(t);
+    const conn = await connectAgentWithAccess(t, who.token, { clientId: probeClient });
+    for (const p of [a, b])
+      await db().agentGrant.update({
+        where: { userId: p.userId },
+        data: { profile: { name: '보리', face: 1, color: 3 } },
+      });
+    const settled = observeAnswers();
+    fail = true;
+    const question = await w.ask([a, b], [person.userId]);
+    await settled(1);
+    fail = false;
+    now += 31_000;
+    const calls = vi.spyOn(model, 'reply');
+    const agent = (path: string) =>
+      request(t.app.getHttpServer())
+        .post(`/agent/rooms/${w.room.id}/${path}`)
+        .set('Authorization', `Bearer ${conn.access}`);
+    let text = '제 답이에요';
+    if (c.state === 'held') {
+      text = '송년회는 십이월 이십사일 저녁 가상호프에서 합니다';
+      const other = await db().room.create({
+        data: {
+          name: '다른 방',
+          inviteCode: `h${Math.random().toString(36).slice(2)}`,
+          ownerId: who.userId,
+          members: { create: { userId: who.userId } },
+        },
+      });
+      await bindRoomsForUser(t, who.userId, [other.id]);
+      await db().message.create({
+        data: { roomId: other.id, authorKind: 'system', kind: 'system', text },
+      });
+    }
+    const body = { text, reply_to: question.id };
+    const id = (await agent('reply-intents').send(body).expect(201)).body.reply_id;
+    const send = () =>
+      agent('messages')
+        .set('Dadeul-Reply-Id', id)
+        .send(body)
+        .then((r) => r.body.status);
+    let release!: () => void;
+    const resume = new Promise<void>((r) => {
+      release = r;
+    });
+    let claimed!: () => void;
+    const started = new Promise<void>((r) => {
+      claimed = r;
+    });
+    let pending: Promise<string> | undefined;
+    const arrive = async () => {
+      if (c.state === 'prepared') return;
+      pending = send();
+      if (c.state === 'processing') await started;
+      else expect(await pending).toBe(c.state);
+    };
+    const guard = t.app.get(AiGuardService);
+    const check = guard.checkInput.bind(guard);
+    let arrived = false;
+    vi.spyOn(guard, 'checkInput').mockImplementation(async (req) => {
+      const verdict = await check(req);
+      if (req.path === 'mcp_room_post') {
+        if (c.state === 'processing') {
+          claimed();
+          await resume;
+        }
+      } else if (c.when === 'during' && !arrived) {
+        arrived = true;
+        await arrive();
+      }
+      return verdict;
+    });
+    try {
+      if (c.when === 'before') await arrive();
+      expect(await w.retry(question.id, b)).toEqual({ ok: true, data: true });
+      await settled(2);
+      expect(calls).toHaveBeenCalledTimes(c.calls);
+    } finally {
+      release();
+    }
+    if (c.state === 'processing') expect(await pending).toBe('posted');
+    const count = (authorKind: 'agent' | 'proxy') =>
+      db().message.count({ where: { replyToId: question.id, authorKind } });
+    expect({
+      proxy: await count('proxy'),
+      agent: await count('agent'),
+      held: await db().heldMessage.count({ where: { roomId: w.room.id } }),
+    }).toEqual({ proxy: c.calls, agent: c.agent, held: c.held });
+    expect(w.events).toEqual([]);
   });
 
   it.each(['budget', 'deadline'])(

@@ -24,6 +24,7 @@ import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AgentRestController } from './agent-rest.controller.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_READ_WINDOW, type RoomAccess } from './mcp-tools.js';
+import { MentionReplyService } from './mention-reply.service.js';
 import { PoppySessionVerifier } from './poppy-session.js';
 import { RateLimiter } from './rate-limiter.js';
 
@@ -35,6 +36,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
   imports: [OAuthModule, ChatModule, AuditModule, PairingModule, LinkModule],
   controllers: [McpController, AgentRestController],
   providers: [
+    MentionReplyService,
     PoppySessionVerifier,
     {
       provide: ROOM_ACCESS,

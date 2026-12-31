@@ -9,6 +9,7 @@
 				request>headers>Referrer delete
 				request>headers>Cookie delete
 				request>headers>Authorization delete
+				request>headers>Dadeul-Reply-Id delete
 				resp_headers>Set-Cookie delete
 				resp_headers>Location delete
 			}
