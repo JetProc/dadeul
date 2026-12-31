@@ -1,12 +1,13 @@
 import type { ChatAck, ChatMessage, ReplyProgress } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
+import { AuditService } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { ProxyModel } from '../src/proxy/proxy-model.js';
-import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
+import { PROXY_DAILY_LIMIT, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   bindRoomsForUser,
   collect,
@@ -129,7 +130,7 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     };
   }
 
-  async function pendingRetry(httpOwner?: string) {
+  async function pendingRetry(httpOwner?: 'same' | 'other') {
     const w = await world(2);
     const [a, b] = w.others as [Person, Person];
     for (const p of [a, b]) await setState(p, w.room.id, 'allowed');
@@ -163,7 +164,7 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     return { w, a, b, question, retry, calls, inputs, replies, owner, conn };
   }
 
-  it.each(['same', 'other'])(
+  it.each(['same', 'other'] as const)(
     '061 skips the retry model after a committed answer from the %s selected owner',
     async (which) => {
       const { w, owner, conn, question, retry, calls, inputs, replies } = await pendingRetry(which);
@@ -230,6 +231,113 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
       expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
     },
   );
+
+  // Keep the same source and owner set while varying the race boundary.
+  it.each([
+    ...['expired', 'hold', 'deleted', 'revoked', 'blocked', 'quota', 'audit'].map((change) => ({
+      change,
+      started: false,
+    })),
+    ...['expired', 'hold', 'deleted', 'revoked', 'blocked'].map((change) => ({
+      change,
+      started: true,
+    })),
+  ])('061 rechecks $change with retry generation started=$started', async ({ change, started }) => {
+    const { w, a, b, question, retry, calls, inputs, replies } = await pendingRetry();
+    const messages = t.app.get(MessagesService);
+    const roomId = w.room.id;
+    let applied = false;
+    async function interrupt() {
+      switch (change) {
+        case 'expired':
+          now += 270_000;
+          break;
+        case 'hold':
+          await db().heldMessage.create({
+            data: {
+              roomId,
+              ownerId: a.userId,
+              authorKind: 'agent',
+              replyToId: question.id,
+              createdAt: clock.now(),
+              expiresAt: new Date(now + 60_000),
+            },
+          });
+          break;
+        case 'deleted':
+          await db().message.delete({ where: { id: question.id } });
+          break;
+        case 'revoked':
+          await db().agentRoomBinding.deleteMany({ where: { roomId, userId: b.userId } });
+          break;
+        case 'blocked':
+          await messages.noticeOnce(roomId, question.id, '이 질문은 답할 수 없어요');
+          break;
+        case 'quota':
+          await db().agentAuditEntry.createMany({
+            data: Array.from({ length: PROXY_DAILY_LIMIT - 1 }, () => ({
+              roomId,
+              ownerId: a.userId,
+              answerer: 'proxy' as const,
+              kind: 'proxy_input' as const,
+              refs: {},
+              createdAt: clock.now(),
+            })),
+          });
+          break;
+        case 'audit': {
+          const audit = t.app.get(AuditService);
+          const record = audit.record.bind(audit);
+          vi.spyOn(audit, 'record').mockImplementation(async (entry, tx) => {
+            if (entry.kind === 'proxy_input') throw new Error('synthetic audit failure');
+            return record(entry, tx);
+          });
+          break;
+        }
+      }
+      applied = true;
+    }
+    if (started) {
+      calls.mockImplementationOnce(async () => {
+        await interrupt();
+        return '유효한 답';
+      });
+    } else {
+      const route = messages.routeFixedQuestion.bind(messages);
+      vi.spyOn(messages, 'routeFixedQuestion').mockImplementationOnce(async (...args) => {
+        const result = await route(...args);
+        await interrupt();
+        return result;
+      });
+    }
+    await retry();
+    expect(applied).toBe(true);
+    expect(calls).toHaveBeenCalledTimes(started ? 1 : 0);
+    expect(await inputs()).toBe(change === 'quota' ? PROXY_DAILY_LIMIT : started ? 2 : 1);
+    // The deadline bounds the retry action, not an already running response.
+    expect(await replies()).toEqual(
+      started && change === 'expired' ? [{ userId: b.userId, authorKind: 'proxy' }] : [],
+    );
+    expect(await w.retry(question.id, a)).toMatchObject({ ok: false });
+  });
+
+  it('061 leaves distinct real assistants free to answer the original question', async () => {
+    const { w, a, b, question, calls, inputs, replies } = await pendingRetry();
+    for (const person of [a, b]) {
+      const result = await t.app.get(MessagesService).post({
+        roomId: w.room.id,
+        userId: person.userId,
+        authorKind: 'agent',
+        text: '제 답이에요',
+        replyToId: question.id,
+      });
+      expect(result.status).toBe('posted');
+    }
+    expect(await replies()).toHaveLength(2);
+    expect(await w.retry(question.id, b)).toMatchObject({ ok: false });
+    expect(calls).not.toHaveBeenCalled();
+    expect(await inputs()).toBe(1);
+  });
 
   it('sends the same events and retry answers whether the AI is allowed, not allowed or expired', async () => {
     fail = true;
