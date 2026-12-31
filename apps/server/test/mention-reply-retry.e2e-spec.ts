@@ -277,7 +277,7 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
     const pending = f.rest(await f.prepare()).then((r) => r.body);
     try {
       await reply.started;
-      const last = (multiRetry?: { targets: readonly string[] }) =>
+      const last = (multiRetry?: { targets: readonly string[]; expiresAt: number }) =>
         db.$transaction((tx) =>
           t.app.get(MessagesService).refuseByOrder(
             {
@@ -291,12 +291,13 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
             tx,
           ),
         );
-      expect(await last({ targets: [f.a.userId, f.b.userId] })).toEqual({
+      const expiresAt = now + 60_000;
+      expect(await last({ targets: [f.a.userId, f.b.userId], expiresAt })).toEqual({
         status: 'denied',
         reason: 'duplicate',
       });
       // A was mentioned as a person here, or is not part of the retry at all.
-      expect(await last({ targets: [f.b.userId] })).toBeNull();
+      expect(await last({ targets: [f.b.userId], expiresAt })).toBeNull();
       expect(await last()).toBeNull();
     } finally {
       reply.release();

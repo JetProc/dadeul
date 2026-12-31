@@ -97,6 +97,11 @@ export interface OutgoingMessage {
   onLocked?: (tx: Prisma.TransactionClient, now: Date) => Promise<void>;
 }
 
+/** The AIs the sender originally selected, set only while a 061 retry is running. */
+interface SelectedRetry {
+  multiRetry?: { targets: readonly string[] };
+}
+
 export interface BotGuardMetadata {
   path: AiGuardPath;
   inputChecked?: boolean;
@@ -545,32 +550,44 @@ export class MessagesService {
    * Pass the caller's transaction to lock and judge atomically with its own writes.
    */
   async refuseByOrder(
-    bot: BotOutgoing,
+    bot: BotOutgoing & SelectedRetry,
     tx?: Prisma.TransactionClient,
   ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
-    if (tx) return this.checkOrder(tx, bot);
-    return this.prisma.$transaction(async (t) => {
-      const refusal = await this.checkOrder(t, bot);
-      if (
-        refusal ||
-        bot.authorKind !== 'proxy' ||
-        !bot.replyToId ||
-        bot.bundleId ||
-        bot.humanApproved
-      )
-        return refusal;
-      // 061 retries must not start another proxy for a question while a personal
-      // reply is being checked. Never reserve a question merely by preparing it.
-      const pending = await t.mentionReplyIntent.findFirst({
-        where: {
-          sourceId: bot.replyToId,
-          state: 'processing',
-          expiresAt: { gt: this.clock.now() },
-        },
-        select: { sourceId: true },
-      });
-      return pending ? ({ status: 'denied', reason: 'duplicate' } as const) : null;
+    if (!tx) return this.prisma.$transaction((t) => this.refuseBeforeModel(t, bot));
+    // A 061 retry makes its last check before the model inside its own transaction. Other
+    // callers with a transaction are saving a finished message, not starting a model.
+    return bot.multiRetry ? this.refuseBeforeModel(tx, bot) : this.checkOrder(tx, bot);
+  }
+
+  /**
+   * Also refuse a proxy while a prepared personal reply (062) is being processed. The claim and
+   * this check both hold the room lock, so whichever comes first is seen by the other. Only the
+   * proxy's own owner counts, or the AIs selected for a 061 retry: the stored mentions also name
+   * people, whose assistants must not stop the selected one. Preparing alone reserves nothing.
+   */
+  private async refuseBeforeModel(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing & SelectedRetry,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    const refusal = await this.checkOrder(tx, bot);
+    if (
+      refusal ||
+      bot.authorKind !== 'proxy' ||
+      !bot.replyToId ||
+      bot.bundleId ||
+      bot.humanApproved
+    )
+      return refusal;
+    const pending = await tx.mentionReplyIntent.findFirst({
+      where: {
+        sourceId: bot.replyToId,
+        state: 'processing',
+        expiresAt: { gt: this.clock.now() },
+        binding: { userId: { in: [...(bot.multiRetry?.targets ?? [bot.userId])] } },
+      },
+      select: { sourceId: true },
     });
+    return pending ? { status: 'denied', reason: 'duplicate' } : null;
   }
 
   private async botAccessRefusal(
