@@ -1,5 +1,6 @@
 import type { ChatAck, ChatMessage, ReplyProgress } from '@dadeul/room-protocol';
 import type { Socket } from 'socket.io-client';
+import request from 'supertest';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
@@ -9,6 +10,7 @@ import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
   bindRoomsForUser,
   collect,
+  connectAgentWithAccess,
   connectChat,
   createTestApp,
   emitAck,
@@ -126,6 +128,108 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
       await Promise.all(answer.mock.results.map((result) => result.value));
     };
   }
+
+  async function pendingRetry(httpOwner?: string) {
+    const w = await world(2);
+    const [a, b] = w.others as [Person, Person];
+    for (const p of [a, b]) await setState(p, w.room.id, 'allowed');
+    const owner = httpOwner === 'same' ? b : a;
+    const conn = httpOwner ? await connectAgentWithAccess(t, owner.token) : undefined;
+    if (conn)
+      await db().agentGrant.update({
+        where: { userId: owner.userId },
+        data: { profile: { name: '보리', face: 1, color: 3 } },
+      });
+    const settled = observeAnswers();
+    fail = true;
+    const question = await w.ask([a, b]);
+    await settled(1);
+    now += 30_000;
+    fail = false;
+    const calls = vi.spyOn(model, 'reply');
+    const inputs = () =>
+      db().agentAuditEntry.count({ where: { roomId: w.room.id, kind: 'proxy_input' } });
+    expect(await inputs()).toBe(1);
+    const retry = async () => {
+      expect(await w.retry(question.id, b)).toEqual({ ok: true, data: true });
+      await settled(2);
+      expect(w.events).toEqual([]);
+    };
+    const replies = () =>
+      db().message.findMany({
+        where: { roomId: w.room.id, replyToId: question.id },
+        select: { userId: true, authorKind: true },
+      });
+    return { w, a, b, question, retry, calls, inputs, replies, owner, conn };
+  }
+
+  it.each(['same', 'other'])(
+    '061 skips the retry model after a committed answer from the %s selected owner',
+    async (which) => {
+      const { w, owner, conn, question, retry, calls, inputs, replies } = await pendingRetry(which);
+      if (!conn) throw new Error('expected connection');
+      const messages = t.app.get(MessagesService);
+      const route = messages.routeFixedQuestion.bind(messages);
+      let status: string | undefined;
+      vi.spyOn(messages, 'routeFixedQuestion').mockImplementationOnce(async (...args) => {
+        const res = await request(t.app.getHttpServer())
+          .post(`/agent/rooms/${w.room.id}/messages`)
+          .set('Authorization', `Bearer ${conn.access}`)
+          .send({ text: '먼저 온 답', reply_to: question.id });
+        status = res.body.status;
+        return route(...args);
+      });
+      await retry();
+      expect(status).toBe('posted');
+      expect({
+        calls: calls.mock.calls.length,
+        inputs: await inputs(),
+        answers: await replies(),
+      }).toEqual({
+        calls: 0,
+        inputs: 1,
+        answers: [{ userId: owner.userId, authorKind: 'agent' }],
+      });
+    },
+  );
+
+  it.each(['model', 'output'])(
+    '061 keeps a reply that commits while the retry awaits %s',
+    async (phase) => {
+      const { w, a, question, retry, calls, inputs, replies } = await pendingRetry();
+      const messages = t.app.get(MessagesService);
+      let status: string | undefined;
+      const earlier = async () => {
+        status = (
+          await messages.post({
+            roomId: w.room.id,
+            userId: a.userId,
+            authorKind: 'agent',
+            text: '먼저 보낸 답',
+            replyToId: question.id,
+          })
+        ).status;
+      };
+      if (phase === 'model')
+        calls.mockImplementationOnce(async () => {
+          await earlier();
+          return '늦은 답';
+        });
+      else {
+        const assess = messages.assessBotOutput.bind(messages);
+        vi.spyOn(messages, 'assessBotOutput').mockImplementationOnce(async (...args) => {
+          const result = await assess(...args);
+          await earlier();
+          return result;
+        });
+      }
+      await retry();
+      expect(status).toBe('posted');
+      expect(calls).toHaveBeenCalledOnce();
+      expect(await inputs()).toBe(2);
+      expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
+    },
+  );
 
   it('sends the same events and retry answers whether the AI is allowed, not allowed or expired', async () => {
     fail = true;
