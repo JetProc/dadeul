@@ -284,6 +284,7 @@ describe.skipIf(!hasDatabase)('062 prepared personal replies', () => {
               authorKind: 'proxy',
               roomId: f.roomId,
               userId: f.b.userId,
+              callerUserId: f.b.userId,
               replyToId: f.question.id,
               text: '',
               ...(multiRetry ? { multiRetry } : {}),
