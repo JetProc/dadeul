@@ -432,6 +432,63 @@ describe('061 US2 explicit group mentions', () => {
     expect(screen.queryByText('다시 요청')).not.toBeInTheDocument();
   });
 
+  it.each([
+    [320, 680],
+    [360, 844],
+    [390, 844],
+  ])(
+    'keeps retry choices in the visible half of a %d×%d screen at 200% pinch zoom',
+    async (width, height) => {
+      const { send, api } = await group();
+      const retry = vi.spyOn(api, 'retryMention').mockResolvedValue(true);
+      const requestId = await send();
+      act(() => vi.advanceTimersByTime(30_000));
+      const viewport = Object.assign(new EventTarget(), {
+        scale: 2,
+        width: width / 2,
+        height: height / 2,
+        offsetLeft: width / 2,
+        offsetTop: 0,
+      });
+      vi.stubGlobal('innerWidth', width);
+      vi.stubGlobal('innerHeight', height);
+      vi.stubGlobal('visualViewport', viewport);
+      const open = () => {
+        fireEvent.click(screen.getByRole('button', { name: '다시 요청' }));
+        return screen.getByRole('dialog', { name: '다시 요청할 AI 선택' });
+      };
+      const sheet = open();
+      const choices = within(sheet);
+      expect(sheet).toHaveStyle({
+        left: `${width / 2}px`,
+        width: `${width / 2}px`,
+        bottom: `${height / 2}px`,
+        maxHeight: `${height / 2}px`,
+      });
+      expect(choices.getByRole('button', { name: '다온의 AI' })).toHaveFocus();
+      Object.assign(viewport, { offsetLeft: 3, offsetTop: 69 });
+      act(() => viewport.dispatchEvent(new Event('scroll')));
+      expect(sheet).toHaveStyle({ left: '3px', bottom: `${height / 2 - 69}px` });
+      viewport.height = 250;
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(sheet).toHaveStyle({ maxHeight: '250px', bottom: `${height - 319}px` });
+      fireEvent.click(choices.getByRole('button', { name: '닫기' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(retry).not.toHaveBeenCalled();
+      const reopened = open();
+      Object.assign(viewport, { scale: 1, width, height, offsetLeft: 0, offsetTop: 0 });
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(reopened.style.maxHeight).toBe('');
+      Object.assign(viewport, { scale: 2, width: width / 2, height: height / 2 });
+      act(() => viewport.dispatchEvent(new Event('resize')));
+      expect(reopened).toHaveStyle({ width: `${width / 2}px` });
+      await act(async () => {
+        fireEvent.click(within(reopened).getByRole('button', { name: '나래의 AI' }));
+      });
+      expect(retry).toHaveBeenCalledExactlyOnceWith({ roomId, requestId, ownerId: users.b.id });
+    },
+  );
+
   it('closes the picker at five minutes and does not restore it on reconnect', async () => {
     const { socket, send, api } = await group();
     const retry = vi.spyOn(api, 'retryMention');
