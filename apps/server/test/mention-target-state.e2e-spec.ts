@@ -106,10 +106,14 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     const socket = await connectChat(t.url, asker.token);
     sockets.push(socket);
     const events = collect<ReplyProgress>(socket, 'mention.progress');
-    const ask = async (targets: Person[], mentions: string[] = []) => {
+    const ask = async (
+      targets: Person[],
+      mentions: string[] = [],
+      text = '토요일 저녁에 뭐 할까',
+    ) => {
       const ack = await emitAck<ChatAck<ChatMessage>>(socket, 'message.send', {
         room_id: room.id,
-        text: '토요일 저녁에 뭐 할까',
+        text,
         mentions,
         ai_targets: targets.map((p) => p.userId),
       });
@@ -135,7 +139,7 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     };
   }
 
-  async function pendingRetry(httpOwner?: 'same' | 'other') {
+  async function pendingRetry(httpOwner?: 'same' | 'other', text?: string) {
     const w = await world(2);
     const [a, b] = w.others as [Person, Person];
     for (const p of [a, b]) await setState(p, w.room.id, 'allowed');
@@ -148,7 +152,7 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
       });
     const settled = observeAnswers();
     fail = true;
-    const question = await w.ask([a, b]);
+    const question = await w.ask([a, b], [], text);
     await settled(1);
     now += 30_000;
     fail = false;
@@ -348,6 +352,85 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     expect(calls).not.toHaveBeenCalled();
     expect(await inputs()).toBe(1);
     expect(await replies()).toEqual([{ userId: a.userId, authorKind: 'agent' }]);
+  });
+
+  // With a standing rule, a retry about confirming asks the owner instead of calling a model.
+  // What happens during its input check decides whether that request is still needed.
+  it.each([
+    { change: 'nothing', asked: 1 },
+    { change: 'answer from the other owner', asked: 0 },
+    { change: 'answer from the same owner', asked: 0 },
+    { change: 'hold', asked: 0 },
+    { change: 'blocked', asked: 0 },
+    { change: 'expired', asked: 0 },
+    { change: 'revoked', asked: 0 },
+    { change: 'card', asked: 0 },
+  ])('061 asks the owner $asked time(s) after $change during the retry input check', async (c) => {
+    const { w, a, b, question, retry, calls, inputs, replies } = await pendingRetry(
+      undefined,
+      '토요일 저녁으로 확정해 줘',
+    );
+    const roomId = w.room.id;
+    const card = { roomId_userId: { roomId, userId: b.userId } };
+    await db().delegationCard.update({
+      where: card,
+      data: { privatePart: { standing_rules: ['합성 상시 규칙 표식'] } },
+    });
+    const messages = t.app.get(MessagesService);
+    const guard = t.app.get(AiGuardService);
+    const check = guard.checkInput.bind(guard);
+    const answerer = c.change.endsWith('same owner') ? b : a;
+    let applied = false;
+    vi.spyOn(guard, 'checkInput').mockImplementationOnce(async (...args) => {
+      const verdict = await check(...args);
+      if (c.change.startsWith('answer')) {
+        const early = await messages.post({
+          roomId,
+          userId: answerer.userId,
+          authorKind: 'agent',
+          replyToId: question.id,
+          text: '먼저 온 답',
+        });
+        expect(early.status).toBe('posted');
+      } else if (c.change === 'hold')
+        await db().heldMessage.create({
+          data: {
+            roomId,
+            ownerId: a.userId,
+            authorKind: 'agent',
+            replyToId: question.id,
+            createdAt: clock.now(),
+            expiresAt: new Date(now + 60_000),
+          },
+        });
+      else if (c.change === 'blocked')
+        await messages.noticeOnce(roomId, question.id, '이 질문은 답할 수 없어요');
+      else if (c.change === 'expired') now += 270_000;
+      else if (c.change === 'revoked')
+        await db().agentRoomBinding.deleteMany({ where: { roomId, userId: b.userId } });
+      else if (c.change === 'card')
+        await db().delegationCard.update({ where: card, data: { privatePart: {} } });
+      applied = true;
+      return verdict;
+    });
+    await retry();
+    expect(applied).toBe(true);
+    const approvals = await db().approval.findMany({
+      where: { roomId },
+      select: { ownerId: true, status: true },
+    });
+    const notices = await db().message.count({
+      where: { roomId, authorKind: 'system', text: { contains: '확인' }, subjectUserId: b.userId },
+    });
+    expect({ approvals, notices }).toEqual({
+      approvals: c.asked ? [{ ownerId: b.userId, status: 'pending' }] : [],
+      notices: c.asked,
+    });
+    expect(calls).not.toHaveBeenCalled();
+    expect(await inputs()).toBe(1);
+    expect(await replies()).toEqual(
+      c.change.startsWith('answer') ? [{ userId: answerer.userId, authorKind: 'agent' }] : [],
+    );
   });
 
   // A prepared personal reply (062) meets B's retry (061), before it or during its input check.

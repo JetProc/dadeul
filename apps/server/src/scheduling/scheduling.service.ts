@@ -1271,12 +1271,17 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Create the standing-rule approval and its fixed system notice, which names the owner, inside
-   * one room-locked tx.
+   * one room-locked tx. `stillNeeded` runs under that lock, just before anything is stored.
    */
   async askApprovalForAgentWithNotice(
     userId: string,
     input: ApprovalAskInput,
-    options: { grantId?: string; callerUserId?: string; notice?: string },
+    options: {
+      grantId?: string;
+      callerUserId?: string;
+      notice?: string;
+      stillNeeded?: (tx: Prisma.TransactionClient) => Promise<boolean>;
+    },
   ): Promise<{
     approval: ApprovalView | null;
     notice?: Prisma.MessageGetPayload<object>;
@@ -1297,6 +1302,7 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
         !(await this.gate.canAccessHumanRoom(tx, options.callerUserId, roomId, now))
       )
         return { approval: null };
+      if (options.stillNeeded && !(await options.stillNeeded(tx))) return { approval: null };
       const approval = await this.askApprovalForAgentInTx(tx, userId, input, now);
       if (!approval) return { approval: null };
       if (!options.notice) return { approval };

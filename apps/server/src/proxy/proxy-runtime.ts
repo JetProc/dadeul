@@ -18,7 +18,7 @@ import {
 import { promptCacheEnvironment, promptCacheKey } from '../ai-guard/prompt-cache.js';
 import { AuditService } from '../audit/audit.service.js';
 import { MentionAllService } from '../chat/mention-all.service.js';
-import { MessagesService } from '../chat/messages.service.js';
+import { type BotOutgoing, MessagesService } from '../chat/messages.service.js';
 import type { MultiRetry } from '../chat/multi-mention-retries.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -613,6 +613,12 @@ export class ProxyRuntime {
           ...(context?.targetGrantId ? { grantId: context.targetGrantId } : {}),
           ...(context?.callerUserId ? { callerUserId: context.callerUserId } : {}),
           notice: PROXY_NOTICE.askOwner(ownerName),
+          ...(retry
+            ? {
+                stillNeeded: async (tx: Prisma.TransactionClient) =>
+                  (await this.retryReadyUntil(tx, bot, retry, card.updatedAt)) !== null,
+              }
+            : {}),
         },
       );
       if (approval.notice) this.messages.deliver(approval.notice);
@@ -634,27 +640,16 @@ export class ProxyRuntime {
       // No model or external check runs inside this transaction.
       const ready = await this.prisma
         .$transaction(async (tx) => {
-          if (await this.messages.refuseByOrder(bot, tx)) return false;
-          const current = this.clock.now();
+          const validUntil = await this.retryReadyUntil(tx, bot, retry, card.updatedAt);
           if (
-            current.getTime() >= retry.expiresAt ||
-            (await this.callsToday(roomId, current, tx)) >= PROXY_DAILY_LIMIT
+            !validUntil ||
+            (await this.callsToday(roomId, this.clock.now(), tx)) >= PROXY_DAILY_LIMIT
           )
             return false;
-          const unchanged = await tx.delegationCard.findFirst({
-            where: {
-              roomId,
-              userId: ownerId,
-              updatedAt: card.updatedAt,
-              validUntil: { gt: current },
-            },
-            select: { validUntil: true },
-          });
-          if (!unchanged?.validUntil) return false;
           await this.audit.record(input, tx);
           const budget = await this.guard.assertBudgetAvailable();
           const start = this.clock.now();
-          if (budget || start.getTime() >= retry.expiresAt || unchanged.validUntil <= start)
+          if (budget || start.getTime() >= retry.expiresAt || validUntil <= start)
             throw new RetryStopped(budget);
           return true;
         })
@@ -734,6 +729,32 @@ export class ProxyRuntime {
       return;
     if (result.status === 'discarded' && !context?.onMultiFailure)
       return this.notice(roomId, PROXY_NOTICE.checking(ownerName), ownerId);
+  }
+
+  /**
+   * The last check before a 061 retry calls a model or asks its owner, inside the caller's
+   * transaction: order, access, deadline and the same valid card. Returns when that card expires,
+   * or null when the retry is no longer needed.
+   */
+  private async retryReadyUntil(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    retry: MultiRetry,
+    cardUpdatedAt: Date,
+  ): Promise<Date | null> {
+    if (await this.messages.refuseByOrder(bot, tx)) return null;
+    const now = this.clock.now();
+    if (now.getTime() >= retry.expiresAt) return null;
+    const card = await tx.delegationCard.findFirst({
+      where: {
+        roomId: bot.roomId,
+        userId: bot.userId,
+        updatedAt: cardUpdatedAt,
+        validUntil: { gt: now },
+      },
+      select: { validUntil: true },
+    });
+    return card?.validUntil ?? null;
   }
 
   private async callsToday(
