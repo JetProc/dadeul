@@ -27,6 +27,7 @@ import {
   type AiGuardProvider,
   type GuardInputRequest,
   type GuardOutputRequest,
+  type GuardPiiType,
   GuardProviderError,
   type GuardrailRequest,
   type GuardrailSource,
@@ -760,7 +761,11 @@ export class AiGuardService {
     return { verdict: 'unavailable', phase, stage, code };
   }
 
-  private noticeLog(verdict: GuardVerdict, req: { path?: AiGuardPath }): void {
+  private noticeLog(
+    verdict: GuardVerdict,
+    req: { path?: AiGuardPath },
+    piiTypes?: readonly GuardPiiType[],
+  ): void {
     this.logger.log(
       JSON.stringify({
         event: 'ai_guard.verdict',
@@ -769,6 +774,7 @@ export class AiGuardService {
         stage: verdict.stage,
         verdict: verdict.verdict,
         code: verdict.code,
+        pii_types: piiTypes,
         policy_version: AI_GUARD_POLICY_VERSION,
       }),
     );
@@ -876,9 +882,11 @@ export class AiGuardService {
   private async guardrail(
     phase: 'input' | 'output',
     request: GuardrailRequest,
-  ): Promise<GuardVerdict> {
+  ): Promise<{ verdict: GuardVerdict; piiTypes?: readonly GuardPiiType[] }> {
     if (!this.provider) {
-      return { verdict: 'unavailable', phase, stage: 'guardrail', code: 'not_configured' };
+      return {
+        verdict: { verdict: 'unavailable', phase, stage: 'guardrail', code: 'not_configured' },
+      };
     }
     const outcome = await this.runReserved(
       phase,
@@ -887,7 +895,7 @@ export class AiGuardService {
       (signal) => this.provider!.guardrail(request, { signal }),
       (result) => result.costUsd,
     );
-    if (outcome.verdict) return outcome.verdict;
+    if (outcome.verdict) return { verdict: outcome.verdict };
     const result = outcome.result!;
     if (result.verdict === 'block') {
       const code =
@@ -897,14 +905,17 @@ export class AiGuardService {
             ? 'moderation'
             : 'policy_violation';
       return {
-        verdict: 'block',
-        phase,
-        stage: 'guardrail',
-        code,
-        ...(result.reason ? { reason: result.reason } : {}),
+        verdict: {
+          verdict: 'block',
+          phase,
+          stage: 'guardrail',
+          code,
+          ...(result.reason ? { reason: result.reason } : {}),
+        },
+        ...(result.piiTypes ? { piiTypes: result.piiTypes } : {}),
       };
     }
-    return { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' };
+    return { verdict: { verdict: 'allow', phase, stage: 'guardrail', code: 'clean' } };
   }
 
   /**
@@ -962,13 +973,13 @@ export class AiGuardService {
         this.noticeLog(moderated, request);
         return moderated;
       }
-      const verdict = await this.guardrail('input', {
+      const { verdict, piiTypes } = await this.guardrail('input', {
         source: 'INPUT',
         fields: [chunk],
         ...(index === 0 && safeData ? { data: safeData } : {}),
       });
       if (verdict.verdict !== 'allow') {
-        this.noticeLog(verdict, request);
+        this.noticeLog(verdict, request, piiTypes);
         return verdict;
       }
     }
@@ -1026,12 +1037,12 @@ export class AiGuardService {
         this.noticeLog(moderated, request);
         return moderated;
       }
-      const verdict = await this.guardrail('output', {
+      const { verdict, piiTypes } = await this.guardrail('output', {
         source,
         fields: [chunk],
       });
       if (verdict.verdict !== 'allow') {
-        this.noticeLog(verdict, request);
+        this.noticeLog(verdict, request, piiTypes);
         return verdict;
       }
     }

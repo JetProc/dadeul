@@ -2,6 +2,8 @@ import { ApplyGuardrailCommand, BedrockRuntimeClient } from '@aws-sdk/client-bed
 import { z } from 'zod';
 import {
   type AiGuardProvider,
+  GUARD_PII_TYPES,
+  type GuardPiiType,
   type GuardProviderCallOptions,
   GuardProviderError,
   type GuardrailRequest,
@@ -222,6 +224,12 @@ function totalUsageUnits(usage: z.infer<typeof UsageSchema>): number {
   );
 }
 
+/** Fixed names in list order, so neither provider strings nor match positions reach the log. */
+function allowlistedPiiTypes(detected: ReadonlySet<string>): GuardPiiType[] {
+  const known = GUARD_PII_TYPES.filter((type) => detected.has(type));
+  return known.length < detected.size ? [...known, 'OTHER'] : known;
+}
+
 /** Parse and validate ApplyGuardrail output, mapping policies to stable server codes. */
 export function parseGuardrailResponse(value: unknown, source: GuardrailSource): GuardrailResult {
   const parsed = GuardrailResponseSchema.safeParse(value);
@@ -229,7 +237,7 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
   const { action, assessments, usage } = parsed.data;
   let promptAttack = false;
   let harmfulContent = false;
-  let sensitiveInformation = false;
+  const detectedPii = new Set<string>();
   for (const assessment of assessments) {
     for (const filter of assessment.contentPolicy?.filters ?? []) {
       if (filter.action !== 'BLOCKED' && filter.detected !== true) continue;
@@ -237,13 +245,13 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
       else harmfulContent = true;
     }
     for (const entity of assessment.sensitiveInformationPolicy?.piiEntities ?? []) {
-      if (entity.action !== 'NONE' || entity.detected === true) sensitiveInformation = true;
+      if (entity.action !== 'NONE' || entity.detected === true) detectedPii.add(entity.type);
     }
     for (const regex of assessment.sensitiveInformationPolicy?.regexes ?? []) {
-      if (regex.action !== 'NONE' || regex.detected === true) sensitiveInformation = true;
+      if (regex.action !== 'NONE' || regex.detected === true) detectedPii.add('OTHER');
     }
   }
-  const anyBlocked = promptAttack || harmfulContent || sensitiveInformation;
+  const anyBlocked = promptAttack || harmfulContent || detectedPii.size > 0;
   const summary = { totalUnits: totalUsageUnits(usage) };
   if (action === 'NONE') {
     if (anyBlocked) throw new GuardProviderError('invalid_response');
@@ -271,6 +279,7 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
     verdict: 'block',
     code: 'policy_violation',
     reason: 'sensitive_information',
+    piiTypes: allowlistedPiiTypes(detectedPii),
     usage: summary,
   };
 }

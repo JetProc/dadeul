@@ -113,6 +113,34 @@ export type GuardrailSource = 'INPUT' | 'OUTPUT';
 
 export type GuardrailCode = 'clean' | 'prompt_injection' | 'moderation' | 'policy_violation';
 
+/**
+ * PII types the verdict log may name (spec 039 FR-014): the ones `infra/bedrock-guardrail.yaml`
+ * turns on. Anything else is logged as `OTHER`, never as the provider's own string.
+ */
+export const GUARD_PII_TYPES = [
+  'ADDRESS',
+  'EMAIL',
+  'NAME',
+  'PHONE',
+  'USERNAME',
+  'PASSWORD',
+  'CREDIT_DEBIT_CARD_CVV',
+  'CREDIT_DEBIT_CARD_EXPIRY',
+  'CREDIT_DEBIT_CARD_NUMBER',
+  'PIN',
+  'INTERNATIONAL_BANK_ACCOUNT_NUMBER',
+  'IP_ADDRESS',
+  'MAC_ADDRESS',
+  'AWS_ACCESS_KEY',
+  'AWS_SECRET_KEY',
+  'US_SOCIAL_SECURITY_NUMBER',
+  'US_PASSPORT_NUMBER',
+  'US_BANK_ACCOUNT_NUMBER',
+  'US_BANK_ROUTING_NUMBER',
+  'US_INDIVIDUAL_TAX_IDENTIFICATION_NUMBER',
+] as const;
+export type GuardPiiType = (typeof GUARD_PII_TYPES)[number] | 'OTHER';
+
 export interface GuardrailUsageSummary {
   totalUnits: number;
 }
@@ -130,6 +158,11 @@ export interface GuardrailResult {
   verdict: 'allow' | 'block';
   code: GuardrailCode;
   reason?: string;
+  /**
+   * Detected PII types, for the verdict log only. Kept out of `GuardVerdict`, which feeds room
+   * notices, tool results and audit entries.
+   */
+  piiTypes?: readonly GuardPiiType[];
   usage?: GuardrailUsageSummary;
   costUsd?: number;
 }
