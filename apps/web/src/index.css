@@ -850,6 +850,13 @@ summary.felt-control {
 .inbox-screen .felt-toast {
   font-size: 0.875rem;
 }
+.inbox-screen textarea {
+  font-size: max(16px, 1rem);
+}
+/* Room for the focus ring when a button scrolls into view. */
+.inbox-screen main :is(a, button) {
+  scroll-margin-block: 8px;
+}
 .room-tag-ai {
   background-color: var(--color-brand-soft);
   color: var(--color-brand-ink);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { useAiInbox } from '../api/ai-inbox';
 import { useMe } from '../api/auth';
@@ -55,6 +55,12 @@ function usePendingTarget() {
   return main;
 }
 
+/** Firefox does not scroll to a focused button that is partly visible, so the tabs can cover it. */
+function showFocused({ target }: FocusEvent<HTMLElement>) {
+  if (target.matches('a, button') && target.matches(':focus-visible'))
+    target.scrollIntoView?.({ block: 'nearest' });
+}
+
 /** Run `action` when `value` changes, but not for the first known value. */
 function useOnChange(value: string | undefined, action: () => void) {
   const run = useRef(action);
@@ -96,6 +102,7 @@ function Review({ owner }: { owner: string }) {
       </header>
       <main
         ref={main}
+        onFocus={showFocused}
         className="mx-auto flex w-full max-w-[640px] flex-col gap-8 px-4 pt-4 pb-6 text-ink"
       >
         {readOnly ? <ReadOnlyBanner /> : null}
