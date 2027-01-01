@@ -48,24 +48,37 @@ export interface EndedQuestion {
 export interface QuestionsView {
   data: AiInbox | undefined;
   ended: EndedQuestion[];
-  /** `seq` lets the same words be announced again. */
-  message: { seq: number; text: string; shown: boolean };
+  /**
+   * `seq` lets the same words be announced again. `about` holds the questions whose room the text
+   * names: it must not outlive any of them (US3.1).
+   */
+  message: { seq: number; text: string; shown: boolean; about: string[] };
 }
 
 export const emptyView: QuestionsView = {
   data: undefined,
   ended: [],
-  message: { seq: 0, text: '', shown: false },
+  message: { seq: 0, text: '', shown: false, about: [] },
 };
 
-export const say = (view: QuestionsView, text: string, shown = false): QuestionsView => ({
+export const say = (
+  view: QuestionsView,
+  text: string,
+  shown = false,
+  about: string[] = [],
+): QuestionsView => ({
   ...view,
-  message: { seq: view.message.seq + 1, text, shown },
+  message: { seq: view.message.seq + 1, text, shown, about },
 });
+
+const LEFT = '목록에서 빠졌어요.';
 
 function endedText(item: AiInboxItem, now: number): string {
   // The list is read just after a deadline, so allow for a slightly slow clock.
-  if (Date.parse(item.expires_at) > now + 1_000) return '더는 맡길 수 없어요.';
+  if (Date.parse(item.expires_at) > now + 1_000)
+    // A mention may also have been dismissed on another device, and the room can still hand it
+    // over. The server does not say which, so neither does this.
+    return item.kind === 'mention_all' ? '더는 맡길 수 없어요.' : LEFT;
   return item.kind === 'mention_all' ? '답할 시간이 지났어요.' : '하루가 지나 목록에서 뺐어요.';
 }
 
@@ -94,13 +107,19 @@ export function nextView(
     expiresAt: old.expires_at,
     text: endedText(old, now),
   }));
-  const spoken = new Set(ended.map((e) => `맡길 질문이 끝났어요. ${e.text}`));
+  const spoken = new Set(
+    ended.map((e) =>
+      e.text === LEFT ? `보고 있던 질문이 ${LEFT}` : `맡길 질문이 끝났어요. ${e.text}`,
+    ),
+  );
+  const about: string[] = [];
   for (const old of view.data?.items ?? []) {
     const item = items.get(old.message_id);
     if (!item || item.state === old.state) continue;
     if (item.state === 'handed_off' && here.pressed.has(item.message_id)) continue;
     const { label, guide } = stateText(item);
     spoken.add(`${item.room_name} 질문, ${label}. ${guide ?? ''}`.trim());
+    about.push(item.message_id);
   }
   const kept = view.ended.filter((e) => !items.has(e.id));
   const next = {
@@ -108,7 +127,9 @@ export function nextView(
     data,
     ended: ended.length > 0 || kept.length !== view.ended.length ? [...kept, ...ended] : view.ended,
   };
-  return spoken.size > 0 ? say(next, [...spoken].join(' ')) : next;
+  if (spoken.size > 0) return say(next, [...spoken].join(' '), false, about);
+  // Emptied whole: cutting out one sentence would make a screen reader repeat the rest.
+  return view.message.about.every((id) => items.has(id)) ? next : say(next, '');
 }
 
 /** Questions in the server's order, with each ended one left where it was. */

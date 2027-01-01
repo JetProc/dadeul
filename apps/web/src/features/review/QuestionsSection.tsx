@@ -88,7 +88,7 @@ export function QuestionsSection({
         tabIndex={-1}
         className={message.shown ? 'outline-none' : 'sr-only'}
       >
-        {message.text ? (
+        {message.text && (connected || message.about.length === 0) ? (
           <p key={message.seq} className="felt-toast px-4 py-3 text-sm text-ink">
             {message.text}
           </p>
