@@ -1,3 +1,4 @@
+export * from './ai-inbox.js';
 export * from './chat.js';
 export * from './connect.js';
 export * from './delegation-card.js';

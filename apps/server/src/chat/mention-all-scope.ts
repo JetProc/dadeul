@@ -1,11 +1,51 @@
-import { filterForScope, parseRoomPrivacySettings, resolveScope } from '@dadeul/privacy-guard';
+import {
+  filterForScope,
+  parseRoomPrivacySettings,
+  resolveScope,
+  type VisibilityScope,
+} from '@dadeul/privacy-guard';
 import {
   type MentionAllHandoff,
   MentionAllHandoffEvent,
   type ReplyProgress,
 } from '@dadeul/room-protocol';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { Prisma, RoomPrivacySetting } from '../generated/prisma/client.js';
 import type { RealtimeService } from './realtime.service.js';
+
+/** The member's effective read scope, from the stored settings and the room policy. */
+export function memberScope(
+  privacy: RoomPrivacySetting | null,
+  fullRoomForbidden: boolean,
+): VisibilityScope {
+  const settings = parseRoomPrivacySettings({
+    ...privacy,
+    fullRoomConsentAt: privacy?.fullRoomConsentAt?.toISOString(),
+  });
+  return resolveScope(settings, { fullRoomForbidden });
+}
+
+/** Connection version without a separate column: a replacement creates a new grant row/time. */
+export function grantVersion(createdAt: Date): number {
+  return Math.floor(createdAt.getTime() / 1000);
+}
+
+/** Whether the @모두 question was given to this very connection, and the owner could see it. */
+export function isCurrentTarget(
+  target: {
+    canView: boolean;
+    grantId: string | null;
+    connectionVersion: number | null;
+    provider: string | null;
+  },
+  grant: { id: string; provider: string; createdAt: Date },
+): boolean {
+  return (
+    target.canView &&
+    target.grantId === grant.id &&
+    target.connectionVersion === grantVersion(grant.createdAt) &&
+    target.provider === grant.provider
+  );
+}
 
 /** Whether an owner's current privacy scope still lets them read an @모두 question. */
 export async function canViewMentionAllNow(
@@ -18,11 +58,7 @@ export async function canViewMentionAllNow(
     select: { privacy: true, room: { select: { fullRoomForbidden: true } } },
   });
   if (!member) return false;
-  const settings = parseRoomPrivacySettings({
-    ...member.privacy,
-    fullRoomConsentAt: member.privacy?.fullRoomConsentAt?.toISOString(),
-  });
-  const scope = resolveScope(settings, { fullRoomForbidden: member.room.fullRoomForbidden });
+  const scope = memberScope(member.privacy, member.room.fullRoomForbidden);
   return (
     filterForScope([{ kind: 'chat' as const, mentions: [], mentionAll: true }], scope, {
       userId,

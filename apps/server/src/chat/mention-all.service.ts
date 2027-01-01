@@ -21,7 +21,12 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
 import { toChatMessage } from './chat-room.js';
-import { canViewMentionAllNow, endHandoff } from './mention-all-scope.js';
+import {
+  canViewMentionAllNow,
+  endHandoff,
+  grantVersion,
+  isCurrentTarget,
+} from './mention-all-scope.js';
 import { createHumanMessageRow } from './messages.service.js';
 import { RealtimeService } from './realtime.service.js';
 
@@ -310,16 +315,13 @@ export class MentionAllService implements OnModuleDestroy {
       if (
         request.expiresAt <= this.clock.now() ||
         !target ||
-        !target.canView ||
         target.status !== 'handoff' ||
-        target.grantId !== grant.id ||
-        target.connectionVersion !== grantVersion(grant.createdAt) ||
-        target.provider !== grant.provider
+        !isCurrentTarget(target, grant)
       )
         continue;
       views.push({
         message_id: request.messageId,
-        provider: target.provider,
+        provider: grant.provider,
         expires_at: request.expiresAt.toISOString(),
       });
     }
@@ -714,9 +716,4 @@ function hasPublicInfo(publicPart: unknown): boolean {
 
 function isUniqueViolation(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'P2002';
-}
-
-/** Connection version without a separate column: a replacement creates a new grant row/time. */
-function grantVersion(createdAt: Date): number {
-  return Math.floor(createdAt.getTime() / 1000);
 }
