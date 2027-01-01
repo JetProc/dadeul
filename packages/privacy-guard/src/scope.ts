@@ -81,6 +81,35 @@ export function filterForScope<M extends ScopedMessage>(
   }
 }
 
+/** The fields that tell whether a message asks an owner's AI something, and when. */
+export interface AskedMessage {
+  authorKind: string;
+  mentions: readonly string[];
+  mentionAll?: boolean;
+  createdAt: Date;
+}
+
+/**
+ * Whether the message is a question the owner's AI no longer takes: a person mentioned the owner
+ * or called @모두 at or before `questionsFrom`, the time the owner turned AI access on again
+ * (spec 063 FR-001). Null means the owner never turned it off. This only narrows what an agent
+ * gets; it does not change `filterForScope`, which the other-room check also uses.
+ */
+export function isClosedQuestion(
+  message: AskedMessage,
+  owner: AgentOwner,
+  questionsFrom: Date | null,
+): boolean {
+  return (
+    questionsFrom !== null &&
+    message.authorKind === 'human' &&
+    (message.mentionAll === true ||
+      message.mentions.includes(owner.userId) ||
+      message.mentions.includes(owner.agentId)) &&
+    message.createdAt.getTime() <= questionsFrom.getTime()
+  );
+}
+
 /** One owner's privacy settings for one room (rules 1 and 2). */
 export interface RoomPrivacySettings {
   levels: DisclosureLevels;

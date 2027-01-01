@@ -16,6 +16,7 @@ import { PROVIDER_DISPLAY_NAMES, providerConfig, providerDisplayName } from '../
 import { SUPPORTED_SCOPES } from '../oauth/scopes.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lockRoomAccess, reopenQuestions } from '../privacy/question-start.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
 import { deriveJoinCode, joinLink, newJoinNonce } from './join-secret.js';
 import { LINK_TTL_SECONDS } from './link.config.js';
@@ -582,7 +583,7 @@ export class ConnectionLinkService {
       throw new LinkFailure('link_invalid');
     const candidate = await this.prisma.connectionLink.findUnique({
       where: { claimKeyHash: sha256(rawClaimKey) },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, roomId: true },
     });
     if (!candidate) throw new LinkFailure('link_invalid');
     const verdict = this.anomaly.observe({ linkId: candidate.id, role: 'assistant', signals });
@@ -603,6 +604,8 @@ export class ConnectionLinkService {
         | { kind: 'pending' }
         | { kind: 'invalid'; reason: LinkFailureReason }
       > => {
+        // The room before the user, like every other change of AI access in a room.
+        if (candidate.roomId !== null) await lockRoomAccess(tx, candidate.roomId);
         await tx.$queryRaw`SELECT id FROM users WHERE id = ${candidate.userId} FOR UPDATE`;
         const now = this.clock.now();
         const row = await tx.connectionLink.findUnique({ where: { id: candidate.id } });
@@ -682,6 +685,7 @@ export class ConnectionLinkService {
         }
         const provider = row.provider ?? 'other';
         const tokens = buildPairingTokens(now, row.roomId);
+        if (row.roomId !== null) await reopenQuestions(tx, row.roomId, row.userId, now);
         if (existing) await tx.agentGrant.delete({ where: { id: existing.id } });
         const grant = await tx.agentGrant.create({
           data: {

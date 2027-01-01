@@ -30,6 +30,7 @@ model User {
   auditEntries     AgentAuditEntry[]
   agentGrants      AgentGrant[]
   roomBindings     AgentRoomBinding[]
+  aiQuestionStarts AiQuestionStart[]
   inviteIntents    InviteIntent[]
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
@@ -172,12 +173,29 @@ model Room {
   mentionAllRequests MentionAllRequest[]
   connectionLinks  ConnectionLink[]
   agentRoomBindings AgentRoomBinding[]
+  aiQuestionStarts AiQuestionStart[]
   sharedMemories MemoryItem[]
   delegationMembershipVersion Int @default(0) @map("delegation_membership_version")
 
   memoryCandidates MemoryCandidate[]
   memorySuppressions MemoryCandidateSuppression[]
   @@map("rooms")
+}
+
+/// Since when an owner's AI accepts questions in a room (spec 063 FR-001, FR-002). Exists once the
+/// owner turned AI access off there. Kept after leaving, so joining again reopens nothing.
+model AiQuestionStart {
+  roomId        String   @map("room_id")
+  userId        String   @map("user_id")
+  questionsFrom DateTime @map("questions_from")
+  /// The owner turned access off and has not turned it on since.
+  turnedOff     Boolean  @map("turned_off")
+  room          Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@index([userId])
+  @@map("ai_question_starts")
 }
 
 model RoomPrivacySetting {

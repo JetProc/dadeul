@@ -5,6 +5,7 @@ import {
   type FixedQuestion,
   filterForScope,
   hasPublicItem,
+  isClosedQuestion,
   type PublicCard,
   publicFixedCard,
   publicSituationAnswer,
@@ -18,6 +19,7 @@ import {
   userHasHumanRoomAccess,
 } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { memberPrivacy } from '../privacy/privacy-settings.service.js';
+import { questionStart } from '../privacy/question-start.js';
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -93,7 +95,14 @@ export async function fixedQuestionContext(
       userId: { not: ownerId },
       mentions: { equals: [ownerId] },
     },
-    select: { text: true, userId: true, kind: true, mentions: true },
+    select: {
+      text: true,
+      userId: true,
+      kind: true,
+      mentions: true,
+      authorKind: true,
+      createdAt: true,
+    },
   });
   if (!source?.userId) return 'other';
   const owner = await tx.user.findUnique({
@@ -105,6 +114,8 @@ export async function fixedQuestionContext(
     mention && source.text.startsWith(mention) ? source.text.slice(mention.length) : source.text;
   const question = classifyFixedQuestion(text.trim());
   if (!question) return 'other';
+  const asked = { userId: ownerId, agentId: ownerId };
+  if (isClosedQuestion(source, asked, await questionStart(tx, roomId, ownerId))) return 'silent';
 
   if (
     input.callerUserId !== undefined &&

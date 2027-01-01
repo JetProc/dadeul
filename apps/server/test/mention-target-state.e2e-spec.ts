@@ -7,6 +7,7 @@ import { AuditService } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
 import { RealtimeService } from '../src/chat/realtime.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import type { ProxyModel } from '../src/proxy/proxy-model.js';
 import { PROXY_DAILY_LIMIT, ProxyRuntime } from '../src/proxy/proxy-runtime.js';
@@ -624,6 +625,47 @@ describe.skipIf(!hasDatabase)('naming an AI hides its state (spec 032 AS06, 046,
     });
     expect(seen['not allowed']).toEqual(seen.allowed);
     expect(seen.expired).toEqual(seen.allowed);
+  });
+
+  it('looks the same to the asker when access was turned off and on after the question (063 US2.4)', async () => {
+    const fixed = '못 먹는 거 있어?';
+    for (const text of ['토요일 저녁에 뭐 할까', fixed]) {
+      let expected: unknown;
+      for (const state of ['not allowed', 'expired', 'turned off and on'] as const) {
+        fail = true;
+        const w = await world(1);
+        const target = w.others[0] as Person;
+        await bindRoomsForUser(t, target.userId, [w.room.id]);
+        const rooms = t.app.get(RoomsService);
+        const close = async () => {
+          now += 1_000;
+          if (state === 'expired') await setState(target, w.room.id, 'expired');
+          else await rooms.setAiAccess(target.userId, w.room.id, false);
+          now += 1_000;
+        };
+        const failed = () =>
+          vi.waitFor(() => expect(w.events.at(-1)?.stage).toBe('failed'), { timeout: 5000 });
+        // An open AI would answer the fixed question at once, so ask that one after closing.
+        if (text === fixed) await close();
+        const question = await w.ask([target], [], text);
+        await failed();
+        if (text !== fixed) await close();
+        if (state === 'turned off and on') await rooms.setAiAccess(target.userId, w.room.id, true);
+        now += 30_000;
+        fail = false;
+        w.events.length = 0;
+        const added = collect(w.socket, 'message.new');
+        const stored = await db().message.count({ where: { roomId: w.room.id } });
+        const ack = await w.retry(question.id, target);
+        await failed();
+        const seen = { ack, stages: w.events.map((e) => e.stage), added: added.length };
+        expected ??= seen;
+        expect(seen, `${text} ${state}`).toEqual(expected);
+        expect(seen, `${text} ${state}`).toMatchObject({ ack: { ok: true }, added: 0 });
+        expect(await db().message.count({ where: { roomId: w.room.id } })).toBe(stored);
+        expect(await db().oneTimeShare.count({ where: { roomId: w.room.id } })).toBe(0);
+      }
+    }
   });
 
   it.each(['not allowed', 'expired'] as const)(

@@ -1,10 +1,12 @@
-import { filterForScope, resolveScope } from '@dadeul/privacy-guard';
+import { filterForScope, isClosedQuestion, resolveScope } from '@dadeul/privacy-guard';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { MessagesService, type ReadWindow } from '../chat/messages.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from './privacy-settings.service.js';
+import { questionStart } from './question-start.js';
+
 @Injectable()
 export class AgentRoomReader {
   constructor(
@@ -35,11 +37,14 @@ export class AgentRoomReader {
         kind: message.kind,
         mentions: message.mentions,
         mentionAll: message.mention_all === true,
+        authorKind: message.author_kind,
+        createdAt: new Date(message.created_at),
       }));
-      const messages = filterForScope(scoped, resolveScope(settings, policy), {
-        userId: ownerId,
-        agentId,
-      }).map((entry) => entry.message);
+      const owner = { userId: ownerId, agentId };
+      const from = await questionStart(tx, roomId, ownerId);
+      const messages = filterForScope(scoped, resolveScope(settings, policy), owner)
+        .filter((entry) => !isClosedQuestion(entry, owner, from))
+        .map((entry) => entry.message);
       await this.audit.record(
         { roomId, ownerId, kind: 'read', answerer: 'agent', messageIds: messages.map((m) => m.id) },
         tx,

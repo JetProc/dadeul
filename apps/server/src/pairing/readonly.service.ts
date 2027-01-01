@@ -1,4 +1,4 @@
-import { filterForScope, resolveScope } from '@dadeul/privacy-guard';
+import { filterForScope, isClosedQuestion, resolveScope } from '@dadeul/privacy-guard';
 import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
@@ -11,6 +11,7 @@ import { AiConnectionRequiredException } from '../personal-ai-gate/personal-ai-g
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from '../privacy/privacy-settings.service.js';
+import { questionStart } from '../privacy/question-start.js';
 import { AnomalyService, type SourceSignals } from './anomaly.js';
 import {
   createReplyRef,
@@ -406,14 +407,16 @@ export class ReadonlyService {
           include: { user: { select: { displayName: true } } },
         });
         const scope = resolveScope(settings, policy);
+        const owner = { userId: row.userId, agentId: row.userId };
+        const from = await questionStart(tx, row.roomId!, row.userId);
         const filtered = filterForScope(
           rows.map((m) => ({
             ...m,
             kind: m.kind as import('@dadeul/privacy-guard').MessageKind,
           })),
           scope,
-          { userId: row.userId, agentId: row.userId },
-        );
+          owner,
+        ).filter((m) => !isClosedQuestion(m, owner, from));
         const visible = filtered.reverse().slice(-MAX_SUMMARY_MESSAGES);
         const messages = visible.map((m) => ({
           id: m.id,

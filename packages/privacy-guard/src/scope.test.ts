@@ -4,6 +4,7 @@ import {
   changeScope,
   DEFAULT_ROOM_PRIVACY_SETTINGS,
   filterForScope,
+  isClosedQuestion,
   type MessageKind,
   parseRoomPrivacySettings,
   type RoomPrivacySettings,
@@ -247,5 +248,35 @@ describe('filterForScope with an @모두 question (spec 036)', () => {
     const chat = { id: 'c', kind: 'chat' as const, mentions: [] };
     expect(filterForScope([chat], 'schedule_signals', owner)).toEqual([]);
     expect(filterForScope([chat], 'full_room', owner)).toEqual([chat]);
+  });
+});
+
+describe('isClosedQuestion (spec 063 US2.1, US2.5)', () => {
+  const from = new Date('2026-12-20T12:00:00.000Z');
+  const at = (ms: number) => new Date(from.getTime() + ms);
+  const personal = { authorKind: 'human', mentions: [owner.userId], createdAt: at(-1) };
+
+  it('closes a question up to and including the start, and none after it', () => {
+    for (const question of [
+      personal,
+      { ...personal, mentions: [owner.agentId] },
+      { ...personal, mentions: ['u_other', owner.userId] },
+      { ...personal, mentions: [], mentionAll: true },
+    ]) {
+      expect(isClosedQuestion(question, owner, from)).toBe(true);
+      expect(isClosedQuestion({ ...question, createdAt: from }, owner, from)).toBe(true);
+      expect(isClosedQuestion({ ...question, createdAt: at(1) }, owner, from)).toBe(false);
+      expect(isClosedQuestion(question, owner, null)).toBe(false);
+    }
+  });
+
+  it.each([
+    ['ordinary chat', { ...personal, mentions: [] }],
+    ['a question to someone else', { ...personal, mentions: ['u_other'] }],
+    ['an AI message', { ...personal, authorKind: 'agent' }],
+    ['a proxy message', { ...personal, authorKind: 'proxy', mentionAll: true }],
+    ['a system notice', { ...personal, authorKind: 'system' }],
+  ])('leaves %s alone', (_name, message) => {
+    expect(isClosedQuestion(message, owner, from)).toBe(false);
   });
 });

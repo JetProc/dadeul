@@ -5,12 +5,11 @@ import {
   type ReplyProgress,
 } from '@dadeul/room-protocol';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { PrismaService } from '../prisma/prisma.service.js';
 import type { RealtimeService } from './realtime.service.js';
 
 /** Whether an owner's current privacy scope still lets them read an @모두 question. */
 export async function canViewMentionAllNow(
-  db: PrismaService,
+  db: Prisma.TransactionClient,
   roomId: string,
   userId: string,
 ): Promise<boolean> {
@@ -72,41 +71,40 @@ export function endHandoff(
 }
 
 /**
- * Revoke any handed-off @모두 work that the owner's current scope no longer allows, and tell the
- * owner's live UI to remove it. Called when privacy scope changes (spec 036 FR-002).
+ * Close any handed-off @모두 work that the owner's scope no longer allows (spec 036 FR-002). Call in
+ * the transaction that changes the scope, under the room lock, and `endHandoff` each result after
+ * it commits.
  */
-export async function revokeHiddenMentionAllHandoffs(
-  db: PrismaService,
-  realtime: RealtimeService,
+export async function closeHiddenMentionAllHandoffs(
+  tx: Prisma.TransactionClient,
   roomId: string,
   now: Date,
   userId?: string,
-): Promise<void> {
-  const targets = await db.mentionAllTarget.findMany({
+): Promise<{ messageId: string; ownerId: string }[]> {
+  const targets = await tx.mentionAllTarget.findMany({
     where: {
       ...(userId ? { ownerId: userId } : {}),
       canView: true,
       status: { in: ['immediate', 'handoff'] },
       request: { roomId, expiresAt: { gt: now } },
     },
-    include: {
-      request: { select: { messageId: true } },
-    },
+    select: { id: true, ownerId: true, request: { select: { messageId: true } } },
   });
-  if (targets.length === 0) return;
   const visibility = new Map<string, boolean>();
+  const ended: { messageId: string; ownerId: string }[] = [];
   for (const target of targets) {
     let canView = visibility.get(target.ownerId);
     if (canView === undefined) {
-      canView = await canViewMentionAllNow(db, roomId, target.ownerId);
+      canView = await canViewMentionAllNow(tx, roomId, target.ownerId);
       visibility.set(target.ownerId, canView);
     }
     if (canView) continue;
-    const closed = await db.mentionAllTarget.updateMany({
+    const closed = await tx.mentionAllTarget.updateMany({
       where: { id: target.id, status: { in: ['immediate', 'handoff'] } },
       data: { status: 'closed' },
     });
-    if (closed.count !== 1) continue;
-    endHandoff(realtime, roomId, target.request.messageId, target.ownerId);
+    if (closed.count === 1)
+      ended.push({ messageId: target.request.messageId, ownerId: target.ownerId });
   }
+  return ended;
 }
