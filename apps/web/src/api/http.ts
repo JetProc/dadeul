@@ -82,6 +82,8 @@ export async function apiFetch<T>(
     cache?: RequestCache;
     signal?: AbortSignal;
     csrfToken?: string;
+    /** Let the request finish after the page is left, e.g. when an AI app opens. */
+    keepalive?: boolean;
   } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
@@ -101,6 +103,7 @@ export async function apiFetch<T>(
     body: form ?? JSON.stringify(init.body),
     ...(init.signal ? { signal: init.signal } : {}),
     ...(init.cache ? { cache: init.cache } : {}),
+    ...(init.keepalive ? { keepalive: true } : {}),
     credentials: 'include',
   });
   if (res.status === 204) return undefined as T;

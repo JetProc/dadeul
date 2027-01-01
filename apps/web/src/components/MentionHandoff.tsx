@@ -1,6 +1,8 @@
 import { AssistantChoice } from '@dadeul/room-protocol';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { recordHandoff } from '../api/ai-inbox';
+import { primary, secondary } from '../features/review/styles';
 import { bridge } from '../lib/bridge';
 import { moinHandoffEvent } from './Moin';
 
@@ -23,12 +25,21 @@ export function MentionHandoff({
   provider,
   connectionPending,
   retryConnection,
+  inbox,
 }: {
   roomId: string;
   messageId: string;
   provider: string | undefined;
   connectionPending: boolean;
   retryConnection: (() => void) | undefined;
+  /** In the inbox (spec 063): no bubble indent, and button names that tell questions apart. */
+  inbox?: {
+    name: string;
+    /** The owner already pressed it, here or on another device. */
+    again: boolean;
+    onPressed: () => void;
+    onRecorded: () => void;
+  };
 }) {
   const app = assistantApp(provider);
   const request = [
@@ -39,9 +50,26 @@ export function MentionHandoff({
   ].join('\n');
   const [copy, setCopy] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
 
+  const retry = useRef<HTMLButtonElement>(null);
+  const label = inbox?.again ? '다시 맡기기' : handoffLabel;
+  const start = inbox ? (inbox.again ? secondary : primary) : action;
+  const named = (text: string) => (inbox ? { 'aria-label': `${text}, ${inbox.name}` } : {});
+
+  // The pressed control is replaced, so its focus would fall back to the top of the page.
+  useEffect(() => {
+    if ((copy === 'copied' || copy === 'failed') && document.activeElement === document.body)
+      retry.current?.focus({ preventScroll: true });
+  }, [copy]);
+
   async function copyRequest() {
     window.dispatchEvent(new Event(moinHandoffEvent));
     setCopy('copying');
+    inbox?.onPressed();
+    // Recorded on the side: a slow or failed record never holds back the copy or the app.
+    recordHandoff(messageId).then(
+      () => inbox?.onRecorded(),
+      () => {},
+    );
     try {
       await navigator.clipboard.writeText(request);
       setCopy('copied');
@@ -55,8 +83,14 @@ export function MentionHandoff({
   const appTarget = bridge.isNative ? undefined : '_blank';
 
   return (
-    <div className="felt-control felt-card mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-card border border-ai-line px-3 text-sm text-ink">
-      <p className="sr-only">나를 멘션한 메시지예요.</p>
+    <div
+      className={
+        inbox
+          ? 'flex flex-col text-sm text-ink'
+          : 'felt-control felt-card mt-1 ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-card border border-ai-line px-3 text-sm text-ink'
+      }
+    >
+      {inbox ? null : <p className="sr-only">나를 멘션한 메시지예요.</p>}
       {retryConnection ? (
         <div role="alert">
           <p>AI 연결을 확인하지 못했어요.</p>
@@ -78,23 +112,29 @@ export function MentionHandoff({
       ) : copy === 'idle' ? (
         app ? (
           <a
-            className={action}
+            {...named(label)}
+            className={start}
             href={app.url}
             target={appTarget}
             rel="noreferrer"
             onClick={() => void copyRequest()}
           >
-            {handoffLabel}
+            {label}
           </a>
         ) : (
-          <button type="button" className={action} onClick={() => void copyRequest()}>
-            {handoffLabel}
+          <button
+            {...named(label)}
+            type="button"
+            className={start}
+            onClick={() => void copyRequest()}
+          >
+            {label}
           </button>
         )
       ) : (
         <>
           {!app ? <p>이 AI는 직접 열어 주세요.</p> : null}
-          <p role="status">
+          <p role="status" className={inbox ? 'mb-2' : undefined}>
             {copy === 'copying'
               ? '요청을 복사하고 있어요.'
               : copy === 'copied'
@@ -115,6 +155,8 @@ export function MentionHandoff({
           ) : null}
           <div className="flex flex-wrap gap-x-4">
             <button
+              {...named('요청 다시 복사')}
+              ref={retry}
               type="button"
               className={action}
               onClick={() => void copyRequest()}
@@ -123,7 +165,13 @@ export function MentionHandoff({
               요청 다시 복사
             </button>
             {app ? (
-              <a className={action} href={app.url} target={appTarget} rel="noreferrer">
+              <a
+                {...named(`${app.name} 열기`)}
+                className={action}
+                href={app.url}
+                target={appTarget}
+                rel="noreferrer"
+              >
                 {app.name} 열기
               </a>
             ) : null}

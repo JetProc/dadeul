@@ -99,8 +99,8 @@ describe('review screen states (spec 052 US4.1, US5)', () => {
       },
     );
     const router = renderAt('/settings/agents');
-    fireEvent.click(await screen.findByRole('link', { name: '확인을 기다리는 것 2개' }));
-    expect(await screen.findByRole('heading', { name: '확인할 것과 지난 기록' })).toBeVisible();
+    fireEvent.click(await screen.findByRole('link', { name: '받은편지함 2개' }));
+    expect(await screen.findByRole('heading', { name: '받은편지함' })).toBeVisible();
     expect(router.state.location.pathname).toBe(PATH);
   });
 });

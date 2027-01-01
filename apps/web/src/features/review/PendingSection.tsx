@@ -35,6 +35,13 @@ export function pendingItems({ rooms, approvals, held }: PendingReview): Item[] 
   ].sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
 }
 
+export function refetchPending({ rooms, approvals, held }: PendingReview): void {
+  // Rooms too: one left on another device must take its items with it.
+  void rooms.refetch();
+  void approvals.refetch();
+  for (const q of held) void q.refetch();
+}
+
 /** Count for entry links; undefined until every source answered, so a failure never reads as 0. */
 export function usePendingCount(owner: string): number | undefined {
   const review = usePendingReview(owner);
@@ -82,12 +89,7 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
   }, [ids]);
 
   // Ask the server again at the next deadline. This device's clock alone never hides an item.
-  // Rooms too: one left on another device must take its items with it.
-  const refetchAll = () => {
-    void rooms.refetch();
-    void approvals.refetch();
-    for (const q of held) void q.refetch();
-  };
+  const refetchAll = () => refetchPending(review);
   const refetch = useRef(refetchAll);
   refetch.current = refetchAll;
   const next = items.map((i) => Date.parse(i.expiresAt)).find((at) => at > Date.now());
@@ -103,9 +105,13 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
   const failed = approvals.isError || failedRooms.length > 0;
 
   return (
-    <section aria-labelledby="review-pending" className="flex flex-col gap-3">
-      <h2 id="review-pending" className="text-headline font-semibold text-ink">
-        확인을 기다리는 것
+    <section aria-labelledby="pending" className="flex flex-col gap-3">
+      <h2
+        id="pending"
+        tabIndex={-1}
+        className="scroll-mt-4 self-start rounded-sm text-headline font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-ink"
+      >
+        확인할 것
       </h2>
       <div ref={status} role="status" tabIndex={-1} className="outline-none empty:-mt-3">
         {message ? <p className="felt-toast px-4 py-3 text-sm text-ink">{message}</p> : null}
@@ -121,7 +127,7 @@ export function PendingSection({ owner, review }: { owner: string; review: Pendi
       ) : (
         <>
           {items.length > 0 ? (
-            <ul aria-label="확인을 기다리는 것" className="flex flex-col gap-3">
+            <ul aria-label="확인할 것" className="flex flex-col gap-3">
               {items.map((item) =>
                 item.type === 'held' ? (
                   <HeldCard
