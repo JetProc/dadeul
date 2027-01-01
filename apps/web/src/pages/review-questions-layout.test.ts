@@ -80,6 +80,53 @@ it('grows every text with the browser text size (US4.2)', async () => {
   }
 });
 
+it('grows the edit field with the browser text size, never below 16px (US4.2)', async () => {
+  reviewServer({ held: { r1: [heldOf()] } });
+  renderAt('/settings/agents/review');
+  fireEvent.click(await screen.findByRole('button', { name: '수정' }));
+  const field = screen.getByRole('textbox', { name: '보낼 글' });
+  const page = screen.getByRole('main').parentElement as HTMLElement;
+  await applyAppStyles(page);
+  expect(getComputedStyle(field).fontSize).toMatch(/^(16px|max\(16px, 1rem\))$/);
+  const css = (await buildAppCss(page)).replace(/\s+/g, ' ');
+  // iOS zooms the page when a focused field is smaller than 16px.
+  expect(css).toMatch(/\.inbox-screen textarea \{ font-size: max\(16px, 1rem\);/);
+});
+
+it('brings a button reached by keyboard fully into view, and only then (US4.1)', async () => {
+  const scrolled: [Element, unknown][] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (options) {
+    scrolled.push([this, options]);
+  };
+  const matches = Element.prototype.matches;
+  let keyboard = true;
+  const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+    this: Element,
+    selector: string,
+  ) {
+    return selector === ':focus-visible' ? keyboard : matches.call(this, selector);
+  });
+  try {
+    reviewServer({ held: { r1: [heldOf()] } });
+    renderAt('/settings/agents/review');
+    const edit = await screen.findByRole('button', { name: '수정' });
+    edit.focus();
+    // Firefox leaves a partly visible button under the bottom tabs unless it is asked.
+    expect(scrolled).toEqual([[edit, { block: 'nearest' }]]);
+    keyboard = false;
+    screen.getByRole('button', { name: '승인' }).focus();
+    expect(scrolled).toHaveLength(1);
+    keyboard = true;
+    fireEvent.click(edit);
+    expect(screen.getByRole('textbox', { name: '보낼 글' })).toHaveFocus();
+    expect(scrolled).toHaveLength(1);
+  } finally {
+    spy.mockRestore();
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
 it('limits a long question to three lines only where they hold enough text (US4.2)', async () => {
   reviewServer({ inbox: { items: [questionOf()], has_more: false } });
   renderAt('/settings/agents/review');
