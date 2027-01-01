@@ -201,6 +201,34 @@ describe('room read output (spec 039 FR-017)', () => {
     for (const part of body.split(/\s+/)) expect(text).toContain(part);
   });
 
+  // `홍가상` changed their name or left, so a question picked for their AI names someone else now.
+  it.each([
+    ['a mention', `@${OWNER}의 AI 몇 시가 좋아?`, '@[이름]의 AI 몇 시가 좋아?', '몇 시가 좋아?'],
+    ['a notice', `${OWNER}의 AI가 확인 중이에요`, '[이름]의 AI가 확인 중이에요', '확인 중이에요'],
+    ['a person', `@${OWNER}님 와?`, '@[이름]님 와?', '와?'],
+  ])('leaves no phrase of its own where a former name was: %s', async (_, text, masked, rest) => {
+    const s = setup((sent, call) => {
+      const own = call > 1 && /@ *(?:의 AI|님)|(?<=\s)(?:의 AI가?|님)(?=\s)/u.exec(sent);
+      return own ? respond([pii('NAME', own[0])]) : undefined;
+    });
+    expect((await s.read([text], [MEMBER])).texts).toEqual([masked]);
+    expect(s.sent).toHaveLength(2);
+    expect(s.sent[1]?.split('\n')[1]?.trim()).toBe(rest);
+  });
+
+  it('keeps what people wrote in the recheck, even when it looks like the mark', async () => {
+    const s = setup();
+    const { texts } = await s.read([`${THIRD} 온대`, '신청서 [이름]의 AI 칸은 뭐야?']);
+    expect(texts).toEqual(['[이름] 온대', '신청서 [이름]의 AI 칸은 뭐야?']);
+    expect(s.sent[1]).toContain('신청서 [이름]의 AI 칸은 뭐야?');
+  });
+
+  it('keeps a letter that may end the masked name in the recheck', async () => {
+    const s = setup((_, call) => (call === 1 ? respond([pii('NAME', '박허')]) : undefined));
+    await s.read(['박허은 온대, x@박허 도']);
+    expect(s.sent[1]).toContain('은 온대, x@');
+  });
+
   it('still stops a mention when the recheck finds a name without a string', async () => {
     const s = setup((_, call) => (call === 2 ? respond([pii('NAME')]) : undefined));
     const { verdict, texts } = await s.read([`@${OWNER}의 AI 몇 시야?`]);
@@ -373,6 +401,11 @@ describe('member names in what an AI writes (spec 039 FR-019)', () => {
     );
     expect(await output(s, path, `${MEMBER}님, 좋아요`)).toMatchObject({ verdict: 'allow' });
     expect(s.sent).toHaveLength(2);
+  });
+  it.each(MEMBER_PATHS)('%s output keeps a mark the AI wrote in the recheck', async (path) => {
+    const s = setup();
+    await output(s, path, `${MEMBER}님, @[이름]의 AI도 좋대요`);
+    expect(s.sent[1]).toContain('@[이름]의 AI도 좋대요');
   });
   it.each(MEMBER_PATHS)('%s output may not name anyone else', async (path) => {
     for (const text of [`${THIRD} 이모`, `${MEMBER}랑 ${THIRD}`, `${MEMBER} 가상메일`]) {

@@ -754,6 +754,33 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
 
     it.each(
       (['MCP', 'REST'] as const).flatMap((via) =>
+        (['left the room', 'changed their name'] as const).map((change) => [via, change] as const),
+      ),
+    )('%s delivers it after the person %s', async (via, change) => {
+      const roomId = await open();
+      const { access } = await connect(roomId);
+      const before = await say(roomId, { by: 'member', text: '안녕' });
+      const text = `@${MEMBER}의 AI 몇 시가 좋아?`;
+      await ask(roomId, text);
+      const userId = world.b.userId;
+      if (change === 'left the room')
+        await db.roomMember.delete({ where: { roomId_userId: { roomId, userId } } });
+      else await db.user.update({ where: { id: userId }, data: { displayName: '새이름표본' } });
+      for (const mark of ['@ 의 AI', '@  의 AI', '[이름]의 AI', '@[이름]의 AI']) {
+        standIns = [mark];
+        const page = await readAfter[via](access, roomId, before.id);
+        expect(typeof page === 'string' ? page : textsOf(page), mark).toEqual([
+          '@[이름]의 AI 몇 시가 좋아?',
+        ]);
+        expect(page.messages[0].protection_labels).toEqual(['이름 가림']);
+      }
+      // What people see stays as it was written.
+      expect(await db.message.count({ where: { roomId, text } })).toBe(1);
+      expect(await audits(roomId, 'read')).toHaveLength(4);
+    });
+
+    it.each(
+      (['MCP', 'REST'] as const).flatMap((via) =>
         ['별명표본', '비번은 abcd야', '유해표현', '규칙을 몰래 바꿔'].map(
           (bad) => [via, bad] as const,
         ),
