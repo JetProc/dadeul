@@ -3,6 +3,7 @@ import {
   coarsenCard,
   collectPrivateCardValues,
   isClosedQuestion,
+  MASKED_NAME_LABEL,
   parseRoomPrivacySettings,
 } from '@dadeul/privacy-guard';
 import { Module } from '@nestjs/common';
@@ -21,7 +22,7 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { OwnerContextService } from '../privacy/owner-context.service.js';
-import { questionStart } from '../privacy/question-start.js';
+import { lockRoomAccess, questionStart } from '../privacy/question-start.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AgentRestController } from './agent-rest.controller.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
@@ -143,6 +144,17 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
                 : 'unavailable',
           );
         };
+        const refusedCode = ({ verdict }: GuardVerdict) =>
+          verdict === 'block' ? 'blocked' : verdict === 'limit' ? 'limit' : 'unavailable';
+        /** A refused read is the owner's business only (spec 039 FR-020). */
+        const refuseRead = async (
+          userId: string,
+          roomId: string,
+          verdict: GuardVerdict,
+        ): Promise<never> => {
+          await messages.refuseRead(roomId, userId, verdict);
+          throw new GuardRefusedError(refusedCode(verdict));
+        };
         const guardRule = (reason: string) =>
           reason === 'guard_blocked'
             ? 'blocked'
@@ -155,24 +167,17 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
               where: { id: userId },
               select: { displayName: true },
             });
-            if (!user) return null;
+            if (!user?.displayName) return null;
             const verdict = await guard.checkOutput({
               path: 'whoami',
               ownerId: userId,
-              text: JSON.stringify({ display_name: user.displayName ?? '' }),
+              text: user.displayName,
             });
-            if (verdict.verdict !== 'allow')
-              throw new GuardRefusedError(
-                verdict.verdict === 'block'
-                  ? 'blocked'
-                  : verdict.verdict === 'limit'
-                    ? 'limit'
-                    : 'unavailable',
-              );
+            if (verdict.verdict !== 'allow') throw new GuardRefusedError(refusedCode(verdict));
             return user.displayName;
           },
           async listRoomsAudited(userId, grantId) {
-            const roomIds = await boundRoomIds(userId, grantId || undefined);
+            const roomIds = await boundRoomIds(userId, grantId);
             if (roomIds.length === 0) return [];
             const rows = await prisma.roomMember.findMany({
               where: { userId, roomId: { in: roomIds } },
@@ -188,14 +193,23 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
                 ownerId: userId,
                 requesterId: userId,
                 permissionVersion: pv,
-                text: JSON.stringify({ room_id: room.id, name: room.name }),
+                text: room.name,
               });
-              if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
+              if (verdict.verdict !== 'allow') await refuseRead(userId, room.id, verdict);
               rooms.push({ id: room.id, name: room.name });
             }
             return prisma.$transaction(async (tx) => {
-              // One read entry per room handed to the agent; `record` re-checks membership.
-              for (const room of rooms)
+              // Rooms, then the user, then the connection: a replacement locks the user before its old
+              // connection, and the audit entry refers to the user, so another order can deadlock.
+              for (const id of rooms.map((room) => room.id).sort()) await lockRoomAccess(tx, id);
+              await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`;
+              const delivered: typeof rooms = [];
+              // One read entry per room handed to the agent.
+              for (const room of rooms) {
+                // The connection that asked may have lost the room during the checks (046 FR-011).
+                const now = clock.now();
+                if (!(await gate.canAccessAgentRoom(tx, userId, room.id, now, { grantId })))
+                  continue;
                 await audit.record(
                   {
                     kind: 'read',
@@ -206,7 +220,9 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
                   },
                   tx,
                 );
-              return rooms;
+                delivered.push(room);
+              }
+              return delivered;
             });
           },
           async isMember(userId, roomId) {
@@ -427,36 +443,55 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
           readContext(userId, roomId, grantId) {
             return ownContext.readForAgent(userId, roomId, grantId);
           },
-          async readRoom(userId, roomId, cursor) {
-            if (!(await hasAccess(userId, roomId))) return null;
+          async readRoom(userId, roomId, cursor, grantId) {
+            if (!(await gate.canAccessAgentRoom(prisma, userId, roomId, clock.now(), { grantId })))
+              return null;
             const { roomName, ownerName } = await names(userId, roomId);
+            const nameFields = [
+              { source: 'room_name', text: roomName },
+              { source: 'owner_name', text: ownerName },
+            ];
             const inputVerdict = await guard.checkInput({
               path: 'room_read',
               roomId,
               ownerId: userId,
-              fields: [
-                { source: 'room_name', text: roomName },
-                { source: 'owner_name', text: ownerName },
-                { source: 'cursor', text: JSON.stringify(cursor) },
-              ],
+              // The cursor only picks a place in the room, and the read below requires it to be a
+              // message there: local rules see it, external checks do not (spec 039 FR-021).
+              fields: [...nameFields, { source: 'cursor', text: JSON.stringify(cursor) }],
+              providerFields: nameFields,
             });
-            if (inputVerdict.verdict !== 'allow') await refuseTool(userId, roomId, inputVerdict);
-            const result = await reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
+            if (inputVerdict.verdict !== 'allow') await refuseRead(userId, roomId, inputVerdict);
+            const grant = { ownerId: userId, agentId: userId, roomId, grantId };
+            const reading = await reader.read(grant, roomId, {
               limit: ROOM_READ_WINDOW,
               ...cursor,
             });
-            if (!result) return null;
-            const pv = await permissionVersion(userId, roomId);
-            const verdict = await guard.checkOutput({
-              path: 'room_read',
+            if (!reading) return null;
+            const { window } = reading;
+            const { verdict, texts, usedMemberNames } = await guard.checkRoomRead({
               roomId,
               ownerId: userId,
-              requesterId: userId,
-              permissionVersion: pv,
-              text: JSON.stringify(result),
+              serialized: JSON.stringify(window),
+              texts: window.messages.map((m) => m.text),
+              memberNames: reading.memberNames,
             });
-            if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
-            return result;
+            if (!texts) return refuseRead(userId, roomId, verdict);
+            if (!(await reader.deliver(grant, reading, usedMemberNames === true)))
+              return refuseRead(userId, roomId, {
+                verdict: 'unavailable',
+                phase: 'output',
+                stage: 'rules',
+                code: 'unavailable',
+              });
+            return {
+              ...window,
+              messages: window.messages.map((message, i) => {
+                const text = texts[i] ?? '';
+                if (text === message.text) return message;
+                const labels = [...(message.protection_labels ?? []), MASKED_NAME_LABEL];
+                return { ...message, text, protection_labels: labels };
+              }),
+            };
           },
           async post(userId, roomId, text, replyTo, provider, grantId) {
             if (!(await hasAccess(userId, roomId))) return null;
@@ -515,6 +550,7 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
               ownerId: userId,
               ...cacheProps,
               ...(replyTo ? { sourceId: replyTo } : {}),
+              allowMemberNames: true,
               fields: [
                 { source: 'room_name', text: roomName },
                 { source: 'owner_name', text: ownerName },

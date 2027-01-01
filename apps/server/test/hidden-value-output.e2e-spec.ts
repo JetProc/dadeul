@@ -13,6 +13,7 @@ import {
   connectAgentWithAccess,
   createTestApp,
   FakeGuardProvider,
+  grantIdOf,
   hasDatabase,
   signInConnected,
   type TestApp,
@@ -244,7 +245,7 @@ describe.skipIf(!hasDatabase)('hidden values guard AI output only (039, 040, 041
       await agentPost(roomId, c.userId, `전해요 ${value}`);
     }
     const rooms = t.app.get(ROOM_ACCESS);
-    const read = await rooms.readRoom(b.userId, roomId, {});
+    const read = await rooms.readRoom(b.userId, roomId, {}, await grantIdOf(t, b.userId));
     const seen = JSON.stringify([
       model.inputs,
       read,

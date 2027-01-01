@@ -262,6 +262,17 @@ function isNameOnly({ assessments }: GuardrailResponse): boolean {
   );
 }
 
+/** The names behind a name-only finding, or undefined when the provider left one out. */
+function foundNames({ assessments }: GuardrailResponse): string[] | undefined {
+  const matches = assessments
+    .flatMap((a) => a.sensitiveInformationPolicy?.piiEntities ?? [])
+    .filter((e) => e.action !== 'NONE' || e.detected === true)
+    .map((e) => e.match?.trim());
+  return matches.every((match) => match !== undefined && match !== '')
+    ? [...new Set(matches as string[])]
+    : undefined;
+}
+
 /** Parse and validate ApplyGuardrail output, mapping policies to stable server codes. */
 export function parseGuardrailResponse(value: unknown, source: GuardrailSource): GuardrailResult {
   const parsed = GuardrailResponseSchema.safeParse(value);
@@ -313,12 +324,15 @@ export function parseGuardrailResponse(value: unknown, source: GuardrailSource):
       usage: summary,
     };
   }
+  const nameOnly = complete && isNameOnly(parsed.data);
+  const names = nameOnly ? foundNames(parsed.data) : undefined;
   return {
     verdict: 'block',
     code: 'policy_violation',
     reason: 'sensitive_information',
     piiTypes: allowlistedPiiTypes(detectedPii),
-    ...(complete && isNameOnly(parsed.data) ? { nameOnly: true } : {}),
+    ...(nameOnly ? { nameOnly } : {}),
+    ...(names ? { names } : {}),
     usage: summary,
   };
 }

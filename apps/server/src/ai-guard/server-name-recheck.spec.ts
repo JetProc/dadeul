@@ -385,7 +385,9 @@ describe('recheck without server-added names (spec 039 FR-016)', () => {
     expect(verdictLog()).not.toHaveProperty('name_rechecked');
   });
 
-  it.each(AI_GUARD_PATHS)('keeps blocking a lone name in %s output', async (path) => {
+  // The owner's own name and room names pass alone (FR-018), see member-names.spec.ts.
+  const outputs = AI_GUARD_PATHS.filter((path) => path !== 'whoami' && path !== 'rooms_list');
+  it.each(outputs)('keeps blocking a lone name in %s output', async (path) => {
     const s = setup();
     expect(await s.guard.checkOutput({ path, text: `${OWNER}예요` })).toMatchObject({
       verdict: 'block',

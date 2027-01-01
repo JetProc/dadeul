@@ -1,6 +1,6 @@
 import { ToolName } from '@dadeul/room-protocol';
 import { Logger } from '@nestjs/common';
-import { AI_GUARD_NOTICE, AI_GUARD_POLICY_VERSION } from '../src/ai-guard/ai-guard.types.js';
+import { AI_GUARD_POLICY_VERSION } from '../src/ai-guard/ai-guard.types.js';
 import {
   BedrockGuardrailProvider,
   CompositeGuardProvider,
@@ -12,6 +12,7 @@ import {
   bindRoomsForUser,
   createTestApp,
   FakeGuardProvider,
+  grantIdOf,
   hasDatabase,
   type TestApp,
   twoUsersThreeRooms,
@@ -127,15 +128,14 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
         lines.push(String(message));
       });
       detected = match;
-      if (phase === 'input') {
-        // A name alone passes (FR-015): neither name is part of what the AI receives.
-        const passed = await read();
-        expect(passed).toMatchObject({ ok: true });
-        expect(JSON.stringify(passed)).not.toContain(match);
-        expect(await systemNotices()).toEqual([]);
-        expect(await deniedEntries()).toEqual([]);
-        types = ['NAME', 'EMAIL'];
-      }
+      // A name alone passes: before the read it is in nothing the AI receives (FR-015), and in a
+      // message it is a member's own name (FR-017).
+      const passed = await read();
+      expect(passed).toMatchObject({ ok: true });
+      expect(JSON.stringify(passed).includes(match)).toBe(phase === 'output');
+      expect(await systemNotices()).toEqual([]);
+      expect(await deniedEntries()).toEqual([]);
+      types = ['NAME', 'EMAIL'];
       expect(await read()).toEqual({ ok: false, code: 'blocked' });
 
       const verdicts = lines.filter((line) => line.includes('ai_guard.verdict'));
@@ -143,15 +143,15 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
         path: 'room_read',
         phase,
         code: 'policy_violation',
-        pii_types: phase === 'input' ? ['EMAIL', 'NAME'] : ['NAME'],
+        pii_types: ['EMAIL', 'NAME'],
       });
       expect(lines.join('\n')).not.toContain(match);
       for (const id of [room.id, a.userId, b.userId]) expect(verdicts.join('\n')).not.toContain(id);
 
-      expect((await systemNotices()).map(({ text }) => text)).toEqual([AI_GUARD_NOTICE.blocked]);
+      expect(await systemNotices()).toEqual([]);
       expect((await deniedEntries()).map(({ snapshot }) => snapshot)).toEqual([
         {
-          action: 'guard',
+          action: 'read',
           rule: 'ai_guard',
           stage: 'guardrail',
           code: 'policy_violation',
@@ -184,7 +184,12 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
       },
     });
     detected = '김예시';
-    const page = await (t.app.get(ROOM_ACCESS) as RoomAccess).readRoom(a.userId, rooms.shared, {});
+    const page = await (t.app.get(ROOM_ACCESS) as RoomAccess).readRoom(
+      a.userId,
+      rooms.shared,
+      {},
+      await grantIdOf(t, a.userId),
+    );
     expect(page?.messages.at(-1)).toMatchObject({ user_id: b.userId, text: '토요일 좋아요' });
     expect(JSON.stringify(page)).not.toContain('김예시');
   });

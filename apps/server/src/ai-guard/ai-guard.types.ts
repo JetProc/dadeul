@@ -1,7 +1,7 @@
 import type { AiGuardCode, GuardTextField } from '@dadeul/privacy-guard';
 
 /** Version of the guard policy; stored in audit snapshots and cache partitions (spec 039). */
-export const AI_GUARD_POLICY_VERSION = '2026-12-31.2';
+export const AI_GUARD_POLICY_VERSION = '2027-01-01.1';
 
 /** Plain Korean notices shown to the whole room. No accusation, attack text, emoji or dev terms. */
 export const AI_GUARD_NOTICE = {
@@ -81,6 +81,11 @@ export interface GuardCheckContext {
   /** Metadata only; guardrail calls do not use prompt cache partitions. */
   requesterId?: string;
   permissionVersion?: string;
+  /**
+   * The AI-written text may name current members of `roomId` (spec 039 FR-019). Leave it unset for
+   * text that creates a request.
+   */
+  allowMemberNames?: boolean;
   /** The fields carry private card values (`card_update`): redact hidden values for providers. */
   skipHiddenValueBlock?: boolean;
 }
@@ -97,6 +102,25 @@ export interface GuardOutputRequest extends GuardCheckContext {
   text: string;
   /** Tool/MCP read results are untrusted input to the agent and use guardrail source INPUT. */
   guardrailSource?: GuardrailSource;
+}
+
+export interface GuardRoomReadRequest {
+  roomId: string;
+  ownerId: string;
+  /** The whole result as the agent would get it, for the local rules. */
+  serialized: string;
+  /** Message texts in result order: everything in the result that a person or an AI wrote. */
+  texts: readonly string[];
+  /** Display names of the members at the time of the read. */
+  memberNames: readonly string[];
+}
+
+export interface GuardRoomReadResult {
+  verdict: GuardVerdict;
+  /** What to deliver, in the same order. Present only for an allow. */
+  texts?: readonly string[];
+  /** The allow rests on `memberNames`, so they must still hold when the texts are delivered. */
+  usedMemberNames?: true;
 }
 
 export type ModerationCategory = Record<string, boolean>;
@@ -165,9 +189,14 @@ export interface GuardrailResult {
   piiTypes?: readonly GuardPiiType[];
   /**
    * The block rests on blocked `NAME` entities alone and the whole text was fully checked. Only
-   * input checks may act on it (spec 039 FR-015, FR-016); the verdict stays `block`.
+   * the paths of spec 039 FR-015 to FR-019 may act on it; the verdict stays `block`.
    */
   nameOnly?: true;
+  /**
+   * The names found, with `nameOnly` and only when every finding has one. For comparing in memory:
+   * never logged, stored or copied to `GuardVerdict` (spec 039 FR-017).
+   */
+  names?: readonly string[];
   /** The response shows that the attack, harm and PII checks ran over the whole text (FR-016). */
   complete?: true;
   usage?: GuardrailUsageSummary;

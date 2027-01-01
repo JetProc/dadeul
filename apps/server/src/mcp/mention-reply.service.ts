@@ -231,6 +231,7 @@ export class MentionReplyService implements OnModuleInit, OnModuleDestroy {
       roomId,
       ownerId: principal.userId,
       sourceId,
+      allowMemberNames: true,
       fields: [
         { source: 'room_name', text: claim.binding.room.name },
         { source: 'owner_name', text: claim.binding.user.displayName ?? '' },

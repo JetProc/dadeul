@@ -41,14 +41,11 @@ export interface RoomAccess {
   /** The owner's display name for `whoami` (spec 022 FR-004). */
   displayName(userId: string): Promise<string | null>;
   /**
-   * Ids and names of the rooms the user is currently a member of, with one audit `read` entry per
-   * room recorded in the same transaction before anything is returned (spec 018, constitution
-   * VII). Throws if the entries cannot be stored.
+   * Ids and names of the rooms this connection may still use once the checks are done (spec 046
+   * FR-011), with one audit `read` entry per room recorded in the same transaction before anything
+   * is returned (spec 018, constitution VII). Throws if the entries cannot be stored.
    */
-  listRoomsAudited(
-    userId: string,
-    boundRoomId?: string | null,
-  ): Promise<{ id: string; name: string }[]>;
+  listRoomsAudited(userId: string, grantId: string): Promise<{ id: string; name: string }[]>;
   isMember(userId: string, roomId: string): Promise<boolean>;
   /** Spec 046: active connection + explicit binding + membership, for the given grant. */
   hasRoomAccess?(userId: string, roomId: string, grantId: string): Promise<boolean>;
@@ -115,6 +112,7 @@ export interface RoomAccess {
     userId: string,
     roomId: string,
     cursor: { before?: string; after?: string; since?: Date },
+    grantId: string,
   ): Promise<RoomReadOutput | null>;
   /**
    * Post for the user's agent through the single message path (spec 021). Null when `replyTo` is
@@ -357,11 +355,12 @@ export async function runAgentTool(
         const a = args as RoomReadInput;
         const cursors = [a.since, a.before, a.after].filter((c) => c !== undefined);
         if (cursors.length > 1) return fail('invalid_arguments');
-        const output = await rooms.readRoom(principal.userId, a.room_id, {
+        const cursor = {
           before: a.before,
           after: a.after,
           since: a.since === undefined ? undefined : new Date(a.since),
-        });
+        };
+        const output = await rooms.readRoom(principal.userId, a.room_id, cursor, principal.grantId);
         return output === null ? fail('not_found') : done(output);
       }
       case Tools.RoomPost: {
