@@ -24,6 +24,11 @@ const NAME_TAIL = new RegExp(
   `(?:의 +ai${ANY_PARTICLE}?|${HONORIFIC}?${ANY_PARTICLE}?)(?!${WORD})`,
   'uy',
 );
+/** The same after a masked name, whose end is unknown: a letter that may belong to it stays. */
+const MASK_TAIL = new RegExp(
+  `(?:의 +ai${ANY_PARTICLE}?|${HONORIFIC}${ANY_PARTICLE}?|${CLEAR_PARTICLES})(?!${WORD})`,
+  'uy',
+);
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const flexible = (text: string) => text.split(/ +/).map(escapeRegExp).join(' +');
@@ -110,11 +115,11 @@ function memberPattern(names: readonly string[], detected: readonly string[]): R
     : null;
 }
 
-/** A member's name with its mention mark and the fixed words attached to it. */
-function wholeMention(text: string, { start, end }: Span): Span {
-  NAME_TAIL.lastIndex = end;
+/** A name with its mention mark and the fixed words attached to it. */
+function wholeMention(text: string, { start, end }: Span, tail: RegExp): Span {
+  tail.lastIndex = end;
   const mark = text[start - 1] === '@' && !new RegExp(`${WORD}@$`, 'u').test(text.slice(0, start));
-  return { start: mark ? start - 1 : start, end: end + (NAME_TAIL.exec(text)?.[0].length ?? 0) };
+  return { start: mark ? start - 1 : start, end: end + (tail.exec(text)?.[0].length ?? 0) };
 }
 
 /**
@@ -130,7 +135,26 @@ export function withoutMemberNames(
   const pattern = memberPattern(names, detected);
   if (!pattern) return text;
   const folded = fold(text);
-  const spans = spansOf(folded.text, pattern).map((span) => wholeMention(folded.text, span));
+  const spans = spansOf(folded.text, pattern).map((span) =>
+    wholeMention(folded.text, span, NAME_TAIL),
+  );
+  return replaceSpans(text, folded, spans, ' ');
+}
+
+/** A character that is in none of the texts, to mark masked places apart from what people wrote. */
+export function unusedMark(texts: readonly string[]): string {
+  const used = new Set(texts.join(''));
+  let code = 0xe000; // private use: no letter, no digit
+  while (used.has(String.fromCharCode(code))) code++;
+  return String.fromCharCode(code);
+}
+
+/** The text without its masked places, for a recheck: like `withoutMemberNames`, only a space. */
+export function withoutMasks(text: string, mark: string): string {
+  const folded = fold(text);
+  const spans = spansOf(folded.text, new RegExp(escapeRegExp(mark), 'gu')).map((span) =>
+    wholeMention(folded.text, span, MASK_TAIL),
+  );
   return replaceSpans(text, folded, spans, ' ');
 }
 
@@ -174,6 +198,7 @@ export function maskDetectedNames(
   texts: readonly string[],
   names: readonly string[],
   detected: readonly string[],
+  mark = MASKED_NAME,
 ): string[] | null {
   const members = memberPattern(names, detected);
   const folded = texts.map((text) => fold(text));
@@ -194,6 +219,6 @@ export function maskDetectedNames(
   }
   return texts.map((text, index) => {
     const at = folded[index];
-    return at ? replaceSpans(text, at, spans[index] ?? [], MASKED_NAME) : text;
+    return at ? replaceSpans(text, at, spans[index] ?? [], mark) : text;
   });
 }

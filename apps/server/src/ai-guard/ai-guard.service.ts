@@ -15,6 +15,8 @@ import {
   type PrivateCard,
   type PublicCard,
   sanitizeForProvider,
+  unusedMark,
+  withoutMasks,
   withoutMemberNames,
 } from '@dadeul/privacy-guard';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
@@ -1210,21 +1212,25 @@ export class AiGuardService {
     let detected: readonly string[] = first.names;
     let texts: readonly string[] | null = request.texts;
     let result = first;
+    // Only the server's own marks leave the recheck; `[이름]` typed by a person stays in it.
+    const mark = unusedMark(texts);
     // At most three passes: the original, without other names, and once more for what was left.
     for (let pass = 2; pass <= 3; pass++) {
       const others = pass === 2 ? otherNames(memberNames, detected) : detected;
-      const masked = maskDetectedNames(texts, memberNames, others);
+      const masked = maskDetectedNames(texts, memberNames, others, mark);
       // Nothing new to mask means the same finding again.
       if (!masked || (pass === 3 && masked.every((text, i) => text === texts?.[i]))) break;
       texts = masked;
-      // No mark either: a check can take `[이름]` for a name as well.
       result = await classify(
         texts.map((text) =>
-          withoutMemberNames(text, memberNames, first.names ?? []).replaceAll(MASKED_NAME, ' '),
+          withoutMemberNames(withoutMasks(text, mark), memberNames, first.names ?? []),
         ),
         false,
       );
-      if (result.verdict.verdict === 'allow') return finish(named, true, texts);
+      if (result.verdict.verdict === 'allow') {
+        const delivered = texts.map((text) => text.replaceAll(mark, MASKED_NAME));
+        return finish(named, true, delivered);
+      }
       if (!result.names) break;
       detected = result.names;
     }

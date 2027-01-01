@@ -3,6 +3,8 @@ import {
   containsDetectedName,
   maskDetectedNames,
   otherNames,
+  unusedMark,
+  withoutMasks,
   withoutMemberNames,
 } from './member-names.js';
 
@@ -116,6 +118,21 @@ describe('masking other names (spec 039 FR-017)', () => {
     expect(maskDetectedNames(['박 왔어, 박수도 쳤어'], [], ['박'])).toEqual([
       '[이름] 왔어, 박수도 쳤어',
     ]);
+  });
+
+  it('marks masked places with a character nobody wrote', () => {
+    expect(unusedMark(['좋아'])).toBe('\ue000');
+    expect(unusedMark(['a\ue000', '\ue001b'])).toBe('\ue002');
+  });
+
+  it.each([
+    ['@#의 AI 돼?', '  돼?'],
+    ['#의 AI가 확인 중, #님은 #에게', '  확인 중,    '],
+    // `은` may end the name, and the address is not a mention.
+    ['#은 a@# #의 AIR', ' 은 a@   의 AIR'],
+    ['[이름]의 AI 칸', '[이름]의 AI 칸'],
+  ])('leaves a masked place out of a recheck: %s', (text, expected) => {
+    expect(withoutMasks(text.replaceAll('#', '\ue000'), '\ue000')).toBe(expected);
   });
 
   it('finds a detected string in text', () => {
