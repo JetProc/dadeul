@@ -1,7 +1,7 @@
 import type { AiGuardCode, GuardTextField } from '@dadeul/privacy-guard';
 
 /** Version of the guard policy; stored in audit snapshots and cache partitions (spec 039). */
-export const AI_GUARD_POLICY_VERSION = '2027-01-01.1';
+export const AI_GUARD_POLICY_VERSION = '2027-01-01.2';
 
 /** Plain Korean notices shown to the whole room. No accusation, attack text, emoji or dev terms. */
 export const AI_GUARD_NOTICE = {

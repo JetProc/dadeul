@@ -3,6 +3,8 @@ import {
   containsDetectedName,
   maskDetectedNames,
   otherNames,
+  unusedMark,
+  withoutMasks,
   withoutMemberNames,
 } from './member-names.js';
 
@@ -14,12 +16,14 @@ const without = (text: string, names = [LONG, SHORT], detected: string[] = []) =
 
 describe('member names in a recheck (spec 039 FR-019)', () => {
   it.each([
-    ['@홍가상의 AI 돼?', '@구성원의 AI 돼?'],
-    ['홍가상 님, 홍가상님은 홍가상씨가', '구성원 님, 구성원님은 구성원씨가'],
-    ['홍가상이랑 홍가상은 홍가상도', '구성원이랑 구성원은 구성원도'],
-    ['@민예의 AI, 민예는 민예에게', '@구성원의 AI, 구성원는 구성원에게'],
-    ['홍가상이에요, 민예예요, 민예입니다', '구성원이에요, 구성원예요, 구성원입니다'],
-    ['(홍가상)', '(구성원)'],
+    ['@홍가상의 AI 돼?', '  돼?'],
+    ['홍가상 님, 홍가상님은 홍가상씨가', '  님,    '],
+    ['홍가상이랑 홍가상은 홍가상도', '     '],
+    ['@민예의 AI, 민예는 민예에게', ' ,    '],
+    ['홍가상이에요, 민예예요, 민예입니다', ' ,  ,  '],
+    ['(홍가상)', '( )'],
+    ['@홍가상의 AI가 @홍가상의  AI', '   '],
+    ['a@홍가상 @홍가상의 AIR', 'a@    AIR'],
   ])('removes a whole name from %s', (text, expected) => {
     expect(without(text)).toBe(expected);
   });
@@ -36,7 +40,7 @@ describe('member names in a recheck (spec 039 FR-019)', () => {
   ])('keeps %s, which may be someone else', (text) => expect(without(text)).toBe(text));
 
   it('reads a particle after a short name only when the check found the name itself', () => {
-    expect(without('민예도 간대', [SHORT], [SHORT])).toBe('구성원도 간대');
+    expect(without('민예도 간대', [SHORT], [SHORT])).toBe('  간대');
     expect(without('민예은 간대', [SHORT], [SHORT, '민예은'])).toBe('민예은 간대');
   });
 
@@ -54,13 +58,13 @@ describe('member names in a recheck (spec 039 FR-019)', () => {
 
   it('treats regular expression characters in a display name as text', () => {
     expect(without('박예시 왔어', ['.*예시'])).toBe('박예시 왔어');
-    expect(without('a+b(c 왔어', ['a+b(c'])).toBe('구성원 왔어');
+    expect(without('a+b(c 왔어', ['a+b(c'])).toBe('  왔어');
   });
 
   it('matches the same name in another Unicode form, case or spacing', () => {
-    expect(without('홍가상'.normalize('NFD'))).toBe('구성원');
-    expect(without('홍\u200b가상 왔어')).toBe('구성원 왔어');
-    expect(without('ＭＩＮＡ  lee 왔어', ['Mina Lee'])).toBe('구성원 왔어');
+    expect(without('홍가상'.normalize('NFD'))).toBe(' ');
+    expect(without('홍\u200b가상 왔어')).toBe('  왔어');
+    expect(without('ＭＩＮＡ  lee 왔어', ['Mina Lee'])).toBe('  왔어');
     expect(without('Mina 왔어, Mina Leeds도', ['Mina Lee'])).toBe('Mina 왔어, Mina Leeds도');
   });
 
@@ -114,6 +118,21 @@ describe('masking other names (spec 039 FR-017)', () => {
     expect(maskDetectedNames(['박 왔어, 박수도 쳤어'], [], ['박'])).toEqual([
       '[이름] 왔어, 박수도 쳤어',
     ]);
+  });
+
+  it('marks masked places with a character nobody wrote', () => {
+    expect(unusedMark(['좋아'])).toBe('\ue000');
+    expect(unusedMark(['a\ue000', '\ue001b'])).toBe('\ue002');
+  });
+
+  it.each([
+    ['@#의 AI 돼?', '  돼?'],
+    ['#의 AI가 확인 중, #님은 #에게', '  확인 중,    '],
+    // `은` may end the name, and the address is not a mention.
+    ['#은 a@# #의 AIR', ' 은 a@   의 AIR'],
+    ['[이름]의 AI 칸', '[이름]의 AI 칸'],
+  ])('leaves a masked place out of a recheck: %s', (text, expected) => {
+    expect(withoutMasks(text.replaceAll('#', '\ue000'), '\ue000')).toBe(expected);
   });
 
   it('finds a detected string in text', () => {
