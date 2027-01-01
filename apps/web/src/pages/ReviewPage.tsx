@@ -1,4 +1,4 @@
-import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { useAiInbox } from '../api/ai-inbox';
 import { useMe } from '../api/auth';
@@ -55,10 +55,31 @@ function usePendingTarget() {
   return main;
 }
 
-/** Firefox does not scroll to a focused button that is partly visible, so the tabs can cover it. */
-function showFocused({ target }: FocusEvent<HTMLElement>) {
-  if (target.matches('a, button') && target.matches(':focus-visible'))
-    target.scrollIntoView?.({ block: 'nearest' });
+/**
+ * Firefox does not scroll to a focused button that is partly visible, so the tabs can cover it.
+ * Only for a Tab pressed on this page: coming back from another browser tab repeats the focus
+ * event, and Ctrl+Tab releases its Tab key here, but the owner must stay where they scrolled.
+ */
+function useTabIntoView(main: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    let pressed = false;
+    const down = (event: KeyboardEvent) => {
+      pressed = event.key === 'Tab' && !event.ctrlKey && !event.metaKey;
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !pressed) return;
+      pressed = false;
+      const target = document.activeElement;
+      if (main.current?.contains(target) && target?.matches('a, button'))
+        target.scrollIntoView?.({ block: 'nearest' });
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [main]);
 }
 
 /** Run `action` when `value` changes, but not for the first known value. */
@@ -78,6 +99,7 @@ function Review({ owner }: { owner: string }) {
   const inbox = useAiInbox(owner, true);
   const { readOnly } = useRoomAiGate();
   const main = usePendingTarget();
+  useTabIntoView(main);
 
   // A hold shows in both parts: read the other one as soon as either learns of a change.
   useOnChange(
@@ -102,7 +124,6 @@ function Review({ owner }: { owner: string }) {
       </header>
       <main
         ref={main}
-        onFocus={showFocused}
         className="mx-auto flex w-full max-w-[640px] flex-col gap-8 px-4 pt-4 pb-6 text-ink"
       >
         {readOnly ? <ReadOnlyBanner /> : null}
