@@ -48,19 +48,10 @@ export class AgentRoomReader {
       const { settings, policy } = await memberPrivacy(tx, roomId, ownerId);
       const raw = await this.history.readWindow(roomId, page.limit, page, tx);
       if (!raw) return null;
-      // Wire messages use `mention_all`; align the field the privacy-guard scope filter reads.
-      const scoped = raw.messages.map((message) => ({
-        message,
-        kind: message.kind,
-        mentions: message.mentions,
-        mentionAll: message.mention_all === true,
-        authorKind: message.author_kind,
-        createdAt: new Date(message.created_at),
-      }));
       const scope = resolveScope(settings, policy);
       const owner = { userId: ownerId, agentId };
       const from = await questionStart(tx, roomId, ownerId);
-      const messages = filterForScope(scoped, scope, owner)
+      const messages = filterForScope(raw.messages.map(ruleEntry), scope, owner)
         .filter((entry) => !isClosedQuestion(entry, owner, from))
         .map((entry) => entry.message);
       return { window: { ...raw, messages }, memberNames: await memberNames(tx, roomId), scope };
@@ -70,16 +61,22 @@ export class AgentRoomReader {
   /**
    * Record the read once the output check passed (spec 018 US1.1, spec 039 FR-020). The room was not
    * locked during the check, so access, scope and, when the check relied on them, the member names
-   * must still hold. False when they changed: nothing was recorded and nothing may be delivered.
+   * must still hold, and no question may have closed: turning access off and on again looks the same
+   * to the access check (spec 063 FR-003). False when they changed: nothing was recorded and nothing
+   * may be delivered.
    */
   async deliver(grant: Grant, reading: RoomReading, usedMemberNames: boolean): Promise<boolean> {
-    const { ownerId, roomId } = grant;
+    const { ownerId, agentId, roomId } = grant;
     return this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       if (!(await this.gate.canAccessAgentRoom(tx, ownerId, roomId)))
         throw new ForbiddenException();
       const { settings, policy } = await memberPrivacy(tx, roomId, ownerId);
       if (resolveScope(settings, policy) !== reading.scope) return false;
+      const owner = { userId: ownerId, agentId };
+      const from = await questionStart(tx, roomId, ownerId);
+      const entries = reading.window.messages.map(ruleEntry);
+      if (entries.some((entry) => isClosedQuestion(entry, owner, from))) return false;
       if (usedMemberNames) {
         const current = new Set(await memberNames(tx, roomId));
         if (reading.memberNames.some((name) => !current.has(name))) return false;
@@ -89,6 +86,18 @@ export class AgentRoomReader {
       return true;
     });
   }
+}
+
+/** Wire messages use `mention_all` and text times; the privacy-guard rules read these fields. */
+function ruleEntry(message: ReadWindow['messages'][number]) {
+  return {
+    message,
+    kind: message.kind,
+    mentions: message.mentions,
+    mentionAll: message.mention_all === true,
+    authorKind: message.author_kind,
+    createdAt: new Date(message.created_at),
+  };
 }
 
 async function memberNames(tx: Prisma.TransactionClient, roomId: string): Promise<string[]> {
