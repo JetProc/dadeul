@@ -93,36 +93,45 @@ it('grows the edit field with the browser text size, never below 16px (US4.2)', 
   expect(css).toMatch(/\.inbox-screen textarea \{ font-size: max\(16px, 1rem\);/);
 });
 
-it('brings a button reached by keyboard fully into view, and only then (US4.1)', async () => {
+it('scrolls a button into view only for a Tab pressed on this page (US4.1)', async () => {
   const scrolled: [Element, unknown][] = [];
   const original = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = function (options) {
     scrolled.push([this, options]);
   };
-  const matches = Element.prototype.matches;
-  let keyboard = true;
-  const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
-    this: Element,
-    selector: string,
-  ) {
-    return selector === ':focus-visible' ? keyboard : matches.call(this, selector);
-  });
+  const tabTo = (target: HTMLElement, init = {}) => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', ...init });
+    target.focus();
+    fireEvent.keyUp(target, { key: 'Tab', ...init });
+  };
   try {
     reviewServer({ held: { r1: [heldOf()] } });
     renderAt('/settings/agents/review');
     const edit = await screen.findByRole('button', { name: '수정' });
-    edit.focus();
+    const approve = screen.getByRole('button', { name: '승인' });
+
     // Firefox leaves a partly visible button under the bottom tabs unless it is asked.
-    expect(scrolled).toEqual([[edit, { block: 'nearest' }]]);
-    keyboard = false;
-    screen.getByRole('button', { name: '승인' }).focus();
-    expect(scrolled).toHaveLength(1);
-    keyboard = true;
+    tabTo(edit);
+    tabTo(approve, { shiftKey: true });
+    const shown = [
+      [edit, { block: 'nearest' }],
+      [approve, { block: 'nearest' }],
+    ];
+    expect(scrolled).toEqual(shown);
+
+    // Back from another browser tab: the focus event repeats, and Ctrl+Tab ends here with the
+    // release of a Tab pressed elsewhere. The owner may have scrolled away, so stay there.
+    fireEvent.focusIn(approve);
+    fireEvent.keyUp(approve, { key: 'Tab', ctrlKey: true });
+    fireEvent.keyUp(approve, { key: 'Control' });
+    fireEvent.keyUp(approve, { key: 'Tab' });
+    tabTo(approve, { ctrlKey: true });
+    // A press by pointer, or focus moved by code.
+    edit.focus();
     fireEvent.click(edit);
     expect(screen.getByRole('textbox', { name: '보낼 글' })).toHaveFocus();
-    expect(scrolled).toHaveLength(1);
+    expect(scrolled).toEqual(shown);
   } finally {
-    spy.mockRestore();
     Element.prototype.scrollIntoView = original;
   }
 });
