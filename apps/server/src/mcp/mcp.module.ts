@@ -418,15 +418,18 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
           async readRoom(userId, roomId, cursor) {
             if (!(await hasAccess(userId, roomId))) return null;
             const { roomName, ownerName } = await names(userId, roomId);
+            const nameFields = [
+              { source: 'room_name', text: roomName },
+              { source: 'owner_name', text: ownerName },
+            ];
             const inputVerdict = await guard.checkInput({
               path: 'room_read',
               roomId,
               ownerId: userId,
-              fields: [
-                { source: 'room_name', text: roomName },
-                { source: 'owner_name', text: ownerName },
-                { source: 'cursor', text: JSON.stringify(cursor) },
-              ],
+              // The cursor only picks a place in the room, and the read below requires it to be a
+              // message there: local rules see it, external checks do not (spec 039 FR-021).
+              fields: [...nameFields, { source: 'cursor', text: JSON.stringify(cursor) }],
+              providerFields: nameFields,
             });
             if (inputVerdict.verdict !== 'allow') await refuseRead(userId, roomId, inputVerdict);
             const grant = { ownerId: userId, agentId: userId, roomId };

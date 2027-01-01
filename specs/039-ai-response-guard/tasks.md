@@ -56,4 +56,4 @@
 - [x] T35 FR-020, US10 `apps/server/test/agent-name-flow.e2e-spec.ts`와 `apps/server/test/room-read-scope.e2e-spec.ts` — 막힌 읽기를 되풀이해도 방 안내가 0건이고 감사 기록에 `read`가 없는지, 전달한 읽기에는 전달한 메시지만 남는지 검증한다. 검사 도중 권한 철회, 열람 범위 변경, 구성원 퇴장과 감사 저장 실패가 생기면 전달이 0건인지 확인한다.
 - [x] T36 FR-017 `apps/server/test/agent-name-flow.e2e-spec.ts` — 읽기 결과에서 본문 밖의 칸이 서버가 정한 목록과 같고, 사용자가 보낸 값이 들어가지 않는지 검증한다. 도구 이름과 스키마가 그대로인지 확인한다.
 - [ ] T37 FR-017~FR-020 `infra/README.md`의 동작 설명을 고치고, 배포한 뒤 실제 비서로 읽기, 답장, 다시 접속한 뒤의 읽기를 수동으로 확인한다.
-- [ ] T38 FR-021 `apps/server/test/agent-name-flow.e2e-spec.ts` — 외부 검사가 서버 식별자를 사용자 이름으로 탐지할 때도 `before`, `after`, `since`로 이어 읽을 수 있고 외부로 나간 글에 커서가 없는지 MCP와 REST에서 먼저 실패하는 테스트로 고정한다. 다른 방의 메시지 ID, 없는 ID, 잘못된 형식, 커서 둘 이상, 지시문이 든 커서, 권한 없는 방은 거절하고, 커서를 써도 본문의 사용자 이름은 막히는지 확인한다.
+- [x] T38 FR-021 `apps/server/test/agent-name-flow.e2e-spec.ts` — 외부 검사가 서버 식별자를 사용자 이름으로 탐지할 때도 `before`, `after`, `since`로 이어 읽을 수 있고 외부로 나간 글에 커서가 없는지 MCP와 REST에서 먼저 실패하는 테스트로 고정한다. 다른 방의 메시지 ID, 없는 ID, 잘못된 형식, 커서 둘 이상, 지시문이 든 커서, 권한 없는 방은 거절하고, 커서를 써도 본문의 사용자 이름은 막히는지 확인한다.
