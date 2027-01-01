@@ -68,6 +68,7 @@ export function reviewServer(
   routes: Routes = {},
 ) {
   const state = {
+    connected: init.connected ?? true,
     inbox: init.inbox ?? { items: [], has_more: false },
     held: init.held ?? {},
     approvals: init.approvals ?? [],
@@ -78,14 +79,13 @@ export function reviewServer(
       { id: 'r2', name: '캠핑 친구들' },
     ],
   };
-  const connected = init.connected ?? true;
   const fetch = mockApi({
     'GET /auth/me': () =>
       ok({
         id: 'u1',
         displayName: '민지',
         email: null,
-        aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
+        aiGate: { connected: state.connected, activeGrantCount: state.connected ? 1 : 0 },
       }),
     'GET /rooms': () => ok(state.rooms),
     'GET /ai-inbox': () => ok(state.inbox),

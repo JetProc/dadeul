@@ -2,6 +2,7 @@ import { type AiInboxItem, MentionAllHandoffEvent } from '@dadeul/room-protocol'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { notifyAiConnectionChanged } from '../api/ai-events';
 import { acquireChatSocket } from '../api/chat-socket';
 import { appRoutes } from '../router';
 import { heldOf, ok, questionOf, reviewServer } from '../test/review-server';
@@ -349,6 +350,65 @@ describe('the list follows permissions (spec 063 US3)', () => {
     expect(await screen.findByText('셋째')).toBeVisible();
     expect(screen.queryByText(/더는 맡길 수 없어요/)).toBeNull();
     expect(status()).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['access to the room ends', false],
+    ['the AI connection ends', true],
+  ])('US3.1 when %s, the announcement about that room is emptied too', async (_, disconnect) => {
+    const other = questionOf({ message_id: 'q2', room_name: '동아리', text: '회비 냈어?' });
+    const server = reviewServer({
+      inbox: { items: [all({ state: 'handed_off' }), other], has_more: false },
+    });
+    open();
+    await list();
+    server.state.inbox = { items: [all({ state: 'answered' }), other], has_more: false };
+    await poll();
+    expect(status()).toHaveTextContent('캠핑 친구들 질문, 답변 게시됨.');
+    if (disconnect) {
+      // The list still has the question here: the screen alone must drop the name.
+      server.state.connected = false;
+      await act(async () => notifyAiConnectionChanged());
+      expect(await screen.findByText(/다시 연결하면 보여요/)).toBeVisible();
+    } else {
+      server.state.inbox = { items: [other], has_more: false };
+      await poll();
+      expect(screen.getByText('회비 냈어?')).toBeVisible();
+    }
+    expect(status()).toBeEmptyDOMElement();
+    expect(section().innerHTML).not.toContain('캠핑 친구들');
+  });
+
+  it('US3.1 keeps an announcement while its question is still listed', async () => {
+    const other = questionOf({ message_id: 'q2', room_name: '동아리', state: 'answered' });
+    const server = reviewServer({
+      inbox: { items: [all({ state: 'handed_off' }), other], has_more: false },
+    });
+    open();
+    await list();
+    server.state.inbox = { items: [all({ state: 'answered' }), other], has_more: false };
+    await poll();
+    server.state.inbox = { items: [all({ state: 'answered' })], has_more: false };
+    await poll();
+    expect(status()).toHaveTextContent('캠핑 친구들 질문, 답변 게시됨.');
+  });
+
+  it('FR-007 a personal mention gone early says only that it left, not why', async () => {
+    const server = reviewServer({
+      inbox: {
+        items: [questionOf(), questionOf({ message_id: 'q2', room_name: '동아리', text: '둘째' })],
+        has_more: false,
+      },
+    });
+    const { container } = open();
+    await list();
+    // Taken off the list on another device, or access ended: the server answers the same.
+    server.state.inbox = { items: server.state.inbox.items.slice(1), has_more: false };
+    await poll();
+    expect(within(await list()).getByText('목록에서 빠졌어요.')).toBeVisible();
+    expect(status()).toHaveTextContent('보고 있던 질문이 목록에서 빠졌어요.');
+    expect(section()).not.toHaveTextContent(/맡길 수 없어요|끝났어요/);
+    expect(container.innerHTML).not.toContain('토요일 저녁에 시간 돼?');
   });
 
   it('US3.2 another account sees nothing of the last one, on screen or in the cache', async () => {

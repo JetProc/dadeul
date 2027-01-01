@@ -144,7 +144,7 @@ describe('inbox questions (spec 063 US4.3, US4.4)', () => {
       server.state.inbox = { items: two.slice(1), has_more: false };
       await act(() => vi.advanceTimersByTimeAsync(20_000));
       expect(status).toHaveFocus();
-      expect(spoken).toEqual(['맡길 질문이 끝났어요. 더는 맡길 수 없어요.']);
+      expect(spoken).toEqual(['보고 있던 질문이 목록에서 빠졌어요.']);
       // It stays in place when focus moves on, so the next press is not shifted away.
       expect(status).not.toHaveClass('sr-only');
       within(region)
