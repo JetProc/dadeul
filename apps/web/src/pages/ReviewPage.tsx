@@ -87,7 +87,7 @@ function Review({ owner }: { owner: string }) {
   );
 
   return (
-    <div className="settings-shell felt-screen">
+    <div className="settings-shell felt-screen inbox-screen">
       <header className="felt-strip sticky top-0 z-10 mx-auto flex min-h-14 w-full max-w-[640px] items-center gap-1 px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
         <BackLink to="/settings/agents" label="뒤로 가기" />
         <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">

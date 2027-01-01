@@ -18,7 +18,7 @@ import {
   stateText,
 } from './questions';
 import { PENDING_PATH, REVIEW_PATH } from './rules';
-import { card, primary, secondary, textAction } from './styles';
+import { card, primary, roomTag, secondary, textAction } from './styles';
 
 const ENDED_MS = 30_000;
 const note = 'felt-surface rounded-card border border-line px-4 py-4 text-sm text-sub-chip';
@@ -199,12 +199,14 @@ function Question({
           <h3 id={heading} className="min-w-0 text-base font-semibold text-ink">
             {item.sender_name ?? '탈퇴한 이용자'}의 질문
           </h3>
-          <span className="room-tag max-w-full rounded-[11px]! py-0.5! leading-snug! text-balance break-keep [overflow-wrap:anywhere]">
-            {item.room_name}
-          </span>
+          <span className={roomTag}>{item.room_name}</span>
         </div>
-        <div className="flex flex-col gap-1">
-          <p className="line-clamp-3 text-base whitespace-pre-line text-ink">{item.text}</p>
+        {/* Three lines of a long question, unless the text is too large for them to hold much:
+            the width is in rem, so enlarged text shows the whole question (US4.2). */}
+        <div className="@container flex flex-col gap-1">
+          <p className="text-base whitespace-pre-line text-ink @min-[17rem]:line-clamp-3">
+            {item.text}
+          </p>
           <p className="text-meta text-sub-chip">{askedText(item)}</p>
         </div>
         <p className="text-sm text-sub-chip">

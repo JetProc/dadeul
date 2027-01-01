@@ -27,7 +27,7 @@ import {
   REVIEW_PATH,
   refusedApproval,
 } from './rules';
-import { card, primary, secondary, textAction } from './styles';
+import { card, primary, roomTag, secondary, textAction } from './styles';
 
 const clock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const DISCONNECTED = 'AI 연결이 끊겨 처리하지 못했어요. 다시 연결한 뒤 시도해 주세요.';
@@ -70,7 +70,7 @@ function CardShell({
           <h3 id={heading} className="text-base font-semibold text-ink">
             {label}
           </h3>
-          <span className="room-tag max-w-full truncate">{roomName}</span>
+          <span className={roomTag}>{roomName}</span>
         </div>
         {children}
         <p className="text-meta text-sub-chip">
