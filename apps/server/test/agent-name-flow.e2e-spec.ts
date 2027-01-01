@@ -671,21 +671,95 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
     expect(JSON.stringify(denied)).not.toContain(bad.id);
   });
 
-  describe('access turned off and on again during the check (spec 063 FR-003)', () => {
-    const marker = '검사표본';
-    /** One read over the given transport: the texts, or the code of a refusal. */
-    const reads = {
-      MCP: async (access: string, roomId: string) => {
-        const page = await mcp(access, 'room.read', { room_id: roomId });
-        return typeof page === 'string' ? page : textsOf(page);
-      },
-      REST: async (access: string, roomId: string) => {
-        const res = await http()
-          .get(`/agent/rooms/${roomId}/messages`)
-          .set('Authorization', `Bearer ${access}`);
-        return res.status === 200 ? textsOf(res.body) : res.body.error;
+  const marker = '검사표본';
+  /** One read over the given transport: the texts, or the code of a refusal. */
+  const reads = {
+    MCP: async (access: string, roomId: string) => {
+      const page = await mcp(access, 'room.read', { room_id: roomId });
+      return typeof page === 'string' ? page : textsOf(page);
+    },
+    REST: async (access: string, roomId: string) => {
+      const res = await http()
+        .get(`/agent/rooms/${roomId}/messages`)
+        .set('Authorization', `Bearer ${access}`);
+      return res.status === 200 ? textsOf(res.body) : res.body.error;
+    },
+  };
+
+  describe('connection replaced during a read (spec 046 FR-011)', () => {
+    const reconnect = async () => {
+      const options = { clientId: await registerAgent(t), bindRooms: 'none' } as const;
+      return (await connectAgent(t, world.a.token, options)).access;
+    };
+    const swaps = {
+      'replaced directly': reconnect,
+      'disconnected, then connected': async () => {
+        const grant = await db.agentGrant.findUniqueOrThrow({ where: { userId: world.a.userId } });
+        await http()
+          .delete(`/agent-connections/${grant.id}`)
+          .set('Authorization', `Bearer ${world.a.token}`)
+          .expect(204);
+        return reconnect();
       },
     };
+    const cases = (['MCP', 'REST'] as const).flatMap((via) =>
+      (['input', 'output'] as const).flatMap((check) =>
+        (['replaced directly', 'disconnected, then connected'] as const).map(
+          (swap) => [via, check, swap] as const,
+        ),
+      ),
+    );
+
+    it.each(cases)('%s, %s check, %s: only the new connection reads', async (via, check, swap) => {
+      const roomId = await open({
+        fullRoom: true,
+        room: '교체 시험방',
+        lines: [{ by: 'member', text: `일반 대화 ${marker}` }],
+      });
+      const { access } = await connect(roomId);
+      await ask(roomId, '이전 질문');
+      let replacement = '';
+      duringCheck = async (text) => {
+        if (!text.includes(check === 'input' ? '교체 시험방' : marker)) return;
+        duringCheck = undefined;
+        replacement = await swaps[swap]();
+        await t.app.get(RoomsService).setAiAccess(world.a.userId, roomId, true);
+        await ask(roomId, '교체 뒤 질문');
+      };
+      const late = await reads[via](access, roomId);
+      expect(replacement).not.toBe('');
+      expect(late).toBe('unavailable');
+      expect(await audits(roomId, 'read')).toEqual([]);
+
+      expect(await reads[via](replacement, roomId)).toEqual([
+        `일반 대화 ${marker}`,
+        '이전 질문',
+        '교체 뒤 질문',
+      ]);
+      expect(await audits(roomId, 'read')).toHaveLength(1);
+      const again = await http()
+        .get(`/agent/rooms/${roomId}/messages`)
+        .set('Authorization', `Bearer ${access}`);
+      expect(again.status).toBe(401);
+    });
+
+    it('gives neither connection the room until the owner allows the new one', async () => {
+      const roomId = await open({ lines: [] });
+      const { access } = await connect(roomId);
+      await ask(roomId, marker);
+      let replacement = '';
+      duringCheck = async (text) => {
+        if (!text.includes(marker)) return;
+        duringCheck = undefined;
+        replacement = await reconnect();
+      };
+      expect(await reads.MCP(access, roomId)).toBe('unavailable');
+      expect(await reads.MCP(replacement, roomId)).toBe('not_found');
+      expect(await audits(roomId, 'read')).toEqual([]);
+    });
+  });
+
+  describe('access turned off and on again during the check (spec 063 FR-003)', () => {
     const toggle = async (roomId: string) => {
       const rooms = t.app.get(RoomsService);
       await rooms.setAiAccess(world.a.userId, roomId, false);
@@ -760,7 +834,6 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
   });
 
   describe('changes during the check', () => {
-    const marker = '검사표본';
     async function readWhile(change: (roomId: string) => Promise<unknown>) {
       const roomId = await open();
       const { access } = await connect(roomId);
