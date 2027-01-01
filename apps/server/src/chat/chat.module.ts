@@ -27,6 +27,8 @@ import { SchedulingController } from '../scheduling/scheduling.controller.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AccountDeletionController } from './account-deletion.controller.js';
 import { AccountDeletionPurge } from './account-deletion-purge.js';
+import { AiInboxController } from './ai-inbox.controller.js';
+import { AiInboxService } from './ai-inbox.service.js';
 import { ChatGateway } from './chat.gateway.js';
 import { MentionAllService } from './mention-all.service.js';
 import { MessagesService } from './messages.service.js';
@@ -39,6 +41,7 @@ import { RoomsService } from './rooms.service.js';
   imports: [AuditModule, RealtimeModule, InviteModule],
   controllers: [
     AccountDeletionController,
+    AiInboxController,
     RoomsController,
     HeldMessagesController,
     OneTimeShareController,
@@ -51,6 +54,7 @@ import { RoomsService } from './rooms.service.js';
   ],
   providers: [
     AccountDeletionPurge,
+    AiInboxService,
     PrivacySettingsService,
     AgentRoomReader,
     OwnerContextService,
