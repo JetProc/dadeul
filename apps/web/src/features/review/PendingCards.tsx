@@ -27,7 +27,7 @@ import {
   REVIEW_PATH,
   refusedApproval,
 } from './rules';
-import { card, primary, roomTag, secondary, textAction } from './styles';
+import { card, decisions, primary, roomTag, secondary, textAction } from './styles';
 
 const clock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const DISCONNECTED = 'AI 연결이 끊겨 처리하지 못했어요. 다시 연결한 뒤 시도해 주세요.';
@@ -246,7 +246,7 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
           </div>
         </form>
       ) : (
-        <div className="grid grid-cols-3 gap-2">
+        <div className={decisions}>
           <button
             type="button"
             className={secondary}
@@ -340,7 +340,7 @@ export function ApprovalCard({
           {problem}
         </p>
       ) : null}
-      <div className="grid grid-cols-2 gap-2">
+      <div className={decisions}>
         <button
           type="button"
           className={secondary}

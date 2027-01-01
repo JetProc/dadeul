@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { applyAppStyles, buildAppCss, removeAppStyles } from '../test/app-styles';
 import { renderAt } from '../test/render';
-import { heldOf, questionOf, reviewServer } from '../test/review-server';
+import { approvalOf, heldOf, questionOf, reviewServer } from '../test/review-server';
 
 // Spec 063 US4.1, US4.2. Real layout is measured in a browser (T025); this keeps the rules.
 afterEach(removeAppStyles);
@@ -90,4 +90,14 @@ it('limits a long question to three lines only where they hold enough text (US4.
   expect(box).toHaveClass('@container');
   expect(css).toMatch(/@container \(width >= 17rem\) \{[^}]*-webkit-line-clamp: 3/);
   expect(text.className).not.toMatch(/(^|\s)(line-clamp|truncate)/);
+});
+
+it('stacks the decision buttons when enlarged labels do not fit side by side (US4.2)', async () => {
+  reviewServer({ held: { r1: [heldOf()] }, approvals: [approvalOf()] });
+  renderAt('/settings/agents/review');
+  for (const name of ['승인', '허용']) {
+    const row = (await screen.findByRole('button', { name })).parentElement as HTMLElement;
+    const css = await buildAppCss(row);
+    expect(css).toMatch(/grid-template-columns: repeat\(auto-fit,\s*minmax\([^;]*[\d.]+rem/);
+  }
 });

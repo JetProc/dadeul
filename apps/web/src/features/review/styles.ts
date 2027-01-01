@@ -8,3 +8,5 @@ export const textAction = `inline-flex min-h-12 items-center rounded-action px-2
 export const roomTag =
   'room-tag max-w-full rounded-[11px]! py-0.5! leading-snug! text-balance break-keep [overflow-wrap:anywhere]';
 export const card = 'felt-surface flex flex-col gap-3 rounded-card border border-line p-4';
+/** Buttons side by side, or stacked when enlarged labels would break in the middle. */
+export const decisions = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] gap-2';
