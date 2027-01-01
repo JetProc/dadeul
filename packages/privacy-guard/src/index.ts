@@ -11,6 +11,7 @@ export * from './detectors/shared-text.js';
 export * from './detectors/span.js';
 export * from './disclosure-preview.js';
 export * from './hidden-output.js';
+export * from './member-names.js';
 export * from './memory.js';
 export * from './one-time-share.js';
 export * from './output-filter.js';

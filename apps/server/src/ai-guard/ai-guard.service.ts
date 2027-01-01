@@ -4,13 +4,17 @@ import {
   checkGuardOutput,
   checkHiddenOutput,
   collectPrivateCardValues,
+  containsDetectedName,
   containsHiddenValue,
   type GuardRuleVerdict,
   type GuardTextField,
   type MemberHiddenValues,
+  maskDetectedNames,
+  otherNames,
   type PrivateCard,
   type PublicCard,
   sanitizeForProvider,
+  withoutMemberNames,
 } from '@dadeul/privacy-guard';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -25,12 +29,16 @@ import {
   type AiGuardNoticeKind,
   type AiGuardPath,
   type AiGuardProvider,
+  type GuardCheckContext,
   type GuardInputRequest,
   type GuardOutputRequest,
   type GuardPiiType,
   GuardProviderError,
+  type GuardRoomReadRequest,
+  type GuardRoomReadResult,
   type GuardrailRequest,
   type GuardrailSource,
+  type GuardStage,
   type GuardVerdict,
 } from './ai-guard.types.js';
 import { classifierEvidence, MAX_GUARDRAIL_TEXT_LENGTH } from './ai-guard-provider.js';
@@ -77,6 +85,33 @@ const NAME_RECHECK_PATHS: ReadonlySet<AiGuardPath> = new Set([
 ]);
 /** Fields the server fills with names from its own database, never with request content. */
 const SERVER_NAME_FIELDS: ReadonlySet<string> = new Set(['room_name', 'owner_name', 'author_name']);
+/**
+ * Paths where an AI's words may name the room's members (spec 039 FR-019). The question it answers
+ * is on the input side for checking only and is never posted, so a recheck leaves it out too.
+ */
+const MEMBER_NAME_PATHS: ReadonlySet<AiGuardPath> = new Set([
+  'mcp_room_post',
+  'held_release',
+  'mention_all_combined',
+]);
+const QUESTION_FIELDS: ReadonlySet<string> = new Set(['quoted_message', 'source_message']);
+/** Paths whose whole output is a name the owner may give their own AI (spec 039 FR-018). */
+const OWN_NAME_PATHS: ReadonlySet<AiGuardPath> = new Set(['whoami', 'rooms_list']);
+const ALLOWED_OUTPUT: GuardVerdict = {
+  verdict: 'allow',
+  phase: 'output',
+  stage: 'guardrail',
+  code: 'clean',
+};
+
+interface Classified {
+  verdict: GuardVerdict;
+  piiTypes?: readonly GuardPiiType[] | undefined;
+  /** Names are all that was found, in every chunk. */
+  nameOnly?: true;
+  /** What they are. Missing when the provider did not say. */
+  names?: readonly string[];
+}
 /** Newest room messages that count as already visible to the room (spec 039 FR-012). */
 const VISIBLE_MESSAGE_LIMIT = 500;
 
@@ -902,6 +937,7 @@ export class AiGuardService {
     verdict: GuardVerdict;
     piiTypes?: readonly GuardPiiType[];
     nameOnly?: true;
+    names?: readonly string[];
     complete?: true;
   }> {
     if (!this.provider) {
@@ -935,6 +971,7 @@ export class AiGuardService {
         },
         ...(result.piiTypes ? { piiTypes: result.piiTypes } : {}),
         ...(result.nameOnly ? { nameOnly: result.nameOnly } : {}),
+        ...(result.names ? { names: result.names } : {}),
       };
     }
     return {
@@ -1021,9 +1058,14 @@ export class AiGuardService {
       return preflight;
     }
     const filled = (field: GuardTextField) => field.text.trim() !== '';
+    const allowMembers = this.allowsMemberNames(request);
+    const forCheckingOnly = ({ source }: GuardTextField) =>
+      SERVER_NAME_FIELDS.has(source) || (allowMembers && QUESTION_FIELDS.has(source));
     const recheckNames =
       NAME_RECHECK_PATHS.has(request.path) &&
-      safeFields.some((field) => SERVER_NAME_FIELDS.has(field.source) && filled(field));
+      (allowMembers || safeFields.some((field) => forCheckingOnly(field) && filled(field)));
+    // Undefined once the provider left out what it found: then no name is taken out of the text.
+    let found: readonly string[] | undefined = [];
     let passedTypes: readonly GuardPiiType[] | undefined;
     for (const [index, chunk] of chunks.entries()) {
       const evidence = `<untrusted label="${chunk.source}">\n${chunk.text}\n</untrusted>`;
@@ -1032,7 +1074,7 @@ export class AiGuardService {
         this.noticeLog(moderated, request);
         return moderated;
       }
-      const { verdict, piiTypes, nameOnly } = await this.guardrail('input', {
+      const { verdict, piiTypes, nameOnly, names } = await this.guardrail('input', {
         source: 'INPUT',
         fields: [chunk],
         ...(index === 0 && safeData ? { data: safeData } : {}),
@@ -1042,6 +1084,7 @@ export class AiGuardService {
       // this pass and are then rechecked below. Every other path keeps the block.
       if (nameOnly && (request.path === 'room_read' || recheckNames)) {
         passedTypes = piiTypes;
+        found = found && names ? [...found, ...names] : undefined;
         continue;
       }
       if (verdict.verdict !== 'allow') {
@@ -1051,7 +1094,28 @@ export class AiGuardService {
     }
     let nameRechecked: true | undefined;
     if (passedTypes && recheckNames) {
-      const rest = safeFields.filter((field) => !SERVER_NAME_FIELDS.has(field.source));
+      let rest = safeFields.filter((field) => !forCheckingOnly(field));
+      if (allowMembers && found) {
+        const members = await this.memberNames(request.roomId);
+        const names = found;
+        const written = rest.map(({ text }) => text).join('\n');
+        if (otherNames(members, names).some((name) => containsDetectedName(written, name))) {
+          const named: GuardVerdict = {
+            verdict: 'block',
+            phase: 'input',
+            stage: 'guardrail',
+            code: 'policy_violation',
+            reason: 'sensitive_information',
+          };
+          this.noticeLog(named, request, passedTypes);
+          return named;
+        }
+        rest = rest.map((field) =>
+          AI_SPEECH_FIELDS.has(field.source)
+            ? { ...field, text: withoutMemberNames(field.text, members, names) }
+            : field,
+        );
+      }
       // With nothing else in the request, the name found can only be one the server added.
       if (safeData || rest.some(filled)) {
         nameRechecked = true;
@@ -1087,52 +1151,152 @@ export class AiGuardService {
       const hidden = await this.hiddenValueVerdict('output', request.text, request);
       if (hidden) return hidden;
     }
-    const safeFields = this.safeFields([{ source: 'candidate_output', text: request.text }]);
-    const chunks = guardrailChunkFields(safeFields);
-    if (chunks.length === 0 || chunks.length > MAX_PROVIDER_CHUNKS) {
-      const verdict: GuardVerdict = {
-        verdict: 'unavailable',
-        phase: 'output',
-        stage: chunks.length === 0 ? 'guardrail' : 'moderation',
-        code: 'unavailable',
-      };
-      this.noticeLog(verdict, request);
-      return verdict;
+    const text = this.safeText(request.text);
+    let found = await this.classifyOutput(request, [text], { first: true });
+    let nameRechecked: true | undefined;
+    if (found.nameOnly && OWN_NAME_PATHS.has(request.path)) {
+      // The owner's own name, or the name of a room they opened to this AI (spec 039 FR-018).
+      found = { verdict: ALLOWED_OUTPUT, piiTypes: found.piiTypes };
+    } else if (found.names && this.allowsMemberNames(request)) {
+      const members = await this.memberNames(request.roomId);
+      if (otherNames(members, found.names).length === 0) {
+        nameRechecked = true;
+        const rest = withoutMemberNames(text, members, found.names);
+        const piiTypes = found.piiTypes;
+        found = await this.classifyOutput(request, [rest], { first: false });
+        if (found.verdict.verdict === 'allow') found = { ...found, piiTypes };
+      }
     }
-    const preflight = await this.providerPreflight('output');
-    if (preflight) {
-      this.noticeLog(preflight, request);
-      return preflight;
+    this.noticeLog(found.verdict, request, found.piiTypes, nameRechecked);
+    return found.verdict;
+  }
+
+  /**
+   * Output check of `room.read` (spec 039 FR-017). Local rules see the whole result; classifiers see
+   * only the message texts, because ids and times are the server's own. Members' names pass, other
+   * names are masked, and anything else that is found stops the whole read.
+   */
+  async checkRoomRead(request: GuardRoomReadRequest): Promise<GuardRoomReadResult> {
+    const context = { path: 'room_read' } as const;
+    const blocked = this.ruleVerdict('output', checkGuardOutput(request.serialized));
+    if (blocked) {
+      this.noticeLog(blocked, context);
+      return { verdict: blocked };
     }
+    const classify = (texts: readonly string[], first: boolean) =>
+      this.classifyOutput(
+        context,
+        texts.map((text) => this.safeText(text)),
+        { first },
+      );
+    const finish = (
+      { verdict, piiTypes }: Classified,
+      nameRechecked?: true,
+      texts: readonly string[] = request.texts,
+    ): GuardRoomReadResult => {
+      this.noticeLog(verdict, context, piiTypes, nameRechecked);
+      if (verdict.verdict !== 'allow') return { verdict };
+      return { verdict, texts, ...(nameRechecked ? { usedMemberNames: true } : {}) };
+    };
+    if (request.texts.every((text) => text.trim() === ''))
+      return finish({ verdict: ALLOWED_OUTPUT });
+
+    const first = await classify(request.texts, true);
+    if (!first.names) return finish(first);
+    const { memberNames } = request;
+    const named = { verdict: ALLOWED_OUTPUT, piiTypes: first.piiTypes };
+    let detected: readonly string[] = first.names;
+    let texts: readonly string[] | null = request.texts;
+    let result = first;
+    // At most three passes: the original, without other names, and once more for what was left.
+    for (let pass = 2; pass <= 3; pass++) {
+      const others = pass === 2 ? otherNames(memberNames, detected) : detected;
+      const masked = maskDetectedNames(texts, memberNames, others);
+      // Nothing new to mask means the same finding again.
+      if (!masked || (pass === 3 && masked.every((text, i) => text === texts?.[i]))) break;
+      texts = masked;
+      result = await classify(
+        texts.map((text) => withoutMemberNames(text, memberNames, first.names ?? [])),
+        false,
+      );
+      if (result.verdict.verdict === 'allow') return finish(named, true, texts);
+      if (!result.names) break;
+      detected = result.names;
+    }
+    return finish(result, result === first ? undefined : true);
+  }
+
+  /** Display names of the people in the room now. */
+  private async memberNames(roomId: string): Promise<string[]> {
+    const rows = await this.prisma.roomMember.findMany({
+      where: { roomId },
+      select: { user: { select: { displayName: true } } },
+    });
+    return rows.flatMap(({ user }) => (user.displayName ? [user.displayName] : []));
+  }
+
+  private allowsMemberNames<T extends GuardCheckContext>(
+    request: T,
+  ): request is T & { roomId: string } {
+    return (
+      request.allowMemberNames === true &&
+      MEMBER_NAME_PATHS.has(request.path) &&
+      request.roomId !== undefined
+    );
+  }
+
+  private safeText(text: string): string {
+    return this.safeFields([{ source: 'candidate_output', text }])[0]?.text ?? '';
+  }
+
+  /**
+   * One pass of the classifiers over output text. Only the first pass asks Moderation: a recheck
+   * sends the same text with names taken out. A recheck also needs every response to be complete.
+   */
+  private async classifyOutput(
+    request: Pick<GuardOutputRequest, 'path' | 'guardrailSource' | 'allowMemberNames' | 'roomId'>,
+    texts: readonly string[],
+    { first }: { first: boolean },
+  ): Promise<Classified> {
+    const unavailable = (stage: GuardStage, code: 'unavailable' | 'invalid_response') => ({
+      verdict: { verdict: 'unavailable', phase: 'output', stage, code } as const,
+    });
+    const chunks = guardrailChunkFields([{ source: 'candidate_output', text: texts.join('\n') }]);
+    if (chunks.length === 0) return unavailable('guardrail', 'unavailable');
+    if (chunks.length > MAX_PROVIDER_CHUNKS) return unavailable('moderation', 'unavailable');
+    const preflight = first ? await this.providerPreflight('output') : null;
+    if (preflight) return { verdict: preflight };
     const source: GuardrailSource =
       request.guardrailSource ?? (TOOL_RESULT_PATHS.has(request.path) ? 'INPUT' : 'OUTPUT');
+    const actsOnNames =
+      request.path === 'room_read' ||
+      OWN_NAME_PATHS.has(request.path) ||
+      this.allowsMemberNames(request);
+    let named: Classified | undefined;
     for (const chunk of chunks) {
-      const moderated = await this.moderate(
-        'output',
-        `<untrusted label="candidate_output">\n${chunk.text}\n</untrusted>`,
-        'moderation',
-      );
-      if (moderated) {
-        this.noticeLog(moderated, request);
-        return moderated;
+      if (first) {
+        const moderated = await this.moderate(
+          'output',
+          `<untrusted label="candidate_output">\n${chunk.text}\n</untrusted>`,
+          'moderation',
+        );
+        if (moderated) return { verdict: moderated };
       }
-      const { verdict, piiTypes } = await this.guardrail('output', {
-        source,
-        fields: [chunk],
-      });
-      if (verdict.verdict !== 'allow') {
-        this.noticeLog(verdict, request, piiTypes);
-        return verdict;
+      const { complete, ...result } = await this.guardrail('output', { source, fields: [chunk] });
+      // Every chunk must be seen before a name alone may be let through.
+      if (result.nameOnly && actsOnNames) {
+        const { names, ...rest } = result;
+        const before = named ? named.names : [];
+        named = { ...rest, ...(before && names ? { names: [...before, ...names] } : {}) };
+        continue;
       }
+      if (result.verdict.verdict !== 'allow') {
+        const { names: _, ...rest } = result;
+        return rest;
+      }
+      if (!first && !complete) return unavailable('guardrail', 'invalid_response');
     }
-    const allowed: GuardVerdict = {
-      verdict: 'allow',
-      phase: 'output',
-      stage: 'guardrail',
-      code: 'clean',
-    };
-    this.noticeLog(allowed, request);
-    return allowed;
+    return named ?? { verdict: ALLOWED_OUTPUT };
   }
 }
 

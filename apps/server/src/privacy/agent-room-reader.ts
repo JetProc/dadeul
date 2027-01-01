@@ -1,10 +1,22 @@
-import { filterForScope, resolveScope } from '@dadeul/privacy-guard';
+import { filterForScope, resolveScope, type VisibilityScope } from '@dadeul/privacy-guard';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { MessagesService, type ReadWindow } from '../chat/messages.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from './privacy-settings.service.js';
+
+type Grant = { ownerId: string; agentId: string; roomId: string };
+
+/** One read window, before the output check. Nothing here was delivered yet. */
+export interface RoomReading {
+  window: ReadWindow;
+  /** Display names of the members at the time of the read. */
+  memberNames: string[];
+  scope: VisibilityScope;
+}
+
 @Injectable()
 export class AgentRoomReader {
   constructor(
@@ -13,11 +25,12 @@ export class AgentRoomReader {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PersonalAiGateService) private readonly gate: PersonalAiGateService,
   ) {}
+  /** The messages the owner's scope lets their agent see. `deliver` must follow before handing them out. */
   async read(
-    grant: { ownerId: string; agentId: string; roomId: string },
+    grant: Grant,
     roomId: string,
     page: { limit: number; before?: string; after?: string; since?: Date },
-  ): Promise<ReadWindow | null> {
+  ): Promise<RoomReading | null> {
     const { ownerId, agentId } = grant;
     if (grant.roomId !== roomId) throw new ForbiddenException();
     return this.db.$transaction(async (tx) => {
@@ -36,15 +49,43 @@ export class AgentRoomReader {
         mentions: message.mentions,
         mentionAll: message.mention_all === true,
       }));
-      const messages = filterForScope(scoped, resolveScope(settings, policy), {
+      const scope = resolveScope(settings, policy);
+      const messages = filterForScope(scoped, scope, {
         userId: ownerId,
         agentId,
       }).map((entry) => entry.message);
-      await this.audit.record(
-        { roomId, ownerId, kind: 'read', answerer: 'agent', messageIds: messages.map((m) => m.id) },
-        tx,
-      );
-      return { ...raw, messages };
+      return { window: { ...raw, messages }, memberNames: await memberNames(tx, roomId), scope };
     });
   }
+
+  /**
+   * Record the read once the output check passed (spec 018 US1.1, spec 039 FR-020). The room was not
+   * locked during the check, so access, scope and, when the check relied on them, the member names
+   * must still hold. False when they changed: nothing was recorded and nothing may be delivered.
+   */
+  async deliver(grant: Grant, reading: RoomReading, usedMemberNames: boolean): Promise<boolean> {
+    const { ownerId, roomId } = grant;
+    return this.db.$transaction(async (tx) => {
+      await lockRoom(tx, roomId);
+      if (!(await this.gate.canAccessAgentRoom(tx, ownerId, roomId)))
+        throw new ForbiddenException();
+      const { settings, policy } = await memberPrivacy(tx, roomId, ownerId);
+      if (resolveScope(settings, policy) !== reading.scope) return false;
+      if (usedMemberNames) {
+        const current = new Set(await memberNames(tx, roomId));
+        if (reading.memberNames.some((name) => !current.has(name))) return false;
+      }
+      const messageIds = reading.window.messages.map((m) => m.id);
+      await this.audit.record({ roomId, ownerId, kind: 'read', answerer: 'agent', messageIds }, tx);
+      return true;
+    });
+  }
+}
+
+async function memberNames(tx: Prisma.TransactionClient, roomId: string): Promise<string[]> {
+  const rows = await tx.roomMember.findMany({
+    where: { roomId },
+    select: { user: { select: { displayName: true } } },
+  });
+  return rows.flatMap(({ user }) => (user.displayName ? [user.displayName] : []));
 }

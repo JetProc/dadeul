@@ -2,6 +2,7 @@ import {
   cardFieldNames,
   coarsenCard,
   collectPrivateCardValues,
+  MASKED_NAME_LABEL,
   parseRoomPrivacySettings,
 } from '@dadeul/privacy-guard';
 import { Module } from '@nestjs/common';
@@ -126,6 +127,17 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 : 'unavailable',
           );
         };
+        const refusedCode = ({ verdict }: GuardVerdict) =>
+          verdict === 'block' ? 'blocked' : verdict === 'limit' ? 'limit' : 'unavailable';
+        /** A refused read is the owner's business only (spec 039 FR-020). */
+        const refuseRead = async (
+          userId: string,
+          roomId: string,
+          verdict: GuardVerdict,
+        ): Promise<never> => {
+          await messages.refuseRead(roomId, userId, verdict);
+          throw new GuardRefusedError(refusedCode(verdict));
+        };
         const guardRule = (reason: string) =>
           reason === 'guard_blocked'
             ? 'blocked'
@@ -138,20 +150,13 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               where: { id: userId },
               select: { displayName: true },
             });
-            if (!user) return null;
+            if (!user?.displayName) return null;
             const verdict = await guard.checkOutput({
               path: 'whoami',
               ownerId: userId,
-              text: JSON.stringify({ display_name: user.displayName ?? '' }),
+              text: user.displayName,
             });
-            if (verdict.verdict !== 'allow')
-              throw new GuardRefusedError(
-                verdict.verdict === 'block'
-                  ? 'blocked'
-                  : verdict.verdict === 'limit'
-                    ? 'limit'
-                    : 'unavailable',
-              );
+            if (verdict.verdict !== 'allow') throw new GuardRefusedError(refusedCode(verdict));
             return user.displayName;
           },
           async listRoomsAudited(userId, grantId) {
@@ -171,9 +176,9 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 ownerId: userId,
                 requesterId: userId,
                 permissionVersion: pv,
-                text: JSON.stringify({ room_id: room.id, name: room.name }),
+                text: room.name,
               });
-              if (verdict.verdict !== 'allow') await refuseTool(userId, room.id, verdict);
+              if (verdict.verdict !== 'allow') await refuseRead(userId, room.id, verdict);
               rooms.push({ id: room.id, name: room.name });
             }
             return prisma.$transaction(async (tx) => {
@@ -423,23 +428,38 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                 { source: 'cursor', text: JSON.stringify(cursor) },
               ],
             });
-            if (inputVerdict.verdict !== 'allow') await refuseTool(userId, roomId, inputVerdict);
-            const result = await reader.read({ ownerId: userId, agentId: userId, roomId }, roomId, {
+            if (inputVerdict.verdict !== 'allow') await refuseRead(userId, roomId, inputVerdict);
+            const grant = { ownerId: userId, agentId: userId, roomId };
+            const reading = await reader.read(grant, roomId, {
               limit: ROOM_READ_WINDOW,
               ...cursor,
             });
-            if (!result) return null;
-            const pv = await permissionVersion(userId, roomId);
-            const verdict = await guard.checkOutput({
-              path: 'room_read',
+            if (!reading) return null;
+            const { window } = reading;
+            const { verdict, texts, usedMemberNames } = await guard.checkRoomRead({
               roomId,
               ownerId: userId,
-              requesterId: userId,
-              permissionVersion: pv,
-              text: JSON.stringify(result),
+              serialized: JSON.stringify(window),
+              texts: window.messages.map((m) => m.text),
+              memberNames: reading.memberNames,
             });
-            if (verdict.verdict !== 'allow') await refuseTool(userId, roomId, verdict);
-            return result;
+            if (!texts) return refuseRead(userId, roomId, verdict);
+            if (!(await reader.deliver(grant, reading, usedMemberNames === true)))
+              return refuseRead(userId, roomId, {
+                verdict: 'unavailable',
+                phase: 'output',
+                stage: 'rules',
+                code: 'unavailable',
+              });
+            return {
+              ...window,
+              messages: window.messages.map((message, i) => {
+                const text = texts[i] ?? '';
+                if (text === message.text) return message;
+                const labels = [...(message.protection_labels ?? []), MASKED_NAME_LABEL];
+                return { ...message, text, protection_labels: labels };
+              }),
+            };
           },
           async post(userId, roomId, text, replyTo, provider, grantId) {
             if (!(await hasAccess(userId, roomId))) return null;
@@ -480,6 +500,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               ownerId: userId,
               ...cacheProps,
               ...(replyTo ? { sourceId: replyTo } : {}),
+              allowMemberNames: true,
               fields: [
                 { source: 'room_name', text: roomName },
                 { source: 'owner_name', text: ownerName },

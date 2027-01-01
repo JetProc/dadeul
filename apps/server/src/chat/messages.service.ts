@@ -339,6 +339,7 @@ export class MessagesService {
       path: options.path,
       roomId: bot.roomId,
       ownerId: bot.userId,
+      allowMemberNames: bot.kind !== 'request',
       ...(options.sourceId ? { sourceId: options.sourceId } : {}),
       ...(options.canary ? { canary: options.canary } : {}),
       ...(options.hiddenValues ? { hiddenValues: options.hiddenValues } : {}),
@@ -383,6 +384,7 @@ export class MessagesService {
       roomId: bot.roomId,
       ownerId: bot.userId,
       sourceId: bot.bundleId,
+      allowMemberNames: true,
       ...(bot.guard?.canary ? { canary: bot.guard.canary } : {}),
       text: [...snapshot.texts, candidateText].join('\n'),
     });
@@ -430,12 +432,13 @@ export class MessagesService {
     verdict: GuardVerdict,
     sourceId?: string,
     tx?: Prisma.TransactionClient,
+    action: 'guard' | 'read' = 'guard',
   ) {
     if (bot.userId !== null) {
       await this.audit.record(
         {
           kind: 'denied',
-          action: 'guard',
+          action,
           rule: 'ai_guard',
           stage: verdict.stage,
           code: verdict.code,
@@ -449,6 +452,15 @@ export class MessagesService {
         tx,
       );
     }
+  }
+
+  /**
+   * Record a refused `room.read` or `rooms.list` for the owner only (spec 039 FR-020). The room gets
+   * no notice: nobody asked a question, and notices would push the conversation out of the window.
+   */
+  async refuseRead(roomId: string, ownerId: string, verdict: GuardVerdict): Promise<void> {
+    const bot = { roomId, userId: ownerId, authorKind: 'agent' } as const;
+    await this.auditGuardRefusal(bot, verdict, undefined, undefined, 'read');
   }
 
   /** Record a guard refusal for the owner (stable codes only) and post one neutral room notice. */

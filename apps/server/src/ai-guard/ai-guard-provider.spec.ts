@@ -335,6 +335,32 @@ describe('Bedrock Guardrails provider (spec 039)', () => {
     ).toBeUndefined();
   });
 
+  it('hands over the names found only with a name-only finding that has them all', () => {
+    const units = { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 1 };
+    const names = (...entities: [string, string?][]) =>
+      parseGuardrailResponse(
+        guardrailResponse(
+          'GUARDRAIL_INTERVENED',
+          [
+            {
+              sensitiveInformationPolicy: {
+                piiEntities: entities.map(([type, match]) => ({ type, match, action: 'BLOCKED' })),
+              },
+            },
+          ],
+          units,
+        ),
+        'INPUT',
+      ).names;
+    expect(names(['NAME', '박허구'], ['NAME', ' 김예시 '], ['NAME', '박허구'])).toEqual([
+      '박허구',
+      '김예시',
+    ]);
+    for (const missing of [undefined, '', ' '])
+      expect(names(['NAME', '박허구'], ['NAME', missing])).toBeUndefined();
+    expect(names(['NAME', '박허구'], ['EMAIL', 'x'])).toBeUndefined();
+  });
+
   it('marks an allow complete only when both checks ran over the whole text', () => {
     const units = { contentPolicyUnits: 1, sensitiveInformationPolicyUnits: 1 };
     const complete = (usage: Record<string, number>, extra: Record<string, unknown> = {}) =>

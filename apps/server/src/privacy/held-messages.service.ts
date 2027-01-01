@@ -219,6 +219,7 @@ export class HeldMessagesService {
       roomId,
       ownerId,
       sourceId: sourceRef ?? holdId,
+      allowMemberNames: bot.kind !== 'request',
       fields: [
         { source: 'room_name', text: room?.name ?? '' },
         { source: 'owner_name', text: owner?.displayName ?? '' },

@@ -46,7 +46,8 @@ describe.skipIf(!hasDatabase)('recheck without server-added names (spec 039 FR-0
       const text = input.content.map((part) => part.text.text).join('\n');
       sent.push(text);
       if (sent.length === 2) await duringRecheck?.();
-      const hit = text.includes(OWNER) || text.includes(OTHER);
+      const names = [OWNER, OTHER].filter((name) => text.includes(name));
+      const hit = names.length > 0;
       return {
         action: hit ? 'GUARDRAIL_INTERVENED' : 'NONE',
         outputs: [],
@@ -54,7 +55,12 @@ describe.skipIf(!hasDatabase)('recheck without server-added names (spec 039 FR-0
           ? [
               {
                 sensitiveInformationPolicy: {
-                  piiEntities: [{ type: 'NAME', match: OWNER, action: 'BLOCKED', detected: true }],
+                  piiEntities: names.map((match) => ({
+                    type: 'NAME',
+                    match,
+                    action: 'BLOCKED',
+                    detected: true,
+                  })),
                 },
               },
             ]
@@ -307,16 +313,33 @@ describe.skipIf(!hasDatabase)('recheck without server-added names (spec 039 FR-0
     expect(await db.message.count({ where: { roomId, text: AI_GUARD_NOTICE.blocked } })).toBe(0);
   });
 
-  it.each(Object.keys(paths))('%s stops at a name people or the AI wrote', async (path) => {
+  /** Spec 039 FR-019: a name that is no member's and is in the AI's words needs no recheck. */
+  const namesMembers = ['room.post', 'prepared reply', 'held approval'];
+
+  it('room.post answers a question that names someone else, without repeating the name', async () => {
     const roomId = await room();
-    const call = await prepare(path, roomId, `${OTHER} 근처`);
+    const call = await prepare('room.post question', roomId, `${OTHER} 근처`);
     sent = [];
-    await settle(call.run);
-    expect(await call.stored()).toBe(0);
-    expect(sent).toHaveLength(2);
-    expect(await refusals(roomId)).toBe(1);
-    expect(await db.message.count({ where: { roomId, text: AI_GUARD_NOTICE.blocked } })).toBe(1);
+    await call.run();
+    expect(await call.stored()).toBe(1);
+    expect(sent[0]).toContain(OTHER);
+    expect(sent.slice(1).join('\n')).not.toContain(OTHER);
+    expect(await refusals(roomId)).toBe(0);
   });
+
+  it.each(Object.keys(paths).filter((path) => path !== 'room.post question'))(
+    '%s stops at a name people or the AI wrote',
+    async (path) => {
+      const roomId = await room();
+      const call = await prepare(path, roomId, `${OTHER} 근처`);
+      sent = [];
+      await settle(call.run);
+      expect(await call.stored()).toBe(0);
+      expect(sent).toHaveLength(namesMembers.includes(path) ? 1 : 2);
+      expect(await refusals(roomId)).toBe(1);
+      expect(await db.message.count({ where: { roomId, text: AI_GUARD_NOTICE.blocked } })).toBe(1);
+    },
+  );
 
   it.each(Object.keys(paths).filter((path) => path !== 'held approval'))(
     '%s stores nothing when room access is withdrawn during the recheck',

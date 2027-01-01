@@ -225,7 +225,9 @@ describe('name-only findings before a room read (spec 039 FR-015)', () => {
     },
   );
 
-  it.each(AI_GUARD_PATHS)('still blocks a name-only finding in %s output', async (path) => {
+  // The owner's own name and room names pass alone (FR-018), see member-names.spec.ts.
+  const outputs = AI_GUARD_PATHS.filter((path) => path !== 'whoami' && path !== 'rooms_list');
+  it.each(outputs)('still blocks a name-only finding in %s output', async (path) => {
     const { guard } = guardWith(() => intervened([pii('NAME')]));
     expect(await guard.checkOutput({ path, text: `${OWNER_NAME}예요` })).toMatchObject({
       verdict: 'block',

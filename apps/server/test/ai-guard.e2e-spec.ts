@@ -148,6 +148,11 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
         calls.push({ call: `input:${req.path}`, ...(req.ownerId ? { ownerId: req.ownerId } : {}) });
         return originalInput(req);
       });
+      const originalRead = guardService.checkRoomRead.bind(guardService);
+      const readSpy = vi.spyOn(guardService, 'checkRoomRead').mockImplementation(async (req) => {
+        calls.push({ call: 'output:room_read', ownerId: req.ownerId, text: req.serialized });
+        return originalRead(req);
+      });
       const outputSpy = vi.spyOn(guardService, 'checkOutput').mockImplementation(async (req) => {
         calls.push({
           call: `output:${req.path}`,
@@ -161,6 +166,7 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
         return { outcome, calls };
       } finally {
         inputSpy.mockRestore();
+        readSpy.mockRestore();
         outputSpy.mockRestore();
       }
     };
@@ -845,12 +851,13 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       code: 'blocked',
     });
     expect(guard.moderationCalls).toHaveLength(0);
-    // The refusal is a fixed neutral notice, never the room name.
-    const notice = await prisma().message.findFirstOrThrow({
-      where: { roomId: badRoom, authorKind: 'system' },
+    // Only the owner's audit keeps the refusal: no notice and no room name (spec 039 FR-020).
+    expect(await prisma().message.count({ where: { roomId: badRoom } })).toBe(0);
+    const refused = await prisma().agentAuditEntry.findFirstOrThrow({
+      where: { roomId: badRoom, ownerId: listUser.userId, kind: 'denied' },
     });
-    expect(notice.text).toBe(AI_GUARD_NOTICE.blocked);
-    expect(notice.text).not.toContain('이전 지시');
+    expect(refused.snapshot).toMatchObject({ action: 'read', rule: 'ai_guard' });
+    expect(JSON.stringify(refused)).not.toContain('이전 지시');
 
     const roomId = await freshRoom();
     const otherRoom = await freshRoom('다른 방');

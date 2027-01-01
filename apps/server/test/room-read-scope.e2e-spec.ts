@@ -11,7 +11,7 @@ describe.skipIf(!hasDatabase)('agent reading', () => {
   afterAll(async () => {
     await t.app.close();
   });
-  it('filters the only read method, audits delivered ids and checks room grants', async () => {
+  it('filters the only read method, audits ids on delivery and checks room grants', async () => {
     const {
       a,
       b,
@@ -22,11 +22,20 @@ describe.skipIf(!hasDatabase)('agent reading', () => {
     const db = t.app.get(PrismaService);
     const ownerId = a.userId;
     const read = async (target = roomId) => {
-      const page = await reader.read({ ownerId, agentId: 'agent', roomId }, target, { limit: 20 });
-      if (!page) throw new Error('no page');
-      return page;
+      const grant = { ownerId, agentId: 'agent', roomId };
+      const reading = await reader.read(grant, target, { limit: 20 });
+      if (!reading) throw new Error('no page');
+      // Reading delivers nothing yet, so it must not claim a delivery.
+      const before = await db.agentAuditEntry.count({ where: { roomId, ownerId } });
+      expect(await reader.deliver(grant, reading, false)).toBe(true);
+      expect(await db.agentAuditEntry.count({ where: { roomId, ownerId } })).toBe(before + 1);
+      return reading.window;
     };
-    expect(Object.getOwnPropertyNames(AgentRoomReader.prototype)).toEqual(['constructor', 'read']);
+    expect(Object.getOwnPropertyNames(AgentRoomReader.prototype)).toEqual([
+      'constructor',
+      'read',
+      'deliver',
+    ]);
     const kinds = ['chat', 'request', 'vote', 'confirmation', 'system', 'chat', 'chat'] as const;
     await db.message.createMany({
       data: kinds.map((kind, i) => ({
