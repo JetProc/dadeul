@@ -59,12 +59,16 @@ NestJS 12, Prisma 7, PostgreSQL, React, TanStack Query, Tailwind CSS v4, Vitest�
 `chat/ai-inbox.service.ts`가 연결과 방 접근이 유효한 방만 골라 아래를 조회한다. 통과한 방의 원문과 이름만 읽고 `isClosedQuestion`과 `filterForScope`를 거친다.
 
 - **`@모두`**: 끝나지 않은 본인 대상을 조회한다. 방별 `listHandoffs`와 같은 자격 판정을 함수로 뽑아 함께 쓴다. 대상의 `grantId`, 연결 버전, 공급자, `canView`, 현재 범위를 확인한다. `room_members.joined_at` 전에 온 질문은 뺀다. `answered` 대상은 나갈 때 `closeRoomHandoffs`가 닫지 않기 때문이다. 10초 전환 타이머는 새 질문이 올 때만 시작하므로, 서버를 다시 시작한 뒤에도 전환되도록 조회 전에 이력 조회처럼 `sweepDue`를 부른다.
-- **개인 지목**: 방 화면의 맡기기 버튼과 같은 조건(`authorKind`가 `human`, `mentions`에 본인, `mentionAll`이 거짓)으로 최근 24시간 메시지를 최신순 100개까지 읽는다. `messages`의 `(room_id, created_at)` 인덱스를 쓴다. 답은 같은 방에서 `reply_to_id`가 이 질문이고 `user_id`가 본인인 `proxy`나 `agent` 메시지다. 이미 답한 질문의 두 번째 답에는 `reply_to_id`가 없지만 첫 답이 있으므로 판정은 같다. 고정 안내는 `system` 메시지라 답이 아니다.
+- **개인 지목**: 방 화면의 맡기기 버튼과 같은 조건(`authorKind`가 `human`, `mentions`에 본인, `mentionAll`이 거짓)으로 최근 24시간 메시지를 찾는다. `messages`의 `(room_id, created_at)` 인덱스를 쓴다. 답은 같은 방에서 `reply_to_id`가 이 질문이고 `user_id`가 본인인 `proxy`나 `agent` 메시지다. 이미 답한 질문의 두 번째 답에는 `reply_to_id`가 없지만 첫 답이 있으므로 판정은 같다. 고정 안내는 `system` 메시지라 답이 아니다.
+- **개인 지목의 제한 순서**: 방 접근, 24시간, 방별 `questions_from`, `dismissed_at` 없음을 먼저 SQL 조건으로 거른다. 그다음 두 번 조회한다. 제한을 먼저 걸고 코드에서 거르면 답했거나 치운 최근 질문이 더 오래된 미답 질문을 밀어내므로 그렇게 하지 않는다.
+  - 미답 질문은 연결된 답이 없다는 조건(`NOT EXISTS`)까지 SQL에 넣고 `created_at`, `id` 내림차순으로 101개를 읽어 100개를 보낸다. 101번째가 있을 때만 `has_more`가 참이다.
+  - 최근 5분 안에 답이 연결된 질문은 답의 최신순으로 따로 100개까지 읽는다. 미답 100개와 `has_more`에 세지 않는다.
+  - 개인 지목은 모든 열람 범위에서 보이므로 뒤이은 `isClosedQuestion`과 `filterForScope`는 재확인이며 결과 수를 줄이지 않는다.
 
 상태 순서는 다음과 같다.
 
-1. 답이 있으면 `answered`와 답의 ID. 개인 지목은 답의 `created_at`부터 5분이 지나면 뺀다
-2. `@모두` 대상이 `closed`이거나 개인 지목에 `dismissed_at`이 있으면 뺀다
+1. `@모두` 대상이 `closed`이거나 개인 지목에 `dismissed_at`이 있으면 뺀다. 답이나 보류가 있어도 같다
+2. 답이 있으면 `answered`와 답의 ID. 개인 지목은 답의 `created_at`부터 5분과 질문 후 24시간 중 이른 때에 뺀다
 3. 이 질문의 유효한 보류 글(`@모두`는 `bundleId`, 개인 지목은 `replyToId`)이 있으면 `needs_review`
 4. `@모두` 대상이 `immediate`이면 `waiting_proxy`
 5. `handed_off_at`이 지금 grant의 `created_at`보다 늦으면 `handed_off`, 아니면 `available`
