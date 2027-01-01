@@ -57,6 +57,7 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
   let db: PrismaService;
   let world: Awaited<ReturnType<typeof twoUsersThreeRooms>>;
   let clientId: string;
+  let otherClientId: string;
   const clock = new FakeClock();
   let sent: string[] = [];
   /** More strings to report as a user name. */
@@ -117,6 +118,7 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
     db = t.app.get(PrismaService);
     world = await twoUsersThreeRooms(t);
     clientId = await registerAgent(t);
+    otherClientId = await registerAgent(t);
   });
   beforeEach(() => {
     sent = [];
@@ -686,22 +688,26 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
     },
   };
 
+  const reconnect = async () => {
+    const options = { clientId: otherClientId, bindRooms: 'none' } as const;
+    return (await connectAgent(t, world.a.token, options)).access;
+  };
+  const disconnect = async () => {
+    const grant = await db.agentGrant.findUniqueOrThrow({ where: { userId: world.a.userId } });
+    await http()
+      .delete(`/agent-connections/${grant.id}`)
+      .set('Authorization', `Bearer ${world.a.token}`)
+      .expect(204);
+  };
+  const swaps = {
+    'replaced directly': reconnect,
+    'disconnected, then connected': async () => {
+      await disconnect();
+      return reconnect();
+    },
+  };
+
   describe('connection replaced during a read (spec 046 FR-011)', () => {
-    const reconnect = async () => {
-      const options = { clientId: await registerAgent(t), bindRooms: 'none' } as const;
-      return (await connectAgent(t, world.a.token, options)).access;
-    };
-    const swaps = {
-      'replaced directly': reconnect,
-      'disconnected, then connected': async () => {
-        const grant = await db.agentGrant.findUniqueOrThrow({ where: { userId: world.a.userId } });
-        await http()
-          .delete(`/agent-connections/${grant.id}`)
-          .set('Authorization', `Bearer ${world.a.token}`)
-          .expect(204);
-        return reconnect();
-      },
-    };
     const cases = (['MCP', 'REST'] as const).flatMap((via) =>
       (['input', 'output'] as const).flatMap((check) =>
         (['replaced directly', 'disconnected, then connected'] as const).map(
@@ -756,6 +762,93 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
       expect(await reads.MCP(access, roomId)).toBe('unavailable');
       expect(await reads.MCP(replacement, roomId)).toBe('not_found');
       expect(await audits(roomId, 'read')).toEqual([]);
+    });
+  });
+
+  describe('connection replaced during a room list (spec 046 FR-011)', () => {
+    type Listed = { rooms: { name: string }[] };
+    const lists = {
+      MCP: (access: string): Promise<Listed> => mcp(access, 'rooms.list'),
+      REST: async (access: string): Promise<Listed> => {
+        const res = await http().get('/agent/rooms').set('Authorization', `Bearer ${access}`);
+        return res.body;
+      },
+    };
+    const listed = async (via: keyof typeof lists, access: string) =>
+      (await lists[via](access)).rooms.map(({ name }) => name).sort();
+    async function twoRooms() {
+      const roomIds = [await open({ room: '첫째 방' }), await open({ room: '둘째 방' })] as const;
+      const { access } = await connectAgent(t, world.a.token, {
+        clientId,
+        bindRooms: [...roomIds],
+      });
+      return { roomIds, access };
+    }
+    const allow = (roomId: string, on = true) =>
+      t.app.get(RoomsService).setAiAccess(world.a.userId, roomId, on);
+    const during = (run: () => Promise<unknown>) => {
+      duringCheck = async (text) => {
+        // The first room already passed its check.
+        if (!text.includes('둘째 방')) return;
+        duringCheck = undefined;
+        await run();
+      };
+    };
+    const cases = (['MCP', 'REST'] as const).flatMap((via) =>
+      (['replaced directly', 'disconnected, then connected'] as const).map(
+        (swap) => [via, swap] as const,
+      ),
+    );
+
+    it.each(cases)('%s, %s: only the new connection gets the names', async (via, swap) => {
+      const { roomIds, access } = await twoRooms();
+      let replacement = '';
+      during(async () => {
+        replacement = await swaps[swap]();
+        for (const roomId of roomIds) await allow(roomId);
+      });
+      const late = await listed(via, access);
+      expect(replacement).not.toBe('');
+      expect(late).toEqual([]);
+      for (const roomId of roomIds) expect(await audits(roomId, 'read')).toEqual([]);
+
+      expect(await listed(via, replacement)).toEqual(['둘째 방', '첫째 방']);
+      for (const roomId of roomIds) expect(await audits(roomId, 'read')).toHaveLength(1);
+    });
+
+    it.each(['MCP', 'REST'] as const)('%s, disconnected only: gets no names', async (via) => {
+      const { roomIds, access } = await twoRooms();
+      during(disconnect);
+      expect(await listed(via, access)).toEqual([]);
+      for (const roomId of roomIds) expect(await audits(roomId, 'read')).toEqual([]);
+    });
+
+    it.each(['MCP', 'REST'] as const)(
+      '%s leaves out only the room whose access was turned off',
+      async (via) => {
+        const { roomIds, access } = await twoRooms();
+        during(() => allow(roomIds[0], false));
+        expect(await listed(via, access)).toEqual(['둘째 방']);
+        expect(await audits(roomIds[0], 'read')).toEqual([]);
+        expect(await audits(roomIds[1], 'read')).toHaveLength(1);
+      },
+    );
+
+    it('lets a replacement that starts while the list is recorded finish afterwards', async () => {
+      const { access } = await twoRooms();
+      const audit = t.app.get(AuditService);
+      const record = audit.record.bind(audit);
+      let replacing: Promise<string> | undefined;
+      vi.spyOn(audit, 'record').mockImplementation(async (...args) => {
+        if (!replacing) {
+          replacing = swaps['replaced directly']();
+          // Long enough for the replacement to reach its locks.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        return record(...args);
+      });
+      expect(await listed('MCP', access)).toEqual(['둘째 방', '첫째 방']);
+      expect(await listed('MCP', (await replacing) ?? '')).toEqual([]);
     });
   });
 
