@@ -8,20 +8,20 @@
 
 ### 자동 테스트
 
-- [ ] T001 [P] [US2] US2.1, US2.5 — `packages/privacy-guard/src/scope.test.ts` — 시작 시각의 직전·같은 시각·직후와 null, 개인 지목·`@모두`·일반 대화·AI 발언·시스템 안내를 조합해 닫힌 질문만 빠지는지 검증한다. `filterForScope`의 기존 결과는 그대로다.
-- [ ] T002 [US2] US2.1, US2.2 — `apps/server/test/question-start.e2e-spec.ts` — 같은 연결로 껐다 켠 뒤 MCP와 REST에서 이전 질문은 읽히지 않는지, 개인 지목 답은 `not_found`와 404이고 `@모두` 답은 기존 거부 응답인지, 둘 다 게시·보류·안내·유료 검사가 0건인지 비교한다. 입력 검사가 막을 문장으로 답해도 결과가 같다. 꺼 둔 동안 온 질문도 같고, 새 질문에 단 첫 답은 게시된다. 이전 질문이 쪽 경계에 있어도 다음 쪽을 읽을 수 있다.
-- [ ] T003 [US2] US2.2, US2.7, US2.8 — `apps/server/test/question-start.e2e-spec.ts` — 입력 검사와 출력 검사 중에 각각 껐다 켜면 게시와 보류가 0건인지, 첫 답과 이미 답한 질문에 다시 다는 답, 개인 지목과 `@모두`로 나눠 검증한다. 껐다 켜기 전후에 준비한 062 답장은 모두 거부된다. 주인이 직접 승인한 개인 지목 보류 답은 기존대로 게시되고 `@모두` 보류 답은 거부된다. `apps/server/test/request-create.e2e-spec.ts` — 주인과 다른 사람의 이전 지목, 이전 `@모두`를 근거로 `asked_by_user`를 참과 거짓으로 각각 보내면 요청·승인 요청·유료 검사가 0건이다. 새 질문을 근거로 하면 기존 결과와 같다. `apps/server/test/one-time-share.e2e-spec.ts` — 껐다 켠 뒤 주인이 보내면 한 번 게시되고, 꺼져 있을 때는 기존 403이며, 이전 질문으로 새 확인 카드가 생기지 않는다.
-- [ ] T004 [US2] US2.3 — `apps/server/test/agent-events.e2e-spec.ts` — 끄기 전 커서로 다시 요청하면 이전 질문은 없고 새 질문은 온다. 대기 중 껐다 켜면 기존 거부로 끝난다. `apps/server/test/join-readonly.e2e-spec.ts` — 임시 읽기 요약에도 이전 질문이 없다.
-- [ ] T005 [US2] US2.4 — `apps/server/test/mention-target-state.e2e-spec.ts` — 껐다 켠 상대, 허용하지 않은 상대, 만료된 상대에게 다시 요청했을 때 질문자가 받는 응답·이벤트·안내가 같고 즉시 답이 0건인지 비교한다. 정해진 형식의 질문과 055 카드도 포함한다.
-- [ ] T006 [US2] US2.5, US2.9, US2.10 — `apps/server/test/question-start.e2e-spec.ts` — 처음 켠 방은 이전 대화를 읽고 답할 수 있다. 켜기 반복, 정상 갱신, 연결 만료 뒤 복구로 시각이 바뀌지 않는다. 켜 둔 채 비서를 끊었다 잇거나 바꾸고, 또는 나갔다 재입장해 켜면 껐다 켠 이력이 있는 방과 없는 방 모두 개인 지목에는 게시되고 `@모두`는 거부된다. 껐다 켜서 막힌 질문은 두 경우 모두 계속 거부된다. 직접 끈 뒤 비서를 바꾸거나 재입장하고 설정이나 방 한정 링크로 켜면 새 시각이 정해진다. 방이나 계정을 삭제하면 행이 지워진다. 방 한정 링크 claim과 방 접근 변경을 동시에 반복해도 교착(40P01) 없이 끝난다. `apps/server/test/output-gate.e2e-spec.ts` — 다른 방 내용 검사는 이전 질문의 복사를 계속 찾는다.
-- [ ] T007 [US3] US3.3 — `apps/server/test/mention-all.e2e-spec.ts` — 열람 범위를 줄인 직후 넓혀도, 두 변경이 겹쳐도 이전 `@모두` 대상은 닫힌 채다. 방 정책 변경도 같다. 껐다 켠 뒤의 기존 061 거부를 유지한다.
-- [ ] T008 [US2] US2.1, US2.2 — `apps/server/test/mcp.e2e-spec.ts` — 도구 이름, 설명, 스키마 스냅숏에 차이가 없다. `apps/server/test/review-login.e2e-spec.ts`의 심사 흐름도 그대로 통과한다(FR-013).
+- [x] T001 [P] [US2] US2.1, US2.5 — `packages/privacy-guard/src/scope.test.ts` — 시작 시각의 직전·같은 시각·직후와 null, 개인 지목·`@모두`·일반 대화·AI 발언·시스템 안내를 조합해 닫힌 질문만 빠지는지 검증한다. `filterForScope`의 기존 결과는 그대로다.
+- [x] T002 [US2] US2.1, US2.2 — `apps/server/test/question-start.e2e-spec.ts` — 같은 연결로 껐다 켠 뒤 MCP와 REST에서 이전 질문은 읽히지 않는지, 개인 지목 답은 `not_found`와 404이고 `@모두` 답은 기존 거부 응답인지, 둘 다 게시·보류·안내·유료 검사가 0건인지 비교한다. 입력 검사가 막을 문장으로 답해도 결과가 같다. 꺼 둔 동안 온 질문도 같고, 새 질문에 단 첫 답은 게시된다. 이전 질문이 쪽 경계에 있어도 다음 쪽을 읽을 수 있다.
+- [x] T003 [US2] US2.2, US2.7, US2.8 — `apps/server/test/question-start.e2e-spec.ts` — 입력 검사와 출력 검사 중에 각각 껐다 켜면 게시와 보류가 0건인지, 첫 답과 이미 답한 질문에 다시 다는 답, 개인 지목과 `@모두`로 나눠 검증한다. 껐다 켜기 전후에 준비한 062 답장은 모두 거부된다. 주인이 직접 승인한 개인 지목 보류 답은 기존대로 게시되고 `@모두` 보류 답은 거부된다. `apps/server/test/request-create.e2e-spec.ts` — 주인과 다른 사람의 이전 지목, 이전 `@모두`를 근거로 `asked_by_user`를 참과 거짓으로 각각 보내면 요청·승인 요청·유료 검사가 0건이다. 새 질문을 근거로 하면 기존 결과와 같다. `apps/server/test/one-time-share.e2e-spec.ts` — 껐다 켠 뒤 주인이 보내면 한 번 게시되고, 꺼져 있을 때는 기존 403이며, 이전 질문으로 새 확인 카드가 생기지 않는다.
+- [x] T004 [US2] US2.3 — `apps/server/test/agent-events.e2e-spec.ts` — 끄기 전 커서로 다시 요청하면 이전 질문은 없고 새 질문은 온다. 대기 중 껐다 켜면 기존 거부로 끝난다. `apps/server/test/join-readonly.e2e-spec.ts` — 임시 읽기 요약에도 이전 질문이 없다.
+- [x] T005 [US2] US2.4 — `apps/server/test/mention-target-state.e2e-spec.ts` — 껐다 켠 상대, 허용하지 않은 상대, 만료된 상대에게 다시 요청했을 때 질문자가 받는 응답·이벤트·안내가 같고 즉시 답이 0건인지 비교한다. 정해진 형식의 질문과 055 카드도 포함한다.
+- [x] T006 [US2] US2.5, US2.9, US2.10 — `apps/server/test/question-start.e2e-spec.ts` — 처음 켠 방은 이전 대화를 읽고 답할 수 있다. 켜기 반복, 정상 갱신, 연결 만료 뒤 복구로 시각이 바뀌지 않는다. 켜 둔 채 비서를 끊었다 잇거나 바꾸고, 또는 나갔다 재입장해 켜면 껐다 켠 이력이 있는 방과 없는 방 모두 개인 지목에는 게시되고 `@모두`는 거부된다. 껐다 켜서 막힌 질문은 두 경우 모두 계속 거부된다. 직접 끈 뒤 비서를 바꾸거나 재입장하고 설정이나 방 한정 링크로 켜면 새 시각이 정해진다. 방이나 계정을 삭제하면 행이 지워진다. 방 한정 링크 claim과 방 접근 변경을 동시에 반복해도 교착(40P01) 없이 끝난다. 같은 파일 — 다른 방 내용 검사는 이전 질문의 복사를 계속 찾는다.
+- [x] T007 [US3] US3.3 — `apps/server/test/mention-all.e2e-spec.ts` — 열람 범위를 줄인 직후 넓혀도, 두 변경이 겹쳐도 이전 `@모두` 대상은 닫힌 채다. 방 정책 변경도 같다. 껐다 켠 뒤의 기존 061 거부를 유지한다.
+- [x] T008 [US2] US2.1, US2.2 — `apps/server/test/mcp.e2e-spec.ts` — 도구 이름, 설명, 스키마 스냅숏에 차이가 없다. `apps/server/test/review-login.e2e-spec.ts`의 심사 흐름도 그대로 통과한다(FR-013).
 
 ### 구현
 
-- [ ] T009 [US2] `apps/server/prisma/schema.prisma`와 마이그레이션에 `ai_question_starts`를 더하고 `packages/privacy-guard/src/scope.ts`에 판정 함수를 더한다(T001).
-- [ ] T010 [US2] `rooms.service.ts`와 `link.service.ts`에서 방, 사용자 순서로 잠그고 시각을 정하며 plan.md 표의 읽기·답장 경로에 판정을 넣는다. `ai-access` 응답에 `questions_from`을 더한다(T002~T006).
-- [ ] T011 [US3] `privacy-settings.service.ts`와 `mention-all-scope.ts`에서 범위 축소와 맡기기 닫기를 한 트랜잭션으로 묶는다(T007).
+- [x] T009 [US2] `apps/server/prisma/schema.prisma`와 마이그레이션에 `ai_question_starts`를 더하고 `packages/privacy-guard/src/scope.ts`에 판정 함수를 더한다(T001).
+- [x] T010 [US2] `rooms.service.ts`와 `link.service.ts`에서 방, 사용자 순서로 잠그고 시각을 정하며 plan.md 표의 읽기·답장 경로에 판정을 넣는다. `ai-access` 응답에 `questions_from`을 더한다(T002~T006).
+- [x] T011 [US3] `privacy-settings.service.ts`와 `mention-all-scope.ts`에서 범위 축소와 맡기기 닫기를 한 트랜잭션으로 묶는다(T007).
 
 ## Phase 2 — 받은편지함 API (서버 PR 2, User Story 1과 3)
 

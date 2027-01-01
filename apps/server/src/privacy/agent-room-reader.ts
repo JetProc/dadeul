@@ -1,4 +1,9 @@
-import { filterForScope, resolveScope, type VisibilityScope } from '@dadeul/privacy-guard';
+import {
+  filterForScope,
+  isClosedQuestion,
+  resolveScope,
+  type VisibilityScope,
+} from '@dadeul/privacy-guard';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { MessagesService, type ReadWindow } from '../chat/messages.service.js';
@@ -6,6 +11,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from './privacy-settings.service.js';
+import { questionStart } from './question-start.js';
 
 type Grant = { ownerId: string; agentId: string; roomId: string };
 
@@ -48,12 +54,15 @@ export class AgentRoomReader {
         kind: message.kind,
         mentions: message.mentions,
         mentionAll: message.mention_all === true,
+        authorKind: message.author_kind,
+        createdAt: new Date(message.created_at),
       }));
       const scope = resolveScope(settings, policy);
-      const messages = filterForScope(scoped, scope, {
-        userId: ownerId,
-        agentId,
-      }).map((entry) => entry.message);
+      const owner = { userId: ownerId, agentId };
+      const from = await questionStart(tx, roomId, ownerId);
+      const messages = filterForScope(scoped, scope, owner)
+        .filter((entry) => !isClosedQuestion(entry, owner, from))
+        .map((entry) => entry.message);
       return { window: { ...raw, messages }, memberNames: await memberNames(tx, roomId), scope };
     });
   }

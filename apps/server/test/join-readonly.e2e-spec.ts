@@ -2,6 +2,7 @@ import { JOIN_MESSAGES } from '@dadeul/room-protocol';
 import request from 'supertest';
 import { ConnectionEventsService } from '../src/audit/connection-events.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import { replyRefHash as replyRefHashForTest } from '../src/pairing/join-secret.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
@@ -320,6 +321,48 @@ describe.skipIf(!hasDatabase)(
         'visible_candidates',
       ]);
       expect(token).not.toBe(second.token);
+    });
+
+    it('summary leaves out questions from before access returned, and all while it is off (063 US2.3)', async () => {
+      const s = await owner();
+      const path = `/rooms/${s.room.id}`;
+      await s.post(`${path}/privacy`, { scope: 'full_room', consent: true }).expect(200);
+      const ask = (text: string, mentions = [s.userId]) =>
+        prisma().message.create({
+          data: {
+            roomId: s.room.id,
+            authorKind: 'human',
+            text,
+            mentions,
+            createdAt: clock.now(),
+          },
+        });
+      const access = async (allowed: boolean) => {
+        clock.advance(1_000);
+        await t.app.get(RoomsService).setAiAccess(s.userId, s.room.id, allowed);
+        clock.advance(1_000);
+      };
+      const { issued } = await issue(s);
+      const pass = await approveReadOnly(s, issued.request_id);
+      const summary = async () =>
+        JSON.stringify((await http().get(`/join/summary?pass=${pass}`).expect(200)).body.summary);
+      await ask('그냥 이야기', []);
+      await ask('끄기 전 질문');
+      expect(await summary()).toContain('끄기 전 질문');
+      await access(false);
+      await ask('꺼 둔 동안 질문');
+      const off = await summary();
+      expect(off).toContain('그냥 이야기');
+      expect(off).not.toContain('질문');
+      await access(true);
+      await ask('새로 온 질문');
+      const on = await summary();
+      expect(on).toContain('그냥 이야기');
+      expect(on).toContain('새로 온 질문');
+      expect(on).not.toContain('끄기 전 질문');
+      expect(on).not.toContain('꺼 둔 동안 질문');
+      // Hidden questions do not use up the limited places.
+      expect(JSON.parse(on).new_message_count).toBe(2);
     });
 
     async function approveReadOnly(s: Awaited<ReturnType<typeof owner>>, id: string) {

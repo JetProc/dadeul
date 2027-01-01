@@ -1,7 +1,9 @@
 import request from 'supertest';
+import { AiGuardService } from '../src/ai-guard/ai-guard.service.js';
 import { AuditService, AuditWriteFailedError } from '../src/audit/audit.service.js';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SCHEDULING_TEXT } from '../src/scheduling/scheduling.service.js';
 import {
@@ -336,6 +338,42 @@ describe.skipIf(!hasDatabase)('request.create (spec 054, e2e, database)', () => 
         });
         expect(await traces(roomId), name).toEqual({ ...before, approvals: 1 });
       }
+    });
+
+    it('takes no question from before access was turned off and on, whoever asked (063 US2.7)', async () => {
+      const mention = { mentions: [a.userId] };
+      const sources: [string, (roomId: string) => Promise<string>][] = [
+        ['the owner', (r) => say(r, a, '송년회 투표 만들어', mention)],
+        ['another member', (r) => say(r, b, '송년회 투표 만들어', mention)],
+        ['@모두', (r) => say(r, b, '송년회 투표 어때', { mentionAll: true })],
+      ];
+      const check = vi.spyOn(t.app.get(AiGuardService), 'checkInput');
+      for (const [name, make] of sources)
+        for (const asked_by_user of [true, false]) {
+          const roomId = await room();
+          const closed = await make(roomId);
+          const rooms = t.app.get(RoomsService);
+          await rooms.setAiAccess(a.userId, roomId, false);
+          clock.advance(1_000);
+          await rooms.setAiAccess(a.userId, roomId, true);
+          const before = await traces(roomId);
+          check.mockClear();
+          const refused = await call(roomId, { source_message_id: closed, asked_by_user });
+          expect(refused, name).toEqual({ error: expect.stringContaining('not_found') });
+          expect(await traces(roomId), name).toEqual(before);
+          expect(check, name).not.toHaveBeenCalled();
+
+          const fresh = await make(roomId);
+          await prisma().message.update({
+            where: { id: fresh },
+            data: { createdAt: new Date(clock.now().getTime() + 1_000) },
+          });
+          clock.advance(2_000);
+          const result = await call(roomId, { source_message_id: fresh, asked_by_user });
+          expect(result.status, name).toBe(
+            name === 'the owner' && asked_by_user ? 'created' : 'needs_confirmation',
+          );
+        }
     });
 
     it('US2.2 asks first for its own idea, even with a real mention as the source', async () => {

@@ -1,5 +1,6 @@
 import {
   filterForScope,
+  isClosedQuestion,
   parseRoomPrivacySettings,
   resolveScope,
   type VisibilityScope,
@@ -27,6 +28,7 @@ import { bearerToken, hasTokenInQuery } from '../pairing/bearer.js';
 import { PairingService } from '../pairing/pairing.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { questionStart } from '../privacy/question-start.js';
 import { MCP_RATE_LIMITER, ROOM_ACCESS } from './mcp.controller.js';
 import { ROOM_CONTENT_NOTICE, type RoomAccess, runAgentTool, toolOffered } from './mcp-tools.js';
 import { MentionReplyService } from './mention-reply.service.js';
@@ -551,11 +553,13 @@ export class AgentRestController {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 100,
     });
+    const owner = { userId: ownerId, agentId: ownerId };
+    const from = await questionStart(this.prisma, roomId, ownerId);
     const filtered = filterForScope(
       rows.map((m) => ({ ...m, kind: m.kind as import('@dadeul/privacy-guard').MessageKind })),
       scope,
-      { userId: ownerId, agentId: ownerId },
-    );
+      owner,
+    ).filter((m) => !isClosedQuestion(m, owner, from));
     const events = filtered.map((m) => {
       const type = m.mentions.includes(ownerId)
         ? 'mention'
@@ -591,11 +595,13 @@ export class AgentRestController {
       where: { roomId, id: { in: messageIds }, ownerConfirmed: false },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    const owner = { userId: ownerId, agentId: ownerId };
+    const from = await questionStart(this.prisma, roomId, ownerId);
     const filtered = filterForScope(
       rows.map((m) => ({ ...m, kind: m.kind as import('@dadeul/privacy-guard').MessageKind })),
       scope,
-      { userId: ownerId, agentId: ownerId },
-    );
+      owner,
+    ).filter((m) => !isClosedQuestion(m, owner, from));
     const visibleIds = new Set(filtered.map((m) => m.id));
     return {
       events: events.filter(

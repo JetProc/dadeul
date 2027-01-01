@@ -2,6 +2,7 @@ import {
   type AnswerBasis,
   evaluateUnmentioned,
   isCardExpired,
+  isClosedQuestion,
   judgeConversationOrder,
   type OrderDecision,
   type OrderMessage,
@@ -33,6 +34,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { HoldExpiry } from '../privacy/hold-expiry.js';
 import { OutputGate, protectionLabels } from '../privacy/output-gate.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import { questionStart } from '../privacy/question-start.js';
 import {
   type DirectSituationReplyInput,
   directSituationReplyBasis,
@@ -67,6 +69,8 @@ export interface OutgoingMessage {
    * The caller checks it (spec 021 FR-001). Such posts are not counted for the cap.
    */
   replyToId?: string;
+  /** Set by the server from `replyToId`, which a second answer loses (spec 063). Not stored. */
+  answeredQuestionId?: string | undefined;
   /** The scheduling request a request, vote or confirmation message belongs to (spec 017). */
   requestId?: string;
   /** For an agent's post through its connection: the provider (spec 022 US4.5). */
@@ -657,6 +661,66 @@ export class MessagesService {
     return null;
   }
 
+  /** The @모두 question still waits for this owner's AI (036). Call under the room lock. */
+  private async bundleRefusal(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+    now: Date,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    const { bundleId } = bot;
+    if (bundleId === undefined) return null;
+    const check = await this.mentions.validateAnswer(tx, {
+      roomId: bot.roomId,
+      messageId: bundleId,
+      ownerId: bot.userId,
+      authorKind: bot.authorKind,
+      now,
+    });
+    if (!check.ok) {
+      if (check.reason === 'expired')
+        void this.mentions.notify(bot.userId, bot.roomId, bundleId, 'late');
+      await this.audit.record(
+        {
+          kind: 'denied',
+          action: 'post',
+          rule: check.rule,
+          roomId: bot.roomId,
+          ownerId: bot.userId,
+          answerer: bot.authorKind,
+        },
+        tx,
+      );
+      this.logDecision(bot, `denied_${check.rule}`, 0);
+      return { status: 'denied', reason: check.reason };
+    }
+    return null;
+  }
+
+  /**
+   * The owner turned AI access off and on after this question (spec 063 FR-004). What the owner
+   * approved or confirmed themselves may still be sent. Call under the room lock.
+   */
+  private async closedQuestionRefusal(
+    tx: Prisma.TransactionClient,
+    bot: BotOutgoing,
+  ): Promise<Extract<PostResult, { status: 'denied' }> | null> {
+    // checkOrder clears `replyToId` for a second answer, so keep the question it answers.
+    bot.answeredQuestionId ??= bot.replyToId;
+    if (!bot.answeredQuestionId || bot.humanApproved || bot.ownerConfirmed) return null;
+    const source = await tx.message.findFirst({
+      where: { id: bot.answeredQuestionId, roomId: bot.roomId },
+      select: { authorKind: true, mentions: true, mentionAll: true, createdAt: true },
+    });
+    const owner = { userId: bot.userId, agentId: bot.userId };
+    if (
+      !source ||
+      !isClosedQuestion(source, owner, await questionStart(tx, bot.roomId, bot.userId))
+    )
+      return null;
+    this.logDecision(bot, 'denied_connection_changed', 0);
+    return { status: 'denied', reason: 'connection_changed' };
+  }
+
   /**
    * Lock the room and judge conversation order for an agent post. On refusal, record it for the
    * owner (012 US5.2) and return the result; otherwise null.
@@ -669,6 +733,8 @@ export class MessagesService {
     const now = this.clock.now();
     const accessRefusal = await this.botAccessRefusal(tx, bot, now);
     if (accessRefusal) return accessRefusal;
+    const closedQuestion = await this.closedQuestionRefusal(tx, bot);
+    if (closedQuestion) return closedQuestion;
     // The first check precedes output processing; the final check and insert share this lock.
     if (
       bot.authorKind === 'proxy' &&
@@ -676,32 +742,8 @@ export class MessagesService {
       !(await retryStillNeeded(tx, bot, bot.multiRetry, now))
     )
       return { status: 'denied', reason: 'empty' };
-    if (bot.bundleId !== undefined) {
-      const check = await this.mentions.validateAnswer(tx, {
-        roomId: bot.roomId,
-        messageId: bot.bundleId,
-        ownerId: bot.userId,
-        authorKind: bot.authorKind,
-        now,
-      });
-      if (!check.ok) {
-        if (check.reason === 'expired')
-          void this.mentions.notify(bot.userId, bot.roomId, bot.bundleId, 'late');
-        await this.audit.record(
-          {
-            kind: 'denied',
-            action: 'post',
-            rule: check.rule,
-            roomId: bot.roomId,
-            ownerId: bot.userId,
-            answerer: bot.authorKind,
-          },
-          tx,
-        );
-        this.logDecision(bot, `denied_${check.rule}`, 0);
-        return { status: 'denied', reason: check.reason };
-      }
-    }
+    const bundleRefusal = await this.bundleRefusal(tx, bot, now);
+    if (bundleRefusal) return bundleRefusal;
     // Only the first answer to a mention skips the cap (spec 021 FR-001, 036 FR-004). Another
     // answer by the same owner's proxy or agent is an ordinary post: it is counted, and stored
     // without `replyToId`. A proxy never answers the same question twice. Mention-all answers
@@ -970,8 +1012,12 @@ export class MessagesService {
     const outcome = await this.prisma.$transaction(async (tx) => {
       await lockRoom(tx, bot.roomId);
       const now = this.clock.now();
-      const accessRefusal = await this.botAccessRefusal(tx, bot, now);
-      if (accessRefusal) return { refused: accessRefusal } as const;
+      // Access or the question may have closed while the output was being checked.
+      const refused =
+        (await this.botAccessRefusal(tx, bot, now)) ??
+        (await this.closedQuestionRefusal(tx, bot)) ??
+        (await this.bundleRefusal(tx, bot, now));
+      if (refused) return { refused } as const;
       if (bot.onLocked) await bot.onLocked(tx, now);
       return this.persistHold(tx, bot, decision, now);
     });

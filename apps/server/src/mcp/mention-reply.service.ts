@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isClosedQuestion } from '@dadeul/privacy-guard';
 import { type RoomPostInput, RoomPostOutput } from '@dadeul/room-protocol';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { AiGuardService } from '../ai-guard/ai-guard.service.js';
@@ -11,6 +12,7 @@ import type { AgentPrincipal } from '../oauth/tokens.service.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import { questionStart } from '../privacy/question-start.js';
 import type { ToolOutcome } from './mcp-tools.js';
 import { matchesReply, type ReplyInput, replyDigest, replyHeader } from './mention-reply-retry.js';
 
@@ -148,8 +150,18 @@ export class MentionReplyService implements OnModuleInit, OnModuleDestroy {
         mentionAll: false,
         mentions: { has: userId },
       },
-      select: { id: true, version: true, text: true },
+      select: {
+        id: true,
+        version: true,
+        text: true,
+        authorKind: true,
+        mentions: true,
+        createdAt: true,
+      },
     });
+    const owner = { userId, agentId: userId };
+    if (source && isClosedQuestion(source, owner, await questionStart(tx, roomId, userId)))
+      throw new ReplyError('not_found');
     // All three read scopes admit an explicit personal mention.
     if (!binding || !source || access.expiresAt <= this.clock.now())
       throw new ReplyError('not_found');

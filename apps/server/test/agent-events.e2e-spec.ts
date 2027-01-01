@@ -380,6 +380,72 @@ describe.skipIf(!hasDatabase)(
       },
     );
 
+    it('leaves out questions from before access was turned off and on (063 US2.3)', async () => {
+      const { world, s, agentGet, roomId } = await connectLink();
+      const path = `/rooms/${roomId}/ai-access`;
+      const { cursor } = (await agentGet('/agent/events?wait=0').expect(200)).body;
+      const ask = (text: string, extra: object = {}) =>
+        prisma().message.create({
+          data: {
+            roomId,
+            userId: world.b.userId,
+            authorKind: 'human',
+            text,
+            mentions: [world.a.userId],
+            createdAt: clock.now(),
+            ...extra,
+          },
+        });
+      const since = () =>
+        agentGet('/agent/events?wait=0')
+          .query({ cursor })
+          .then((res) => JSON.stringify(res.body));
+      const old = await ask('끄기 전 질문');
+      const all = await ask('끄기 전 모두 질문', { mentions: [], mentionAll: true });
+      const chat = await ask('그냥 이야기', { mentions: [] });
+      for (const { id } of [old, all, chat]) expect(await since()).toContain(id);
+      clock.advance(1_000);
+      await s.put(path, { allowed: false }).expect(200);
+      const during = await ask('꺼 둔 동안 질문');
+      await s.put(path, { allowed: true }).expect(200);
+      clock.advance(1_000);
+      const fresh = await ask('새 질문');
+      const events = await since();
+      for (const { id } of [chat, fresh]) expect(events).toContain(id);
+      for (const { id } of [old, all, during]) expect(events).not.toContain(id);
+    });
+
+    it('drops a question closed while its delivery is being recorded (063 US2.3)', async () => {
+      const { world, s, agentGet, roomId } = await connectLink();
+      const { cursor } = (await agentGet('/agent/events?wait=0').expect(200)).body;
+      const old = await prisma().message.create({
+        data: {
+          roomId,
+          userId: world.b.userId,
+          authorKind: 'human',
+          text: '곧 닫힐 질문',
+          mentions: [world.a.userId],
+          createdAt: clock.now(),
+        },
+      });
+      const paused = pauseReadAudit(roomId);
+      try {
+        const pending = agentGet('/agent/events?wait=0')
+          .query({ cursor })
+          .then((res) => res);
+        await paused.entered;
+        clock.advance(1_000);
+        for (const allowed of [false, true])
+          await s.put(`/rooms/${roomId}/ai-access`, { allowed }).expect(200);
+        paused.release();
+        const res = await pending;
+        expect([200, 403]).toContain(res.status);
+        expect(JSON.stringify(res.body)).not.toContain(old.id);
+      } finally {
+        paused.restore();
+      }
+    });
+
     it('US6.3 returns 401/403 with zero events on token revocation during a wait', async () => {
       const { world, s, agentGet } = await connectLink();
       const grant = await prisma().agentGrant.findUniqueOrThrow({
