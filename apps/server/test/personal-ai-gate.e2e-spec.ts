@@ -585,10 +585,8 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
     await s.delete(`/memory/items/${item.id}`).expect(204);
     await s.delete(`/memory/audit/${audit.id}`).expect(204);
     await s.delete(`/rooms/${room.id}/cards/mine`).expect(204);
-    await s.put(`/rooms/${room.id}/ai-access`, { allowed: false }).expect(200, {
-      room_id: room.id,
-      allowed: false,
-    });
+    const off = await s.put(`/rooms/${room.id}/ai-access`, { allowed: false }).expect(200);
+    expect(off.body).toMatchObject({ room_id: room.id, allowed: false });
     await s.post('/vote-delegations/revoke', {}).expect(204);
     await s.post(`/rooms/${other.id}/leave`, {}).expect(204);
     expect(
@@ -701,6 +699,7 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
     expect((await s.get(`/rooms/${roomA.id}/ai-access`).expect(200)).body).toEqual({
       room_id: roomA.id,
       allowed: false,
+      questions_from: null,
     });
     expect((await agent(`/agent/rooms/${roomA.id}/messages`).expect(404)).body).toEqual({
       error: 'not_found',
@@ -709,6 +708,7 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
     await s.put(`/rooms/${roomA.id}/ai-access`, { allowed: true }).expect(200, {
       room_id: roomA.id,
       allowed: true,
+      questions_from: null,
     });
     expect(
       await prisma.agentRoomBinding.findFirst({
@@ -725,9 +725,11 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
     // A legacy grant.roomId pointer is never a fallback for AI room access.
     await prisma.agentGrant.update({ where: { id: grant.id }, data: { roomId: roomB.id } });
     await agent(`/agent/rooms/${roomB.id}/messages`).expect(404);
-    await s.put(`/rooms/${roomA.id}/ai-access`, { allowed: false }).expect(200, {
+    const off = await s.put(`/rooms/${roomA.id}/ai-access`, { allowed: false }).expect(200);
+    expect(off.body).toEqual({
       room_id: roomA.id,
       allowed: false,
+      questions_from: expect.any(String),
     });
     await agent(`/agent/rooms/${roomA.id}/messages`).expect(404);
     expect(
@@ -850,7 +852,7 @@ describe.skipIf(!hasDatabase)('personal AI gate (spec 046)', () => {
 
     await reviewSession
       .put(`/rooms/${designated.id}/ai-access`, { allowed: true })
-      .expect(200, { room_id: designated.id, allowed: true });
+      .expect(200, { room_id: designated.id, allowed: true, questions_from: null });
     const normalRes = await normal.put(`/rooms/${designated.id}/ai-access`, {
       allowed: true,
     });

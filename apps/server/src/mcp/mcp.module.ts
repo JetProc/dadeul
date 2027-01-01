@@ -2,6 +2,7 @@ import {
   cardFieldNames,
   coarsenCard,
   collectPrivateCardValues,
+  isClosedQuestion,
   parseRoomPrivacySettings,
 } from '@dadeul/privacy-guard';
 import { Module } from '@nestjs/common';
@@ -11,7 +12,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CardsService } from '../cards/cards.service.js';
 import { ChatModule } from '../chat/chat.module.js';
-import { MessagesService } from '../chat/messages.service.js';
+import { MessagesService, type PostResult } from '../chat/messages.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { LinkModule } from '../pairing/link.module.js';
@@ -20,6 +21,7 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { OwnerContextService } from '../privacy/owner-context.service.js';
+import { questionStart } from '../privacy/question-start.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AgentRestController } from './agent-rest.controller.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
@@ -30,6 +32,21 @@ import { RateLimiter } from './rate-limiter.js';
 
 /** Calls per access token per minute (US4.4). Override with `MCP_RATE_LIMIT_PER_MINUTE`. */
 export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
+
+/** What an agent learns when conversation order, access or the question itself refuses its post. */
+function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
+  if (result.reason === 'rate_limit' && 'retryAfter' in result)
+    return {
+      status: 'denied',
+      rule: 'rate_limit',
+      retry_after: result.retryAfter.toISOString(),
+    } as const;
+  // card_expired is for proxies only; an agent post never gets it.
+  return {
+    status: 'denied',
+    rule: result.reason === 'consecutive_bot' ? 'consecutive_bot' : 'empty',
+  } as const;
+}
 
 /** Remote MCP server for members' agents (spec 013), and the same tools over REST (spec 023). */
 @Module({
@@ -457,14 +474,32 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
                   text: true,
                   mentionAll: true,
                   userId: true,
+                  createdAt: true,
                 },
               });
               if (!target) return null;
+              // Closed by turning access off and on; no paid check for it (spec 063 FR-004).
+              const owner = { userId, agentId: userId };
+              if (
+                !target.mentionAll &&
+                isClosedQuestion(target, owner, await questionStart(prisma, roomId, userId))
+              )
+                return null;
               targetText = target.text;
               targetAuthorId = target.userId;
               if (target.mentionAll) {
                 // A separate @모두 bundle reference (spec 036): never a personal mention reply.
                 bundleId = replyTo;
+                const refused = await messages.refuseByOrder({
+                  roomId,
+                  userId,
+                  authorKind: 'agent',
+                  agentProvider: provider,
+                  text,
+                  bundleId,
+                  ...(grantId ? { grantId } : {}),
+                });
+                if (refused) return orderDenial(refused);
               } else {
                 // A person's message that mentioned the owner or their agent (owner id in M1).
                 mentionReply = target.authorKind === 'human' && target.mentions.includes(userId);
@@ -515,12 +550,6 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
             // Agents are never discarded; only proxies are (spec 015 P-06).
             if (result.status === 'held' || result.status === 'discarded')
               return { status: 'held' };
-            if (result.reason === 'rate_limit' && 'retryAfter' in result)
-              return {
-                status: 'denied',
-                rule: 'rate_limit',
-                retry_after: result.retryAfter.toISOString(),
-              };
             if (
               result.reason === 'guard_blocked' ||
               result.reason === 'guard_unavailable' ||
@@ -529,11 +558,7 @@ export const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 120;
               return { status: 'denied', rule: guardRule(result.reason) };
             if (result.reason === 'bundle_changed')
               return { status: 'denied', rule: 'bundle_changed' };
-            // card_expired is for proxies only; an agent post never gets it.
-            return {
-              status: 'denied',
-              rule: result.reason === 'consecutive_bot' ? 'consecutive_bot' : 'empty',
-            };
+            return orderDenial(result);
           },
         };
       },

@@ -1,4 +1,5 @@
 import {
+  isClosedQuestion,
   judgeProxyVote,
   MAX_EXCEPTION_POSTS,
   type PrivateCard,
@@ -42,6 +43,7 @@ import { providerDisplayName } from '../oauth/providers.js';
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import { questionStart } from '../privacy/question-start.js';
 import {
   type Candidate,
   type CandidateCard,
@@ -282,7 +284,11 @@ export class SchedulingService implements OnModuleInit, OnModuleDestroy {
           createdAt: true,
         },
       });
-      if (!source) return { done: null };
+      const owner = { userId, agentId: userId };
+      // Anyone's closed question, before it can become a request or a question to the owner
+      // (spec 063 US2.7).
+      if (!source || isClosedQuestion(source, owner, await questionStart(tx, roomId, userId)))
+        return { done: null };
       // The owner's own words to their own AI. An AI is mentioned by its owner's id (M1).
       if (
         source.authorKind === 'human' &&

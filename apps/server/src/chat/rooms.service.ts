@@ -8,6 +8,12 @@ import { InviteIntentService, InviteIntentUnavailable } from '../invite/invite-i
 import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom } from '../privacy/privacy-settings.service.js';
+import {
+  closeQuestions,
+  lockRoomAccess,
+  ownerQuestionsFrom,
+  reopenQuestions,
+} from '../privacy/question-start.js';
 import { cancelUnconfirmableRequests, deliverCancelledRequests } from './cancelled-requests.js';
 import { toChatMessage } from './chat-room.js';
 import { closeRoomHandoffs, endHandoff } from './mention-all-scope.js';
@@ -240,13 +246,18 @@ export class RoomsService {
   async getAiAccess(
     userId: string,
     roomId: string,
-  ): Promise<{ room_id: string; allowed: boolean }> {
+  ): Promise<{ room_id: string; allowed: boolean; questions_from: string | null }> {
     await this.assertMember(userId, roomId);
     const binding = await this.prisma.agentRoomBinding.findFirst({
       where: { userId, roomId, revokedAt: null },
       select: { id: true },
     });
-    return { room_id: roomId, allowed: binding !== null };
+    const from = await ownerQuestionsFrom(this.prisma, roomId, userId);
+    return {
+      room_id: roomId,
+      allowed: binding !== null,
+      questions_from: from?.toISOString() ?? null,
+    };
   }
 
   async setAiAccess(
@@ -254,9 +265,9 @@ export class RoomsService {
     roomId: string,
     allowed: boolean,
     auth?: import('../auth/auth.types.js').AuthUser,
-  ): Promise<{ room_id: string; allowed: boolean }> {
+  ): Promise<{ room_id: string; allowed: boolean; questions_from: string | null }> {
     const closed = await this.prisma.$transaction(async (tx) => {
-      await lockRoom(tx, roomId);
+      await lockRoomAccess(tx, roomId);
       const member = await tx.roomMember.findUnique({
         where: { roomId_userId: { roomId, userId } },
         select: { roomId: true },
@@ -278,19 +289,25 @@ export class RoomsService {
             return;
           throw new ForbiddenException('No active AI connection');
         }
+        await reopenQuestions(tx, roomId, userId, now);
         await tx.agentRoomBinding.upsert({
           where: { grantId_roomId: { grantId, roomId } },
           create: { grantId, userId, roomId },
           update: { revokedAt: null },
         });
       } else {
+        const wasOn = await tx.agentRoomBinding.count({
+          where: { userId, roomId, revokedAt: null },
+        });
         await tx.agentRoomBinding.deleteMany({ where: { userId, roomId } });
+        if (wasOn > 0) await closeQuestions(tx, roomId, userId, this.clock.now());
         await tx.agentGrant.updateMany({ where: { userId, roomId }, data: { roomId: null } });
         return closeRoomHandoffs(tx, roomId, userId);
       }
     });
     for (const id of closed ?? []) endHandoff(this.realtime, roomId, id, userId);
-    return { room_id: roomId, allowed };
+    const from = await ownerQuestionsFrom(this.prisma, roomId, userId);
+    return { room_id: roomId, allowed, questions_from: from?.toISOString() ?? null };
   }
 
   async retrySource(roomId: string, userId: string, requestId: string, ownerId: string) {

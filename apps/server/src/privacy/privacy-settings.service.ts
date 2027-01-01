@@ -23,7 +23,7 @@ import {
 import { z } from 'zod';
 import type { AuthUser } from '../auth/auth.types.js';
 import { toChatMessage } from '../chat/chat-room.js';
-import { revokeHiddenMentionAllHandoffs } from '../chat/mention-all-scope.js';
+import { closeHiddenMentionAllHandoffs, endHandoff } from '../chat/mention-all-scope.js';
 import { storeSystemNotice } from '../chat/messages.service.js';
 import { RealtimeService } from '../chat/realtime.service.js';
 import { CLOCK, type Clock } from '../common/clock.js';
@@ -167,7 +167,7 @@ export class PrivacySettingsService {
     return { ...settings, ...policy };
   }
   async change(userId: string, roomId: string, input: UpdatePrivacy, auth?: AuthUser) {
-    const notice = await this.db.$transaction(async (tx) => {
+    const { notice, closed } = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { settings, confirmed, policy, displayName } = await memberPrivacy(tx, roomId, userId);
       // Without a baseline a stale form may only keep or reduce disclosure.
@@ -219,6 +219,10 @@ export class PrivacySettingsService {
         Object.entries(levels).some(([k, v]) => settings.levels[k as keyof DisclosureLevels] !== v)
       )
         await this.cards?.apply(tx, roomId, userId, levels);
+      // With the change, so that widening right after cannot leave an old @모두 open (063 FR-005).
+      const closed = input.scope
+        ? await closeHiddenMentionAllHandoffs(tx, roomId, this.clock.now(), userId)
+        : [];
       if (result.notifyMembers) {
         const message = await storeSystemNotice(
           tx,
@@ -226,9 +230,11 @@ export class PrivacySettingsService {
           `${displayName ?? '구성원'} 님의 AI가 방 전체 대화를 읽도록 설정했어요.`,
           { kind: 'system', subjectUserId: userId },
         );
-        return { message, consentAt: data.fullRoomConsentAt };
+        return { notice: { message, consentAt: data.fullRoomConsentAt }, closed };
       }
+      return { notice: null, closed };
     });
+    for (const t of closed) endHandoff(this.realtime, roomId, t.messageId, t.ownerId);
     if (notice) {
       try {
         this.realtime.broadcast(toChatMessage(notice.message));
@@ -241,22 +247,14 @@ export class PrivacySettingsService {
         throw error;
       }
     }
-    if (input.scope)
-      await revokeHiddenMentionAllHandoffs(
-        this.db,
-        this.realtime,
-        roomId,
-        this.clock.now(),
-        userId,
-      );
     return this.get(userId, roomId);
   }
   async setPolicy(userId: string, roomId: string, fullRoomForbidden: boolean, auth?: AuthUser) {
-    await this.db.$transaction(async (tx) => {
+    const closed = await this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       const { policy } = await memberPrivacy(tx, roomId, userId);
       if (!policy.canChangePolicy) throw new ForbiddenException();
-      if (policy.fullRoomForbidden === fullRoomForbidden) return;
+      if (policy.fullRoomForbidden === fullRoomForbidden) return [];
       if (policy.fullRoomForbidden && !fullRoomForbidden) {
         await this.gate.assertAccountGate(tx, userId, this.clock.now(), {
           ...(auth ? { auth } : {}),
@@ -277,8 +275,9 @@ export class PrivacySettingsService {
           data: { fullRoomConsentAt: null },
         });
       }
+      return closeHiddenMentionAllHandoffs(tx, roomId, this.clock.now());
     });
-    await revokeHiddenMentionAllHandoffs(this.db, this.realtime, roomId, this.clock.now());
+    for (const t of closed) endHandoff(this.realtime, roomId, t.messageId, t.ownerId);
     return this.get(userId, roomId);
   }
 }

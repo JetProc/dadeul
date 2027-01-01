@@ -766,5 +766,33 @@ describe.skipIf(!hasDatabase)('one-time share of private information (spec 055, 
       await w.send(share).expect(403);
       expect(await w.room()).toEqual(NEUTRAL);
     });
+
+    it('sends a waiting sentence after access returns, but asks nothing new for an old question (063 US2.8)', async () => {
+      const w = await world();
+      await w.manual();
+      await w.ask(LIST);
+      const share = await w.only();
+      const late = await t.app.get(MessagesService).post({
+        roomId: w.roomId,
+        userId: w.a.userId,
+        authorKind: 'human',
+        text: LIST,
+        mentions: [w.b.userId],
+      });
+      if (late.status !== 'posted') throw new Error('Expected a posted question');
+      const rooms = t.app.get(RoomsService);
+      clock.advance(1_000);
+      await rooms.setAiAccess(w.b.userId, w.roomId, false);
+      await w.send(share).expect(403);
+      await rooms.setAiAccess(w.b.userId, w.roomId, true);
+      await t.app.get(ProxyRuntime).onHumanMessage(late.message);
+      expect(await w.only()).toEqual(share);
+      const source = { roomId: w.roomId, ownerId: w.b.userId, sourceId: late.message.id };
+      expect(await t.app.get(MessagesService).routeFixedQuestion(source)).toBe('silent');
+      await w.send(share).expect(200);
+      expect((await w.send(share)).status).toBe(404);
+      expect((await w.room()).filter(([kind]) => kind === 'proxy')).toHaveLength(1);
+      expect(await w.list()).toEqual([]);
+    });
   });
 });

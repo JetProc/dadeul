@@ -14,7 +14,9 @@ import request from 'supertest';
 import { CardsService } from '../src/cards/cards.service.js';
 import { MentionAllService } from '../src/chat/mention-all.service.js';
 import { MessagesService } from '../src/chat/messages.service.js';
+import { RealtimeService } from '../src/chat/realtime.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
 import type { ProxyModel, ProxyModelInput } from '../src/proxy/proxy-model.js';
 import { ProxyRuntime } from '../src/proxy/proxy-runtime.js';
 import {
@@ -1097,6 +1099,107 @@ describe.skipIf(!hasDatabase)('@모두 mention all (spec 036, e2e, database)', (
     const denied = await postReply(conn.access, room.id, '범위 밖 답', originalId).expect(201);
     expect(denied.body).toMatchObject({ status: 'denied' });
     expect(await bundleMessages(room.id, originalId)).toHaveLength(0);
+  });
+
+  async function handedOff() {
+    const { users, room } = await roomWith(['나', '가'], 1);
+    const [sender, owner] = users;
+    if (!sender || !owner) throw new Error('Expected two members');
+    const conn = await connect(owner.token);
+    const socket = await chat(sender.token);
+    const statusOf = async (messageId: string) =>
+      (
+        await prisma().mentionAllTarget.findFirstOrThrow({
+          where: { request: { messageId }, ownerId: owner.userId },
+        })
+      ).status;
+    return {
+      room,
+      owner,
+      conn,
+      statusOf,
+      pending: async () => {
+        const ack = await sendAll(socket, room.id);
+        if (!ack.ok) throw new Error('expected posted');
+        await vi.waitFor(async () => expect(await statusOf(ack.data.id)).toBe('handoff'));
+        return ack.data.id;
+      },
+      scope: (scope: string) =>
+        as(owner.token)
+          .post(`/rooms/${room.id}/privacy`, { scope })
+          .expect(200)
+          .then((res) => res),
+    };
+  }
+
+  it('063 US3.3 keeps an old question closed when the scope widens right after narrowing', async () => {
+    const w = await handedOff();
+    for (let i = 0; i < 5; i++) {
+      const id = await w.pending();
+      // Queue the widening behind the narrowing, so nothing runs between their transactions.
+      let changes: Promise<unknown> = Promise.resolve();
+      await prisma().$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${w.room.id} FOR UPDATE`;
+        const waiting = (count: number) =>
+          vi.waitFor(async () => {
+            const [row] = await prisma().$queryRaw<[{ count: bigint }]>`
+              SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+            expect(Number(row.count)).toBe(count);
+          });
+        const narrow = w.scope('mentions');
+        await waiting(1);
+        const widen = w.scope('schedule_signals');
+        await waiting(2);
+        changes = Promise.all([narrow, widen]);
+      });
+      await changes;
+      expect(await w.statusOf(id)).toBe('closed');
+      const late = await postReply(w.conn.access, w.room.id, '이전 답', id);
+      expect(late.body.status).toBe('denied');
+    }
+    // And widen after the narrowing commits but before its own call returns.
+    const id = await w.pending();
+    const db = prisma();
+    const commit = db.$transaction.bind(db) as (run: unknown) => Promise<unknown>;
+    const spy = vi.spyOn(db, '$transaction').mockImplementationOnce((async (run: unknown) => {
+      const result = await commit(run);
+      await w.scope('schedule_signals');
+      return result;
+    }) as never);
+    await t.app.get(PrivacySettingsService).change(w.owner.userId, w.room.id, {
+      scope: 'mentions',
+    });
+    spy.mockRestore();
+    expect(await w.statusOf(id)).toBe('closed');
+    const fresh = await w.pending();
+    expect((await postReply(w.conn.access, w.room.id, '새 답', fresh)).body.status).toBe('posted');
+  });
+
+  it('063 US3.3 a room policy change also closes what a member can no longer see', async () => {
+    const w = await handedOff();
+    const id = await w.pending();
+    const setting = { roomId_userId: { roomId: w.room.id, userId: w.owner.userId } };
+    const store = (scope: 'mentions' | 'schedule_signals') =>
+      prisma().roomPrivacySetting.upsert({
+        where: setting,
+        create: { roomId: w.room.id, userId: w.owner.userId, scope, levels: {} },
+        update: { scope },
+      });
+    // No policy hides @모두 by itself, so leave the question open behind a narrower scope.
+    await store('mentions');
+    const emit = vi.spyOn(t.app.get(RealtimeService), 'emitToUser');
+    await as(w.owner.token)
+      .post(`/rooms/${w.room.id}/policy`, { fullRoomForbidden: true })
+      .expect(200);
+    expect(await w.statusOf(id)).toBe('closed');
+    expect(emit).toHaveBeenCalledWith(w.owner.userId, MentionAllHandoffEvent, {
+      room_id: w.room.id,
+      message_id: id,
+      available: false,
+    });
+    await store('schedule_signals');
+    expect((await postReply(w.conn.access, w.room.id, '이전 답', id)).body.status).toBe('denied');
   });
 
   it('T002 FR-002 scope reduction during the immediate window closes the target without offering handoff', async () => {
