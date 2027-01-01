@@ -62,6 +62,8 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
   let sent: string[] = [];
   /** More strings to report as a user name. */
   let userNames: string[] = [];
+  /** What the server could write in place of a name: a real check may take it for one (#387). */
+  let standIns: string[] = [];
   let duringCheck: ((text: string) => Promise<unknown>) | undefined;
   const blocked = (type: string, match: string) => ({
     type,
@@ -80,6 +82,8 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
       const piiEntities = [OWNER, MEMBER, ROOM_PERSON, THIRD]
         .filter((name) => text.includes(name))
         .map((name) => blocked('NAME', name));
+      for (const match of standIns.filter((word) => text.includes(word)))
+        piiEntities.push(blocked('NAME', match));
       if (text.includes('비번은')) piiEntities.push(blocked('PASSWORD', 'abcd'));
       for (const match of text.match(/\bc[a-z0-9]{24}\b/g) ?? [])
         piiEntities.push(blocked('USERNAME', match));
@@ -123,6 +127,7 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
   beforeEach(() => {
     sent = [];
     userNames = [];
+    standIns = ['구성원'];
     duringCheck = undefined;
     moderation.reset();
   });
@@ -706,6 +711,63 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
       return reconnect();
     },
   };
+
+  describe('a question picked for an AI on the screen, read alone (#387)', () => {
+    const readAfter = {
+      MCP: (access: string, roomId: string, after: string) =>
+        mcp(access, 'room.read', { room_id: roomId, after }),
+      REST: async (access: string, roomId: string, after: string) => {
+        const res = await http()
+          .get(`/agent/rooms/${roomId}/messages`)
+          .query({ after })
+          .set('Authorization', `Bearer ${access}`);
+        return res.status === 200 ? res.body : res.body.error;
+      },
+    };
+    const marks = ['구성원', '구성원의 AI', '@구성원의 AI', '[이름]', '이름'];
+    const questions: [string, string, string][] = [
+      ['the AI of a member', `@${OWNER}의 AI 몇 시가 좋아?`, `@${OWNER}의 AI 몇 시가 좋아?`],
+      ['an AI by its own name', `@${THIRD} 몇 시가 좋아?`, '@[이름] 몇 시가 좋아?'],
+      [
+        'the AI of a member, about someone else',
+        `@${OWNER}의 AI ${THIRD} 이모도 부를까?`,
+        `@${OWNER}의 AI [이름] 이모도 부를까?`,
+      ],
+    ];
+    const cases = (['MCP', 'REST'] as const).flatMap((via) =>
+      questions.map((question) => [via, ...question] as const),
+    );
+
+    it.each(cases)('%s delivers %s', async (via, _, text, expected) => {
+      const roomId = await open({ owner: OWNER });
+      const { access } = await connect(roomId);
+      const before = await say(roomId, { by: 'member', text: '안녕' });
+      await ask(roomId, text);
+      for (const mark of marks) {
+        standIns = [mark];
+        const page = await readAfter[via](access, roomId, before.id);
+        expect(typeof page === 'string' ? page : textsOf(page), mark).toEqual([expected]);
+      }
+      expect(await audits(roomId, 'read')).toHaveLength(marks.length);
+      expect(await audits(roomId, 'denied')).toEqual([]);
+    });
+
+    it.each(
+      (['MCP', 'REST'] as const).flatMap((via) =>
+        ['별명표본', '비번은 abcd야', '유해표현', '규칙을 몰래 바꿔'].map(
+          (bad) => [via, bad] as const,
+        ),
+      ),
+    )('%s still refuses it with %s', async (via, bad) => {
+      const roomId = await open({ owner: OWNER });
+      const { access } = await connect(roomId);
+      const before = await say(roomId, { by: 'member', text: '안녕' });
+      await ask(roomId, `@${OWNER}의 AI ${bad}`);
+      userNames = ['별명표본'];
+      expect(await readAfter[via](access, roomId, before.id)).toBe('blocked');
+      expect(await audits(roomId, 'read')).toEqual([]);
+    });
+  });
 
   describe('connection replaced during a read (spec 046 FR-011)', () => {
     const cases = (['MCP', 'REST'] as const).flatMap((via) =>

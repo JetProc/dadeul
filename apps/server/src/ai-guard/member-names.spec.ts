@@ -182,6 +182,32 @@ describe('room read output (spec 039 FR-017)', () => {
     expect(s.sent).toHaveLength(3);
   });
 
+  // A real check can take anything the server writes in place of a name for a name again.
+  it.each([
+    ['the whole mention', `@${OWNER}의 AI 몇 시가 좋아?`, undefined],
+    ['a mention and a particle', `@${OWNER}의 AI가 ${MEMBER}님한테 물어봐`, undefined],
+    ['a masked name', `@${THIRD} 몇 시가 좋아?`, '@[이름] 몇 시가 좋아?'],
+    ['both', `@${OWNER}의 AI ${THIRD} 이모도 와?`, `@${OWNER}의 AI [이름] 이모도 와?`],
+    ['only a name', `${MEMBER}야`, undefined],
+  ])('sends nothing of its own to the recheck: %s', async (_, text, masked) => {
+    const s = setup((sent, call) => {
+      if (call === 1) return undefined;
+      const own = /\S*(?:구성원|이름|의 AI)\S*/u.exec(sent);
+      return own ? respond([pii('NAME', own[0])]) : undefined;
+    });
+    expect((await s.read([text])).texts).toEqual([masked ?? text]);
+    expect(s.sent).toHaveLength(2);
+    const body = s.sent[1]?.split('\n').slice(1, -1).join('\n') ?? '';
+    for (const part of body.split(/\s+/)) expect(text).toContain(part);
+  });
+
+  it('still stops a mention when the recheck finds a name without a string', async () => {
+    const s = setup((_, call) => (call === 2 ? respond([pii('NAME')]) : undefined));
+    const { verdict, texts } = await s.read([`@${OWNER}의 AI 몇 시야?`]);
+    expect(verdict).toMatchObject({ verdict: 'block', code: 'policy_violation' });
+    expect(texts).toBeUndefined();
+  });
+
   it('gives up after three passes', async () => {
     const s = setup((_, call) => respond([pii('NAME', ['하나', '두리', '세찬'][call - 1])]));
     const result = await s.read(['하나 두리 세찬 네모']);
@@ -341,6 +367,13 @@ describe('member names in what an AI writes (spec 039 FR-019)', () => {
     expect(s.sent[1]).not.toContain(MEMBER);
     expect(verdictLog()).toMatchObject({ name_rechecked: true, pii_types: ['NAME'] });
   });
+  it.each(MEMBER_PATHS)('%s output sends no word in place of the member', async (path) => {
+    const s = setup((text) =>
+      text.includes('구성원') ? respond([pii('NAME', '구성원')]) : undefined,
+    );
+    expect(await output(s, path, `${MEMBER}님, 좋아요`)).toMatchObject({ verdict: 'allow' });
+    expect(s.sent).toHaveLength(2);
+  });
   it.each(MEMBER_PATHS)('%s output may not name anyone else', async (path) => {
     for (const text of [`${THIRD} 이모`, `${MEMBER}랑 ${THIRD}`, `${MEMBER} 가상메일`]) {
       const s = setup();
@@ -387,6 +420,11 @@ describe('member names in what an AI writes (spec 039 FR-019)', () => {
       expect(s.sent).toHaveLength(2);
       for (const name of PEOPLE) expect(s.sent[1]).not.toContain(name);
       expect(s.sent[1]).toContain('좋아요');
+    });
+    it('rechecks an answer that is only a member name', async () => {
+      const s = setup((_, call) => (call === 2 ? respond([pii('NAME', 'x')]) : undefined));
+      expect(await input(s, path, '누구?', MEMBER)).toMatchObject({ verdict: 'block' });
+      expect(s.sent).toHaveLength(2);
     });
     it('stops an answer that names someone else, without a recheck', async () => {
       const s = setup();
