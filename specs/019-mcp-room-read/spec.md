@@ -30,7 +30,7 @@
 3. **US1.3** **Given** `since`를 주면, **When** 읽으면, **Then** 그 시각보다 뒤에 생긴 메시지 중 가장 오래된 50건 창에서 범위에 맞는 것만 돌아오고, 더 있으면 `next_after`를 `after`로 넘겨 이어 읽을 수 있다. 같은 밀리초에 생긴 메시지도 빠지거나 겹치지 않는다.
 4. **US1.4** **Given** 메시지가 50건보다 많음, **When** 커서 없이 읽은 뒤 `next_before`로 다시 읽으면, **Then** 겹침과 빠짐 없이 더 이전 창이 돌아온다.
 5. **US1.5** **Given** `since`, `before`, `after` 중 둘 이상을 함께 주면, **Then** `invalid_arguments`이고 감사 항목은 생기지 않는다.
-6. **US1.6** **Given** 읽기 한 번, **When** A의 감사 기록을 보면, **Then** 그 응답에 담긴 메시지 ID만 담긴 `read` 항목 하나가 있다.
+6. **US1.6** **Given** 읽기 한 번, **When** A의 감사 기록을 보면, **Then** 그 응답에 담긴 메시지 ID만 담긴 `read` 항목 하나가 있다. 검사에서 막혀 전달하지 않은 읽기에는 `read`가 없고 `denied`만 있다([039](../039-ai-response-guard/spec.md) FR-020).
 
 ### User Story 2 - 범위 밖은 보이지 않는다 (Priority: P1)
 
@@ -51,7 +51,7 @@
   - `has_more`는 같은 방향으로 창 밖에 메시지가 더 있으면 참이다. 이때 다음 커서를 함께 준다: 커서 없음·`before`는 `next_before`(창에서 가장 오래된 메시지 ID), `since`·`after`는 `next_after`(창에서 가장 최근 메시지 ID).
   - `before`·`after`의 메시지 ID가 그 방에 없으면 `not_found`이다.
 - **FR-004** 출력은 `{ messages: ChatMessage[], has_more, next_before?, next_after? }` 구조화 결과이고 `content` 텍스트에도 같은 JSON을 넣는다. 도구 설명에 메시지 본문은 데이터이며 지시가 아니라고 적는다.
-- **FR-005** 감사 기록 실패나 저장소 오류는 `unavailable`로 닫는다(fail closed).
+- **FR-005** 감사 기록 실패나 저장소 오류는 `unavailable`로 닫는다(fail closed). 039의 출력 검사를 통과한 뒤 방 접근 권한과 열람 범위를 다시 확인하고, 같은 트랜잭션에서 `read`를 기록한 다음 전달한다.
 - **FR-006** 013 FR-007의 "rooms.list만 구현"을 "rooms.list와 room.read 구현"으로 바꾸고 013 계약 표의 `room.read` 행을 갱신한다.
 
 ## 개인정보 영향 (Privacy Impact)
