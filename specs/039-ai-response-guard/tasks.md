@@ -57,3 +57,4 @@
 - [x] T36 FR-017 `apps/server/test/agent-name-flow.e2e-spec.ts` — 읽기 결과에서 본문 밖의 칸이 서버가 정한 목록과 같고, 사용자가 보낸 값이 들어가지 않는지 검증한다. 도구 이름과 스키마가 그대로인지 확인한다.
 - [ ] T37 FR-017~FR-020 `infra/README.md`의 동작 설명을 고치고, 배포한 뒤 실제 비서로 읽기, 답장, 다시 접속한 뒤의 읽기를 수동으로 확인한다.
 - [x] T38 FR-021 `apps/server/test/agent-name-flow.e2e-spec.ts` — 외부 검사가 서버 식별자를 사용자 이름으로 탐지할 때도 `before`, `after`, `since`로 이어 읽을 수 있고 외부로 나간 글에 커서가 없는지 MCP와 REST에서 먼저 실패하는 테스트로 고정한다. 다른 방의 메시지 ID, 없는 ID, 잘못된 형식, 커서 둘 이상, 지시문이 든 커서, 권한 없는 방은 거절하고, 커서를 써도 본문의 사용자 이름은 막히는지 확인한다.
+- [x] T39 FR-017, FR-019 `packages/privacy-guard/src/member-names.test.ts`, `apps/server/src/ai-guard/member-names.spec.ts`, `apps/server/test/agent-name-flow.e2e-spec.ts` — 외부 검사가 대체어나 `[이름]` 표시를 이름으로 다시 탐지할 때, 화면에서 AI를 골라 물은 글 하나를 MCP와 REST로 읽을 수 있는지 먼저 실패하는 테스트로 고정한다. 재검사 글에 원문에 없는 말이 없고 재검사를 생략하지 않는지, 같은 글의 다른 사람 이름은 가리고 사용자 이름, 비밀번호, 유해 표현, 공격은 막는지 확인한다.

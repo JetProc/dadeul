@@ -8,6 +8,7 @@ import {
   containsHiddenValue,
   type GuardRuleVerdict,
   type GuardTextField,
+  MASKED_NAME,
   type MemberHiddenValues,
   maskDetectedNames,
   otherNames,
@@ -1095,6 +1096,7 @@ export class AiGuardService {
     let nameRechecked: true | undefined;
     if (passedTypes && recheckNames) {
       let rest = safeFields.filter((field) => !forCheckingOnly(field));
+      const hasRest = rest.some(filled);
       if (allowMembers && found) {
         const members = await this.memberNames(request.roomId);
         const names = found;
@@ -1117,7 +1119,7 @@ export class AiGuardService {
         );
       }
       // With nothing else in the request, the name found can only be one the server added.
-      if (safeData || rest.some(filled)) {
+      if (safeData || hasRest) {
         nameRechecked = true;
         const { verdict, piiTypes } = await this.recheckWithoutNames(rest, safeData);
         if (verdict.verdict !== 'allow') {
@@ -1215,8 +1217,11 @@ export class AiGuardService {
       // Nothing new to mask means the same finding again.
       if (!masked || (pass === 3 && masked.every((text, i) => text === texts?.[i]))) break;
       texts = masked;
+      // No mark either: a check can take `[이름]` for a name as well.
       result = await classify(
-        texts.map((text) => withoutMemberNames(text, memberNames, first.names ?? [])),
+        texts.map((text) =>
+          withoutMemberNames(text, memberNames, first.names ?? []).replaceAll(MASKED_NAME, ' '),
+        ),
         false,
       );
       if (result.verdict.verdict === 'allow') return finish(named, true, texts);
