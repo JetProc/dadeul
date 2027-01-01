@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { useAiInbox } from '../api/ai-inbox';
 import { useMe } from '../api/auth';
@@ -55,6 +55,33 @@ function usePendingTarget() {
   return main;
 }
 
+/**
+ * Firefox does not scroll to a focused button that is partly visible, so the tabs can cover it.
+ * Only for a Tab pressed on this page: coming back from another browser tab repeats the focus
+ * event, and Ctrl+Tab releases its Tab key here, but the owner must stay where they scrolled.
+ */
+function useTabIntoView(main: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    let pressed = false;
+    const down = (event: KeyboardEvent) => {
+      pressed = event.key === 'Tab' && !event.ctrlKey && !event.metaKey;
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !pressed) return;
+      pressed = false;
+      const target = document.activeElement;
+      if (main.current?.contains(target) && target?.matches('a, button'))
+        target.scrollIntoView?.({ block: 'nearest' });
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [main]);
+}
+
 /** Run `action` when `value` changes, but not for the first known value. */
 function useOnChange(value: string | undefined, action: () => void) {
   const run = useRef(action);
@@ -72,6 +99,7 @@ function Review({ owner }: { owner: string }) {
   const inbox = useAiInbox(owner, true);
   const { readOnly } = useRoomAiGate();
   const main = usePendingTarget();
+  useTabIntoView(main);
 
   // A hold shows in both parts: read the other one as soon as either learns of a change.
   useOnChange(
@@ -87,7 +115,7 @@ function Review({ owner }: { owner: string }) {
   );
 
   return (
-    <div className="settings-shell felt-screen">
+    <div className="settings-shell felt-screen inbox-screen">
       <header className="felt-strip sticky top-0 z-10 mx-auto flex min-h-14 w-full max-w-[640px] items-center gap-1 px-1 pt-[max(env(safe-area-inset-top),4px)] pb-1">
         <BackLink to="/settings/agents" label="뒤로 가기" />
         <h1 className="min-w-0 flex-1 truncate text-headline leading-tight font-semibold text-ink">

@@ -27,7 +27,7 @@ import {
   REVIEW_PATH,
   refusedApproval,
 } from './rules';
-import { card, primary, secondary, textAction } from './styles';
+import { card, decisions, primary, roomTag, secondary, textAction } from './styles';
 
 const clock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const DISCONNECTED = 'AI 연결이 끊겨 처리하지 못했어요. 다시 연결한 뒤 시도해 주세요.';
@@ -70,7 +70,7 @@ function CardShell({
           <h3 id={heading} className="text-base font-semibold text-ink">
             {label}
           </h3>
-          <span className="room-tag max-w-full truncate">{roomName}</span>
+          <span className={roomTag}>{roomName}</span>
         </div>
         {children}
         <p className="text-meta text-sub-chip">
@@ -223,10 +223,10 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
             onChange={(event) => setDraft(event.target.value)}
             className="felt-input min-h-28 w-full resize-none rounded-action px-3 py-2 text-base text-ink"
           />
-          <div className="flex gap-2">
+          <div className={decisions}>
             <button
               type="button"
-              className={`${secondary} flex-1`}
+              className={secondary}
               disabled={busy}
               onClick={() => {
                 setDraft(null);
@@ -238,7 +238,7 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
             </button>
             <button
               type="submit"
-              className={`${primary} flex-1`}
+              className={primary}
               disabled={busy || gate.readOnly || !draft.trim()}
             >
               고쳐서 보내기
@@ -246,7 +246,7 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
           </div>
         </form>
       ) : (
-        <div className="grid grid-cols-3 gap-2">
+        <div className={decisions}>
           <button
             type="button"
             className={secondary}
@@ -340,7 +340,7 @@ export function ApprovalCard({
           {problem}
         </p>
       ) : null}
-      <div className="grid grid-cols-2 gap-2">
+      <div className={decisions}>
         <button
           type="button"
           className={secondary}
