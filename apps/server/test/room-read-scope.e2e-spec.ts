@@ -1,7 +1,13 @@
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { AgentRoomReader } from '../src/privacy/agent-room-reader.js';
 import { PrivacySettingsService } from '../src/privacy/privacy-settings.service.js';
-import { createTestApp, hasDatabase, type TestApp, twoUsersThreeRooms } from './helpers.js';
+import {
+  createTestApp,
+  grantIdOf,
+  hasDatabase,
+  type TestApp,
+  twoUsersThreeRooms,
+} from './helpers.js';
 
 describe.skipIf(!hasDatabase)('agent reading', () => {
   let t: TestApp;
@@ -22,7 +28,8 @@ describe.skipIf(!hasDatabase)('agent reading', () => {
     const db = t.app.get(PrismaService);
     const ownerId = a.userId;
     const read = async (target = roomId) => {
-      const grant = { ownerId, agentId: 'agent', roomId };
+      const grantId = await grantIdOf(t, ownerId);
+      const grant = { ownerId, agentId: 'agent', roomId, grantId };
       const reading = await reader.read(grant, target, { limit: 20 });
       if (!reading) throw new Error('no page');
       // Reading delivers nothing yet, so it must not claim a delivery.

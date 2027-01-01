@@ -37,6 +37,7 @@ import {
   emitAck,
   FakeClock,
   FakeGuardProvider,
+  grantIdOf,
   hasDatabase,
   signIn,
   signInConnected,
@@ -359,7 +360,12 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
       },
     });
     const readTrace = await runTrace(async () => {
-      const read = await rooms.readRoom(world.a.userId, readRoomId, {});
+      const read = await rooms.readRoom(
+        world.a.userId,
+        readRoomId,
+        {},
+        await grantIdOf(t, world.a.userId),
+      );
       return { ok: read !== null };
     });
     expect(readTrace.outcome.ok).toBe(true);
@@ -915,7 +921,12 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
         mentions: [world.a.userId],
       },
     });
-    const read = await rooms.readRoom(world.a.userId, readRoomId, {});
+    const read = await rooms.readRoom(
+      world.a.userId,
+      readRoomId,
+      {},
+      await grantIdOf(t, world.a.userId),
+    );
     expect(read).not.toBeNull();
     expect(JSON.stringify(read)).toContain('"mentions":[');
   });

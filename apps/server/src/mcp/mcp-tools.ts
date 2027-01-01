@@ -115,6 +115,7 @@ export interface RoomAccess {
     userId: string,
     roomId: string,
     cursor: { before?: string; after?: string; since?: Date },
+    grantId: string,
   ): Promise<RoomReadOutput | null>;
   /**
    * Post for the user's agent through the single message path (spec 021). Null when `replyTo` is
@@ -357,11 +358,12 @@ export async function runAgentTool(
         const a = args as RoomReadInput;
         const cursors = [a.since, a.before, a.after].filter((c) => c !== undefined);
         if (cursors.length > 1) return fail('invalid_arguments');
-        const output = await rooms.readRoom(principal.userId, a.room_id, {
+        const cursor = {
           before: a.before,
           after: a.after,
           since: a.since === undefined ? undefined : new Date(a.since),
-        });
+        };
+        const output = await rooms.readRoom(principal.userId, a.room_id, cursor, principal.grantId);
         return output === null ? fail('not_found') : done(output);
       }
       case Tools.RoomPost: {

@@ -13,7 +13,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { lockRoom, memberPrivacy } from './privacy-settings.service.js';
 import { questionStart } from './question-start.js';
 
-type Grant = { ownerId: string; agentId: string; roomId: string };
+/** `grantId` is the connection that asked: another connection's access to the room is not enough. */
+type Grant = { ownerId: string; agentId: string; roomId: string; grantId: string };
 
 /** One read window, before the output check. Nothing here was delivered yet. */
 export interface RoomReading {
@@ -37,13 +38,13 @@ export class AgentRoomReader {
     roomId: string,
     page: { limit: number; before?: string; after?: string; since?: Date },
   ): Promise<RoomReading | null> {
-    const { ownerId, agentId } = grant;
+    const { ownerId, agentId, grantId } = grant;
     if (grant.roomId !== roomId) throw new ForbiddenException();
     return this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
       // Spec 046: the explicit AgentRoomBinding, not the legacy grant room field, is the
       // authority for an AI/agent read.
-      if (!(await this.gate.canAccessAgentRoom(tx, ownerId, roomId)))
+      if (!(await this.gate.canAccessAgentRoom(tx, ownerId, roomId, undefined, { grantId })))
         throw new ForbiddenException();
       const { settings, policy } = await memberPrivacy(tx, roomId, ownerId);
       const raw = await this.history.readWindow(roomId, page.limit, page, tx);
@@ -60,16 +61,16 @@ export class AgentRoomReader {
 
   /**
    * Record the read once the output check passed (spec 018 US1.1, spec 039 FR-020). The room was not
-   * locked during the check, so access, scope and, when the check relied on them, the member names
-   * must still hold, and no question may have closed: turning access off and on again looks the same
-   * to the access check (spec 063 FR-003). False when they changed: nothing was recorded and nothing
-   * may be delivered.
+   * locked during the check, so the requesting connection's access (spec 046 FR-011), the scope and,
+   * when the check relied on them, the member names must still hold, and no question may have closed:
+   * turning access off and on again looks the same to the access check (spec 063 FR-003). False when
+   * the scope, names or questions changed: nothing was recorded and nothing may be delivered.
    */
   async deliver(grant: Grant, reading: RoomReading, usedMemberNames: boolean): Promise<boolean> {
-    const { ownerId, agentId, roomId } = grant;
+    const { ownerId, agentId, roomId, grantId } = grant;
     return this.db.$transaction(async (tx) => {
       await lockRoom(tx, roomId);
-      if (!(await this.gate.canAccessAgentRoom(tx, ownerId, roomId)))
+      if (!(await this.gate.canAccessAgentRoom(tx, ownerId, roomId, undefined, { grantId })))
         throw new ForbiddenException();
       const { settings, policy } = await memberPrivacy(tx, roomId, ownerId);
       if (resolveScope(settings, policy) !== reading.scope) return false;

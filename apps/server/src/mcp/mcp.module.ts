@@ -432,8 +432,9 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
           readContext(userId, roomId, grantId) {
             return ownContext.readForAgent(userId, roomId, grantId);
           },
-          async readRoom(userId, roomId, cursor) {
-            if (!(await hasAccess(userId, roomId))) return null;
+          async readRoom(userId, roomId, cursor, grantId) {
+            if (!(await gate.canAccessAgentRoom(prisma, userId, roomId, clock.now(), { grantId })))
+              return null;
             const { roomName, ownerName } = await names(userId, roomId);
             const nameFields = [
               { source: 'room_name', text: roomName },
@@ -449,7 +450,7 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
               providerFields: nameFields,
             });
             if (inputVerdict.verdict !== 'allow') await refuseRead(userId, roomId, inputVerdict);
-            const grant = { ownerId: userId, agentId: userId, roomId };
+            const grant = { ownerId: userId, agentId: userId, roomId, grantId };
             const reading = await reader.read(grant, roomId, {
               limit: ROOM_READ_WINDOW,
               ...cursor,

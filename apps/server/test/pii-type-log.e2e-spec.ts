@@ -12,6 +12,7 @@ import {
   bindRoomsForUser,
   createTestApp,
   FakeGuardProvider,
+  grantIdOf,
   hasDatabase,
   type TestApp,
   twoUsersThreeRooms,
@@ -183,7 +184,12 @@ describe.skipIf(!hasDatabase)('PII types stay in the verdict log (spec 039 FR-01
       },
     });
     detected = '김예시';
-    const page = await (t.app.get(ROOM_ACCESS) as RoomAccess).readRoom(a.userId, rooms.shared, {});
+    const page = await (t.app.get(ROOM_ACCESS) as RoomAccess).readRoom(
+      a.userId,
+      rooms.shared,
+      {},
+      await grantIdOf(t, a.userId),
+    );
     expect(page?.messages.at(-1)).toMatchObject({ user_id: b.userId, text: '토요일 좋아요' });
     expect(JSON.stringify(page)).not.toContain('김예시');
   });

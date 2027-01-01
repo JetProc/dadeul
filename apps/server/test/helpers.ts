@@ -421,6 +421,12 @@ export async function bindRoomsForUser(
   }
 }
 
+/** The id of the user's current AI connection. */
+export async function grantIdOf(t: TestApp, userId: string): Promise<string> {
+  const where = { userId };
+  return (await t.app.get(PrismaService).agentGrant.findUniqueOrThrow({ where })).id;
+}
+
 /** Connect a socket.io client with a bearer token; resolves once connected. */
 export function connectSocket(url: string, token?: string): Promise<Socket> {
   const socket = io(url, {
