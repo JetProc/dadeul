@@ -7,6 +7,7 @@ import {
 } from '../src/ai-guard/ai-guard-provider.js';
 import { AuditService } from '../src/audit/audit.service.js';
 import { sha256 } from '../src/auth/crypto.js';
+import { RoomsService } from '../src/chat/rooms.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import {
   connectAgent,
@@ -668,6 +669,94 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
         code: 'policy_violation',
       });
     expect(JSON.stringify(denied)).not.toContain(bad.id);
+  });
+
+  describe('access turned off and on again during the check (spec 063 FR-003)', () => {
+    const marker = '검사표본';
+    /** One read over the given transport: the texts, or the code of a refusal. */
+    const reads = {
+      MCP: async (access: string, roomId: string) => {
+        const page = await mcp(access, 'room.read', { room_id: roomId });
+        return typeof page === 'string' ? page : textsOf(page);
+      },
+      REST: async (access: string, roomId: string) => {
+        const res = await http()
+          .get(`/agent/rooms/${roomId}/messages`)
+          .set('Authorization', `Bearer ${access}`);
+        return res.status === 200 ? textsOf(res.body) : res.body.error;
+      },
+    };
+    const toggle = async (roomId: string) => {
+      const rooms = t.app.get(RoomsService);
+      await rooms.setAiAccess(world.a.userId, roomId, false);
+      await rooms.setAiAccess(world.a.userId, roomId, true);
+    };
+    /** Turns access off and on once, when the output check has the texts of the read. */
+    function toggleDuringCheck(roomId: string) {
+      const state = { done: false };
+      duringCheck = async (text) => {
+        if (state.done || !text.includes(marker)) return;
+        state.done = true;
+        await toggle(roomId);
+      };
+      return state;
+    }
+    const questions = {
+      'a personal mention': (roomId: string, text: string, data = {}) =>
+        say(roomId, { by: 'member', text, mention: true }, data),
+      '@모두': (roomId: string, text: string, data = {}) =>
+        say(roomId, { by: 'member', text: `@모두 ${text}` }, { mentionAll: true, ...data }),
+    };
+    const cases = (['MCP', 'REST'] as const).flatMap((via) =>
+      (['a personal mention', '@모두'] as const).map((kind) => [via, kind] as const),
+    );
+
+    it.each(cases)(
+      '%s does not deliver %s from before, but delivers a new one',
+      async (via, kind) => {
+        const roomId = await open({
+          fullRoom: true,
+          lines: [{ by: 'member', text: `일반 대화 ${marker}` }],
+        });
+        const { access } = await connect(roomId);
+        await questions[kind](roomId, '이전 질문');
+        const state = toggleDuringCheck(roomId);
+        const during = await reads[via](access, roomId);
+        expect(state.done).toBe(true);
+        expect(during).toBe('unavailable');
+        expect(await audits(roomId, 'read')).toEqual([]);
+        expect(
+          await db.message.count({ where: { roomId, text: AI_GUARD_NOTICE.unavailable } }),
+        ).toBe(0);
+
+        // The same read again has the conversation without the closed question.
+        expect(await reads[via](access, roomId)).toEqual([`일반 대화 ${marker}`]);
+        clock.advance(1000);
+        const fresh = await questions[kind](roomId, '새 질문', { createdAt: clock.now() });
+        expect(await reads[via](access, roomId)).toEqual([`일반 대화 ${marker}`, fresh.text]);
+        const delivered = await audits(roomId, 'read');
+        expect(delivered).toHaveLength(2);
+        expect(JSON.stringify(delivered)).toContain(fresh.id);
+      },
+    );
+
+    it.each(['MCP', 'REST'] as const)(
+      '%s still delivers a read without a question',
+      async (via) => {
+        const roomId = await open({
+          fullRoom: true,
+          lines: [
+            { by: 'member', text: `일반 대화 ${marker}` },
+            { by: 'ai', text: '좋아요', mention: true },
+          ],
+        });
+        const { access } = await connect(roomId);
+        const state = toggleDuringCheck(roomId);
+        expect(await reads[via](access, roomId)).toEqual([`일반 대화 ${marker}`, '좋아요']);
+        expect(state.done).toBe(true);
+        expect(await audits(roomId, 'read')).toHaveLength(1);
+      },
+    );
   });
 
   describe('changes during the check', () => {
