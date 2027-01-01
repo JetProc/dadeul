@@ -95,9 +95,13 @@ it('limits a long question to three lines only where they hold enough text (US4.
 it('stacks the decision buttons when enlarged labels do not fit side by side (US4.2)', async () => {
   reviewServer({ held: { r1: [heldOf()] }, approvals: [approvalOf()] });
   renderAt('/settings/agents/review');
-  for (const name of ['승인', '허용']) {
+  const stacks = async (name: string) => {
     const row = (await screen.findByRole('button', { name })).parentElement as HTMLElement;
     const css = await buildAppCss(row);
-    expect(css).toMatch(/grid-template-columns: repeat\(auto-fit,\s*minmax\([^;]*[\d.]+rem/);
-  }
+    expect(css, name).toMatch(/grid-template-columns: repeat\(auto-fit,\s*minmax\([^;]*[\d.]+rem/);
+  };
+  await stacks('승인');
+  await stacks('허용');
+  fireEvent.click(screen.getByRole('button', { name: '수정' }));
+  await stacks('고쳐서 보내기');
 });
