@@ -853,7 +853,8 @@ describe.skipIf(!hasDatabase)('AI response guard (spec 039, e2e, database)', () 
     await bindRoomsForUser(t, listUser.userId, [badRoom]);
     const rooms = t.app.get(ROOM_ACCESS);
     guard.reset();
-    await expect(rooms.listRoomsAudited(listUser.userId)).rejects.toMatchObject({
+    const grantId = await grantIdOf(t, listUser.userId);
+    await expect(rooms.listRoomsAudited(listUser.userId, grantId)).rejects.toMatchObject({
       code: 'blocked',
     });
     expect(guard.moderationCalls).toHaveLength(0);

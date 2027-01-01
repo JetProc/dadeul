@@ -41,14 +41,11 @@ export interface RoomAccess {
   /** The owner's display name for `whoami` (spec 022 FR-004). */
   displayName(userId: string): Promise<string | null>;
   /**
-   * Ids and names of the rooms the user is currently a member of, with one audit `read` entry per
-   * room recorded in the same transaction before anything is returned (spec 018, constitution
-   * VII). Throws if the entries cannot be stored.
+   * Ids and names of the rooms this connection may still use once the checks are done (spec 046
+   * FR-011), with one audit `read` entry per room recorded in the same transaction before anything
+   * is returned (spec 018, constitution VII). Throws if the entries cannot be stored.
    */
-  listRoomsAudited(
-    userId: string,
-    boundRoomId?: string | null,
-  ): Promise<{ id: string; name: string }[]>;
+  listRoomsAudited(userId: string, grantId: string): Promise<{ id: string; name: string }[]>;
   isMember(userId: string, roomId: string): Promise<boolean>;
   /** Spec 046: active connection + explicit binding + membership, for the given grant. */
   hasRoomAccess?(userId: string, roomId: string, grantId: string): Promise<boolean>;

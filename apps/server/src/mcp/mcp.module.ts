@@ -22,7 +22,7 @@ import { PersonalAiGateService } from '../personal-ai-gate/personal-ai-gate.serv
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRoomReader } from '../privacy/agent-room-reader.js';
 import { OwnerContextService } from '../privacy/owner-context.service.js';
-import { questionStart } from '../privacy/question-start.js';
+import { lockRoomAccess, questionStart } from '../privacy/question-start.js';
 import { SchedulingService } from '../scheduling/scheduling.service.js';
 import { AgentRestController } from './agent-rest.controller.js';
 import { MCP_RATE_LIMITER, McpController, ROOM_ACCESS } from './mcp.controller.js';
@@ -177,7 +177,7 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
             return user.displayName;
           },
           async listRoomsAudited(userId, grantId) {
-            const roomIds = await boundRoomIds(userId, grantId || undefined);
+            const roomIds = await boundRoomIds(userId, grantId);
             if (roomIds.length === 0) return [];
             const rows = await prisma.roomMember.findMany({
               where: { userId, roomId: { in: roomIds } },
@@ -199,8 +199,17 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
               rooms.push({ id: room.id, name: room.name });
             }
             return prisma.$transaction(async (tx) => {
-              // One read entry per room handed to the agent; `record` re-checks membership.
-              for (const room of rooms)
+              // Rooms, then the user, then the connection: a replacement locks the user before its old
+              // connection, and the audit entry refers to the user, so another order can deadlock.
+              for (const id of rooms.map((room) => room.id).sort()) await lockRoomAccess(tx, id);
+              await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`;
+              const delivered: typeof rooms = [];
+              // One read entry per room handed to the agent.
+              for (const room of rooms) {
+                // The connection that asked may have lost the room during the checks (046 FR-011).
+                const now = clock.now();
+                if (!(await gate.canAccessAgentRoom(tx, userId, room.id, now, { grantId })))
+                  continue;
                 await audit.record(
                   {
                     kind: 'read',
@@ -211,7 +220,9 @@ function orderDenial(result: Extract<PostResult, { status: 'denied' }>) {
                   },
                   tx,
                 );
-              return rooms;
+                delivered.push(room);
+              }
+              return delivered;
             });
           },
           async isMember(userId, roomId) {
