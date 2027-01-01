@@ -778,11 +778,8 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
       (await lists[via](access)).rooms.map(({ name }) => name).sort();
     async function twoRooms() {
       const roomIds = [await open({ room: '첫째 방' }), await open({ room: '둘째 방' })] as const;
-      const { access } = await connectAgent(t, world.a.token, {
-        clientId,
-        bindRooms: [...roomIds],
-      });
-      return { roomIds, access };
+      const options = { clientId, bindRooms: [...roomIds] };
+      return { roomIds, ...(await connectAgent(t, world.a.token, options)) };
     }
     const allow = (roomId: string, on = true) =>
       t.app.get(RoomsService).setAiAccess(world.a.userId, roomId, on);
@@ -803,18 +800,43 @@ describe.skipIf(!hasDatabase)('names on the way of a connected AI (spec 039)', (
     it.each(cases)('%s, %s: only the new connection gets the names', async (via, swap) => {
       const { roomIds, access } = await twoRooms();
       let replacement = '';
+      let meanwhile: string[] = [];
       during(async () => {
         replacement = await swaps[swap]();
         for (const roomId of roomIds) await allow(roomId);
+        meanwhile = await listed(via, replacement);
       });
       const late = await listed(via, access);
       expect(replacement).not.toBe('');
       expect(late).toEqual([]);
-      for (const roomId of roomIds) expect(await audits(roomId, 'read')).toEqual([]);
-
-      expect(await listed(via, replacement)).toEqual(['둘째 방', '첫째 방']);
+      // Only the new connection's own list, made while the old one was still being checked.
+      expect(meanwhile).toEqual(['둘째 방', '첫째 방']);
       for (const roomId of roomIds) expect(await audits(roomId, 'read')).toHaveLength(1);
     });
+
+    it.each(['MCP', 'REST'] as const)(
+      '%s keeps the names when the same connection refreshes its token',
+      async (via) => {
+        const { access, refresh } = await twoRooms();
+        let renewed = '';
+        during(async () => {
+          const res = await http()
+            .post('/oauth/token')
+            .type('form')
+            .send({
+              grant_type: 'refresh_token',
+              refresh_token: refresh,
+              resource: `${t.url}/mcp`,
+              client_id: clientId,
+            })
+            .expect(200);
+          renewed = res.body.access_token;
+        });
+        expect(await listed(via, access)).toEqual(['둘째 방', '첫째 방']);
+        expect(renewed).not.toBe('');
+        expect(await listed(via, renewed)).toEqual(['둘째 방', '첫째 방']);
+      },
+    );
 
     it.each(['MCP', 'REST'] as const)('%s, disconnected only: gets no names', async (via) => {
       const { roomIds, access } = await twoRooms();
