@@ -19,7 +19,12 @@ import {
   useRoomApi,
   useRoomTimeline,
 } from '../api';
-import { fetchRoomAiAccess, roomAiAccessKey, useAgentConnections } from '../api/agents';
+import {
+  fetchRoomAiAccess,
+  roomAiAccessKey,
+  useAgentConnections,
+  useRoomAiAccess,
+} from '../api/agents';
 import { useMe } from '../api/auth';
 import type { RoomTimeline, TimelineState } from '../api/chat-sync';
 import { apiFetch } from '../api/http';
@@ -297,6 +302,13 @@ function RoomView({
     ownerId: memberId,
     enabled: handoffEnabled && timeline.messages.some(mentioned),
   });
+  const aiAccess = useRoomAiAccess(roomId, handoffEnabled && timeline.messages.some(mentioned));
+  // Questions from before the owner turned AI access back on stay closed (spec 063 US2.6).
+  const closed = (message: Message) =>
+    Boolean(
+      aiAccess.data?.questions_from &&
+        Date.parse(message.sentAt) <= Date.parse(aiAccess.data.questions_from),
+    );
   const answerBasis = useAnswerBasis(
     roomId,
     memberId,
@@ -722,14 +734,14 @@ function RoomView({
         />
       );
     }
-    if (mentioned(message))
+    if (mentioned(message) && !closed(message))
       return (
         <MentionHandoff
           key={agentConnections.data?.[0]?.id}
           roomId={roomId}
           messageId={message.id}
           provider={agentConnections.data?.[0]?.provider}
-          connectionPending={agentConnections.isPending}
+          connectionPending={agentConnections.isPending || aiAccess.isPending}
           retryConnection={agentConnections.isError ? agentConnections.refetch : undefined}
         />
       );

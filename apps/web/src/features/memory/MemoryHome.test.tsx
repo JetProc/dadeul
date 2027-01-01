@@ -1,6 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import { renderAt } from '../../test/render';
+import { heldOf, ok, questionOf, reviewServer } from '../../test/review-server';
 import { MemoryHome, type MemoryHomeSummary } from './MemoryHome';
 
 const summary: MemoryHomeSummary = {
@@ -55,10 +57,53 @@ describe('memory home view', () => {
 
   it('always links to the review screen, with a number only when items wait (spec 052 US4.1)', () => {
     view(summary);
-    expect(screen.getByRole('link', { name: '확인할 것과 지난 기록' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '받은편지함' })).toHaveAttribute(
       'href',
       '/settings/agents/review',
     );
-    expect(screen.queryByRole('link', { name: /확인을 기다리는 것/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /받은편지함 \d/ })).toBeNull();
+  });
+});
+
+describe('inbox count on the home screen (spec 063 FR-006)', () => {
+  const memory = { 'GET /memory': () => ok(summary) };
+  const link = (name: string) => screen.findByRole('link', { name });
+
+  it('adds open questions to items to decide, counting a held answer once', async () => {
+    reviewServer(
+      {
+        held: { r1: [heldOf()] },
+        inbox: {
+          items: [
+            questionOf(),
+            questionOf({ message_id: 'q2', state: 'needs_review' }),
+            questionOf({ message_id: 'q3', state: 'handed_off' }),
+            questionOf({ message_id: 'q4', state: 'answered' }),
+          ],
+          has_more: false,
+        },
+      },
+      memory,
+    );
+    renderAt('/settings/agents');
+    expect(await link('받은편지함 2개')).toHaveAttribute('href', '/settings/agents/review');
+  });
+
+  it.each([
+    ['questions fail', 'GET /ai-inbox', undefined],
+    ['approvals fail', 'GET /approvals', undefined],
+    ['there are more than it read', undefined, { items: [questionOf()], has_more: true }],
+  ])('shows no number when %s', async (_, failing, inbox) => {
+    const { fetch } = reviewServer(
+      { held: { r1: [heldOf()] }, ...(inbox ? { inbox } : {}) },
+      { ...memory, ...(failing ? { [failing]: () => ({ status: 500 }) } : {}) },
+    );
+    renderAt('/settings/agents');
+    await link('받은편지함');
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/rooms/r1/held'))).toBe(true),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByRole('link', { name: /받은편지함 \d/ })).toBeNull();
   });
 });

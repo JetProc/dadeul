@@ -11,7 +11,7 @@ import {
 } from '../../api/agents';
 import { ApiError } from '../../api/http';
 import { PublicCard } from '../../components/PublicCard';
-import { REVIEW_PATH } from '../review/rules';
+import { PENDING_PATH } from '../review/rules';
 
 const primary =
   'felt-brand felt-press min-h-12 flex-1 rounded-action bg-brand px-4 text-base font-semibold text-on-brand focus-visible:ring-2 focus-visible:ring-brand-ink focus-visible:outline-none disabled:opacity-50';
@@ -135,7 +135,10 @@ export function ReplyConfirm({ replyRef: replyRefProp }: { replyRef?: string } =
           </p>
         ) : null}
         {held ? (
-          <Link to={REVIEW_PATH} className={`${secondary} inline-flex items-center justify-center`}>
+          <Link
+            to={PENDING_PATH}
+            className={`${secondary} inline-flex items-center justify-center`}
+          >
             보류된 메시지 확인하기
           </Link>
         ) : null}

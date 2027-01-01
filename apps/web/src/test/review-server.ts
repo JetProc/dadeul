@@ -1,4 +1,4 @@
-import type { ApprovalView } from '@dadeul/room-protocol';
+import type { AiInbox, AiInboxItem, ApprovalView } from '@dadeul/room-protocol';
 import type { AuditEntry, ConnectionEntry, HeldMessage } from '../api/review';
 import { mockApi } from './fetch-mock';
 
@@ -27,6 +27,21 @@ export const approvalOf = (over: Partial<ApprovalView> = {}): ApprovalView => ({
   ...over,
 });
 
+/** A personal mention from five minutes ago that the owner can hand over (spec 063). */
+export const questionOf = (over: Partial<AiInboxItem> = {}): AiInboxItem => ({
+  kind: 'mention',
+  room_id: 'r1',
+  room_name: '가족 모임',
+  message_id: 'q1',
+  sender_name: '가온',
+  text: '토요일 저녁에 시간 돼?',
+  sent_at: new Date(Date.now() - 300_000).toISOString(),
+  expires_at: new Date(Date.now() + 86_100_000).toISOString(),
+  provider: 'claude',
+  state: 'available',
+  ...over,
+});
+
 export const auditOf = (over: Partial<AuditEntry> = {}): AuditEntry => ({
   id: 'e1',
   room_id: 'r1',
@@ -44,6 +59,7 @@ export const auditOf = (over: Partial<AuditEntry> = {}): AuditEntry => ({
 export function reviewServer(
   init: {
     connected?: boolean;
+    inbox?: AiInbox;
     held?: Record<string, HeldMessage[]>;
     approvals?: ApprovalView[];
     audit?: Record<string, AuditEntry[]>;
@@ -52,6 +68,8 @@ export function reviewServer(
   routes: Routes = {},
 ) {
   const state = {
+    connected: init.connected ?? true,
+    inbox: init.inbox ?? { items: [], has_more: false },
     held: init.held ?? {},
     approvals: init.approvals ?? [],
     audit: init.audit ?? {},
@@ -61,16 +79,16 @@ export function reviewServer(
       { id: 'r2', name: '캠핑 친구들' },
     ],
   };
-  const connected = init.connected ?? true;
   const fetch = mockApi({
     'GET /auth/me': () =>
       ok({
         id: 'u1',
         displayName: '민지',
         email: null,
-        aiGate: { connected, activeGrantCount: connected ? 1 : 0 },
+        aiGate: { connected: state.connected, activeGrantCount: state.connected ? 1 : 0 },
       }),
     'GET /rooms': () => ok(state.rooms),
+    'GET /ai-inbox': () => ok(state.inbox),
     'GET /approvals': () => ok(state.approvals),
     'GET /audit/connection-entries': () => ok(state.connection),
     ...Object.fromEntries(

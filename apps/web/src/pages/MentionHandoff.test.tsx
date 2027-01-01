@@ -1,6 +1,8 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { FakeChatServer, users } from '../test/chat-socket';
+import { renderAt } from '../test/render';
 import { renderLive } from '../test/render-live';
+import { questionOf, reviewServer } from '../test/review-server';
 
 const roomId = 'r_both';
 const handoffLabel = '내 AI에게 맡기기';
@@ -77,9 +79,10 @@ describe('assistant mention handoff (spec 028)', () => {
     expect(await screen.findByText(/요청을 복사했어요/)).toBeVisible();
     expect(screen.queryByRole('textbox', { name: 'AI에게 보낼 요청' })).not.toBeInTheDocument();
     expect(socket.sends).toBe(0);
-    expect(fetch.mock.calls.every(([, options]) => (options?.method ?? 'GET') === 'GET')).toBe(
-      true,
-    );
+    const writes = fetch.mock.calls.filter(([, options]) => (options?.method ?? 'GET') !== 'GET');
+    expect(writes.map(([path]) => new URL(String(path)).pathname)).toEqual([
+      `/ai-inbox/${message.id}/handoff`,
+    ]);
   });
 
   it('routes a user without a connection to the connection screen', async () => {
@@ -139,5 +142,79 @@ describe('assistant mention handoff (spec 028)', () => {
     expect(await screen.findByText('채팅방을 찾을 수 없어요')).toBeVisible();
     expect(screen.queryByText('나를 멘션한 메시지예요.')).not.toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('handoff records (spec 063 FR-010)', () => {
+  const inboxRequest = async () => {
+    const fetch = reviewServer({
+      inbox: {
+        items: [questionOf({ room_id: roomId, message_id: 'same' })],
+        has_more: false,
+      },
+    });
+    renderAt('/settings/agents/review');
+    fireEvent.click(await screen.findByRole('link', { name: /^내 AI에게 맡기기/ }));
+    return fetch;
+  };
+
+  it.each(['mention', 'mention_all'] as const)(
+    '%s: the room copies the same request as the inbox and records the press',
+    async (kind) => {
+      await inboxRequest();
+      const expected = String(writeText.mock.calls[0]?.[0]);
+      cleanup();
+      writeText.mockClear();
+
+      const server = FakeChatServer.withRooms();
+      const message = addTarget(server);
+      if (kind === 'mention_all') {
+        message.mentions = [];
+        message.mention_all = true;
+        server.setHandoff(users.a.id, roomId, message.id, 'claude');
+      }
+      const { fetch } = renderRoom(server, 'claude');
+      fireEvent.click(await screen.findByRole('link', { name: handoffLabel }));
+      expect(writeText.mock.calls[0]?.[0]).toBe(expected.replace('same', message.id));
+      const sent = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      const posts = sent();
+      expect(posts.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        `/ai-inbox/${message.id}/handoff`,
+      ]);
+      expect(posts[0]?.[1]).toMatchObject({ keepalive: true });
+    },
+  );
+
+  it.each([
+    ['is slow', () => new Promise<Response>(() => {})],
+    ['fails', async () => new Response(null, { status: 500 })],
+  ])('still opens the app and copies when the record %s', async (_, record) => {
+    const server = FakeChatServer.withRooms();
+    addTarget(server);
+    const { fetch } = renderRoom(server, 'claude');
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) =>
+      init?.method === 'POST' ? record() : (answer as NonNullable<typeof answer>)(url, init),
+    );
+    const link = await screen.findByRole('link', { name: handoffLabel });
+    // Not prevented: the browser opens the app from this same press.
+    expect(fireEvent.click(link)).toBe(true);
+    expect(await screen.findByText(/요청을 복사했어요/)).toBeVisible();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('moves focus to the next step instead of losing it with the pressed link', async () => {
+    await inboxRequest();
+    cleanup();
+    const server = FakeChatServer.withRooms();
+    addTarget(server);
+    renderRoom(server, 'claude');
+    const link = await screen.findByRole('link', { name: handoffLabel });
+    link.focus();
+    fireEvent.click(link);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '요청 다시 복사' })).toHaveFocus(),
+    );
   });
 });

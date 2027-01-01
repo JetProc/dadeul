@@ -17,7 +17,7 @@ export function usePageTitle(title: string | null | undefined) {
  * headings that render after data loads. The first page load keeps the browser's own focus.
  */
 function useFocusPageHeading() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const first = useRef(true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each route change by design.
   useEffect(() => {
@@ -28,6 +28,8 @@ function useFocusPageHeading() {
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const focus = () => {
+      // The page itself moves focus to the part its link names.
+      if (hash && document.getElementById(hash.slice(1))) return;
       const heading = document.querySelector<HTMLElement>('main h1, h1');
       if (!heading) {
         if (tries++ < 20) timer = setTimeout(focus, 50);

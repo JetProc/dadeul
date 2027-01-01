@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useRoomApi } from '../../api';
 import { Icon } from '../../components/Icon';
 import { fromState } from '../../lib/navigation';
-import { inboxApprovals, REVIEW_PATH } from './rules';
+import { inboxApprovals, PENDING_PATH } from './rules';
 
 const POLL_MS = 60_000;
 
@@ -66,7 +66,7 @@ export function RoomReviewBar({ roomId, count }: { roomId: string; count: number
         내 확인을 기다리는 것이 {count}개 있어요. 나에게만 보여요.
       </p>
       <Link
-        to={REVIEW_PATH}
+        to={PENDING_PATH}
         state={fromState(`/rooms/${roomId}`)}
         className={`felt-brand inline-flex bg-brand text-on-brand hover:bg-brand-ink ${linkClass}`}
       >
@@ -80,7 +80,7 @@ export function RoomReviewBar({ roomId, count }: { roomId: string; count: number
 export function AskedMeLink({ roomId }: { roomId: string }) {
   return (
     <Link
-      to={REVIEW_PATH}
+      to={PENDING_PATH}
       state={fromState(`/rooms/${roomId}`)}
       className={`felt-control mx-auto mt-2 flex w-fit gap-1 border border-line bg-surface text-ink hover:bg-fill ${linkClass}`}
     >

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { useAiInbox } from '../api/ai-inbox';
 import { useMe } from '../api/auth';
 import { apiFetch } from '../api/http';
 import { BackLink } from '../components/BackLink';
@@ -58,7 +59,13 @@ export function MemoryBookPage() {
 }
 
 function HomeWithReview({ owner, summary }: { owner: string; summary: MemoryHomeSummary }) {
-  return <MemoryHome summary={summary} showPreview={false} reviewCount={usePendingCount(owner)} />;
+  const pending = usePendingCount(owner);
+  const inbox = useAiInbox(owner).data;
+  // A held answer is already counted as something to decide.
+  const open = inbox?.items.filter((item) => item.state === 'available').length;
+  const count =
+    pending === undefined || open === undefined || inbox?.has_more ? undefined : pending + open;
+  return <MemoryHome summary={summary} showPreview={false} reviewCount={count} />;
 }
 
 function MemoryStatus({ failed, retry }: { failed: boolean; retry: () => void }) {

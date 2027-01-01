@@ -205,6 +205,8 @@ export function issueLink(roomId: string | null): Promise<IssuedLink> {
 export interface RoomAiAccess {
   room_id: string;
   allowed: boolean;
+  /** Questions up to this time stay closed to my AI (spec 063 FR-001). Null when never turned off. */
+  questions_from?: string | null;
 }
 
 export function fetchRoomAiAccess(roomId: string): Promise<RoomAiAccess> {

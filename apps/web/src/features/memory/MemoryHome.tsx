@@ -105,7 +105,7 @@ export function MemoryHome({
 }: {
   summary: MemoryHomeSummary;
   showPreview?: boolean;
-  /** Items waiting for the owner's decision; undefined while unknown. */
+  /** Questions to hand over plus items to decide; undefined while not fully known. */
   reviewCount?: number;
 }) {
   const filled = summary.categories.filter((category) => category.filled);
@@ -138,7 +138,7 @@ export function MemoryHome({
           to={REVIEW_PATH}
           className={`felt-surface felt-press flex min-h-12 items-center justify-between gap-3 rounded-card border border-line p-4 text-base font-semibold hover:bg-fill ${reviewCount ? 'text-brand-ink' : 'text-ink'} ${focus}`}
         >
-          {reviewCount ? `확인을 기다리는 것 ${reviewCount}개` : '확인할 것과 지난 기록'}
+          {reviewCount ? `받은편지함 ${reviewCount}개` : '받은편지함'}
           <Icon name="chevron-right" size={18} className="shrink-0" />
         </Link>
         {summary.pending_count > 0 && (
