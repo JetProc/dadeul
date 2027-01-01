@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { FakeChatServer, users } from '../test/chat-socket';
 import { mockApi } from '../test/fetch-mock';
 import { renderAt } from '../test/render';
+import { renderLive } from '../test/render-live';
 
 const privacy = {
   scope: 'schedule_signals',
@@ -105,5 +107,49 @@ describe('per-room AI access (spec 046 US2.8)', () => {
       ([url, init]) => String(url).endsWith('/rooms/r1/ai-access') && init?.method === 'PUT',
     );
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ allowed: false });
+  });
+});
+
+describe('questions from before access came back (spec 063 US2.6)', () => {
+  it('says earlier questions are neither answered nor read', async () => {
+    setup(connectedMe, true);
+    renderAt('/rooms/r1/privacy');
+    expect(
+      await screen.findByText(
+        '끄면 기다리던 질문은 끝나요. 다시 켜면 그때부터 온 질문만 받고, 이전 질문은 AI가 읽지도 않아요.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('hides the handoff only on mentions up to that time', async () => {
+    const server = FakeChatServer.withRooms();
+    const mention = (text: string) => {
+      const message = server.post(users.b.id, 'r_both', text);
+      message.mentions = [users.a.id];
+      return message;
+    };
+    const before = mention('끄기 전 질문');
+    const after = mention('다시 켠 뒤 질문');
+    before.created_at = '2027-01-01T03:00:00.000Z';
+    after.created_at = '2027-01-01T03:00:00.001Z';
+    let from: string | null = before.created_at;
+    server.stubFetch(() => users.a.id, {
+      'GET /agent-connections': () => ({ status: 200, body: [{ id: 'c1', provider: 'claude' }] }),
+      'GET /rooms/r_both/ai-access': () => ({
+        status: 200,
+        body: { room_id: 'r_both', allowed: true, questions_from: from },
+      }),
+    });
+    const { unmount } = renderLive(server, users.a, '/rooms/r_both');
+    const link = await screen.findByRole('link', { name: '내 AI에게 맡기기' });
+    expect(
+      screen.getByText('다시 켠 뒤 질문').compareDocumentPosition(link) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getAllByText('나를 멘션한 메시지예요.')).toHaveLength(1);
+    unmount();
+    from = null;
+    renderLive(server, users.a, '/rooms/r_both');
+    expect(await screen.findAllByRole('link', { name: '내 AI에게 맡기기' })).toHaveLength(2);
   });
 });

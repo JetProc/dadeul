@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MyMessageRow } from '../components/MessageRow';
 import {
   applyAppStyles,
@@ -7,7 +7,9 @@ import {
   removeAppStyles,
   themeColor,
 } from '../test/app-styles';
+import { renderAt as renderApp } from '../test/render';
 import { renderAt } from '../test/render-chat';
+import { questionOf, reviewServer } from '../test/review-server';
 
 // Regressions for the T025 accessibility check of spec 009 FR-005.
 afterEach(removeAppStyles);
@@ -83,5 +85,77 @@ describe('room screen landmarks and leave dialog', () => {
     fireEvent.keyDown(cancel as HTMLElement, { key: 'Escape' });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => expect(menu).toHaveFocus());
+  });
+});
+
+describe('inbox questions (spec 063 US4.3, US4.4)', () => {
+  const two = [
+    questionOf({ text: '토요일 저녁에 시간 돼?' }),
+    questionOf({ message_id: 'q2', room_name: '캠핑 친구들', text: '텐트 누가 가져와?' }),
+  ];
+  const controls = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLElement>('a[href], button, [tabindex="0"]'));
+  const questions = () => screen.findByRole('list', { name: '맡길 질문' });
+
+  it('gives every control its own name and keeps Tab in reading order', async () => {
+    reviewServer({ inbox: { items: two, has_more: false } });
+    renderApp('/settings/agents/review');
+    const names = controls(await questions()).map((c) => c.getAttribute('aria-label') ?? '');
+    expect(names).toEqual(
+      ['가족 모임, 토요일 저녁에 시간 돼?', '캠핑 친구들, 텐트 누가 가져와?'].flatMap((name) => [
+        `내 AI에게 맡기기, ${name}`,
+        `방에서 보기, ${name}`,
+        `목록에서 치우기, ${name}`,
+      ]),
+    );
+    for (const control of controls(await questions())) {
+      expect(control.tabIndex).toBe(0);
+      // The visible words start the name, so voice control can use them.
+      expect(control.getAttribute('aria-label')).toMatch(new RegExp(`^${control.textContent}`));
+      expect(control.className).toContain('focus-visible:outline-2');
+    }
+  });
+
+  it('keeps every text at 4.5:1 or more', async () => {
+    reviewServer({ inbox: { items: two, has_more: false } });
+    renderApp('/settings/agents/review');
+    const list = await questions();
+    await applyAppStyles(list);
+    const surface = themeColor('surface');
+    for (const name of ['ink', 'sub-chip', 'brand-ink'])
+      expect(contrast(themeColor(name), surface), name).toBeGreaterThanOrEqual(4.5);
+    const give = within(list).getAllByRole('link', { name: /^내 AI에게/ })[0] as HTMLElement;
+    const { color, backgroundColor } = getComputedStyle(give);
+    expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('moves focus to the status when the focused question leaves, and says it once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const server = reviewServer({ inbox: { items: two, has_more: false } });
+      renderApp('/settings/agents/review');
+      const [first] = within(await questions()).getAllByRole('link', { name: /^방에서 보기/ });
+      first?.focus();
+      const spoken: string[] = [];
+      const region = screen.getByRole('region', { name: '맡길 질문' });
+      const status = within(region).getAllByRole('status')[0] as HTMLElement;
+      const watch = new MutationObserver(() => spoken.push(status.textContent ?? ''));
+      watch.observe(status, { childList: true, subtree: true, characterData: true });
+      server.state.inbox = { items: two.slice(1), has_more: false };
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(status).toHaveFocus();
+      expect(spoken).toEqual(['맡길 질문이 끝났어요. 더는 맡길 수 없어요.']);
+      // It stays in place when focus moves on, so the next press is not shifted away.
+      expect(status).not.toHaveClass('sr-only');
+      within(region)
+        .getByRole('link', { name: /^방에서 보기/ })
+        .focus();
+      expect(status).not.toHaveClass('sr-only');
+      // No running countdown in any live region.
+      expect(region.querySelectorAll('[aria-live], [role="timer"]')).toHaveLength(0);
+      watch.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -3,6 +3,8 @@ import type { AuditEntry, ConnectionEntry, HeldDecision } from '../../api/review
 import { disclosureField, isDisclosureItem, levelLabel } from '../disclosure/fields';
 
 export const REVIEW_PATH = '/settings/agents/review';
+/** Opens the same screen at '확인할 것' (spec 063 FR-006). */
+export const PENDING_PATH = `${REVIEW_PATH}#pending`;
 
 /** Shown by the server in place of text copied from another room (spec 011, 018). */
 export const HIDDEN_ROOM_TEXT = '[다른 방 내용]';

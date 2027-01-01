@@ -151,7 +151,7 @@ describe('ReplyConfirm (spec 035 US4.5–US4.7)', () => {
     fireEvent.click(screen.getByRole('button', { name: JOIN_MESSAGES.send }));
     expect(await screen.findByRole('link', { name: '보류된 메시지 확인하기' })).toHaveAttribute(
       'href',
-      '/settings/agents/review',
+      '/settings/agents/review#pending',
     );
   });
 });

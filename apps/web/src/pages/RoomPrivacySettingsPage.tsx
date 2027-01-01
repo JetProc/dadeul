@@ -146,6 +146,10 @@ function RoomPrivacyContent({ roomId, gate }: { roomId: string | undefined; gate
                     {aiAccess.data.allowed ? '허용 중' : '허용 안 함'}
                   </span>
                 </label>
+                <p className="text-footnote leading-relaxed text-sub-chip">
+                  끄면 기다리던 질문은 끝나요. 다시 켜면 그때부터 온 질문만 받고, 이전 질문은 AI가
+                  읽지도 않아요.
+                </p>
                 {gate.readOnly ? (
                   <p className="text-footnote leading-relaxed text-sub-chip">
                     AI 연결이 끊겨 지금은 허용을 끌 수만 있어요. 다시 연결한 뒤 켤 수 있어요.

@@ -53,6 +53,7 @@ describe('review entry points in a room (spec 052 US4)', () => {
     expect(await screen.findByText(/내 확인을 기다리는 것이 2개 있어요/)).toBeVisible();
     fireEvent.click(screen.getByRole('link', { name: '확인하기' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/agents/review'));
+    expect(router.state.location.hash).toBe('#pending');
     expect(router.state.location.state).toEqual({ from: `/rooms/${ROOM}` });
   });
 
@@ -80,7 +81,7 @@ describe('review entry points in a room (spec 052 US4)', () => {
   it('US4.3 links only the notice that asks me, while my approval waits', async () => {
     await open({ approvals: [approvalOf({ room_id: ROOM })] });
     const link = await screen.findByRole('link', { name: '요청 확인하기' });
-    expect(link).toHaveAttribute('href', '/settings/agents/review');
+    expect(link).toHaveAttribute('href', '/settings/agents/review#pending');
     const log = screen.getByRole('log');
     expect(within(log).getAllByRole('link', { name: '요청 확인하기' })).toHaveLength(1);
     expect(link.parentElement).not.toHaveTextContent('다른사람');

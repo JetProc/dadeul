@@ -41,21 +41,21 @@
 
 ### 자동 테스트
 
-- [ ] T016 [US1] US1.1, US1.2, US1.4~US1.8 — `apps/web/src/pages/ReviewQuestions.test.tsx` — 목록·상태별 문구와 조작, 복사 내용과 앱 주소, 빈 상태·실패·연결 끊김의 구별, 구역별 독립 실패를 검증한다. 개인 지목에만 '목록에서 치우기'가 있고 실패하면 항목이 남는다. 더 오래된 질문이 있다는 안내가 보인다. 이벤트·복귀·종료 시각·10초 조회로 갱신되고 화면을 닫으면 조회가 멈춘다. '읽음' 표현이 없다. `#pending`으로 열면 '맡길 질문'이 늦게 와도 '확인할 것' 제목에 초점이 있다. `apps/web/src/features/review/RoomReview.test.tsx`와 `apps/web/src/features/connect/ReplyConfirm.test.tsx` — 이동 버튼이 그 위치를 가리킨다.
-- [ ] T017 [US1] US1.3 — `apps/web/src/pages/MentionHandoff.test.tsx` — 방과 받은편지함이 같은 요청을 복사하고 `@모두`와 개인 지목 모두 기록을 보내는지, 기록이 느리거나 실패해도 앱이 바로 열리는지, 다시 열면 서버 상태를 보이는지 검증한다.
-- [ ] T018 [US3] US3.1, US3.2 — `apps/web/src/pages/ReviewQuestions.test.tsx` — 빠진 항목은 원문과 방 이름 없이 '종료됨'으로 바뀌고 다시 열면 없다. '답변 게시됨'이던 항목은 안내 없이 사라진다. 계정 전환 뒤 이전 내용이 화면과 캐시에 없다.
-- [ ] T019 [US2] US2.6 — `apps/web/src/pages/RoomAiAccess.test.tsx` — 이전 질문은 AI가 읽지도 않는다는 문구까지 설정 안내가 보이고, 껐다 켠 방에서 이전 개인 지목의 맡기기만 사라지며 새 질문에는 보인다.
-- [ ] T020 [US4] US4.3, US4.4 — `apps/web/src/pages/Accessibility.test.tsx` — 버튼별 고유한 이름과 역할, 글자 대비 4.5:1, Tab 순서, 항목이 사라질 때 초점 이동, 상태 변화 한 번 알림을 검증한다. `apps/web/src/features/memory/MemoryHome.test.tsx` — 이동 문구와 겹치지 않는 개수, 일부 실패 때 개수를 숨기는지 검증한다.
-- [ ] T021 [US4] US4.1, US4.2 — `apps/web/src/pages/review-questions-layout.test.ts` — 적용된 스타일에서 조작 대상 44px 이상, 긴 글의 줄바꿈, 고정 폭·고정 높이로 자르는 규칙이 없는지, 하단 탭만큼 아래 여백이 있는지 검증한다. 저장소에 브라우저 시험 도구가 없어 실제 배치는 T025에서 측정한다.
+- [x] T016 [US1] US1.1, US1.2, US1.4~US1.8 — `apps/web/src/pages/ReviewQuestions.test.tsx` — 목록·상태별 문구와 조작, 복사 내용과 앱 주소, 빈 상태·실패·연결 끊김의 구별, 구역별 독립 실패를 검증한다. 개인 지목에만 '목록에서 치우기'가 있고 실패하면 항목이 남는다. 더 오래된 질문이 있다는 안내가 보인다. 이벤트·복귀·종료 시각·10초 조회로 갱신되고 화면을 닫으면 조회가 멈춘다. '읽음' 표현이 없다. `#pending`으로 열면 '맡길 질문'이 늦게 와도 '확인할 것' 제목에 초점이 있다. `apps/web/src/features/review/RoomReview.test.tsx`와 `apps/web/src/features/connect/ReplyConfirm.test.tsx` — 이동 버튼이 그 위치를 가리킨다.
+- [x] T017 [US1] US1.3 — `apps/web/src/pages/MentionHandoff.test.tsx` — 방과 받은편지함이 같은 요청을 복사하고 `@모두`와 개인 지목 모두 기록을 보내는지, 기록이 느리거나 실패해도 앱이 바로 열리는지, 다시 열면 서버 상태를 보이는지 검증한다.
+- [x] T018 [US3] US3.1, US3.2 — `apps/web/src/pages/ReviewQuestions.test.tsx` — 빠진 항목은 원문과 방 이름 없이 '종료됨'으로 바뀌고 다시 열면 없다. '답변 게시됨'이던 항목은 안내 없이 사라진다. 계정 전환 뒤 이전 내용이 화면과 캐시에 없다.
+- [x] T019 [US2] US2.6 — `apps/web/src/pages/RoomAiAccess.test.tsx` — 이전 질문은 AI가 읽지도 않는다는 문구까지 설정 안내가 보이고, 껐다 켠 방에서 이전 개인 지목의 맡기기만 사라지며 새 질문에는 보인다.
+- [x] T020 [US4] US4.3, US4.4 — `apps/web/src/pages/Accessibility.test.tsx` — 버튼별 고유한 이름과 역할, 글자 대비 4.5:1, Tab 순서, 항목이 사라질 때 초점 이동, 상태 변화 한 번 알림을 검증한다. `apps/web/src/features/memory/MemoryHome.test.tsx` — 이동 문구와 겹치지 않는 개수, 일부 실패 때 개수를 숨기는지 검증한다.
+- [x] T021 [US4] US4.1, US4.2 — `apps/web/src/pages/review-questions-layout.test.ts` — 적용된 스타일에서 조작 대상 44px 이상, 긴 글의 줄바꿈, 고정 폭·고정 높이로 자르는 규칙이 없는지, 하단 탭만큼 아래 여백이 있는지 검증한다. 저장소에 브라우저 시험 도구가 없어 실제 배치는 T025에서 측정한다.
 
 ### 구현
 
-- [ ] T022 [US1] `ReviewPage.tsx`, `features/review/`, `MemoryHome.tsx`, `MentionHandoff.tsx`, `ReplyConfirm.tsx`에 받은편지함과 바로가기를 구현한다(T016~T018, T020, T021).
-- [ ] T023 [US2] `ChatRoomPage.tsx`와 `RoomPrivacySettingsPage.tsx`에 버튼 숨김과 안내를 구현한다(T019).
+- [x] T022 [US1] `ReviewPage.tsx`, `features/review/`, `MemoryHome.tsx`, `MentionHandoff.tsx`, `ReplyConfirm.tsx`에 받은편지함과 바로가기를 구현한다(T016~T018, T020, T021).
+- [x] T023 [US2] `ChatRoomPage.tsx`와 `RoomPrivacySettingsPage.tsx`에 버튼 숨김과 안내를 구현한다(T019).
 
 ## Phase 4 — 마무리
 
-- [ ] T024 021·036·046·052·054·055·061·062에서 달라진 문장에 이 명세의 링크를 더하고 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 통과시킨다.
+- [x] T024 021·036·046·052·054·055·061·062에서 달라진 문장에 이 명세의 링크를 더하고 `pnpm lint`, `pnpm typecheck`, `pnpm test`를 통과시킨다.
 - [ ] T025 [US4] US4.1~US4.4 수동 확인 — 합성 계정으로 실제 브라우저의 390px, 320px(1280px의 400% 확대), 1280px의 200% 확대, 글자 크기 200%에서 가로 넘침·겹침·잘림과 조작 대상 크기를 측정한다. 키보드와 화면 읽기로 맡기기부터 게시 확인까지 진행한다. 사용한 브라우저와 화면 읽기 도구, 결과, 캡처를 화면 PR에 남긴다.
 
 ## 의존성과 실행 순서
