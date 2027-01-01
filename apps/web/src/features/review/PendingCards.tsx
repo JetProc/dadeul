@@ -223,10 +223,10 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
             onChange={(event) => setDraft(event.target.value)}
             className="felt-input min-h-28 w-full resize-none rounded-action px-3 py-2 text-base text-ink"
           />
-          <div className="flex gap-2">
+          <div className={decisions}>
             <button
               type="button"
-              className={`${secondary} flex-1`}
+              className={secondary}
               disabled={busy}
               onClick={() => {
                 setDraft(null);
@@ -238,7 +238,7 @@ export function HeldCard({ held, owner, roomName, onDone }: CardProps & { held: 
             </button>
             <button
               type="submit"
-              className={`${primary} flex-1`}
+              className={primary}
               disabled={busy || gate.readOnly || !draft.trim()}
             >
               고쳐서 보내기
