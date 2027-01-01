@@ -54,7 +54,7 @@ NestJS 12, Prisma 7, PostgreSQL, React, TanStack Query, Tailwind CSS v4, Vitest�
 - `GET /ai-inbox` → `{ items: [{ kind, room_id, room_name, message_id, sender_name, text, sent_at, expires_at, provider, state, answer_message_id? }], has_more }`. `kind`는 `mention_all`과 `mention`이다. `state`는 `available`, `waiting_proxy`, `handed_off`, `needs_review`, `answered` 중 하나다. 화면은 `waiting_proxy`와 `handed_off`를 '결과 확인 중'으로 묶는다. `expires_at`은 목록에서 사라질 시각이다.
 - `POST /ai-inbox/:messageId/handoff` → 204. 지금 목록에서 맡길 수 있는 본인 질문이면 `handed_off_at`에 누른 시각을 적는다. 반복하면 시각만 바뀐다.
 - `POST /ai-inbox/:messageId/dismiss` → 204. `available`이나 `handed_off`인 개인 지목이면 `dismissed_at`을 적는다. 이미 치운 질문도 24시간 안에는 204다.
-- 두 `POST`는 기존 CSRF·Origin 검사와 계정 연결 검사를 거치고, 그 밖의 모든 경우는 같은 404다. 방에서 24시간이 지난 질문을 맡기면 기록만 되지 않는다.
+- 두 `POST`는 기존 CSRF·Origin 검사와 계정 연결 검사를 거치고, 그 밖의 모든 경우는 같은 404다. 방에서 24시간이 지난 질문을 맡기면 기록만 되지 않는다. 맡기기는 '맡길 수 있음'과 '맡김', 치우기는 그 상태의 개인 지목만 받는다. 이미 치운 질문을 다시 치우면 그대로 204다. 100개 상한은 목록에만 적용하므로 상한 밖의 미답 질문도 방 화면에서 맡길 수 있다.
 - `GET`·`PUT /rooms/:roomId/ai-access` 응답에 본인용 `questions_from`(없으면 null)을 더한다. 방 화면이 이전 개인 지목의 맡기기 버튼을 숨기는 데 쓴다. 요청 형식은 그대로다.
 
 `chat/ai-inbox.service.ts`가 연결과 방 접근이 유효한 방만 골라 아래를 조회한다. 통과한 방의 원문과 이름만 읽고 `isClosedQuestion`과 `filterForScope`를 거친다.

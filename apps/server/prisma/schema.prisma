@@ -31,6 +31,7 @@ model User {
   agentGrants      AgentGrant[]
   roomBindings     AgentRoomBinding[]
   aiQuestionStarts AiQuestionStart[]
+  aiInboxMarks     AiInboxMark[]
   inviteIntents    InviteIntent[]
   pairingCodes     PairingCode[]
   connectionEvents AgentConnectionEvent[]
@@ -182,6 +183,23 @@ model Room {
   @@map("rooms")
 }
 
+/// When an owner pressed "hand off" or "remove from list" on a question (spec 063 FR-010, FR-015).
+/// Owner only. No text or state is copied. Deleted within 30 minutes after `expiresAt`.
+model AiInboxMark {
+  ownerId     String    @map("owner_id")
+  messageId   String    @map("message_id")
+  handedOffAt DateTime? @map("handed_off_at")
+  dismissedAt DateTime? @map("dismissed_at")
+  expiresAt   DateTime  @map("expires_at")
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  message     Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, messageId])
+  @@index([messageId])
+  @@index([expiresAt])
+  @@map("ai_inbox_marks")
+}
+
 /// Since when an owner's AI accepts questions in a room (spec 063 FR-001, FR-002). Exists once the
 /// owner turned AI access off there. Kept after leaving, so joining again reopens nothing.
 model AiQuestionStart {
@@ -245,6 +263,7 @@ enum MessageAuthorKind {
 
 model Message {
   replyIntents     MentionReplyIntent[]
+  aiInboxMarks     AiInboxMark[]
   id               String            @id @default(cuid())
   roomId           String            @map("room_id")
   /// The human owner the message is attributed to. Null for system messages.

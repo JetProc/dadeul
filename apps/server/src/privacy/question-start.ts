@@ -1,4 +1,4 @@
-import type { Prisma } from '../generated/prisma/client.js';
+import type { AiQuestionStart, Prisma } from '../generated/prisma/client.js';
 
 /** Later than any message, so every question so far is closed. */
 const ALL_CLOSED = new Date(8.64e15);
@@ -16,14 +16,22 @@ export async function questionStart(
   const row = await db.aiQuestionStart.findUnique({
     where: { roomId_userId: { roomId, userId } },
   });
-  if (!row) return null;
-  if (!row.turnedOff) return row.questionsFrom;
+  if (!row?.turnedOff) return startOf(row, null);
   const binding = await db.agentRoomBinding.findFirst({
     where: { roomId, userId, revokedAt: null },
     orderBy: { createdAt: 'desc' },
     select: { createdAt: true },
   });
-  return binding?.createdAt ?? ALL_CLOSED;
+  return startOf(row, binding?.createdAt ?? null);
+}
+
+/** `questionStart` for a caller that already read the row and the time access was turned on. */
+export function startOf(
+  row: AiQuestionStart | null | undefined,
+  enabledAt: Date | null,
+): Date | null {
+  if (!row) return null;
+  return row.turnedOff ? (enabledAt ?? ALL_CLOSED) : row.questionsFrom;
 }
 
 /** What the owner sees: while access is off, the time they turned it off. */
