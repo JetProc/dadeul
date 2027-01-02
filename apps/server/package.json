@@ -21,7 +21,7 @@
     "@aws-sdk/client-bedrock-runtime": "^3.1194.0",
     "@dadeul/privacy-guard": "workspace:*",
     "@dadeul/room-protocol": "workspace:*",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@nestjs/common": "^12.7.4",
     "@nestjs/core": "^12.7.4",
     "@nestjs/platform-express": "^12.7.4",
